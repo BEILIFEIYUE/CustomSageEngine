@@ -18,5 +18,6 @@ timebase: 15
 every 15: report p1 p2 ev
 90: ifr4old GGC_RA3_ASSIST_EXACT_OLD ifr4new GGC_RA3_ATTACK_ASSIST_OLD expect p2 attacking p1
 40: ifr4new GGC_RA3_ASSIST_EXACT_OLD ifr4new GGC_RA3_ATTACK_ASSIST_OLD expect p2 attacking p1
-90: ifr4new GGC_RA3_ASSIST_EXACT_OLD ifr4new GGC_RA3_ATTACK_ASSIST_OLD expect p2 attacking none
+70: ifr4new GGC_RA3_ASSIST_EXACT_OLD ifr4new GGC_RA3_ATTACK_ASSIST_OLD expect p2 attacking none   # (164, 12-26: asked while p1 is still in its Fire; by 90 it is in the PreFire of
+# its next shot, and p2 helps it again: 7C4400, 7C34D0)
 92: quit

@@ -18,7 +18,7 @@
 
 // ---------------------------------------------------------------------------
 // RA3CrateCollide.cpp -- Red Alert 3's 1:1 module and base class for
-// CrateCollide.xsd (ShroudCrate & BombCrate, retail 0x0079FB00 / 0x006E5240).
+// CrateCollide.xsd (ShroudCrate & BombCrate, 1.12: vtable C30CE0, collide table C30BA0).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
@@ -26,7 +26,9 @@
 #include "GameLogic/Module/RA3CrateCollide.h"
 
 #include "Common/BitFlagsIO.h"
+#include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/Xfer.h"
@@ -37,6 +39,13 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3CollectState.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3ExperienceLevelTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+
+#include <algorithm>
 
 namespace
 {
@@ -91,6 +100,8 @@ void RA3CrateCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 	p.add(dataFieldParse);
 }
 
+#include "RA3CrateCollideOld.inl"
+
 //-------------------------------------------------------------------------------------------------
 RA3CrateCollide::RA3CrateCollide(Thing *thing, const ModuleData *moduleData)
 	: CollideModule(thing, moduleData)
@@ -103,95 +114,132 @@ RA3CrateCollide::~RA3CrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3CrateCollide::onCollide(Object *other, const Coord3D *, const Coord3D *)
+/// (7A32F0, E1) whoever may have it and gets something from it: the effect is shown at him, the crate is taken, and dies its own
+/// death (what its death modules leave is the crate's own player's). KillOnPickup is Uprising's: 1.12 always kills it
+void RA3CrateCollide::onCollide(Object *other, const Coord3D *loc, const Coord3D *normal)
 {
-	const RA3CrateCollideModuleData *modData = getRA3CrateCollideModuleData();
-	if (isValidToExecute(other))
+	if (!ownEffect())
 	{
-		if (executeCrateBehavior(other))
-		{
-			if (modData->m_executeFX != nullptr)
-				SageFXList::doFXObj(modData->m_executeFX, other);
-
-			if (!modData->m_executeAudioEvent.isEmpty() &&
-			    modData->m_executeAudioEvent.compareNoCase("nosound") != 0 &&
-			    TheAudio != nullptr)
-			{
-				AudioEventRTS ev(modData->m_executeAudioEvent, getObject()->getID());
-				ev.setPosition(getObject()->getPosition());
-				TheAudio->addAudioEvent(&ev);
-			}
-
-			if (modData->m_killOnPickup)
-				TheGameLogic->destroyObject(getObject());
-		}
-
-		if (TheAnim2DCollection &&
-		    !modData->m_executionAnimationTemplate.isEmpty() &&
-		    TheGameLogic->getDrawIconUI())
-		{
-			Anim2DTemplate *animTemplate = TheAnim2DCollection->findTemplate(modData->m_executionAnimationTemplate);
-			TheInGameUI->addWorldAnimation(
-				animTemplate,
-				getObject()->getPosition(),
-				WORLD_ANIM_FADE_ON_EXPIRE,
-				modData->m_executeAnimationDisplayTimeInSeconds,
-				modData->m_executeAnimationZRisePerSecond);
-		}
+		onCollideOld(other, loc, normal);
+		return;
 	}
-}
+	if (!isValidToExecute(other) || !executeCrateBehavior(other))
+		return;
 
-//-------------------------------------------------------------------------------------------------
-Bool RA3CrateCollide::isValidToExecute(const Object *other) const
-{
-	if (other == nullptr)
-		return FALSE;
-	if (other->isNeutralControlled())
-		return FALSE;
-
-	const RA3CrateCollideModuleData *md = getRA3CrateCollideModuleData();
-	const Bool validBuildingAttempt = md->m_isBuildingPickup && other->isKindOf(KINDOF_STRUCTURE);
-
-	if (other->getAIUpdateInterface() == nullptr && !validBuildingAttempt)
-		return FALSE;
-	if (!other->isKindOfMulti(md->m_kindof, md->m_kindofnot))
-		return FALSE;
-	if (other->isEffectivelyDead())
-		return FALSE;
-	if (getObject()->isAboveTerrain() && !validBuildingAttempt)
-		return FALSE;
-
-#if !RETAIL_COMPATIBLE_CRC
-	if (getObject()->isDestroyed() && !md->m_allowMultiPickup)
-		return FALSE;
-#endif
-
-	if (md->m_isForbidOwnerPlayer && (getObject()->getControllingPlayer() == other->getControllingPlayer()))
-		return FALSE;
-	if (md->m_isHumanOnlyPickup && other->getControllingPlayer() && (other->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN))
-		return FALSE;
-	if ((md->m_pickupScience != nullptr) && other->getControllingPlayer() && !RA3Player::of(other->getControllingPlayer())->hasRA3Tech(md->m_pickupScience))
-		return FALSE;
-	if (other->isKindOf(KINDOF_PARACHUTE))
-		return FALSE;
-
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3CrateCollide::executeCrateBehavior(Object *other)
-{
 	const RA3CrateCollideModuleData *d = getRA3CrateCollideModuleData();
+	if (d->m_executeFX != nullptr)
+		SageFXList::doFXObj(d->m_executeFX, other);
 	if (d->m_killOnPickup)
 	{
-		// Retail CrateCollide: adopt collector's team before dying so CreateObjectDie (e.g. OCL_ShroudCrateRevealer)
-		// spawns on the collector's team, while BombCrate's FireWeaponWhenDead explodes at the crate's position.
-		if (other != nullptr && other->getTeam() != nullptr)
-			getObject()->setTeam(other->getTeam());
+		m_taken = TRUE;
 		getObject()->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
-		return FALSE;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6E6D30, E1) in its order; the last: only one that was sent to fetch it (RA3CollectState), not whoever comes by. Not here: a
+/// CREEP unit takes none unless its player's side is a PLAYABLE one (83BCF0); no Red Alert 3 unit is a CREEP
+Bool RA3CrateCollide::isValidToExecute(const Object *other) const
+{
+	if (!ownPickup())
+		return isValidToExecuteOld(other);
+
+	const Object *crate = getObject();
+	const RA3CrateCollideModuleData *d = getRA3CrateCollideModuleData();
+	if (other == nullptr || m_taken || other->isNeutralControlled())
+		return FALSE;
+	if (RA3WeaponStatuses::isOn(other, "CLONED") || RA3GameObjectTemplate::isNamedKindOf(other->getTemplate(), "HORDE"))
+		return FALSE;
+
+	const Bool building = d->m_isBuildingPickup && other->isKindOf(KINDOF_STRUCTURE);
+	if (!building && other->getAIUpdateInterface() == nullptr)
+		return FALSE;
+	if (!other->isKindOfMulti(d->m_kindof, d->m_kindofnot))
+		return FALSE;
+	if (other->isEffectivelyDead() || crate->isEffectivelyDead())
+		return FALSE;
+	if (!building && crate->isAboveTerrain())
+		return FALSE;
+
+	const Player *player = other->getControllingPlayer();
+	if (d->m_isForbidOwnerPlayer && crate->getControllingPlayer() == player)
+		return FALSE;
+	if (player != nullptr && player->getPlayerType() != PLAYER_HUMAN)
+	{
+		// (4D4590) IsHumanOnlyPickupInSinglePlayerCampaign: on in the XSD, off in no data
+		if (d->m_isHumanOnlyPickup || RA3ExperienceLevelStore::isCurrentGameSinglePlayer())
+			return FALSE;
+	}
+	if (d->m_pickupScience != nullptr && player != nullptr && !RA3Player::of(player)->hasRA3Tech(d->m_pickupScience))
+		return FALSE;		// Uprising's PickupScience
+	if (crate->isDestroyed())
+		return FALSE;
+	return !RA3Collect::on() || std::find(m_expected.begin(), m_expected.end(), other->getID()) != m_expected.end();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// each time it is told, once more (765D40 does not look whether it is there)
+void RA3CrateCollide::expect(ObjectID id)
+{
+	m_expected.push_back(id);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3CrateCollide::forget(ObjectID id)
+{
+	const std::vector<ObjectID>::iterator it = std::find(m_expected.begin(), m_expected.end(), id);
+	if (it != m_expected.end())
+		m_expected.erase(it);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6D5D20, E1) the plain crate (ShroudCrate, BombCrate) only makes its sound: the rest is its death's
+Bool RA3CrateCollide::executeCrateBehavior(Object *other)
+{
+	if (!ownEffect())
+		return executeCrateBehaviorOld(other);
+	soundFor(other);
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3CrateCollide::soundFor(const Object *other) const
+{
+	const AsciiString &name = getRA3CrateCollideModuleData()->m_executeAudioEvent;
+	if (other == nullptr || TheAudio == nullptr || name.isEmpty() || name.compareNoCase("nosound") == 0)
+		return;
+	AudioEventRTS event(name, other->getID());
+	TheAudio->addAudioEvent(&event);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_CRATE_PICKUP_OLD=1: Generals' conditions; no clones, hordes or campaign computers kept out
+/*static*/ Bool RA3CrateCollide::ownPickup()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_PICKUP_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_CRATE_EFFECT_OLD=1: Generals' crate effects and sounds, the crate joins the collector's team before it dies, and the
+/// one a RandomCrate becomes is taken away without its death
+/*static*/ Bool RA3CrateCollide::ownEffect()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_EFFECT_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6E6ED0, 6E6F80 -> 84CA30, E1) as an income of the kind 10: by the player's scale, under his cap, what is below 1 kept for the next; what
+/// he got counts as earned. GGC_RA3_CRATE_INCOME_OLD=1: straight into his money, all of it counted
+/*static*/ UnsignedInt RA3CrateCollide::payFor(Player *player, UnsignedInt money)
+{
+	const Int CRATE_INCOME = 10;
+	UnsignedInt got = money;
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_INCOME_OLD")))
+		got = RA3Player::of(player)->earn(money, CRATE_INCOME);
+	else
+		player->getMoney()->deposit(money);
+	player->getScoreKeeper()->addMoneyEarned(got);
+	return got;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -203,9 +251,20 @@ void RA3CrateCollide::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3CrateCollide::xfer(Xfer *xfer)
 {
-	XferVersion v = 1;
-	xfer->xferVersion(&v, 1);
+	// (765D70, E1) the base, taken, the ones on their way. Version 2: taken; 3: they
+	XferVersion v = 3;
+	xfer->xferVersion(&v, 3);
 	CollideModule::xfer(xfer);
+	if (v >= 2)
+		xfer->xferBool(&m_taken);
+	if (v >= 3)
+	{
+		UnsignedShort count = (UnsignedShort)m_expected.size();
+		xfer->xferUnsignedShort(&count);
+		m_expected.resize(count, INVALID_ID);
+		for (ObjectID &id : m_expected)
+			xfer->xferObjectID(&id);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

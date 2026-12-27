@@ -19,8 +19,10 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
+#include "Common/SageAssetManager.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -53,6 +55,7 @@
 #include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -66,43 +69,6 @@ Real groundUnder(const Coord3D &p)
 	return TheTerrainLogic->getGroundHeight(p.x, p.y);
 }
 
-Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
-{
-	for (ObjectID h : v)
-		if (h == id)
-			return TRUE;
-	return FALSE;
-}
-
-/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
-/// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
-Bool ra3HdAfterStepOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and GGC_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdTopOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and GGC_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdCircleOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
 } // namespace
 
 // ================================================================================================
@@ -133,6 +99,13 @@ RA3ParabolicCurveUpdate::RA3ParabolicCurveUpdate( Thing *thing, const ModuleData
 //-------------------------------------------------------------------------------------------------
 RA3ParabolicCurveUpdate::~RA3ParabolicCurveUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (C2B444: 6EAA50, E2) under none; HELD is ours (ra3Launch). GGC_RA3_SHOT_MASKS_OLD=1: under all
+DisabledMaskType RA3ParabolicCurveUpdate::getDisabledTypesToProcess() const
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_ALL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -323,9 +296,15 @@ Bool RA3ParabolicCurveUpdate::ra3CurveOn()
 
 namespace
 {
-/// (6F3F00) the water's top there, else the ground
+/// (6F3F00, E1) the deck of the bridge it is on; else the water's top there, else the ground. GGC_RA3_CURVE_DECK_OLD=1: a bridge does not count
 Real ra3CurveSurfaceZ(const Coord3D &p)
 {
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CURVE_DECK_OLD")))
+	{
+		const PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination(&p, TRUE);
+		if (layer > LAYER_GROUND)
+			return TheTerrainLogic->getLayerHeight(p.x, p.y, layer);
+	}
 	Real water = 0.0f, ground = 0.0f;
 	if (TheTerrainLogic->isUnderwater(p.x, p.y, &water, &ground))
 		return water;
@@ -342,7 +321,7 @@ Real ra3Len3(Real x, Real y, Real z)
 	they are one); P0 = T - StartDistance n, P1 = T + EndDistance n; an Offset turned by n's yaw added to P0, P1, T; the total |P1 - P0|,
 	the turn |T - P0| / the total, the step |T - P0| / (15 x ApproachTime); then T's z the water's or the ground's; its step along P1 -
 	P0; where it is P0, where it was P0 less a step; its first wake trunc(15 x InitialDelay) from now (till then where it was made: 746C60's
-	(-200, -200, 0), not hidden; HELD: STAND-IN, so that our jet AI does not fly it, the original's has no orders) */
+	(-200, -200, 0), not hidden; HELD is ours: our jet AI would fly it, the original's has no orders) */
 void RA3ParabolicCurveUpdate::ra3Launch(const RA3Curve &c)
 {
 	Object *obj = getObject();
@@ -474,14 +453,51 @@ Bool ra3CurveInReach(const Weapon *w, const Object *obj, const Coord3D &at, Real
 }
 } // namespace
 
-/** 7576E0: not handed yet, the target (T, or the followed object) within its weapon's reach: handed (once); given up: no more.
-	STAND-IN: the original's weapon / AI then fires as at any target; ours fires here, when it is ready and the target in reach */
+/// GGC_RA3_CURVE_HANDSHOT_OLD=1: it fires its weapon itself, in its second update after the hand, as before
+static Bool ra3CurveHandShotOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CURVE_HANDSHOT_OLD");
+	return ra3CurveHandReachOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/** 7576E0 (E1): the target (the followed object, else T) in its weapon's reach: handed to the weapon, once, which fires by itself then
+	(RA3WeaponSet::ra3HandShot). Given up: taken back */
 void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 {
 	Object *obj = getObject();
 	Weapon *w = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
 	if (w == nullptr)
 		return;
+	if (ra3CurveHandShotOn())
+	{
+		Real flat = 0.0f;
+		// (7576E0, E1) a weapon at work is not given the target: later, when it is at rest; and given up before that, the unit has nothing to attack any more
+		// (717480). GGC_RA3_CURVE_HAND_IDLE_OLD=1: given whatever it does, and its unit's target stays
+		if (!m_ra3Handed && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CURVE_HAND_IDLE_OLD")))
+		{
+			AIUpdateInterface *ai = giveUp ? obj->getAI() : nullptr;
+			if (ai != nullptr && ai->getCurrentVictim() != nullptr)
+				ai->setCurrentVictim(nullptr);
+			const RA3Weapon *own = RA3Weapon::of(w);
+			if (giveUp || (own != nullptr && own->ra3MachineStateNow() != RA3Weapon::STATE_READY))
+				return;
+		}
+		if (giveUp && m_ra3Handed)
+		{
+			RA3WeaponSet::of(obj).ra3TakeShotBack();
+			m_ra3Handed = FALSE;
+		}
+		else if (!giveUp && !m_ra3Handed && ra3CurveInReach(w, obj, m_ra3T, &flat))
+		{
+			RA3WeaponSet::of(obj).ra3HandShot(obj, PRIMARY_WEAPON, m_ra3Target, m_ra3T);
+			m_ra3Handed = TRUE;
+			m_ra3HandAge = 2;		// (a save read with the switch on: nothing left to do here)
+			if (ra3CurveHandLog())
+				fprintf(stderr, "[curvehand] frame %u bomber %u: target handed to its weapon, %.2f off in XY\n", TheGameLogic->getFrame(),
+					(unsigned)obj->getID(), flat);
+		}
+		return;
+	}
 	if (giveUp)
 	{
 		m_ra3Handed = FALSE;
@@ -492,7 +508,7 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	if (!m_ra3Handed)
 	{
 		// OpenCNC (rules 4, E247 12-13, PP_CURVE_HAND) T (the followed object's place now, or the point) within its weapon's AttackRange
-		// in XY, centre to centre (STAND-IN: the range's form E0, R51-04: the original's +78 / +79 so); handed, not fired in this update
+		// in XY, centre to centre (GGC_RA3_PP_CURVE_HAND_REACH_OLD=1's way; else 725950's reach, below); handed, not fired in this update
 		// (its weapon fires from the next: 7576E0 only hands it, E1)
 		if (ra3CurveHandOn())
 		{
@@ -563,8 +579,8 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	its step, at the end of the curve (distance / total >= 1) it dies FADED (79EA50(it, 6 UNRESISTABLE, 17 FADED, 0): the support bomber's
 	death OCL makes its dying one); after its followed object while its id is found (its 3D place, the step towards it); on; its height
 	(Cruise - Attack) x h + T's z + Attack, h = 1 - sin(s pi/2) before the turn (s its part of the way to it), 1 - sin(s pi/2 + pi/2)
-	after (s its part of the rest); its roll (1 - s) ApproachRoll, s LeaveRoll; facing from where it was to where it is (yaw, pitch;
-	STAND-IN for 999A80's axes), rolled */
+	after (s its part of the rest); its roll (1 - s) ApproachRoll, s LeaveRoll; facing from where it was to where it is (yaw, pitch:
+	999A80's axes, E1), rolled */
 UpdateSleepTime RA3ParabolicCurveUpdate::ra3Update()
 {
 	Object *obj = getObject();

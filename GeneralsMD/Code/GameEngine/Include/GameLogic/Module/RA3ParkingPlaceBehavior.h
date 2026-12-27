@@ -19,6 +19,7 @@
 #pragma once
 
 #include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
@@ -26,7 +27,8 @@
 class Player;
 
 //-------------------------------------------------------------------------------------------------
-// RA3ParkingPlaceBehavior -- standalone 1:1 module for ParkingPlaceBehavior.xsd (IDA 0x007623B0 / 0x007DF190)
+// RA3ParkingPlaceBehavior -- an airfield, or a carrier: ParkingPlaceBehavior (Red Alert 3 1.12: 7E0260, vtable C2F7C0; its places for the
+// aircraft C2F628, its way out C2F5F0; 132 bytes)
 //-------------------------------------------------------------------------------------------------
 class RA3ParkingPlaceBehaviorModuleData : public UpdateModuleData
 {
@@ -112,7 +114,8 @@ public:
 class RA3ParkingPlaceBehavior : public UpdateModule,
                                 public DieModuleInterface,
                                 public ParkingPlaceBehaviorInterface,
-                                public ExitInterface
+                                public ExitInterface,
+                                public CreateModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ParkingPlaceBehavior, "RA3ParkingPlaceBehavior" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ParkingPlaceBehavior, RA3ParkingPlaceBehaviorModuleData )
@@ -120,12 +123,14 @@ class RA3ParkingPlaceBehavior : public UpdateModule,
 public:
 	RA3ParkingPlaceBehavior( Thing *thing, const ModuleData *moduleData );
 
-	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_DIE); }
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_DIE) | (MODULEINTERFACE_CREATE); }
 
 	// BehaviorModule
 	virtual DieModuleInterface *getDie() override { return this; }
+	virtual CreateModuleInterface *getCreate() override { return this; }
 	virtual ParkingPlaceBehaviorInterface *getParkingPlaceBehaviorInterface() override { return this; }
 	virtual ExitInterface *getUpdateExitInterface() override { return this; }
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 	// ExitInterface
 	virtual Bool isExitBusy() const override { return FALSE; }
@@ -145,6 +150,11 @@ public:
 	// DieModule
 	virtual void onDie( const DamageInfo *damageInfo ) override;
 
+	// CreateModuleInterface
+	virtual void onCreate() override {}
+	virtual void onBuildComplete() override;
+	virtual Bool shouldDoOnBuildComplete() const override { return TRUE; }		// (7A8B70)
+
 	// ParkingPlaceBehaviorInterface
 	virtual Bool shouldReserveDoorWhenQueued( const ThingTemplate *thing ) const override;
 	virtual Bool hasAvailableSpaceFor( const ThingTemplate *thing ) const override;
@@ -153,12 +163,12 @@ public:
 	virtual Bool reserveSpace( ObjectID id, Real parkingOffset, PPInfo *info ) override;
 	virtual void releaseSpace( ObjectID id ) override;
 	virtual Bool reserveRunway( ObjectID id, Bool forLanding ) override;
-	virtual void releaseRunway( ObjectID id ) override;
+	virtual void releaseRunway( ObjectID id ) override { purgeDead(); }
 	virtual void calcPPInfo( ObjectID id, PPInfo *info ) override;
 	virtual Int getRunwayIndex( ObjectID id ) override;
-	virtual Int getRunwayCount() const override { return m_runways.size(); }
-	virtual ObjectID getRunwayReservation( Int r, RunwayReservationType type ) override;
-	virtual void transferRunwayReservationToNextInLineForTakeoff( ObjectID id ) override;
+	virtual Int getRunwayCount() const override { return 0; }
+	virtual ObjectID getRunwayReservation( Int r, RunwayReservationType type ) override { purgeDead(); return INVALID_ID; }
+	virtual void transferRunwayReservationToNextInLineForTakeoff( ObjectID id ) override { purgeDead(); }
 	virtual Real getApproachHeight() const override { return getRA3ParkingPlaceBehaviorModuleData()->m_approachHeight; }
 	virtual Real getLandingDeckHeightOffset() const override { return getRA3ParkingPlaceBehaviorModuleData()->m_landingDeckHeightOffset; }
 	virtual void setHealee( Object *healee, Bool add ) override;
@@ -171,13 +181,18 @@ public:
 	{
 		return getRA3ParkingPlaceBehaviorModuleData()->m_numRows * getRA3ParkingPlaceBehaviorModuleData()->m_numCols;
 	}
-	virtual ObjectID getSpaceOccupant( Int index ) const override
-	{
-		return index >= 0 && index < (Int)m_spaces.size() ? m_spaces[index].m_objectInSpace : INVALID_ID;
-	}
+	virtual ObjectID getSpaceOccupant( Int index ) const override;
 
 	Int limitedSpots() const { return getRA3ParkingPlaceBehaviorModuleData()->m_limitedSpots; }
 	static Bool aircraftSpotsFull( const Player *player, const ThingTemplate *thing );
+	static Bool aircraftSpotsExceeded( const Player *player );		///< more of them than places
+	static void wearAircraftWithoutSpots( const Player *player, UnsignedInt &since );
+	/// (723F50, 789BF0) one is in a building's queue now, or no longer: made, given back or taken off it
+	static void aircraftQueued( Player *player, const ThingTemplate *thing );
+	static void aircraftUnqueued( Player *player, const ThingTemplate *thing );
+	/// (79DFD0) an object goes from one player's teams (nullptr: from none) to another's (nullptr: to none, it is deleted)
+	static void changesHands( Object *obj, Player *from, Player *to );
+	Bool spotsCounted() const { return m_spotsCounted; }
 	Bool padNow( ObjectID id, Coord3D *pos, Real *orient ) const;
 	Bool requestLanding( Object *jet, Real parkingOffset, Coord3D *point );
 	void leaveLandingQueue( ObjectID id );
@@ -185,8 +200,63 @@ public:
 	Bool canParkObject( const Object *jet ) const;
 	Bool hasEmptySpace() const;
 	void transitionDoor( Int doorIndex, Bool open );
+	Bool isInPlace( const Object *jet ) const;
+	Bool takes( const Object *jet ) const;
+	/// (6E3BD0) no clone; one made at the helipad always, any other with a free place its filter takes
+	Bool hasRoomFor( const Object *jet ) const;
+	static Bool isOld();
 
 private:
+	enum { HELIPAD_DOOR = 4 };
+	struct Place
+	{
+		Coord3D hangar = { 0.0f, 0.0f, 0.0f };		///< in the building's frame, as the next three
+		Real hangarAngle = 0.0f;
+		Coord3D pad = { 0.0f, 0.0f, 0.0f };
+		Real padAngle = 0.0f;
+		Coord3D prep = { 0.0f, 0.0f, 0.0f };
+		Int door = 0;
+		ObjectID user = INVALID_ID;
+		Bool reservedForExit = FALSE;
+	};
+	Place *placeOf( ObjectID id );
+	Place *freePlace();
+	void shutDoorAtFirst( Int door );
+	void addHelipad();
+	void fillInfo( const Place &p, Real parkingOffset, PPInfo &info ) const;
+	void killParked( ObjectID by );
+	void comeFromAbove( Object *newObj, Coord3D &at ) const;
+	void openHelipad();
+
+	std::vector<Place> m_places;
+	Bool m_spotsCounted = FALSE;				///< (+129) its player has its places for aircraft
+	Bool m_spotsSaved = TRUE;					///< loaded from a save that says so
+	ObjectID m_toRally = INVALID_ID;			///< the last one that came out: sent to the rally point
+	UnsignedInt m_rallyWait = 0;				///< in so many updates
+
+	// RA3ParkingPlaceBehaviorOld.inl's, from here on
+	Bool hasEmptySpaceOld() const;
+	Bool canParkObjectOld( const Object *jet ) const;
+	void buildInfoOld();
+	void purgeDeadOld();
+	Bool hasReservedSpaceOld( ObjectID id ) const;
+	Int getSpaceIndexOld( ObjectID id ) const;
+	Bool hasAvailableSpaceForOld( const ThingTemplate *thing ) const;
+	Bool padNowOld( ObjectID id, Coord3D *pos, Real *orient ) const;
+	Bool reserveSpaceOld( ObjectID id, Real parkingOffset, PPInfo *info );
+	void calcPPInfoOld( ObjectID id, PPInfo *info );
+	void releaseSpaceOld( ObjectID id );
+	void setHealeeOld( Object *healee, Bool add );
+	void defectAllParkedUnitsOld( Team *newTeam, UnsignedInt detectionTime );
+	void killAllParkedUnitsOld();
+	UpdateSleepTime updateOld();
+	Bool requestLandingOld( Object *jet, Real parkingOffset, Coord3D *point );
+	void makeRoomOld();
+	ExitDoorType reserveDoorForExitOld( const ThingTemplate *objType, Object *specificObject );
+	void exitObjectViaDoorOld( Object *newObj, ExitDoorType exitDoor );
+	void unreserveDoorForExitOld( ExitDoorType exitDoor );
+	void xferOld( Xfer *xfer, XferVersion version );
+
 	struct ParkingPlaceInfo
 	{
 		Coord3D m_hangarStart;
@@ -215,15 +285,6 @@ private:
 		}
 	};
 
-	struct RunwayInfo
-	{
-		Coord3D m_start;
-		Coord3D m_end;
-		ObjectID m_inUseBy;
-		ObjectID m_nextInLineForTakeoff;
-		Bool m_wasInLine;
-	};
-
 	struct HealingInfo
 	{
 		ObjectID m_gettingHealedID;
@@ -231,12 +292,10 @@ private:
 	};
 
 	std::vector<ParkingPlaceInfo> m_spaces;
-	std::vector<RunwayInfo> m_runways;
 	std::list<HealingInfo> m_healing;
 	UnsignedInt m_nextHealFrame;
 	Bool m_gotInfo;
 
-	Bool postponeRunwayReservation( UnsignedInt spaceIndex, Bool forLanding );
 	void buildInfo();
 	const char *helipadBone() const;
 	void purgeDead();

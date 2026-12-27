@@ -107,7 +107,7 @@ Bool RA3RedAlertTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game gam
 	if (!ra.isStructure())
 		return FALSE;
 
-	SageAssetManager *mgr = (game == Sage::Game::Uprising && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *mgr = SageAssetManager::forGame(game);
 
 	m_game = game;
 	m_instanceId = asset.instanceId;
@@ -210,7 +210,7 @@ const RA3RedAlertTemplate *RA3RedAlertTemplateStore::findTemplateById(UnsignedIn
 	auto it = m_byGameAndId.find(makeInstKey(game, instanceId));
 	if (it != m_byGameAndId.end())
 		return it->second;
-	const Sage::Game alt = (game == Sage::Game::Uprising) ? Sage::Game::RedAlert3 : Sage::Game::Uprising;
+	const Sage::Game alt = (game == Sage::dualGame()) ? Sage::Game::RedAlert3 : Sage::dualGame();
 	it = m_byGameAndId.find(makeInstKey(alt, instanceId));
 	return it != m_byGameAndId.end() ? it->second : nullptr;
 }

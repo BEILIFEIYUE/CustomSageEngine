@@ -46,6 +46,7 @@ class RA3AnimalAIUpdate : public RA3AIUpdateInterface
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3AnimalAIUpdate, RA3AnimalAIUpdateModuleData )
 
 	virtual UpdateSleepTime update() override;
+	virtual Int ra3FleeDistance() const override { return m_fleeNow; }
 
 public:
 	RA3AnimalAIUpdate( Thing *thing, const ModuleData *moduleData );
@@ -55,5 +56,17 @@ private:
 	Coord3D m_homePos;
 	UnsignedInt m_nextFleeFrame = 0;
 	UnsignedInt m_nextWanderFrame = 0;
-	Bool m_fleeing = FALSE;
+	Bool m_fleeing = FALSE;				///< (updateOld)
+	ObjectID m_fearedLast = INVALID_ID;	///< (+1320) what it ran from last ...
+	Coord3D m_fearedAt = {0.0f, 0.0f, 0.0f};	///< (+1324) ... and where it was then
+	Int m_fleeNow = 0;					///< (+1356)
+	Bool m_goesHome = FALSE;			///< (+1361)
+
+	UpdateSleepTime updateOld();
+	Object *nearestThreat() const;
+	void standStill();
+	Bool goHomeWhenOff();
+	Bool runs();
+	void wander();
+	Bool mayGoTo( const Coord3D &to ) const;
 };

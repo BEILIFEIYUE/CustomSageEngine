@@ -20,6 +20,7 @@
 
 #include "GameLogic/Module/RA3DestroyObjectsUpdate.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -50,7 +51,7 @@
 #include <algorithm>	// (E224) the waiting list's sort
 #include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
 #include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
-#include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -59,48 +60,6 @@ void parseFilter(INI *ini, void *, void *store, const void *)
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
 }
 
-Real groundUnder(const Coord3D &p)
-{
-	return TheTerrainLogic->getGroundHeight(p.x, p.y);
-}
-
-Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
-{
-	for (ObjectID h : v)
-		if (h == id)
-			return TRUE;
-	return FALSE;
-}
-
-/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
-/// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
-Bool ra3HdAfterStepOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and GGC_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdTopOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and GGC_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdCircleOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
 } // namespace
 
 // ================================================================================================
@@ -123,7 +82,9 @@ void RA3DestroyObjectsUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3DestroyObjectsUpdate::RA3DestroyObjectsUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	// (6F1420, E1) no time set: in the frame it is made in. GGC_RA3_FIRST_UPDATE_OLD=1: the next
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FIRST_UPDATE_OLD")))
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -136,11 +97,20 @@ UpdateSleepTime RA3DestroyObjectsUpdate::update()
 {
 	const RA3DestroyObjectsUpdateModuleData *d = getRA3DestroyObjectsUpdateModuleData();
 	Object *obj = getObject();
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_BOUNDINGSPHERE_2D);
+	// (73C4D0, 723020, 994690 E2) once: all within the radius, centre to centre on the ground, that the filter takes, itself not left out.
+	// GGC_RA3_DESTROYOBJ_CENTER_OLD=1: from the bounding spheres and never itself, as before
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DESTROYOBJ_CENTER_OLD");
+	const Bool centres = RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius,
+		centres ? FROM_CENTER_2D : FROM_BOUNDINGSPHERE_2D);
 	MemoryPoolObjectHolder hold(iter);
-	for (Object *o = iter->first(); o; o = iter->next())
-		if (o != obj && !o->isDestroyed() && d->m_filter.matches(o, obj))
-			TheGameLogic->destroyObject(o);
+	for (Object *found = iter->first(); found != nullptr; found = iter->next())
+	{
+		if (found->isDestroyed() || (found == obj && !centres) || (centres && found->isEffectivelyDead()))	// (6DE800 E1: the living alone)
+			continue;
+		if (d->m_filter.matches(found, obj))
+			TheGameLogic->destroyObject(found);
+	}
 	return UPDATE_SLEEP_FOREVER;
 }
 

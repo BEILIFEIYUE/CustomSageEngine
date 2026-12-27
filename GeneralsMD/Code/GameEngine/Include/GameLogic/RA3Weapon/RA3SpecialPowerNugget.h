@@ -33,6 +33,8 @@ public:
 	virtual const char *getTypeName() const override { return "SpecialPower"; }
 	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return m_nuggetPower ? SAY_NEUTRAL : byFilter(m_powerFilter, victim, source); }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	/// 7DB120 (E1): a place its power can be used at, as takes below
+	virtual Bool takesPlace(const RA3WeaponHitContext &hit) const override;
 	
 	AsciiString m_powerName;		///< SpecialPowerTemplate
 	RA3ObjectFilter m_powerFilter;	///< the power's targets (its template's ObjectFilter)
@@ -40,6 +42,10 @@ public:
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
+	/// 79C690 (E1): and the shooter's power, charged, may be used on that object (7D9C50). GGC_RA3_POWER_NUGGET_ASKS_OLD=1: not asked
+	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
+	void look() const;
+	Bool powerAllows(const Object *shooter, const Object *victim, const Coord3D *place) const;
 
 private:
 	mutable const SpecialPowerTemplate *m_power = nullptr;

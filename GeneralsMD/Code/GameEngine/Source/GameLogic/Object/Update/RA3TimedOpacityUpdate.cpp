@@ -32,6 +32,13 @@
 #include "GameLogic/Module/RA3TimedOpacityUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameClient/RA3DrawableExtension.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+
+/// GGC_RA3_OPACITY_STEPS_OLD=1: see-through at once, and by the clock, not by its update
+static Bool ownSteps()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OPACITY_STEPS_OLD"));
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3TimedOpacityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -84,8 +91,14 @@ Bool RA3TimedOpacityUpdate::triggerByModuleId( Object *obj, const AsciiString &m
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7098A0, E1) the ability only wakes it, for the next frame, or, deactivated, puts it to sleep as it is
 void RA3TimedOpacityUpdate::triggerOpacity( Bool deactivate )
 {
+	if (ownSteps())
+	{
+		setWakeFrame(getObject(), deactivate ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE);
+		return;
+	}
 	const RA3TimedOpacityUpdateModuleData *md = getRA3TimedOpacityUpdateModuleData();
 	Drawable *draw = getObject()->getDrawable();
 	if (deactivate || md->m_durationFrames == 0)
@@ -103,9 +116,22 @@ void RA3TimedOpacityUpdate::triggerOpacity( Bool deactivate )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6DB330, E1) by turns: see-through for Duration, and as it was, asleep. Woken once more in between it is as it was at once; it does not come back while its
+/// object is disabled
 UpdateSleepTime RA3TimedOpacityUpdate::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
+	if (ownSteps())
+	{
+		const RA3TimedOpacityUpdateModuleData *d = getRA3TimedOpacityUpdateModuleData();
+		const UnsignedInt TILL_TOLD = 0xFFFFFFFFu;
+		const Bool over = m_expireFrame != 0;
+		const UnsignedInt lasts = d->m_durationFrames > 0 ? d->m_durationFrames : 1;
+		m_expireFrame = over ? 0 : now + lasts;
+		if (Drawable *draw = getObject()->getDrawable())
+			RA3DrawableExtension::setTimedOpacity(draw, over ? 1.0f : d->m_opacity, over ? 0 : TILL_TOLD);
+		return over ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(lasts);
+	}
 	if (m_expireFrame == 0 || now >= m_expireFrame)
 	{
 		m_expireFrame = 0;

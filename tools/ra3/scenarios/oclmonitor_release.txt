@@ -33,8 +33,15 @@ faction: Soviet Allies
 10: spawn d3 neutral SovietPowerPlant near start 640 900 facing 0
 10: c1 stance HOLD_FIRE
 10: c3 stance HOLD_FIRE
-12: n1 attack c1
-12: n3 attack c3
+# (12-26, number 165) 13, not 12: their first look for targets has to be over. An attack order stops the clock of the target record (7FE520), a move order
+# empties the record and leaves the clock as it is (787500 -> 717480 -> 835720), and the same frame's look (837E90) finds c1 again only when the clock is past
+# IdleScanDelay, 0.01 s (8264F0). At 12 it stood at 0, as the record was made (80E310: two frames before): a frame without a target, and 771170 lets the
+# bomber go at once, in 1.12 as in ours. The recording's Natasha had been there for 100 seconds: she had it again in the order's frame (t26 part N, E3).
+# (With GGC_RA3_MONITOR_WEAPON_TARGET_OLD=1 it stays 12: line 91 below asks what happens in that frame without a target.)
+12: ifr4old GGC_RA3_MONITOR_WEAPON_TARGET_OLD n1 attack c1
+12: ifr4old GGC_RA3_MONITOR_WEAPON_TARGET_OLD n3 attack c3
+13: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD n1 attack c1
+13: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD n3 attack c3
 every 5: report n1 n3 c1 c3
 40: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
 # 2. c3 killed while b3 flies

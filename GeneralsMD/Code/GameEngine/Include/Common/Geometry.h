@@ -99,6 +99,10 @@ public:
 	/// saves or loads the shapes; the ones the geometry has then
 	virtual const GeometryShapes *xferShapes(Xfer *xfer, const GeometryShapes *shapes) const = 0;
 	virtual Int getShapeCount(const GeometryInfo &g) const = 0;
+	/// how high its shapes reach above its position; FALSE: the engine's own fields say
+	virtual Bool getTop(const GeometryInfo &g, Real &top) const = 0;
+	/// how far they reach below it, at least 0; FALSE: the engine's own fields say
+	virtual Bool getBelow(const GeometryInfo &g, Real &below) const = 0;
 	/// one of the shapes as a geometry of its own and where it is, for an object at pos facing angle
 	virtual void placeShape(const GeometryInfo &g, Int i, const Coord3D &pos, Real angle, GeometryInfo &geom, Coord3D &at) const = 0;
 };

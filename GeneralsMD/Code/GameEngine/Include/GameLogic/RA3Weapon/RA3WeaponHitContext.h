@@ -36,11 +36,18 @@ class WeaponBonus;
 struct RA3WeaponHitContext
 {
 	const RA3WeaponTemplate *weapon = nullptr;	///< whose nuggets run (a warhead's, for a ProjectileNugget)
+	/// (the request's +14: 75A5D0 fills it when it is 0, 7B0420 and 7ADB90 hand it on, E1) the weapon that was fired; nullptr: weapon itself
+	const RA3WeaponTemplate *firedWeapon = nullptr;
+	const RA3WeaponTemplate *fired() const { return firedWeapon != nullptr ? firedWeapon : weapon; }
 	ObjectID sourceID = INVALID_ID;
 	ObjectID primaryVictimID = INVALID_ID;	///< the targeted object, or INVALID_ID for a position
 	/// (test9) the object the weapon was fired at, also when its damage is centred on the shooter (DamageDealtAtSelfPosition:
 	/// primaryVictimID is then none): RadiusDamageAffects always lets it be reached, as the targeted object (test9.3)
 	ObjectID intendedVictimID = INVALID_ID;
+	/// (75A5D0's request +1C; 7BE8D0 writes it at 7BEDC6 and nothing puts it back, E1 + E2) who the request names while a weapon's nuggets run: whoever
+	/// it was fired at, whether the weapon affects it or not, then the last one a damage nugget's blast came to. nullptr: primaryVictimID
+	ObjectID *victimWord = nullptr;
+	ObjectID namedVictimID() const { return victimWord != nullptr ? *victimWord : primaryVictimID; }
 	/// (IDA round 15, 15.6.3) fired in a forced attack: RadiusDamageAffects' relationships do not hold anyone back (the
 	/// shooter itself still needs SELF)
 	Bool isForcedAttack = FALSE;
@@ -70,6 +77,9 @@ public:
 	/// (a Red Alert 3 game of rules 4, GGC_RA3_BRIDGE_PART_VICTIM_OLD not 1): the projectile's end takes it as its warheads' direct
 	/// victim (7ABDAD-7ABDB8, 7B0809-7B0814), and a shot fired at it is direct however scattered (75A7B2-75A7D9)
 	static Bool ra3BridgePartDirect( const Object *victim );
+	/// GGC_RA3_EFFECTS=2: each projectile that goes off, why and on what
+	static Bool logOn();
+	static void log( const Object *projectile, const char *why, const Object *other );
 	ObjectID m_storedTarget;	///< what the shot was fired at, or INVALID_ID
 	const Coord3D *m_at;		///< where the projectile is
 	/// (rules 4, round 24 D 24.10 (d)) fired at an object and not scattered (the original's request at an object, +28):
@@ -82,10 +92,21 @@ public:
 	/// 175: a shield caught it), E1) for 73EAE0 (RA3ShieldSphereUpdate::ra3Protect); set by DumbProjectileBehavior::detonate
 	ObjectID m_ra3Shot = INVALID_ID;
 	Bool m_ra3ShotHitShield = FALSE;
-	void ra3SetShot( ObjectID shot, Bool hitShield ) { m_ra3Shot = shot; m_ra3ShotHitShield = hitShield; }
+	void ra3SetShot( ObjectID shot, Bool hitShield, ObjectID shieldOwner = INVALID_ID )
+	{ m_ra3Shot = shot; m_ra3ShotHitShield = hitShield; m_shieldOwner = shieldOwner; }
+	ObjectID m_shieldOwner = INVALID_ID;	///< (the request's fifth word) whose shield it is
+	/// (75B330's +133) while one lives: the blast does not reach the shield's owner, so what the shield cannot take is lost (73EAE0)
+	struct KeepsRest
+	{
+		explicit KeepsRest( Bool on ) : m_was( s_restLost ) { s_restLost = on; }
+		~KeepsRest() { s_restLost = m_was; }
+		const Bool m_was;
+	};
+	static Bool isRestLost() { return s_restLost; }
 private:
 	const RA3ProjectileEnd *m_outer;
 	static const RA3ProjectileEnd *s_current;
+	static Bool s_restLost;
 };
 
 /** OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE; R52TC-4: 714170 asks each effect whether it takes the
@@ -105,15 +126,48 @@ private:
 	ObjectID m_outer;
 	static ObjectID s_target;
 };
+/** DRAWN_HITS (742640 on the weapon's +60, E1 + E2): while one lives, that weapon template's shot is of a weapon a black hole armor draws: its effects do not ask
+	* what class of target it is (AntiMask), so the flak guns that fire at a plane beside an Assault Destroyer hit the ship. A warhead is a new
+	* weapon (79F930), which no armor draws: it asks. GGC_RA3_DRAWN_HITS_OLD=1: all ask, so such a shot did nothing */
+class RA3DrawnShot
+{
+public:
+	explicit RA3DrawnShot( const RA3WeaponTemplate *weapon ) : m_outer( s_weapon ) { s_weapon = weapon; }
+	~RA3DrawnShot() { s_weapon = m_outer; }
+	static Bool isOf( const RA3WeaponTemplate *weapon );
+	/// DRAWN_WARHEAD (79C3D0, E1 + E2) while such a weapon asks whom it may fire at, its warhead's AntiMask is not asked either.
+	/// GGC_RA3_DRAWN_WARHEAD_OLD=1: it is, so a missile for planes alone never left for the armor that drew it
+	class Asks
+	{
+	public:
+		explicit Asks( Bool drawn ) : m_was( s_asks ) { s_asks = drawn; }
+		~Asks() { s_asks = m_was; }
+		static Bool now();
+	private:
+		const Bool m_was;
+		static Bool s_asks;
+	};
+private:
+	const RA3WeaponTemplate *m_outer;
+	static const RA3WeaponTemplate *s_weapon;
+};
 /// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 record +0x10 -> +0x147 ShouldPlayTargetDeadEvaEvent, E2) the weapon
 /// template dealing the current attemptDamage call, so Object::onDie can suppress "Unit lost" for weapons with RA3PlayTargetDeadEva = No
 class RA3DamageWeaponScope
 {
 public:
-	explicit RA3DamageWeaponScope(const class WeaponTemplate *w) : m_prev(s_current) { s_current = w; }
-	~RA3DamageWeaponScope() { s_current = m_prev; }
+	/// fired: the weapon whose shot it is (a warhead's: the one that launched it); of: the damage that is dealt
+	explicit RA3DamageWeaponScope(const class WeaponTemplate *w, const class WeaponTemplate *fired = nullptr, const DamageInfo *of = nullptr)
+		: m_prev(s_current), m_firedBefore(s_fired), m_ofBefore(s_of) { s_current = w; s_fired = fired; s_of = of; }
+	~RA3DamageWeaponScope() { s_current = m_prev; s_fired = m_firedBefore; s_of = m_ofBefore; }
 	static const class WeaponTemplate *current() { return s_current; }
+	/// (the damage's +14, 75B330) nullptr: no weapon's nugget deals this one
+	static const class WeaponTemplate *firedOf(const DamageInfo *damage) { return damage != nullptr && damage == s_of ? s_fired : nullptr; }
+	/// (768FF0, E1) no weapon's, or the fired weapon's own: not a warhead's
+	static Bool isInstant(const DamageInfo *damage) { return firedOf(damage) == nullptr || firedOf(damage) == s_current; }
 private:
-	const class WeaponTemplate *m_prev;
-	static const class WeaponTemplate *s_current;
+	const class WeaponTemplate *m_prev, *m_firedBefore;
+	const DamageInfo *m_ofBefore;
+	static const class WeaponTemplate *s_current, *s_fired;
+	static const DamageInfo *s_of;
 };

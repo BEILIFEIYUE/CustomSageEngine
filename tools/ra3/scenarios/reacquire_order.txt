@@ -42,8 +42,9 @@ every 1: within 18 140 report t1
 # the shots' frames the same both ways: e222dk2)
 100: t1 attack s2
 110: expect t1 attacking s2
-109: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD expect s2 healthpct < 100
-109: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD expect s2 healthpct < 100
+# (2026-12-25) the third shot is drawn between 99 and 111 (fire 20-26, reload 5-11, aim 7); with the weapon set as its own update (7AD200) it falls on 111
+113: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD expect s2 healthpct < 100
+113: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD expect s2 healthpct < 100
 # C: the weapon set changes, the target stays (R50-28 (2))
 120: h1 attack v3
 150: expect h1 attacking v3

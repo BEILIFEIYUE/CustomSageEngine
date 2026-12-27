@@ -25,6 +25,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/SageTextCase.h"
 #include "Common/RA3CampaignData5.h"
 
 #include "Common/FileSystem.h"
@@ -65,14 +66,6 @@ namespace RA3CampaignData5
 
 namespace
 {
-
-std::string toLowerAscii(const char *s)
-{
-	std::string out = s ? s : "";
-	for (size_t i = 0; i < out.size(); ++i)
-		out[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(out[i])));
-	return out;
-}
 
 struct CampaignDataCache
 {
@@ -216,12 +209,12 @@ void loadFromDatabase()
 			spec.textureId = ev.string("TextureId");
 			if (spec.entryId.empty())
 				continue;
-			const std::string lowKey = toLowerAscii(spec.entryId.c_str());
+			const std::string lowKey = Sage::lowerCase(spec.entryId.c_str());
 			const size_t idx = g_cache.intelEntries.size();
 			g_cache.intelEntries.push_back(spec);
 			if (g_cache.intelByEntryLower.find(lowKey) == g_cache.intelByEntryLower.end())
 				g_cache.intelByEntryLower[lowKey] = idx;
-			if (!spec.categoryId.empty() && seenCats.insert(toLowerAscii(spec.categoryId.c_str())).second)
+			if (!spec.categoryId.empty() && seenCats.insert(Sage::lowerCase(spec.categoryId.c_str())).second)
 				g_cache.intelCategories.push_back(spec.categoryId);
 		}
 	}
@@ -342,7 +335,7 @@ const IntelDBEntrySpec *findIntelEntry(const char *entryId)
 	if (!campaignData5On() || !entryId || !*entryId)
 		return nullptr;
 	ensureLoaded();
-	std::map<std::string, size_t>::const_iterator it = g_cache.intelByEntryLower.find(toLowerAscii(entryId));
+	std::map<std::string, size_t>::const_iterator it = g_cache.intelByEntryLower.find(Sage::lowerCase(entryId));
 	if (it == g_cache.intelByEntryLower.end() || it->second >= g_cache.intelEntries.size())
 		return nullptr;
 	return &g_cache.intelEntries[it->second];
@@ -367,7 +360,7 @@ bool unlockIntelEntry(const char *entryId)
 	const IntelDBEntrySpec *found = findIntelEntry(entryId);
 	if (!found)
 		return false;
-	g_cache.unlockedIntelLower.insert(toLowerAscii(found->entryId.c_str()));
+	g_cache.unlockedIntelLower.insert(Sage::lowerCase(found->entryId.c_str()));
 	return true;
 }
 
@@ -375,7 +368,7 @@ bool isIntelEntryUnlocked(const char *entryId)
 {
 	if (!campaignData5On() || !entryId || !*entryId)
 		return false;
-	return g_cache.unlockedIntelLower.count(toLowerAscii(entryId)) != 0;
+	return g_cache.unlockedIntelLower.count(Sage::lowerCase(entryId)) != 0;
 }
 
 void clearUnlockedIntel()
@@ -406,7 +399,7 @@ ObjectID syncHotSpotMarker(const char *hotSpotId, bool visible, bool hasPos, con
 {
 	if (!hotSpotId || !*hotSpotId)
 		return INVALID_ID;
-	const std::string key = toLowerAscii(hotSpotId);
+	const std::string key = Sage::lowerCase(hotSpotId);
 	const bool enabled = (campaignData5On() != FALSE) && (RA3Scripts::hasRA3Scripts() != FALSE || allowWithoutMapScripts);
 	const bool wantMarker = enabled && visible && hasPos && (linkedObjId == INVALID_ID);
 
@@ -463,7 +456,7 @@ ObjectID hotSpotMarkerObject(const char *hotSpotId)
 {
 	if (!campaignData5On() || !hotSpotId || !*hotSpotId || !TheGameLogic)
 		return INVALID_ID;
-	std::map<std::string, ObjectID>::const_iterator it = g_cache.hotSpotMarkers.find(toLowerAscii(hotSpotId));
+	std::map<std::string, ObjectID>::const_iterator it = g_cache.hotSpotMarkers.find(Sage::lowerCase(hotSpotId));
 	if (it == g_cache.hotSpotMarkers.end() || it->second == INVALID_ID)
 		return INVALID_ID;
 	Object *o = TheGameLogic->findObjectByID(it->second);
@@ -495,7 +488,7 @@ namespace
 
 std::string normalizeCampaignSide(const char *s)
 {
-	const std::string low = toLowerAscii(s);
+	const std::string low = Sage::lowerCase(s);
 	if (low == "soviet" || low == "soviets" || low == "factionsoviet")
 		return "Soviet";
 	if (low == "allies" || low == "allied" || low == "factionallies")
@@ -509,7 +502,7 @@ std::string normalizeCampaignSide(const char *s)
 
 std::string normalizeCampaignDiff(const char *s, GameDifficulty &outEngineDiff)
 {
-	const std::string low = toLowerAscii(s);
+	const std::string low = Sage::lowerCase(s);
 	if (low == "easy" || low == "0")
 	{
 		outEngineDiff = DIFFICULTY_EASY;
@@ -559,7 +552,7 @@ std::string resolveCampaignMapPath(const std::string &rawMap)
 		const std::string &cand = candidates[i];
 		if (!TheFileSystem || TheFileSystem->doesFileExist(cand.c_str()))
 			return cand;
-		const std::string low = toLowerAscii(cand.c_str());
+		const std::string low = Sage::lowerCase(cand.c_str());
 		if (TheFileSystem->doesFileExist(low.c_str()))
 			return low;
 	}
@@ -681,7 +674,7 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 					{"kenji", "Kenji"}, {"japanmechawarfare", "Kenji"},
 					{"naomi", "Naomi"}, {"japanfleetcommand", "Naomi"}
 				};
-				const std::string low = toLowerAscii(commanderOverride);
+				const std::string low = Sage::lowerCase(commanderOverride);
 				for (const auto &k : KNOWN)
 				{
 					if (low.find(k.key) != std::string::npos)

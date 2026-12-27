@@ -27,6 +27,8 @@ template <class F> void forEachInSet(const std::vector<Player *> &players, Int s
 /// 0x58BA30: the object of a name, also a dead one for as long as it is there
 Object *unitOrRemains(const AsciiString &raw)
 {
+	if (exactNames())
+		return resolveUnit(raw);
 	if (Object *u = resolveUnit(raw))
 		return u;
 	const MapScriptState &st = state();
@@ -45,6 +47,8 @@ Object *unitOrRemains(const AsciiString &raw)
 /// 0x573F90: the team of a name; asking makes none
 Team *teamOf(const AsciiString &raw)
 {
+	if (exactNames())
+		return resolveTeam(raw);
 	MapScriptState &st = state();
 	Team *const conditionTeam = st.conditionTeam != TEAM_ID_INVALID && TheTeamFactory ? TheTeamFactory->findTeamByID(st.conditionTeam) : nullptr;
 	if (raw.compareNoCase("<This Team>") == 0)
@@ -69,19 +73,19 @@ struct TeamMembers
 	explicit TeamMembers(const AsciiString &raw) : team(teamOf(raw)), found(team != nullptr)
 	{
 		if (team)
-		{
-			for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
-				if (it.cur())
-					all.push_back(it.cur());
-		}
+			all = RA3Team::membersInOrder(team);
 		else if (RA3AI::campaignSkirmishAINew())
 			found = RA3AIPlayer::collectAITeamMembers(raw.str(), all) != FALSE;
 	}
 };
 
-Bool isThing(const Object *obj)		///< alive, and neither a projectile nor a helper (0x83CFC0)
+/// 0x83CFC0: what makes a team have units: not dead or on its way out, and not a kind that never counts, a projectile or a helper
+Bool isThing(const Object *obj)
 {
-	return !obj->isEffectivelyDead() && !obj->isDestroyed() && !obj->isKindOf(KINDOF_PROJECTILE) && !obj->isKindOf(KINDOF_INERT);
+	if (obj->isEffectivelyDead() || obj->isDestroyed())
+		return FALSE;
+	const Bool neverCounts = obj->isKindOf(KINDOF_PROJECTILE) || obj->isKindOf(KINDOF_INERT);
+	return !neverCounts;
 }
 
 /// 0x586330, 0x586F80: the members that can use the surface the script asks about and count in an area
@@ -162,6 +166,8 @@ Bool condNamedDestroyed(const RA3ScriptCondition *c)
 	if (const Object *u = unitOrRemains(paramStr(c, 0)))
 		return u->isEffectivelyDead();
 	const char *raw = paramStr(c, 0).str();
+	if (exactNames())
+		return state().namesSeen.count(raw) != 0;
 	const char *slash = strchr(raw, '/');
 	return state().namesSeen.count(toLowerStr(slash && slash[1] ? slash + 1 : raw)) != 0;
 }
@@ -177,13 +183,12 @@ Bool condNamedOwnedByPlayer(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
-/// 0x5940A0: its own model conditions, dead or not; those the engine has no bit for are kept by name
-Bool condUnitHasModelCondition(const RA3ScriptCondition *c)
+/// Its own model conditions, dead or not; those the engine has no bit for are kept by name
+Bool hasOwnModelCondition(const Object *u, const AsciiString &condition)
 {
-	const Object *u = unitOrRemains(paramStr(c, 0));
-	if (!u || paramStr(c, 1).isEmpty())
+	if (!u || condition.isEmpty())
 		return FALSE;
-	const std::string name = toLowerStr(paramStr(c, 1).str());
+	const std::string name = toLowerStr(condition.str());
 	const MapScriptState &st = state();
 	const auto kept = st.buildingStates.find(u->getID());
 	if (kept != st.buildingStates.end())
@@ -195,9 +200,15 @@ Bool condUnitHasModelCondition(const RA3ScriptCondition *c)
 	const auto own = st.customModelConditions.find(u->getID());
 	if (own != st.customModelConditions.end() && own->second.count(name) != 0)
 		return TRUE;
-	const int bit = ModelConditionFlags::getSingleBitFromName(paramStr(c, 1).str());
+	const int bit = ModelConditionFlags::getSingleBitFromName(condition.str());
 	const Drawable *d = bit >= 0 ? u->getDrawable() : nullptr;
 	return d && d->getModelConditionFlags().test(static_cast<ModelConditionFlagType>(bit));
+}
+
+/// 0x5940A0
+Bool condUnitHasModelCondition(const RA3ScriptCondition *c)
+{
+	return hasOwnModelCondition(unitOrRemains(paramStr(c, 0)), paramStr(c, 1));
 }
 
 /** 0x594350: never. The original compares the killer's template by the type and the name both (0x6FE0E0: ThingTemplate +4 is
@@ -207,14 +218,14 @@ Bool condDestroyedByType(const RA3ScriptCondition *)
 	return FALSE;
 }
 
-/// 0x592F80
+/// 0x592F80: where it is itself, also inside something
 Bool condNamedInsideArea(const RA3ScriptCondition *c)
 {
 	const Object *u = unitOrRemains(paramStr(c, 0));
 	PolygonTrigger *area = resolveTriggerArea(paramStr(c, 1));
 	if (!u || !area)
 		return FALSE;
-	const Coord3D at = effectiveObjectPosition(u);
+	const Coord3D at = mostUsedOn() ? *u->getPosition() : effectiveObjectPosition(u);
 	ICoord3D cell;
 	cell.x = static_cast<Int>(at.x);
 	cell.y = static_cast<Int>(at.y);
@@ -242,15 +253,27 @@ Bool condUnitHealth(const RA3ScriptCondition *c)
 	return compareInts(percent, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
 }
 
-/// 0x7185B0, 0x6FBA90: a player sees an object: not one inside another, not an invisible one, and out of the shroud
+/// GGC_RA3_SCRIPT_SEEN_OLD=1: the conditions about seeing and selecting as before 12-25
+Bool seenAsOriginal() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEEN_OLD")); }
+
+/** 0x593B00, 0x587670: a player has found an object that is not held inside another when it is not hidden from him (0x7185B0: his own are too,
+	* a computer sees what fired lately) and at least part of it is out of the shroud (0x6FBA90: 1 or 2) */
 Bool isSeenBy(const Object *obj, const Player *p)
 {
 	if (obj->isDisabledByType(DISABLED_HELD))
 		return FALSE;
-	if (obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED) && obj->getControllingPlayer() != p)
+	const Bool hidden = seenAsOriginal() ? RA3Visibility::hiddenFrom(obj, p)
+		: obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED) && obj->getControllingPlayer() != p;
+	if (hidden)
 		return FALSE;
-	const ObjectShroudStatus shroud = obj->getShroudedStatus(p->getPlayerIndex());
-	return shroud == OBJECTSHROUD_CLEAR || shroud == OBJECTSHROUD_PARTIAL_CLEAR;
+	switch (obj->getShroudedStatus(p->getPlayerIndex()))
+	{
+		case OBJECTSHROUD_CLEAR:
+		case OBJECTSHROUD_PARTIAL_CLEAR:
+			return TRUE;
+		default:
+			return FALSE;
+	}
 }
 
 /// 0x593B00
@@ -263,13 +286,13 @@ Bool condNamedDiscovered(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
-/// 0x587670
+/// 0x587670: a dead one can be found too
 Bool condTeamDiscovered(const RA3ScriptCondition *c)
 {
 	const TeamMembers members(paramStr(c, 1));
 	for (const Player *p : playersOf(c, 0))
 		for (const Object *m : members.all)
-			if (!m->isEffectivelyDead() && isSeenBy(m, p))
+			if ((seenAsOriginal() || !m->isEffectivelyDead()) && isSeenBy(m, p))
 				return TRUE;
 	return FALSE;
 }
@@ -306,6 +329,7 @@ const Object *lastAttackerOf(const Object *u)
 	return last ? TheGameLogic->findObjectByID(last->in.m_sourceID) : nullptr;
 }
 
+/// 0x593320
 Bool condNamedAttackedByPlayer(const RA3ScriptCondition *c)
 {
 	if (const Object *attacker = lastAttackerOf(unitOrRemains(paramStr(c, 0))))
@@ -315,6 +339,7 @@ Bool condNamedAttackedByPlayer(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
+/// 0x593210
 Bool condNamedAttackedByType(const RA3ScriptCondition *c)
 {
 	const Object *attacker = lastAttackerOf(unitOrRemains(paramStr(c, 0)));
@@ -358,6 +383,7 @@ Bool sightsEnemy(const Object *u, Relationship relation, const std::vector<Playe
 	return FALSE;
 }
 
+/// 0x593630
 Bool condEnemySighted(const RA3ScriptCondition *c)
 {
 	const Object *u = unitOrRemains(paramStr(c, 0));
@@ -444,7 +470,7 @@ Bool condTeamHasUnits(const RA3ScriptCondition *c)
 		return TRUE;
 	TeamPrototype *proto = paramStr(c, 0).compareNoCase("<This Team>") == 0 ? nullptr : resolveTeamPrototype(paramStr(c, 0));
 	if (proto)
-		for (DLINK_ITERATOR<Team> team = proto->iterate_TeamInstanceList(); !team.done(); team.advance())
+		for (DLINK_ITERATOR<Team> team = proto->iterate_TeamInstanceList(); !team.done() && team.cur()->hasPlace(); team.advance())
 			for (DLINK_ITERATOR<Object> it = team.cur()->iterate_TeamMemberList(); !it.done(); it.advance())
 				if (it.cur() && counts(it.cur()))
 					return TRUE;
@@ -592,6 +618,175 @@ Bool condPlayerLostType(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
+// ---- flags, counters and timers. A counter and a timer are one thing: a number that may be running down
+
+/// what a flag, a counter or a timer of that name is, for one who only asks (0x573B10, 0x57F4A0, 0x58A750): one nobody has set is off, 0, not running
+Int numberOf(const AsciiString &name)
+{
+	const auto known = state().counters.find(variableKey(name));
+	return known != state().counters.end() ? known->second.value : 0;
+}
+
+/// (0x58AEC0, 0x589440, 0x589530) how two numbers are; a way to compare that is none of the six is never true
+template <class Number> Bool compares(Number left, Int how, Number right)
+{
+	switch (how)
+	{
+		case 0:  return left < right;
+		case 1:  return left <= right;
+		case 2:  return left == right;
+		case 3:  return left >= right;
+		case 4:  return left > right;
+		case 5:  return left != right;
+		default: return FALSE;
+	}
+}
+
+/// 0x58B810's case 2, 0x58B1F0
+Bool condFlag(const RA3ScriptCondition *c)
+{
+	if (!countersOn())
+		return evaluateOldCondition(c);
+	const auto flag = state().flags.find(variableKey(paramStr(c, 0)));
+	const Bool on = flag != state().flags.end() && flag->second;
+	return on == (paramInt(c, 1, 1) != 0);
+}
+
+/// 0x58B810's case 1, 0x58AEC0
+Bool condCounter(const RA3ScriptCondition *c)
+{
+	return countersOn() ? compares<Int>(numberOf(paramStr(c, 0)), paramInt(c, 1, 0), paramInt(c, 2, 0)) : evaluateOldCondition(c);
+}
+
+/// 0x589440
+Bool condCounterCounter(const RA3ScriptCondition *c)
+{
+	return countersOn() ? compares<Int>(numberOf(paramStr(c, 0)), paramInt(c, 1, 0), numberOf(paramStr(c, 2))) : evaluateOldCondition(c);
+}
+
+/// 0x589530: the seconds as frames, rounded up; less than none is read as a very large number (the original's cast)
+Bool condCounterSeconds(const RA3ScriptCondition *c)
+{
+	if (!countersOn())
+		return evaluateOldCondition(c);
+	const Real frames = static_cast<Real>(static_cast<UnsignedInt>(secondsToFrames(paramReal(c, 2, 0.0f))));
+	return compares<Real>(static_cast<Real>(numberOf(paramStr(c, 0))), paramInt(c, 1, 0), frames);
+}
+
+/// 0x58B810's case 4: still running, and nothing left. A timer that was stopped has not expired
+Bool condTimerExpired(const RA3ScriptCondition *c)
+{
+	if (!countersOn())
+		return evaluateOldCondition(c);
+	const auto timer = state().counters.find(variableKey(paramStr(c, 0)));
+	return timer != state().counters.end() && timer->second.running && timer->second.value < 1;
+}
+
+// ---- who somebody is, what somebody killed
+
+/// GGC_RA3_SCRIPT_WHO_OLD=1: only a token for one player is somebody in these, and the details that came with it (12-25)
+Bool whoOn() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_WHO_OLD")); }
+
+/// GGC_RA3_KILL_RULE_PLAYERS_OLD=1: a kill count is of one player on either side, and a name for several counts nothing
+Bool severalKillPlayers() { return whoOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_KILL_RULE_PLAYERS_OLD")); }
+
+/** 0x58A450: one of the players is one no computer plays for ("Human", written just so), or one whose computer has that personality (its AI's
+	* +2224, by the name of the asset, 0x880C20). A personality a test has set (RA3Scripts::setTestPersonality) is asked for as before */
+Bool condIsPersonality(const RA3ScriptCondition *c)
+{
+	const std::vector<Player *> players = playersOf(c, 0);
+	const AsciiString &wanted = paramStr(c, 1);
+	const Bool tested = std::any_of(players.begin(), players.end(), [](const Player *p) { return state().testPlayerPersonalities.count(p->getPlayerIndex()) != 0; });
+	if (!whoOn() || !RA3AI::campaignSkirmishAINew() || tested)
+		return evaluateOldCondition(c);
+	const char *type = strrchr(wanted.str(), ':');
+	const char *name = type != nullptr ? type + 1 : wanted.str();
+	for (const Player *p : players)
+	{
+		const RA3AIPlayer *computer = RA3AIPlayer::of(p);
+		if (wanted == "Human" ? computer == nullptr
+			: computer != nullptr && computer->getPersonality() != nullptr && _stricmp(computer->getPersonality()->name, name) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// how many of a type, or of all the types of a list (0x56D700), somebody killed, whoever had them (0x84DEC0, 0x83F8F0)
+Int killsOf(const std::map<std::string, Int> &kills, const AsciiString &typeOrList)
+{
+	const auto of = [&kills](const std::string &type) -> Int
+	{
+		const auto known = kills.find(type);
+		return known != kills.end() ? known->second : 0;
+	};
+	const auto list = state().objectLists.find(toLowerStr(typeOrList.str()));
+	if (list == state().objectLists.end())
+		return of(RA3Tutorial::normalizeName(typeOrList.str()));
+	Int all = 0;
+	for (const std::string &type : list->second)
+		all += of(type);
+	return all;
+}
+
+/// 0x5899E0: at least so many; of the first player the token means
+Bool condPlayerKilledType(const RA3ScriptCondition *c)
+{
+	if (!whoOn())
+		return evaluateOldCondition(c);
+	const std::vector<Player *> players = playersOf(c, 0);
+	if (players.empty())
+		return FALSE;
+	const auto &all = state().killedTypesByPlayer;
+	const auto his = all.find(players.front()->getPlayerIndex());
+	return (his != all.end() ? killsOf(his->second, paramStr(c, 2)) : 0) >= paramInt(c, 1, 0);
+}
+
+/// 0x594DA0: what all that had the unit's own name killed for its player; nothing for a unit that is not there any more
+Bool condNamedKilledType(const RA3ScriptCondition *c)
+{
+	if (!whoOn())
+		return evaluateOldCondition(c);
+	const Object *unit = resolveUnit(paramStr(c, 0));
+	if (unit == nullptr || unit->getControllingPlayer() == nullptr)
+		return FALSE;
+	const auto &all = state().killedTypesByNamedUnit;
+	// (0x594DA0, 0x84DEC0) its own name, among the kills of the player it has now. GGC_RA3_NAMED_KILLS_OWNER_OLD=1: whoever had it, and by the
+	// name it is asked for when it has none
+	const Bool ofOwner = Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_NAMED_KILLS_OWNER_OLD"));
+	auto its = ofOwner ? all.find(killsOfNameKey(unit->getControllingPlayer(), unit->getName())) : all.find(normalizeScriptKey(unit->getName().isNotEmpty() ? unit->getName() : paramStr(c, 0)));
+	return compares<Int>(its != all.end() ? killsOf(its->second, paramStr(c, 3)) : 0, paramInt(c, 1, 0), paramInt(c, 2, 0));
+}
+
+/// 0x58A540, 0x847950: the first player the token means killed one of that name once (0x75D230: an enemy's or a neutral's, not an ally's)
+Bool condPlayerKilledNamed(const RA3ScriptCondition *c)
+{
+	if (!whoOn())
+		return evaluateOldCondition(c);
+	const std::vector<Player *> players = playersOf(c, 0);
+	const auto &all = state().killedNamedUnitsByPlayer;
+	const auto his = players.empty() ? all.end() : all.find(players.front()->getPlayerIndex());
+	if (his == all.end())
+		return FALSE;
+	const char *slash = strchr(paramStr(c, 1).str(), '/');
+	return his->second.count(normalizeScriptKey(paramStr(c, 1))) != 0
+		|| (slash != nullptr && slash[1] != '\0' && his->second.count(normalizeScriptKey(AsciiString(slash + 1))) != 0);
+}
+
+/// 0x592EA0
+Bool condNamedNotDestroyed(const RA3ScriptCondition *c)
+{
+	const Object *unit = resolveUnit(paramStr(c, 0));
+	return unit != nullptr && !unit->isEffectivelyDead();
+}
+
+/** 0x59AC50, 0x599560: a sound no one knows, or none has asked for, has finished; else when it is over for each of the people who play. (Theirs are
+	* told by each one's sound device; ours is reckoned from how long it is, so that it is the same everywhere) */
+Bool condFinishedAudio(const RA3ScriptCondition *c)
+{
+	const auto played = state().audioEndFrames.find(toLowerStr(paramStr(c, 0).str()));
+	return played == state().audioEndFrames.end() || TheGameLogic->getFrame() >= played->second;
+}
+
 /// 0x588E10
 Bool condPlayerHasUnitsInArea(const RA3ScriptCondition *c)
 {
@@ -615,7 +810,9 @@ Bool typeInArea(const RA3ScriptCondition *c, Bool finished)
 	Int n = 0;
 	forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
 	{
-		if (!obj->isEffectivelyDead() && !obj->isKindOf(KINDOF_INERT) && isExactlyOfType(obj, paramStr(c, 3)) && obj->isInside(area)
+		// (0x568E60) a dead one does not count, unless it is a crate
+		const Bool counts = !obj->isEffectivelyDead() || (mostUsedOn() && objectMatchesKindOfName(obj, "CRATE"));
+		if (counts && !obj->isKindOf(KINDOF_INERT) && isExactlyOfType(obj, paramStr(c, 3)) && obj->isInside(area)
 			&& (!finished || obj->getConstructionPercent() == CONSTRUCTION_COMPLETE))
 			++n;
 	});
@@ -678,7 +875,11 @@ template <class F> Int countSelectable(const RA3ScriptCondition *c, const F &fit
 /// 0x5863C0
 Bool condNumWithModelCondition(const RA3ScriptCondition *c)
 {
-	const Int n = countSelectable(c, [&](const Object *obj) { return unitHasRA3ModelCondition(obj, paramStr(c, 3)); });
+	Int n = 0;
+	if (scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_COUNT_CONDITION_OLD")))		// (0x83B6C0)
+		forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj) { n += hasOwnModelCondition(obj, paramStr(c, 3)) ? 1 : 0; });
+	else
+		n = countSelectable(c, [&](const Object *obj) { return unitHasRA3ModelCondition(obj, paramStr(c, 3)); });
 	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
 }
 
@@ -772,13 +973,31 @@ Bool condNumGarrisoned(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
-/// 0x56EEF0
+/// (0x8350D0) what a player has selected and is still there
+std::vector<const Object *> selectionOf(Player *p)
+{
+	std::vector<const Object *> selected;
+	if (RA3Player *owner = RA3Player::of(p))
+		for (const ObjectID id : owner->getSelectedIDs())
+			if (const Object *obj = TheGameLogic->findObjectByID(id))
+				selected.push_back(obj);
+	return selected;
+}
+
+/// 0x56EEF0: of this machine's player, so never in a network game
 Bool condTypeSelected(const RA3ScriptCondition *c)
 {
-	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
-		if (isExactlyOfType(obj, paramStr(c, 0)) && isUnitSelectedByLocalPlayer(obj))
-			return TRUE;
-	return FALSE;
+	if (!seenAsOriginal())
+	{
+		for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			if (isExactlyOfType(obj, paramStr(c, 0)) && isUnitSelectedByLocalPlayer(obj))
+				return TRUE;
+		return FALSE;
+	}
+	if (TheGameLogic->isInMultiplayerGame())
+		return FALSE;
+	const std::vector<const Object *> selected = selectionOf(ThePlayerList->getLocalPlayer());
+	return std::any_of(selected.begin(), selected.end(), [c](const Object *obj) { return isExactlyOfType(obj, paramStr(c, 0)) != FALSE; });
 }
 
 /// 0x58A5C0
@@ -817,19 +1036,20 @@ Bool condTriggeredPower(const RA3ScriptCondition *c)
 	return takePowerUse(c, [](const PowerUse &) { return TRUE; });
 }
 
+/// 0x593E40 with a unit
 Bool condTriggeredPowerFromNamed(const RA3ScriptCondition *c)
 {
 	const Object *u = unitOrRemains(paramStr(c, 2));
 	return u && takePowerUse(c, [u](const PowerUse &use) { return use.source == u->getID(); });
 }
 
+/// 0x587970
 Bool condTriggeredPowerInArea(const RA3ScriptCondition *c)
 {
 	PolygonTrigger *area = resolveTriggerArea(paramStr(c, 2));
 	return area && takePowerUse(c, [area](const PowerUse &use) { return use.hasTarget && isPointInsideTrigger(use.target, area); });
 }
 
-/// 0x573820: a film that has ended answers once
 /// 0x588100 with 0x83FA00: a power that is not ready is looked at again when it will be, or in 10 seconds
 Bool condPowerReady(const RA3ScriptCondition *c)
 {
@@ -874,16 +1094,15 @@ Bool condTeamCanPath(const RA3ScriptCondition *c)
 {
 	Team *team = teamOf(paramStr(c, 0));
 	const Waypoint *wp = TheTerrainLogic->getWaypointByName(paramStr(c, 1));
-	const Object *unit = nullptr;
-	if (team)
-		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done() && !unit; it.advance())
-			unit = it.cur();
+	const std::vector<Object *> members = RA3Team::membersInOrder(team);
+	const Object *unit = members.empty() ? nullptr : members.front();
 	if (!unit || !unit->getAI() || !wp)
 		return FALSE;
 	RA3Pathfinder *pf = RA3Pathfinder::get();
 	return pf && pf->ra3QuickReach("script", unit, unit->getAI()->getPathfindLocoProps(), unit->getPosition(), wp->getLocation());
 }
 
+/// 0x573820: a film that has ended answers once
 Bool condFinishedVideo(const RA3ScriptCondition *c)
 {
 	return RA3Tutorial::takeFinishedVideo(paramStr(c, 0).str()) ? TRUE : FALSE;
@@ -939,10 +1158,24 @@ Bool condTypeSighted(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
-/// 0x593D00: not in a network game
+/// 0x593D00: not in a network game. One of the people who still play has something of the object's own name selected (0x83C1A0, 0x838E70)
 Bool condNamedSelected(const RA3ScriptCondition *c)
 {
-	return !TheGameLogic->isInMultiplayerGame() && isUnitSelectedByLocalPlayer(resolveUnit(paramStr(c, 0)));
+	if (TheGameLogic->isInMultiplayerGame())
+		return FALSE;
+	const Object *u = resolveUnit(paramStr(c, 0));
+	if (!seenAsOriginal())
+		return isUnitSelectedByLocalPlayer(u);
+	for (Int i = 0; u != nullptr && i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (p == nullptr || p->getPlayerType() != PLAYER_HUMAN || !p->isPlayableSide() || !p->isPlayerActive())
+			continue;
+		for (const Object *selected : selectionOf(p))
+			if (selected->getName() == u->getName())
+				return TRUE;
+	}
+	return FALSE;
 }
 
 /** 0x556C40, 0x556D00, 0x556D70: the way the camera went since the map began (kind 0 scrolled, 1 turned, 2 its height), told
@@ -1012,18 +1245,37 @@ Bool condDistanceOfTeams(const RA3ScriptCondition *c)
 		&& compareDistance(from, to, c);
 }
 
+/// (0x594BA0, 0x4D8C80) charged, and 0x83FA00 lets it
 Bool canUsePowerNow(const Object *obj, const RA3SpecialPowerTemplate *sp)
 {
 	const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(obj, sp);
 	return power && power->isReady() && RA3SpecialPowerModule::ra3TargetValid(obj, sp, nullptr, nullptr, nullptr, TRUE);
 }
 
-/// 0x594BA0 (without its rest of 10 seconds after a look at one that has no such power: it answers the same)
+/** 0x594BA0: a unit that does not have the power at all is not looked at again for 10 seconds; one that has it, but it is not ready or not to be used
+	* now (0x83FA00), is asked every time (0x594C98), and so is one that is not finished or disabled. GGC_RA3_SCRIPT_SEEN_OLD=1: a look every time */
 Bool condUnitPowerReady(const RA3ScriptCondition *c)
 {
+	const UnsignedInt now = TheGameLogic->getFrame();
+	UnsignedInt &next = state().powerLooks[c];
+	if (seenAsOriginal() && next > now)
+		return FALSE;
 	const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(paramStr(c, 1).str());
 	const Object *u = unitOrRemains(paramStr(c, 0));
-	return sp && u && !u->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !u->isDisabled() && canUsePowerNow(u, sp);
+	if (!sp || !u || u->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || u->isDisabled())
+		return FALSE;
+	const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(u, sp);
+	UnsignedInt look = now + 10 * LOGICFRAMES_PER_SECOND;
+	if (power != nullptr && recheckedOn())
+		return power->isReady() && RA3SpecialPowerModule::ra3TargetValid(u, sp, nullptr, nullptr, nullptr, TRUE);
+	if (power && RA3SpecialPowerModule::ra3TargetValid(u, sp, nullptr, nullptr, nullptr, TRUE))
+	{
+		if (power->isReady())
+			return TRUE;
+		look = std::min(look, power->getReadyFrame());
+	}
+	next = look;
+	return FALSE;
 }
 
 /// 0x57E930, 0x4D8C80: one that can use the command's power, or take its upgrade, now; a command with neither is ready for no one
@@ -1133,6 +1385,21 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "PLAYER_TRIGGERED_SPECIAL_POWER_IN_AREA", condTriggeredPowerInArea },
 		{ "SKIRMISH_SPECIAL_POWER_READY", condPowerReady },
 		{ "TEAM_CAN_PATH_TO_WAYPOINT", condTeamCanPath },
+		{ "NAMED_NOT_DESTROYED", condNamedNotDestroyed },
+		{ "PLAYER_IS_HUMAN_OR_AI_PERSONALITY", condIsPersonality },
+		{ "PLAYER_HAS_KILLED_TYPE_UNITS", condPlayerKilledType },
+		{ "PLAYER_HAS_KILLED_NAMED_UNIT", condPlayerKilledNamed },
+		{ "NAMED_HAS_KILLED_COMPARISON_UNIT_TYPE", condNamedKilledType },
+		{ "MISSION_HOT_SPOT_ACTIVE", [](const RA3ScriptCondition *c) -> Bool { return RA3Tutorial::isHotSpotActive(paramStr(c, 0).str()); } },	// 0x556F10
+		{ "CURRENT_PLATFORM", [](const RA3ScriptCondition *c) -> Bool { return paramStr(c, 0) == "PC"; } },		// 0x5739B0
+		{ "HAS_FINISHED_AUDIO", condFinishedAudio },
+		{ "CONDITION_FALSE", [](const RA3ScriptCondition *) -> Bool { return FALSE; } },		// 0x58B810's case 0
+		{ "CONDITION_TRUE", [](const RA3ScriptCondition *) -> Bool { return TRUE; } },		// its case 3
+		{ "FLAG", condFlag },
+		{ "COUNTER", condCounter },
+		{ "COUNTER_COUNTER", condCounterCounter },
+		{ "COUNTER_SECONDS", condCounterSeconds },
+		{ "TIMER_EXPIRED", condTimerExpired },
 		{ "TYPE_SIGHTED", condTypeSighted },
 		{ "NAMED_SELECTED", condNamedSelected },
 		{ "CAMERA_SCROLL_DISTANCE", [](const RA3ScriptCondition *c) { return cameraMoved(c, 0); } },

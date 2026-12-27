@@ -40,6 +40,9 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
+#include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "Common/LogicSwitch.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Object.h"
@@ -134,24 +137,79 @@ void RA3AddToLiftSpecialPower::executeAt(const Coord3D &center)
 	}
 }
 
+Bool RA3AddToLiftSpecialPower::ownSteps()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_YURIKO_STORE_OLD"));
+}
+
+/// (7D9010 -> 7ABCE0, 7D5FC0) kept once, and lifted. (91F0C0, 91BFE0: a thing with a body of its own is held still first; ours has none)
+void RA3AddToLiftSpecialPower::take(Object *obj)
+{
+	if (std::find(m_stored.begin(), m_stored.end(), obj->getID()) == m_stored.end())
+		m_stored.push_back(obj->getID());
+	if (RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::ofLink(getObject(), getRA3AddToLiftSpecialPowerModuleData()->m_liftLinkId))
+		lift->addAreaLifted(obj);
+}
+
+/// (7F8880) the throw of its link, at no place; then what it kept forgotten
+void RA3AddToLiftSpecialPower::giveUp()
+{
+	for (BehaviorModule **m = getObject()->getBehaviorModules(); m && *m; ++m)
+		if (RA3FlingStoredSpecialPower *fling = dynamic_cast<RA3FlingStoredSpecialPower *>(*m))
+			if (fling->getStoreLinkId() == getStoreLinkId())
+			{
+				fling->letFall();
+				break;
+			}
+	m_stored.clear();
+	RA3StoreObjectsSpecialPower::readyAgain(getObject(), this);
+}
+
 void RA3AddToLiftSpecialPower::doSpecialPower(UnsignedInt commandOptions)
 {
+	if (ownSteps())
+	{
+		RA3SpecialPowerModule::doSpecialPower(commandOptions);		// (its table has the common one, C4CA00's like C4C780's: nobody is taken)
+		return;
+	}
 	if (getObject()->isDisabled())
 		return;
 	RA3SpecialPowerModule::doSpecialPower(commandOptions);
 	executeAt(*getObject()->getPosition());
 }
 
+/// (7C5990) that one, not looked at
 void RA3AddToLiftSpecialPower::doSpecialPowerAtObject(Object *obj, UnsignedInt commandOptions)
 {
+	if (ownSteps())
+	{
+		if (obj == nullptr)
+			return;
+		RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
+		m_stored.clear();
+		take(obj);
+		return;
+	}
 	if (getObject()->isDisabled())
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
 	executeAt(obj ? *obj->getPosition() : *getObject()->getPosition());
 }
 
+/// (7C5A20, 769C20)
 void RA3AddToLiftSpecialPower::doSpecialPowerAtLocation(const Coord3D *loc, Real angle, UnsignedInt commandOptions)
 {
+	if (ownSteps())
+	{
+		if (loc == nullptr)
+			return;
+		const Coord3D at = *loc;
+		RA3SpecialPowerModule::doSpecialPowerAtLocation(&at, angle, commandOptions);
+		m_stored.clear();
+		for (Object *o : RA3StoreObjectsSpecialPower::takenRound(getObject(), getSpecialPowerTemplate(), at, getRA3AddToLiftSpecialPowerModuleData()->m_radius))
+			take(o);
+		return;
+	}
 	if (getObject()->isDisabled())
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);

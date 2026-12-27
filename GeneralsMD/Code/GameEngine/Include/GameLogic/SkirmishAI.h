@@ -26,10 +26,13 @@
 
 #include "Common/GameMemory.h"
 #include "Common/Snapshot.h"
+#include "GameLogic/Module/ProductionUpdate.h"	// ProductionID
 
 class AIPlayer;
 class Object;
 class Player;
+class RA3UpgradeTemplate;
+class ThingTemplate;
 
 class SkirmishAI : public MemoryPoolObject,
 									 public Snapshot
@@ -43,6 +46,13 @@ public:
 	virtual void onUnitProduced( Object *factory, Object *unit ) = 0;
 	/// a structure of the player's was completed
 	virtual void onStructureProduced( Object *factory, Object *structure ) = 0;
+	/// a unit in the making was taken back (7993D0 -> 88E7F0, 88E7B0)
+	virtual void onProductionCancelled( Object *factory, const ThingTemplate *what, ProductionID id ) {}
+	/// a unit, a structure or an upgrade (then `what` is none) is done, but not out or put down yet (7BA770 -> 88E7B0, 88E6E0)
+	virtual void onProductionFinished( Object *factory, const ThingTemplate *what, const RA3UpgradeTemplate *upgrade, ProductionID id ) {}
+	/// something left that queue of the factory's, done or taken back: told when all the frame's updates are done (7243D0 -> 890BE0).
+	/// queueType: MAIN_STRUCTURE, OTHER_STRUCTURE, INFANTRY, VEHICLE, AIRCRAFT, UPGRADE, WATERCRAFT
+	virtual void onProductionLeft( Object *factory, const AsciiString &queueType ) {}
 
 	/// the engine's class for a computer player (never nullptr): the game's version of it when it has one
 	static AIPlayer *createEngineAI( Player *p, Bool skirmish );

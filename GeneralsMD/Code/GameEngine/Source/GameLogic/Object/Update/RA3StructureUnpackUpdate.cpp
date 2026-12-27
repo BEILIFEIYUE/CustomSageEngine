@@ -35,6 +35,7 @@
 #include "Common/RA3OriginalReplay.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
+#include "Common/SageGame.h"
 #include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -154,10 +155,19 @@ static Bool ra3WallFullHpOn()
 
 /// (S-A3c; 758F70 / 775270, E1: Object+0x90 bits 6 / 21) statuses 134 LOADED_FROM_MAP / 149 IS_MOVING_TO_RALLY_POINT: the
 /// unpack neither begins nor finishes (134: under rules 4 the map's objects and the start yards, GameLogic's ra3LoadedFromMap, E207
-/// 12-08, 9-6: never begun, R48C-20; 149: nothing of ours sets it yet)
+/// 12-08, 9-6: never begun, R48C-20; 149: a unit just produced, RA3ProductionUpdate::makeUnit)
 static Bool ra3UnpackHeld(const Object *obj)
 {
 	return RA3WeaponStatuses::isOn(obj, "LOADED_FROM_MAP") || RA3WeaponStatuses::isOn(obj, "IS_MOVING_TO_RALLY_POINT");
+}
+
+//-------------------------------------------------------------------------------------------------
+/// The unpacking in the original's own steps (758F70, 7411C0, 775270 with 6F71C0, 741020, 6F70D0). GGC_RA3_UNPACK_STEPS_OLD=1, one of the older
+/// switches, Command & Conquer 3 and Kane's Wrath: as before
+Bool RA3StructureUnpackUpdate::ownStepsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_STEPS_OLD");
+	return Sage::isRedAlert3Family() && ra3UnpackPauseOn() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool rauUnitUnpackOn()
@@ -200,6 +210,8 @@ DisabledMaskType RA3StructureUnpackUpdate::getDisabledTypesToProcess() const
 	if (!ra3UnpackPauseOn())
 		return DISABLEDMASK_ALL;
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) type 1 is the freeze too
+	if (RA3ObjectExtension::userParalyzed() == DISABLED_SUBDUED)
+		return MAKE_DISABLED_MASK3(DISABLED_SUBDUED, DISABLED_EMP, DISABLED_UNDERPOWERED);
 	if (RA3ObjectExtension::freezeTypeOn())
 		return MAKE_DISABLED_MASK4(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED, DISABLED_SUBDUED);
 	return MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED);
@@ -213,12 +225,15 @@ DisabledMaskType RA3StructureUnpackUpdate::getDisabledTypesToProcess() const
 /// told only as the type comes on / goes off (r36 12 (a))
 void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
 {
+	RA3ConstructionQueue::noteDisabled(obj, type, on);
 	if (obj == nullptr || type == DISABLED_UNDERPOWERED || !ra3UnpackPauseOn())
 		return;
 	RA3StructureUnpackUpdate *u = of(obj);
 	if (u == nullptr || !u->m_active)
 		return;
 	if (u->isUnitUnpack() && !rauUnitUnpackOn())
+		return;
+	if (!u->isUnitUnpack() && ownStepsOn() && RA3ConstructionQueue::takesHalt(obj, on))
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (on)
@@ -243,6 +258,14 @@ void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, 
 
 RA3StructureUnpackUpdate::~RA3StructureUnpackUpdate()
 {
+	stopSound();
+}
+
+void RA3StructureUnpackUpdate::stopSound()
+{
+	if (m_sound != AHSV_NoSound && TheAudio)
+		TheAudio->removeAudioEvent(m_sound);
+	m_sound = AHSV_NoSound;
 }
 
 RA3StructureUnpackUpdate *RA3StructureUnpackUpdate::of(const Object *obj)
@@ -302,6 +325,7 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	m_builder = builder ? builder->getID() : INVALID_ID;
 	// (Red Alert 3's UNPACKING status: destroyed meanwhile, no one comes out)
 	RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
+	RA3ObjectExtension::unpackingChanged(obj);
 	if (isUnitUnpack())
 	{
 		if (!rauUnitUnpackOn())
@@ -336,8 +360,25 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 			s_kinds = Sage::KindOfNames;
 			s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit("ACTIVATE_AFTER_UNPACK");
 		}
-		if (RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack))
+		// (7411C0: every one, by its player's power)
+		if ((ownStepsOn() || RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack)) &&
+			!(ra3FullHealth == RA3_FULLHP_ASSEMBLE && assembledUntold()))
 			ra3RecomputeForPower();
+		if (ownStepsOn())
+		{
+			// (758F70: JUST_BUILT for its JustBuiltTime, cut to frames; 6F7260: its soundUnderConstruction till it is done)
+			const Int stands = (Int)(RA3GameObjectTemplate::of(obj->getTemplate()).getJustBuiltTime() * 15.0f);
+			if (stands > 0)
+				RA3WeaponStatuses::setTimedCondition(obj, MODELCONDITION_JUST_BUILT, TheGameLogic->getFrame() + stands);
+			stopSound();
+			const AudioEventRTS *sound = obj->getTemplate()->getPerUnitSound("UnderConstruction");
+			if (sound != nullptr && sound->getEventName().isNotEmpty() && TheAudio)
+			{
+				AudioEventRTS going = *sound;
+				going.setObjectID(obj->getID());
+				m_sound = TheAudio->addAudioEvent(&going);
+			}
+		}
 	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
@@ -470,9 +511,11 @@ Real RA3StructureUnpackUpdate::ra3ClientPercentPerFrame() const
 	return 100.0f / (Real)n;
 }
 
-/// (rules 4, E134; 746730 -> 6F70D0, E1) paused, the frame noted; its update sleeps (as a disable's pause, S-A3c)
+/// (rules 4, E134; 746730 -> 6F70D0, E1) paused, the frame noted; its update sleeps (as a disable's pause, S-A3c). It is announced
 void RA3StructureUnpackUpdate::ra3YardPause()
 {
+	if (TheEva && ownStepsOn())
+		RA3Eva::get()->playRA3Of(getObject()->getTemplate(), "buildOnHold", getObject()->getControllingPlayer(), getObject()->getPosition());
 	m_paused = TRUE;
 	m_pauseFrame = TheGameLogic->getFrame();
 }
@@ -528,6 +571,7 @@ Real RA3StructureUnpackUpdate::ra3UndamagedHealth() const
 void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 {
 	RA3WeaponStatuses::set(obj, "UNPACKING", FALSE);
+	RA3ObjectExtension::unpackingChanged(obj);
 	if (const RA3StructureUnpackUpdate *u = of(obj))
 		if (u->isUnitUnpack())
 		{
@@ -567,13 +611,18 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 			RA3SpecialPowerModule::ra3ChargeOnBuilt(obj);
 			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
 			const char *tname = obj->getTemplate() ? obj->getTemplate()->getName().str() : "";
-			const Bool isEmpireEggStructure = (builder == nullptr && RA3ConstructionQueue::of(obj) == nullptr &&
+			const Bool isEmpireEggStructure = !ownStepsOn() && (builder == nullptr && RA3ConstructionQueue::of(obj) == nullptr &&
 			                                   (_strnicmp(tname, "Japan", 5) == 0 || _strnicmp(tname, "RAU_Japan", 9) == 0));
 			if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			    !(evaOld != nullptr && evaOld[0] == '1') && obj->isKindOf(KINDOF_STRUCTURE) && isEmpireEggStructure)
 				RA3Eva::get()->playRA3Of(obj->getTemplate(), "productionComplete", player);
 		}
 	}
+	// (6F71C0: an ACTIVATE_AFTER_UNPACK one says here that it is done, the others as they are ready to be put down, 7BA770)
+	if (ownStepsOn() && TheEva && RA3GameObjectTemplate::isNamedKindOf(obj->getTemplate(), "ACTIVATE_AFTER_UNPACK"))
+		RA3Eva::get()->playRA3Of(obj->getTemplate(), "productionComplete", obj->getControllingPlayer(), obj->getPosition());
+	if (RA3StructureUnpackUpdate *u = of(obj))
+		u->stopSound();
 	if (const RA3StructureUnpackUpdate *u = of(obj))
 		if (u->getRA3StructureUnpackUpdateModuleData()->m_unpackCompleteSound.isNotEmpty() && TheAudio)
 		{
@@ -592,6 +641,8 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 			if (RA3SpawnBehavior *spawn = dynamic_cast<RA3SpawnBehavior *>(*m))
 				spawn->wakeOnUnpack(TheGameLogic->getFrame());
+	if (ownStepsOn())		// (775270's last step)
+		RA3ConstructionQueue::placedIsUp(obj);
 }
 
 void RA3StructureUnpackUpdate::crc( Xfer *xfer )
@@ -652,6 +703,19 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		m_ra3StatusCleared = FALSE;
 }
 
+Bool RA3StructureUnpackUpdate::assembledUntold()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_TOLD_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (one that never had status 2, and whose builder is known: a ReplaceSelf's has none, a yard's keeps its status)
+Bool RA3StructureUnpackUpdate::wasAssembled(const Object *obj)
+{
+	const RA3StructureUnpackUpdate *unpack = of(obj);
+	return unpack != nullptr && unpack->m_ra3StatusCleared && unpack->m_builder != INVALID_ID && assembledUntold();
+}
+
 Bool RA3StructureUnpackUpdate::ra3UnderConstruction(const Object *obj)
 {
 	if (!obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
@@ -663,6 +727,8 @@ Bool RA3StructureUnpackUpdate::ra3UnderConstruction(const Object *obj)
 void RA3StructureUnpackUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	if (m_active)
+		RA3ObjectExtension::unpackingChanged(getObject());
 }
 
 UnsignedInt RA3StructureUnpackUpdate::truncTime(UnsignedInt before, UnsignedInt r4) { return ra3TruncTime(before, r4); }

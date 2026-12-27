@@ -1,7 +1,8 @@
 # Aircraft (R5.6 (2)): Red Alert 3's flying locomotors (Surfaces AIR, BehaviorZ SURFACE_RELATIVE_HEIGHT) keep their
 # PreferredHeight over the ground or the sea, held up by their Lift (in parts of the object's gravity: the aircraft's
 # Physics has 30 times the world's); above AirborneTargetingHeight they are targets for anti-air weapons only. Spawned
-# on the ground, an Apollo (175) or a MiG (175) is up within 3 s, a Twinblade at 130; the Kirov (gravity as the world's)
+# on the ground they go up by the original's step (744BA0, 6FAF10, 2026-12-24): once airborne targets a tenth of the way left
+# (PreferredHeightDamping) over TakeOffAndLandingSlowDownTime, so slower and slower to 175 (Apollo, MiG), 130 (Twinblade); the Kirov (gravity as the world's)
 # climbs slowly. Then each flies north at its speed (Apollo 225, MiG 210, Twinblade 150, Vindicator 180, a winged
 # one: it keeps its speed, Kirov 30). A Hammer tank cannot attack an enemy Apollo; a MiG can.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
@@ -23,11 +24,11 @@
 5: all stop
 6: ea stop
 90: report ap mg tb vi ki ea
-90: expect ap height > 165
+90: expect ap height > 130
 90: expect ap height < 185
-90: expect mg height > 165
+90: expect mg height > 130
 90: expect mg height < 185
-90: expect tb height > 120
+90: expect tb height > 100
 90: expect tb height < 140
 90: expect ap airborne
 90: expect ea airborne

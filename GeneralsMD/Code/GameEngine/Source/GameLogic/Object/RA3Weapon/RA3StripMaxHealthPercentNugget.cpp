@@ -58,10 +58,22 @@ void RA3StripMaxHealthPercentNugget::bind(const Sage::BinaryWeaponEffectSpec &sp
 		m_damageFXType = spec.damageFXType;
 }
 
+/// 7ADDB0 (E1): AmountToStrip of its full health as damage, by the shooter; nothing makes it more or less but its armour
+void RA3StripMaxHealthPercentNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	if (victim->getBodyModule() == nullptr)
+		return;
+	const Real amount = victim->getBodyModule()->getMaxHealth() * m_amountToStrip;
+	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	DamageInfo damageInfo;
+	RA3DamageNugget::inflict(hit, victim, amount, m_damageType, m_deathType, m_damageFXType, FALSE, source, creditOf(source, hit.sourceID),
+		damageInfo);
+}
+
 void RA3StripMaxHealthPercentNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
-	const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::sage2Game();
+	const Bool byAnti = !areaAntiOld && hit.weapon  && TheGlobalData->m_ra3Only;
 	// the target alone (it has no radius), by the original's ways
 	RA3DamageWays ways;
 	const Bool rules4 = ra3DamageRules4();

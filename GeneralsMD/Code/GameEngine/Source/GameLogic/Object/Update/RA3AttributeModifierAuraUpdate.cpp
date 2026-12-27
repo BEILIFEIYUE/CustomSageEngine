@@ -78,14 +78,17 @@ void RA3AttributeModifierAuraUpdateModuleData::buildFieldParse(MultiIniFieldPars
 		{ "RA3AntiCategory", INI::parseUnsignedInt, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3AntiCategory) },
 		{ "RA3RefreshSeconds", INI::parseReal, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3RefreshSeconds) },
 		{ "RA3ShowDebugCircle", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3ShowDebugCircle) },
+		{ "RA3StartsActive", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_startsActive) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
+	p.add(RA3UpgradeMuxData::getFieldParse(), offsetof(RA3AttributeModifierAuraUpdateModuleData, m_upgradeMuxData));
 }
 
 //-------------------------------------------------------------------------------------------------
 RA3AttributeModifierAuraUpdate::RA3AttributeModifierAuraUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
+	setUpgradeExecuted( getRA3AttributeModifierAuraUpdateModuleData()->m_startsActive );		// (70DAA0)
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
@@ -123,14 +126,16 @@ UpdateSleepTime RA3AttributeModifierAuraUpdate::update()
 		if (!on)
 			return ra3AuraSleep();
 	}
+	if (!d->m_startsActive && !isAlreadyUpgraded())		// (756520: +97)
+		return UPDATE_SLEEP_FOREVER;
 	if (!d->m_allowPowerWhenAttacking && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
 		return ra3AuraSleep();
 	if (obj->isEffectivelyDead() && !(ra3Cond && d->m_ra3RunWhileDead))
 		return UPDATE_SLEEP_FOREVER;
 	// OpenCNC (rules 4, E101 11-30, AM-2; 756520, E1) its targets as the original's: ContainedOnly the riders of its container,
-	// whatever their distance (722860 with the container's mode; a rider that is a horde: its members, STAND-IN not done, no
-	// Red Alert 3 data); AttacheeOnly the parent it is attached to (STAND-IN: RA3AttachUpdate's, the original's first of its
-	// attach list +44); HordeMembersOnly the members of its horde (STAND-IN: none, no skirmish data); else the scan below.
+	// whatever their distance (722860 with the container's mode; a rider that is a horde: its members too, no
+	// Red Alert 3 data); AttacheeOnly the parent it is attached to (6DDD60, +44: the one
+	// its first attach module is on); HordeMembersOnly the members of its horde (no data has a horde); else the scan below.
 	// GGC_RA3_AURA_CONTAINED_OLD=1: the scan within Range always, as before (a garrison's Range 0: nobody)
 	if (containedOn() && (d->m_ra3ContainedOnly || d->m_ra3AttacheeOnly || d->m_ra3HordeMembersOnly))
 	{
@@ -142,10 +147,25 @@ UpdateSleepTime RA3AttributeModifierAuraUpdate::update()
 		}
 		else if (d->m_ra3HordeMembersOnly)
 		{
-			// STAND-IN: no horde members (Red Alert 3's skirmish data has none)
+			// (Red Alert 3's data has no horde)
 		}
 		else if (ContainModuleInterface *contain = obj->getContain())
 			contain->iterateContained(ra3AffectRider, this, FALSE);
+		return ra3AuraSleep();
+	}
+	// (756520: its filters 6DEB20 and 6DE850, 9968A0, E1 + E2) whoever is there but itself, dead or not, on or off the map as it is; with
+	// AllowSelf itself after them. GGC_RA3_AURA_SCAN_OLD=1: nobody dead, whoever is off the map too, itself never (the scan leaves it out)
+	if (ra3AuraPart(GGC_LOGIC_ENV("GGC_RA3_AURA_SCAN_OLD")))
+	{
+		PartitionFilterSameMapStatus sameMap(obj);
+		PartitionFilter *filters[] = { &sameMap, nullptr };
+		SimpleObjectIterator *there = ThePartitionManager->iterateObjectsInRange(obj, d->m_range, FROM_CENTER_2D, filters);
+		MemoryPoolObjectHolder holdThem(there);
+		for (Object *o = there->first(); o; o = there->next())
+			if (o != obj)
+				ra3Affect(o);
+		if (d->m_allowSelf)
+			ra3Affect(obj);
 		return ra3AuraSleep();
 	}
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_range, FROM_CENTER_2D);
@@ -226,14 +246,17 @@ void RA3AttributeModifierAuraUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: one that an upgrade starts: whether it is started */
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierAuraUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = getRA3AttributeModifierAuraUpdateModuleData()->m_startsActive ? 1 : 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
+	if (version >= 2)
+		upgradeMuxXfer( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------

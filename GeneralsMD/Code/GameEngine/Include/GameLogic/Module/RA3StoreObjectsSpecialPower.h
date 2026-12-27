@@ -71,8 +71,16 @@ public:
 	void clearStored() { m_stored = INVALID_ID; m_hasPlace = FALSE; }
 	Bool storedPlace(Coord3D &place) const { place = m_place; return m_hasPlace; }
 
+	/// (795680; 769C20) whom a power of this kind takes round a place, the nearest first
+	static std::vector<Object *> takenRound( const Object *owner, const RA3SpecialPowerTemplate *power, const Coord3D &at, Real radius );
+	/// (6EBD40) given up, a power is ready at once
+	static void readyAgain( const Object *owner, RA3SpecialPowerModule *module );
+
+	/// 1.12's steps for both chrono powers. GGC_RA3_CHRONO_POWERS_OLD=1: the bodies ...Old
+	static Bool ownSteps();
 	static Bool ra3TimeOn();
 	static Bool ra3MarkerOn();
+	static Bool markerRides();		///< by its AttachUpdate. GGC_RA3_CHRONO_MARKER_ATTACH_OLD=1: moved by ra3TendMarkers
 	static Bool ra3MarkerDieOn();
 	static Bool ra3RestoreOn();
 	static Bool ra3RiftTeleportOn();
@@ -92,10 +100,15 @@ public:
 	void ra3KillFx();
 	void ra3ForgetPlace() { m_place.zero(); m_hasPlace = FALSE; }
 	const std::vector<ObjectID> &ra3Stored() const { return m_ra3Stored; }
+	Real ra3Radius() const { return getRA3StoreObjectsSpecialPowerModuleData()->m_radius; }
 	Bool ra3TendMarkers();
 	static std::vector<AsciiString> markerObjectsOf(const ThingTemplate *t);
 
 private:
+	void doSpecialPowerAtObjectOld( Object *obj, UnsignedInt commandOptions );
+	void doSpecialPowerAtLocationOld( const Coord3D *loc, Real angle, UnsignedInt commandOptions );
+	void beginStore( const Coord3D &at );
+	void showBeacon();
 	void ra3AtObject(Object *obj);
 	void ra3AtLocation(const Coord3D &loc);
 

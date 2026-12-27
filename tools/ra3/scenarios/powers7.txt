@@ -94,9 +94,12 @@ faction: Allies Soviet
 # effect 78-198)
 100: expect objects VacuumBombSeed = 1
 200: expect objects VacuumBombEffect = 1
-200: expect v1 disabled HELD
-200: expect v1 status LIFTED_INTO_AIR
-330: expect v1 alive
+200: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 disabled HELD
+200: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 status LIFTED_INTO_AIR
+330: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 alive
+# (96_2: 7D5680, 70DFB0, 7B8C30, E1) up at once, crushed from half its time on
+230: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v1 height > 10
+230: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v1 alive
 520: expect objects VacuumBombEffect = 0
 530: expect v1 dead
 530: expect v2 dead

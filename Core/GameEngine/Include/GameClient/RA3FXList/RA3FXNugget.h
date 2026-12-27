@@ -59,6 +59,8 @@ struct RA3FXPlayContext
 	double clockSec = 0.0;
 
 	bool isOnWater() const;
+	/// it is played on an object (52A660), not at a place (52A5D0): where that is
+	bool isOnObject() const;
 };
 
 namespace RA3FXUtil
@@ -83,6 +85,9 @@ public:
 
 	/// Evaluates base FXNugget filters (land/water, weather, stealth, ModelConditions, RA3ObjectFilter, DisabledTypes)
 	virtual bool passesFilter(const RA3FXPlayContext &ctx) const;
+
+	/// FX_LAND_BRIDGE: it asks OnlyIfOnLand itself, of the place it is made at
+	virtual bool asksLandItself() const { return false; }
 
 	/// Executes the concrete audio/visual effect
 	virtual void doFX(const RA3FXPlayContext &ctx) const = 0;

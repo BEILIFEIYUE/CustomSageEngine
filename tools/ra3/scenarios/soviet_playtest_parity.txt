@@ -93,7 +93,9 @@ faction: Soviet Allies
 # S9B: Force-attacking Akula fires SuperTorpedos -> stays in force-attack & keeps firing torpedoes!
 10: measure ak_fa vs ak_ship2
 12: ak_fa forceattack ak_ship2
-45: ak_fa ability RA3_SpecialPower_SuperTorpedos
+# (a unit's weapons are made with it and load first, 78B830: its first shot is at 0 + 3 s x 15 = 45, no more at 12 + 5 = 17, the second of the clip 4
+# later. The ability moves by the same 28 frames, 45 -> 73, to come after both as before)
+73: ak_fa ability RA3_SpecialPower_SuperTorpedos
 
 # S12: Apocalypse toggles Harpoon and drags low-HP apoc_vic
 10: apoc_vic health 15
@@ -174,7 +176,8 @@ faction: Soviet Allies
 123: apoc ability RA3_SpecialPower_Harpoon
 126: expect apoc nocondition WEAPONSTATE_ONE
 
-# S9B: Force-attacking Akula stayed in force-attack after SuperTorpedos and fired regular torpedoes too (1200 -> 760)!
+# S9B: a force-attacking Akula's two torpedoes and its SuperTorpedos all hit (1200 -> 760). This does NOT show that it goes on attacking after
+# the ability: both torpedoes are fired before it, and up to frame 250 no more follow, with GGC_RA3_BIRTH_WEAPONS_OLD=1 as without (12-25; open)
 130: measure ak_fa report
 130: expect ak_fa shots >= 2
 130: expect ak_ship2 health < 850

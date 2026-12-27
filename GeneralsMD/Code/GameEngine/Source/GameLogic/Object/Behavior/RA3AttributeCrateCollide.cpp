@@ -52,13 +52,18 @@ RA3AttributeCrateCollide::~RA3AttributeCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (71E300, E1) the modifier on the collector (ApplyToSelf is Uprising's: on the crate), then the crate's sound
 Bool RA3AttributeCrateCollide::executeCrateBehavior(Object *other)
 {
 	const RA3AttributeCrateCollideModuleData *d = getRA3AttributeCrateCollideModuleData();
 	Object *target = d->m_applyToSelf ? getObject() : other;
-	if (target && !d->m_attributeModifier.isEmpty())
+	if (target != nullptr && !d->m_attributeModifier.isEmpty())
+	{
 		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(target))
 			pool->add(d->m_attributeModifier);
+	}
+	if (ownEffect())
+		soundFor(other);
 	return TRUE;
 }
 

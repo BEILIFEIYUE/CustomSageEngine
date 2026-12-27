@@ -40,6 +40,7 @@
 #include "GameLogic/Weapon.h"
 #include <algorithm>
 #include <set>
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
@@ -49,6 +50,12 @@ static UnsignedInt ra3DroneDieFrames()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRONE_DIE_INTERVAL_OLD");
 	return (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1')) ? 7u : CHECK_FRAMES;
+}
+/// (6F1710, 7AA5F0, E1) its constructor sets no time: it looks in the frame it is made in, then every SleepInterval. GGC_RA3_DRONE_CHECK_OLD=1: first after one
+/// SleepInterval, and while it is disabled too
+Bool checksAtOnce()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DRONE_CHECK_OLD"));
 }
 // how often a slave looks at its master, a watcher at its slaves
 }
@@ -68,7 +75,15 @@ void RA3DieOnProducerDeathModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3DieOnProducerDeath::RA3DieOnProducerDeath( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP(ra3DroneDieFrames()));
+	if (!checksAtOnce())
+		setWakeFrame(getObject(), UPDATE_SLEEP(ra3DroneDieFrames()));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (C29088's slot 8: 6EAA50, E2) not while it is disabled in any way
+DisabledMaskType RA3DieOnProducerDeath::getDisabledTypesToProcess() const
+{
+	return checksAtOnce() ? DISABLEDMASK_NONE : DISABLEDMASK_ALL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -77,23 +92,22 @@ RA3DieOnProducerDeath::~RA3DieOnProducerDeath()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7AA5F0, E1) every SleepInterval (0.5 s: 7 frames): without a live producer it dies, or, with DieOnProducerDisabled,
+	* without one that works */
 UpdateSleepTime RA3DieOnProducerDeath::update()
 {
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
-	// (nothing made it: it lives on)
-	const ObjectID producerID = obj->getProducerID();
-	if (producerID == INVALID_ID)
+	const ObjectID maker = obj->getProducerID();
+	if (maker == INVALID_ID && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PRODUCERLESS_OLD")))
 		return UPDATE_SLEEP_FOREVER;
-	const Object *producer = TheGameLogic->findObjectByID(producerID);
-	if (producer == nullptr || producer->isEffectivelyDead() ||
-	    (getRA3DieOnProducerDeathModuleData()->m_dieOnProducerDisabled && producer->isDisabled()))
-	{
-		obj->kill();
-		return UPDATE_SLEEP_FOREVER;
-	}
-	return UPDATE_SLEEP(ra3DroneDieFrames());
+	const Object *producer = TheGameLogic->findObjectByID(maker);
+	const Bool stopped = producer && getRA3DieOnProducerDeathModuleData()->m_dieOnProducerDisabled && producer->isDisabled();
+	if (producer && !producer->isEffectivelyDead() && !stopped)
+		return UPDATE_SLEEP(ra3DroneDieFrames());
+	obj->kill();
+	return UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------

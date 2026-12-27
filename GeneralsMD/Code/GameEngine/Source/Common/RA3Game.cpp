@@ -61,6 +61,8 @@
 #include "Common/SageObjectImport.h"
 #include "Common/SageW3D.h"
 #include "Common/Team.h"
+#include "Common/Dict.h"
+#include "Common/WellKnownKeys.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/ObjectCreationList.h"	// OpenCNC (E128 12-01, OC-1)
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
@@ -100,6 +102,7 @@
 #include "GameLogic/RA3ScriptData.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3HitReactionBehavior.h"
 #include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
 #include "GameLogic/SageFsm.h"	// (E47) expect <unit> fsm
@@ -162,7 +165,6 @@
 // OpenCNC (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
 Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType) = nullptr;
 #include "GameLogic/Module/SageAttributeModifierPool.h"
-#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
@@ -204,9 +206,13 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
+#include "GameClient/RA3Selection.h"
+#include "GameClient/SelectionInfo.h"
+#include "GameClient/SelectionXlat.h"
 
 namespace
 {
@@ -379,13 +385,29 @@ std::string scienceName(const std::string &name)
 	return name.compare(0, prefix.size(), prefix) == 0 ? name : prefix + name;
 }
 
-/// a script's parameter in a scenario line: @me, @enemy, and ~ for a space
+/// a player as a map's scripts name him
+std::string scriptNameOf(const Player *player)
+{
+	return player ? TheNameKeyGenerator->keyToName(player->getPlayerNameKey()).str() : "";
+}
+
+/// a team as they name it from another player's script: its owner in front
+AsciiString scriptNameOf(const Player *owner, const Team *team)
+{
+	AsciiString name;
+	if (owner && team)
+		name.format("%s/%s", scriptNameOf(owner).c_str(), team->getName().str());
+	return name;
+}
+
+/// a script's parameter in a scenario line: @me, @enemy (their names: <This Player's Enemy> of a human is the first human, 0x5572B0), and ~ for a space
 std::string scriptWord(const std::string &w)
 {
+	Player *const me = scenarioPlayer();
 	if (w == "@me")
-		return "<Local Player>";
+		return scriptNameOf(me);
 	if (w == "@enemy")
-		return "<This Player's Enemy>";
+		return scriptNameOf(me ? enemyOf(me) : nullptr);
 	std::string word = w;
 	std::replace(word.begin(), word.end(), '~', ' ');
 	return word;
@@ -405,6 +427,10 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	obj->setOrientation(angle);
 	obj->setPosition(&pos);
+	// (and as a factory's its place is its own, 73E390: else it would not stand there for the others, 68C030)
+	const char *goalOld = GGC_LOGIC_ENV("GGC_RA3_STAND_GOAL_OLD");
+	if (!(goalOld != nullptr && goalOld[0] == '1') && RA3Pathfinder::get() != nullptr)
+		RA3Pathfinder::get()->ra3ClaimBirthPlace(obj, pos);
 	// (R6.1) as if it had been built (the map's objects and a factory's units are): its create modules' build-complete
 	// work (a refinery joins its players' supply centres)
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
@@ -559,7 +585,7 @@ void report(UnsignedInt frame)
 //   <unit> move <where>                 <unit> attack <unit2>
 //   <unit> attackmove <where>           <unit> stop
 //   <unit> attackground <where>         (F3: the force attack on the ground, MSG_DO_FORCE_ATTACK_GROUND: root 9)
-//   <unit> move <where> facing <degrees>   (F2 part 3: the move dragged to face, MSG_RA3_MOVE_FACING)
+//   <unit> move|attackmove <where> facing <degrees>   (F2 part 3: the move dragged to face, MSG_RA3_MOVE_FACING)
 //   <unit> heal                         (back to full health)
 //   <unit> health <percent>             (damaged down to that much of its full health)
 //   <unit> construct <percent>          (as a building under construction; 100 = finished)
@@ -594,9 +620,12 @@ void report(UnsignedInt frame)
 //                              above the ground there: the nuggets that UseTarget, the Tesla bolts)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit> | <where>     report <unit> [<unit> ...]
+//   uibox <unit> [<unit> ...]          (the local player draws a box that has their places in it, and nobody else's)
 //   uimove <unit> <where>              (P-F PF-10: the unit selected, the local player's click on the ground there as the
 //                                       interface takes it (CommandTranslator: a move; under rules 4 refused when nobody
 //                                       selected reaches it); "[ra3scenario] uimove ...: issued <message> | refused")
+//   ordermode <0 | 1 | 2 | 3>          (the local player's orders from now on: at once, behind what is ordered, into a plan; 3: the plan
+//                                       dropped. As RA3Plan sends it: MSG_RA3_ORDER_MODE)
 //   uimoveclient <unit> <where>        (E161 12-06, PT6-8: as uimove, asked as the interface asks it, outside the logic's update
 //                                       (GameLogic's in-update flag off while it asks; the logic's own queries before and after as
 //                                       ever): "[ra3scenario] uimoveclient ...: issued <message> | refused")
@@ -619,6 +648,7 @@ void report(UnsignedInt frame)
 //   expect <unit> owner me|enemy|neutral
 //   expect <unit> ready | notready <RA3_SpecialPower>    (its ability can be used now)
 //   expect <unit> status | nostatus <STATUS>            (Red Alert 3's name: for its weapons, or the engine's)
+//   expect <unit> selected | notselected                (by the local player, now)
 //   expect <unit> locomotorset <SET_NORMAL | SET_NORMAL_UPGRADED | ...>   (the set it moves with now)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
 //   expect <unit> uimove <where> issued | refused      (P-F PF-10: the unit selected, the interface's cursor for a move there:
@@ -895,6 +925,10 @@ void importEvaEvents()
 		info->m_framesToExpire = std::max(1u, frames(e.expiration));
 		info->m_framesQuiet = frames(e.quiet);
 		info->m_framesToWait = frames(e.wait);
+		info->m_timeBetween = e.timeBetween;
+		info->m_expiration = e.expiration;
+		info->m_quiet = e.quiet;
+		info->m_wait = e.wait;
 		for (const auto &ss : e.sideSounds)
 		{
 			EvaSideSounds side;
@@ -921,7 +955,7 @@ void importEvaEvents()
 				RA3Eva::get()->setRA3Event(e.message, AsciiString(e.event));
 				mapped += std::string(" ") + Eva::messageToName(e.message).str() + "=" + e.event;
 			}
-		for (const char *e : {"AllyDefeated", "EnemyDefeated", "LocalPlayerDefeated", "LocalPlayerVictorious", "ObservedPlayerDefeated"})
+		for (const char *e : {"AllyDefeated", "EnemyDefeated", "LocalPlayerDefeated", "LocalPlayerVictorious", "ObservedPlayerDefeated", "BuildQueuePausedDueToFunds"})
 			if (RA3Eva::get()->hasRA3Event(AsciiString(e)))
 			{
 				RA3Eva::get()->setRA3Misc(AsciiString(e), AsciiString(e));
@@ -943,7 +977,9 @@ void importEvaEvents()
 		// +32 LocalPlayerVictorious, +100 ObservedPlayerDefeated
 		static const struct { uint32_t off; const char *event; } MISC[] = {
 			{20, "AllyDefeated"}, {24, "EnemyDefeated"}, {28, "LocalPlayerDefeated"}, {32, "LocalPlayerVictorious"},
+			{40, "BuildQueuePausedDueToCPLimit"}, {44, "BuildQueuePausedDueToFunds"},	// (7BA770, 70F440)
 			{64, "NewMissionObjective"}, {68, "CompletedMissionObjective"}, {72, "NewBonusObjective"}, {76, "CompletedBonusMissionObjective"},	// (0x4DFB30)
+			{92, "BeaconPlacedPlayer"}, {96, "BeaconPlacedAlly"},	// (539690)
 			{100, "ObservedPlayerDefeated"}};
 		for (const auto &e : MISC)
 			if (const Sage::Asset *ev = m->size >= e.off + 4 ? m->reference(e.off) : nullptr)
@@ -951,10 +987,19 @@ void importEvaEvents()
 				RA3Eva::get()->setRA3Misc(AsciiString(e.event), AsciiString(ev->instanceName()));
 				mapped += std::string(" ") + e.event + "=" + ev->instanceName();
 			}
+		// (0x539600: +156) an order's beacon, by its kind
+		if (Sage::isRedAlert3Family())
+			for (const Sage::TokenObject &beacon : Sage::TokenObject::root(*m).list("AIBeaconTypeSettings"))
+				if (const Sage::Asset *ev = beacon.asset() ? beacon.asset()->reference(beacon.offset("PlacedEvent")) : nullptr)
+				{
+					AsciiString event;
+					event.format("AIBeaconPlaced%d", beacon.getInt("BeaconType", -1));
+					RA3Eva::get()->setRA3Misc(event, AsciiString(ev->instanceName()));
+				}
 		break;
 	}
 	say("announcements: %u (%u sounds by side); for the engine's:%s", events, sides, mapped.empty() ? " none" : mapped.c_str());
-	if (TheRauAssetManager != nullptr)
+	if (TheRauAssetManager != nullptr && Sage::isDualRauMode())
 	{
 		Sage::ScopedGame sg(TheRauAssetManager->game());
 		std::vector<std::string> rauNotes;
@@ -974,6 +1019,10 @@ void importEvaEvents()
 				info->m_framesToExpire = std::max(1u, frames(e.expiration));
 				info->m_framesQuiet = frames(e.quiet);
 				info->m_framesToWait = frames(e.wait);
+				info->m_timeBetween = e.timeBetween;
+				info->m_expiration = e.expiration;
+				info->m_quiet = e.quiet;
+				info->m_wait = e.wait;
 				for (const std::string &b : e.blocks)
 					info->m_ra3Blocks.push_back(AsciiString(b.c_str()));
 				++rauEvents;
@@ -2060,6 +2109,16 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 		                   parseWhere(w, k, pos);
 		if ((verb == "move" || verb == "attackmove" || verb == "reverse" || verb == "attackground") && !place)
 			return false;
+		// (135) "attack <unit> seen <where>", "enter <unit> seen <where>": one he only remembers in the fog, standing or gone
+		const std::map<std::string, ObjectID>::const_iterator named = w.size() >= 5 && w[3] == "seen" ? g_scn.units.find(w[2]) : g_scn.units.end();
+		if ((verb == "enter" || verb == "attack") && named != g_scn.units.end() && (k = 4, parseWhere(w, k, pos)))
+		{
+			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			RA3Commands::postSelect(objects);
+			RA3Commands::postSeenOrder(named->second, pos, verb == "enter");
+			scn("t=%u %s %s, remembered (message)", t, w[0].c_str(), verb.c_str());
+			return true;
+		}
 		if ((verb == "enter" || verb == "attack" || verb == "forceattack") && !target)
 		{
 			scn("t=%u line %d: %s: no such unit", t, c.line, verb.c_str());
@@ -2077,9 +2136,10 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 					pos.z = b->getBridgeHeight(&pos, nullptr);
 			// (F2 part 3 test) "move <where> facing <degrees>": the move dragged to face (MSG_RA3_MOVE_FACING: forwards,
 			// the formation by how many go), so each turns to the facing once there (803CB0's 87)
-			const bool faced = verb == "move" && k + 1 < w.size() && w[k] == "facing";
+			// "attackmove <where> facing <degrees>": the same in the attack move mode
+			const bool faced = (verb == "move" || verb == "attackmove") && k + 1 < w.size() && w[k] == "facing";
 			if (faced)
-				RA3Commands::postMoveFacing(pos, (Real)atof(w[k + 1].c_str()) * PI / 180, FALSE, -1);
+				RA3Commands::postMoveFacing(pos, (Real)atof(w[k + 1].c_str()) * PI / 180, FALSE, -1, verb == "attackmove");
 			else if (verb == "move")
 				RA3Commands::postMoveTo(pos);
 			else if (verb == "reverse")
@@ -2365,7 +2425,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	// "expect delayed <cmp> <n>": the delayed damage records now
 	if (w[0] == "ddisave")
 	{
-		if (!RA3WeaponTemplateStore::ra3DdiSaveOn() || TheWeaponStore == nullptr)
+		if (!RA3WeaponTemplateStore::ra3DdiSaveOn() || TheRA3WeaponStore == nullptr)
 		{
 			scn("t=%u line %d: ddisave: off", t, c.line);
 			return;
@@ -2379,7 +2439,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if (w[0] == "expect" && w.size() >= 4 && w[1] == "delayed")
 	{
-		const Int n = TheWeaponStore ? TheRA3WeaponStore->ra3DelayedCount() : 0;
+		const Int n = TheRA3WeaponStore ? TheRA3WeaponStore->ra3DelayedCount() : 0;
 		char text[128];
 		snprintf(text, sizeof(text), "delayed %d %s %s", (int)n, w[2].c_str(), w[3].c_str());
 		expectResult(c, compare((Real)n, w[2], (Real)atof(w[3].c_str())), text);
@@ -2808,8 +2868,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				Coord3D at = {(Real)x, (Real)y, 0};
 				const PathfindCell *cell = pf->getClippedCell(LAYER_GROUND, &at);
-				static const char TYPES[] = ".w#rob?x";
-				row += cell ? TYPES[cell->getType() & 7] : ' ';
+				static const char TYPES[] = ".w#rob?x", TYPES20[] = ".w#roxxw?oo";
+				const Int on = pf->ra3Map10() ? -1 : pf->ra3TypeAt(1, at);	// (a cell of 20 shows twice)
+				row += cell ? TYPES[cell->getType() & 7] : on >= 0 && on <= 10 ? TYPES20[on] : ' ';
 			}
 			scn("t=%u cells %5d %s", t, (int)y, row.c_str());
 		}
@@ -3248,6 +3309,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u uimoveclient %s at %.1f %.1f: %s %d", t, w[1].c_str(), at.x, at.y, m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
 		return;
 	}
+	if (w[0] == "ordermode" && w.size() >= 2)
+	{
+		RA3Commands::postOrderMode(atoi(w[1].c_str()));
+		scn("t=%u ordermode %s", t, w[1].c_str());
+		return;
+	}
 	// (P-F PF-10) uimove <unit> <where>: the unit selected, a click on the ground there through the interface (a move)
 	if (w[0] == "uimove" && w.size() >= 4)
 	{
@@ -3267,6 +3334,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		static CommandTranslator s_ui;
 		const GameMessage::Type m = s_ui.scenarioMoveOrder(&at, CommandTranslator::DO_COMMAND);
 		scn("t=%u uimove %s at %.1f %.1f: %s %d", t, w[1].c_str(), at.x, at.y, m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
+		return;
+	}
+	// uibox <unit> [<unit> ...]: what a box round them takes (SelectionTranslator::onMouseLeftClick, without the view)
+	if (w[0] == "uibox" && w.size() >= 2)
+	{
+		DrawableList inside;
+		PickDrawableStruct pds;
+		pds.drawableListToFill = &inside;
+		for (size_t i = 1; i < w.size(); ++i)
+			if (Object *o = unitByName(w[i]))
+				if (o->getDrawable())
+				{
+					const Bool listed = addDrawableToList(o->getDrawable(), &pds);
+					scn("t=%u uibox %s: %s, %s, %s", t, w[i].c_str(), listed ? "listed" : "not listed",
+						CanSelectDrawable(o->getDrawable(), TRUE) ? "can be boxed" : "cannot be boxed", o->isLocallyControlled() ? "his own" : "not his");
+				}
+		RA3Selection::box(inside);
+		scn("t=%u uibox: %d of %d, %d selected", t, (int)inside.size(), (int)w.size() - 1, TheInGameUI ? (int)TheInGameUI->getSelectCount() : 0);
 		return;
 	}
 	// OpenCNC (E272 12-18, FRIEND_WEAPON_TARGET) uiclick <unit> <target>: the unit selected, a right-click on target through the interface
@@ -3786,6 +3871,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if (w[0] == "cratespawner")
 	{
+		if (TheGameInfo != nullptr)
+			TheGameInfo->setRandomCrates(TRUE);		// (the spawner asks for it as it is made: 7734D0)
+		else
+			scn("t=%u line %d: cratespawner: no match set up, no crates will fall", t, c.line);
 		RA3GlobalSettings1C::spawnRandomCrateSpawner();
 		return;
 	}
@@ -4214,13 +4303,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		return;
 	}
 	// (Phase 5 Campaign Data, Victory KeepAlive & Map Script Engine commands)
-	// (@enemyteam: the enemy's team that the map's scripts have, "team<Name>")
+	// (@enemyteam: the enemy's team that the map's scripts have, "<Name>/team<Name>")
 	Player *const theEnemy = w[0] == "campaign5" || (w.size() > 1 && w[1] == "campaign5") ? enemyOf(scenarioPlayer()) : nullptr;
 	const Team *const theirs = theEnemy ? RA3Player::of(theEnemy)->getScriptTeam() : nullptr;
-	const AsciiString enemyTeam = theirs ? theirs->getName() : AsciiString::TheEmptyString;
+	const AsciiString enemyTeam = scriptNameOf(theEnemy, theirs);
 	Player *const theOwn = theEnemy ? scenarioPlayer() : nullptr;
 	const Team *const ours = theOwn ? RA3Player::of(theOwn)->getScriptTeam() : nullptr;
-	const AsciiString myTeam = ours ? ours->getName() : AsciiString::TheEmptyString;
+	const AsciiString myTeam = scriptNameOf(theOwn, ours);
 	if (w[0] == "campaign5" && w.size() >= 2)
 	{
 		if (w[1] == "scripts_on")
@@ -4271,8 +4360,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		else if (w[1] == "set_personality" && w.size() >= 4)
 		{
-			const char *who = (w[2] == "@me") ? "<Local Player>" : (w[2] == "@enemy") ? "<This Player's Enemy>" : w[2].c_str();
-			RA3Scripts::setSidePersonalityForTest(who, w[3].c_str());
+			RA3Scripts::setSidePersonalityForTest(scriptWord(w[2]).c_str(), w[3].c_str());
 		}
 		else if (w[1] == "set_skirmish_personality" && w.size() >= 4)
 		{
@@ -4372,6 +4460,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			const RA3ScriptAction act(w[2].c_str(), parms);
 			RA3Scripts::executeActionForTest(&act);
+		}
+		// campaign5 team <owner>/<name> me|enemy <Template> <count> ...   (up to three kinds: a team as a map has it, for CREATE_REINFORCEMENT_TEAM)
+		else if (w[1] == "team" && w.size() >= 6 && TheTeamFactory != nullptr && TheTeamFactory->findTeamPrototype(AsciiString(w[2].c_str())) == nullptr)
+		{
+			const NameKeyType kinds[] = { TheKey_teamUnitType1, TheKey_teamUnitType2, TheKey_teamUnitType3 };
+			const NameKeyType least[] = { TheKey_teamUnitMinCount1, TheKey_teamUnitMinCount2, TheKey_teamUnitMinCount3 };
+			const NameKeyType most[] = { TheKey_teamUnitMaxCount1, TheKey_teamUnitMaxCount2, TheKey_teamUnitMaxCount3 };
+			const Player *const its = w[3] == "enemy" ? theEnemy : scenarioPlayer();
+			Dict what;
+			for (size_t i = 0; i < 3 && 5 + 2 * i < w.size(); ++i)
+				if (const ThingTemplate *kind = findThing(w[4 + 2 * i].c_str()))
+				{
+					what.setAsciiString(kinds[i], kind->getName());
+					what.setInt(least[i], atoi(w[5 + 2 * i].c_str()));
+					what.setInt(most[i], atoi(w[5 + 2 * i].c_str()));
+				}
+			if (its != nullptr)
+				TheTeamFactory->initTeam(AsciiString(w[2].c_str()), KEYNAME(its->getPlayerNameKey()), FALSE, &what);
 		}
 		// campaign5 sequence <unit> <ACTION> <parameters> ; <ACTION> <parameters> ...   (a sequential script of that unit)
 		else if (w[1] == "sequence" && w.size() >= 4)
@@ -5091,6 +5197,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, w[3] == now, text);
 			return;
 		}
+		if (what == "selected" || what == "notselected")
+		{
+			const bool is = o->getDrawable() != nullptr && o->getDrawable()->isSelected();
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "selected" ? is : !is, text);
+			return;
+		}
 		if ((what == "status" || what == "nostatus") && w.size() >= 4)
 		{
 			// (R5.9) a status: for its weapons (RA3WeaponStatuses), or the engine's of that name
@@ -5233,6 +5346,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				expectResult(c, _stricmp(gotName, w[4].c_str()) == 0, text);
 				return;
 			}
+		}
+		if ((what == "canhit" || what == "cannothit") && w.size() >= 4)
+		{
+			// (171_10) whether it may take that one for a target by itself (7AE610)
+			const Object *victim = unitByName(w[3]);
+			const bool can = victim && o->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, victim, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE;
+			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
+			expectResult(c, victim && (what == "canhit" ? can : !can), text);
+			return;
 		}
 		if ((what == "canenter" || what == "cannotenter") && w.size() >= 4)
 		{
@@ -5392,7 +5514,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const RA3UpgradeTemplate *u = (tt || !TheRA3UpgradeCenter) ? nullptr : TheRA3UpgradeCenter->findUpgrade(w[3].c_str());
 			Real v = -1;
 			Bool held = FALSE;
-			for (const ProductionEntry *e = pu ? pu->firstProduction() : nullptr; e; e = pu->nextProduction(e))
+			for (const RA3ProductionUpdate *each : RA3ProductionUpdate::queuesOf(o))
+			for (const ProductionEntry *e = v < 0 ? each->firstProduction() : nullptr; e; e = each->nextProduction(e))
 				if ((tt && e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject()->isEquivalentTo(tt)) ||
 				    (u && e->getProductionType() == PRODUCTION_UPGRADE && RA3ProductionUpdate::getEntryRA3Upgrade(e) == u))
 				{
@@ -5444,7 +5567,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (R6.3) what a factory has in its queue (being made and waiting)
 			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
-			const Real v = pu ? (Real)pu->getProductionCount() : -1;
+			Real v = pu ? 0.0f : -1.0f;
+			for (const RA3ProductionUpdate *each : RA3ProductionUpdate::queuesOf(o))
+				v += (Real)each->getProductionCount();
 			snprintf(text, sizeof(text), "%s queue %.0f %s %s%s", w[1].c_str(), v, w[3].c_str(), w[4].c_str(), pu ? "" : " (not a factory)");
 			expectResult(c, pu && compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
@@ -5925,6 +6050,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if (what == "rootpoint" && w.size() >= 5)
+		{
+			// (171_9) how far from the corner of the map, 0 0, the point of its root machine lies (SageStateKernel::point): 0 for one that has only an object
+			const Coord3D *p = o->getAI() != nullptr ? SageStateKernel::point(*o->getAI()->getRootStateMachine()) : nullptr;
+			const Real v = p != nullptr ? sqrtf(p->x * p->x + p->y * p->y) : -1.0f;
+			snprintf(text, sizeof(text), "%s rootpoint %.1f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, p != nullptr && compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "ammo" && w.size() >= 5)
 		{
 			// (S-11) the rounds left in its weapons' clips (every slot whose weapon has a clip)
@@ -6045,6 +6179,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				if (!wt || !target)
 				{
 					scn("t=%u line %d: fire: %s", t, c.line, !wt ? "no such weapon" : "no such unit");
+					continue;
+				}
+				// "force": with FORCE_ATTACKING on it, as an attack by force has (6FB7D0): neutrals too. It stays on. "straight": as a ram
+				// fires it (7C8940, 790F30), each nugget at the target anew (714170)
+				const std::string how = w.size() >= 5 ? w[4] : std::string();
+				if (how == "force")
+					RA3WeaponStatuses::set(o, "FORCE_ATTACKING", TRUE);
+				if (how == "straight")
+				{
+					Weapon *weapon = TheWeaponStore->allocateNewWeapon(wt, PRIMARY_WEAPON);
+					weapon->loadAmmoNow(o);
+					{
+						RA3StraightShot straight(target->getID());
+						RA3Weapon::orNone(weapon).ra3FireStraight(o, o->getID(), target->getID(), target->getPosition());
+					}
+					deleteInstance(weapon);
 					continue;
 				}
 				TheWeaponStore->createAndFireTempWeapon(wt, o, target);
@@ -6175,6 +6325,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					scn("t=%u line %d: %s: no status %s", t, c.line, w[0].c_str(), w[2].c_str());
 				continue;
 			}
+			if (w[1] == "mapbool" && w.size() >= 4)
+			{
+				// a yes or no property as a map gives it to what it places (78EC20): objectSleeping 1
+				Dict given;
+				given.setBool(NAMEKEY(w[2].c_str()), atoi(w[3].c_str()) != 0);
+				o->updateObjValuesFromMapProperties(&given);
+				continue;
+			}
 			if (w[1] == "addmodifier" && w.size() >= 3)
 			{
 				// OpenCNC (E83 11-29, the upgrade package; a test's cheat) the AttributeModifier of that name added now, as a
@@ -6220,7 +6378,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				if (!spm)
 					scn("t=%u line %d: %s has no ability %s", t, c.line, w[0].c_str(), w[2].c_str());
 				else
-					spm->setReadyFrame(TheGameLogic->getFrame());
+					spm->setReadyNow();
 				continue;
 			}
 			if (w[1] == "ability" && w.size() >= 3)
@@ -6257,11 +6415,20 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 						more.insert(more.begin(), at);
 						spm->doSpecialPowerAtPoints(more.data(), static_cast<Int>(more.size()), 0);
 					}
+					else if (RA3SpecialPowerModule::ra3FireOn())	// (as a player's order: what it needs is asked)
+						RA3SpecialPowerModule::order(o, sp, nullptr, &at, angle, 0);
 					else
 						spm->doSpecialPowerAtLocation(&at, angle, 0);
 				}
 				else if (Object *target = w.size() >= 4 ? unitByName(w[3]) : nullptr)
-					spm->doSpecialPowerAtObject(target, 0);
+				{
+					if (!RA3SpecialPowerModule::ra3FireOn())
+						spm->doSpecialPowerAtObject(target, 0);
+					else if (sp->ra3TargetAllows(target))
+						RA3SpecialPowerModule::order(o, sp, target, nullptr, INVALID_ANGLE, 0);
+				}
+				else if (RA3SpecialPowerModule::ra3FireOn())
+					RA3SpecialPowerModule::order(o, sp, nullptr, nullptr, INVALID_ANGLE, 0);
 				else
 					spm->doSpecialPower(0);
 				continue;
@@ -6725,6 +6892,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				ai->aiIdle(CMD_FROM_SCRIPT);
 			else if (w[1] == "playerstop")
 				ai->aiIdle(CMD_FROM_PLAYER);	// (as the player's own order: a harvester then does not go to work by itself)
+			else if (w[1] == "modulestop")
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);	// (171_8: as what is done to a unit stops it)
 			else if (w[1] == "playerdock" && w.size() >= 3)
 			{
 				if (Object *dock = unitByName(w[2]))
@@ -6747,7 +6916,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					ai->aiExit(in, CMD_FROM_SCRIPT);
 			}
 			else if (w[1] == "evacuate")
-				ai->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
+			{
+				// (as the player's; "evacuate now": command 0x1A to the unit itself, 5846E0)
+				if ((w.size() >= 3 && w[2] == "now") || !RA3JetAIUpdate::ra3LetOutBelow(ai, CMD_FROM_SCRIPT))
+					ai->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
+			}
 			else if (w[1] == "attack" && w.size() >= 3)
 			{
 				Object *target = unitByName(w[2]);
@@ -6976,26 +7149,16 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 	try
 	{
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".fx", r.fxListIni);
 		SageBinaryBinder::bindArmors(r);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".ocl", r.oclIni);
 		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
 		SageBinaryBinder::bindObjects(r);
@@ -7023,26 +7186,16 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	try
 	{
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".fx", r.fxListIni);
 		SageBinaryBinder::bindArmors(r);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::sage2Game())
-			loadIni("RA3:" + name + ".ocl", r.oclIni);
 		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
 		SageBinaryBinder::bindObjects(r);
@@ -7106,24 +7259,14 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	{
 		part = "upgrade";
 		SageBinaryBinder::bindUpgrades(r);
-		if (!Sage::sage2Game())
-			load("upgrade", r.upgradeIni);
 		part = "specialpower";
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		if (!Sage::sage2Game())
-			load("specialpower", r.specialPowerIni);
 		part = "fx";
 		SageBinaryBinder::bindFXLists(r);
-		if (!Sage::sage2Game())
-			load("fx", r.fxListIni);
 		part = "armor";
 		SageBinaryBinder::bindArmors(r);
-		if (!Sage::sage2Game())
-			load("armor", r.armorIni);
 		part = "locomotor";
 		SageBinaryBinder::bindLocomotors(r, opt);
-		if (!Sage::sage2Game())
-			load("locomotor", r.locomotorIni);
 		part = "weapon";
 		SageBinaryBinder::bindWeapons(r);
 		load("weapon", r.weaponIni);
@@ -7134,8 +7277,6 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		// an OCL names its objects, found when it runs)
 		part = "ocl";
 		SageBinaryBinder::bindOCLs(r);
-		if (!Sage::sage2Game())
-			load("ocl", r.oclIni);
 		part = "created";
 		SageBinaryBinder::bindCreatedObjects(r);
 		load("created", r.createdIni);
@@ -7356,7 +7497,7 @@ void RA3Game::importGameData()
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), SageCameraSettings::get().isLoaded() ? "" : "; no CameraSettings",
 	    TheGlobalData->m_MinLowEnergyProductionSpeed, TheGlobalData->m_MaxLowEnergyProductionSpeed, TheGlobalData->m_sellPercentage * 100);
-	if (TheRauAssetManager != nullptr)
+	if (TheRauAssetManager != nullptr && Sage::isDualRauMode())
 	{
 		Sage::ScopedGame sg(TheRauAssetManager->game());
 		// (its settings assets are not read: one game's at a time, the first's)
@@ -7521,21 +7662,24 @@ void loadRA3StandaloneStoresFrom(SageAssetManager *mgr)
 		TheRA3AttributeModifierStore->loadFromAssetManager(mgr);
 	if (TheRA3ExperienceLevelStore)
 		TheRA3ExperienceLevelStore->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTechStore)
+	// (CC4 package 1) Tiberian Twilight beside Red Alert 3 brings its objects only, no faction: its player templates and
+	// techs stay out
+	const bool factions = !(Sage::isDualCC4Mode() && mgr == TheRauAssetManager);
+	if (TheRA3PlayerTechStore && factions)
 		TheRA3PlayerTechStore->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTechRankStore)
+	if (TheRA3PlayerTechRankStore && factions)
 		TheRA3PlayerTechRankStore->loadFromAssetManager(mgr);
 	if (TheRA3UpgradeCenter)
 		TheRA3UpgradeCenter->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTechUpgradeBindingStore)
+	if (TheRA3PlayerTechUpgradeBindingStore && factions)
 		TheRA3PlayerTechUpgradeBindingStore->loadFromAssetManager(mgr);
-	if (TheRA3RedAlertTemplateStore)
+	if (TheRA3RedAlertTemplateStore && factions)
 		TheRA3RedAlertTemplateStore->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTemplateStore)
+	if (TheRA3PlayerTemplateStore && factions)
 		TheRA3PlayerTemplateStore->loadFromAssetManager(mgr);
-	if (TheRA3PurchasePlayerTechButtonTemplateStore)
+	if (TheRA3PurchasePlayerTechButtonTemplateStore && factions)
 		TheRA3PurchasePlayerTechButtonTemplateStore->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTechStoreTemplateStore)
+	if (TheRA3PlayerTechStoreTemplateStore && factions)
 		TheRA3PlayerTechStoreTemplateStore->loadFromAssetManager(mgr);
 	if (TheRA3SpecialPowerStore)
 		TheRA3SpecialPowerStore->loadFromAssetManager(mgr);
@@ -7550,7 +7694,7 @@ void loadRA3StandaloneStoresFrom(SageAssetManager *mgr)
 
 void RA3Game::importObjects()
 {
-	if (TheSageAssetManager && Sage::sage2Game())
+	if (TheSageAssetManager)
 	{
 		static bool s_standaloneStoresLoaded = false;
 		if (!s_standaloneStoresLoaded)
@@ -7579,7 +7723,7 @@ void RA3Game::importObjects()
 		for (const std::string &n : scenarioObjects())
 			if (!findThing(n.c_str()))
 			{
-				if (TheRauAssetManager != nullptr && Sage::isDualRauEngineName(n.c_str()))
+				if (TheRauAssetManager != nullptr && Sage::isDualEngineName(n.c_str()))
 				{
 					const std::string raw = Sage::dataObjectName(n.c_str());
 					if (std::find(rauNames.begin(), rauNames.end(), raw) == rauNames.end())
@@ -7751,7 +7895,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		return;
 	const DWORD start = GetTickCount();
 	SageAssetManager *mapMgr = SageAssetManager::mapManager();
-	if (mapMgr && Sage::sage2Game())
+	if (mapMgr)
 		loadRA3StandaloneStoresFrom(mapMgr);
 
 	// the kinds of objects the map places that the engine does not know yet, in a fixed order (the
@@ -7833,7 +7977,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		{
 			if (TheThingFactory->findTemplate(eng.c_str(), FALSE))
 				continue;
-			if (TheRauAssetManager && Sage::isDualRauEngineName(eng.c_str()))
+			if (TheRauAssetManager && Sage::isDualEngineName(eng.c_str()))
 				rauRaw.insert(Sage::dataObjectName(eng.c_str()));
 			else
 				primaryRaw.insert(Sage::dataObjectName(eng.c_str()));
@@ -7871,6 +8015,10 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		}
 		importEngineSet(shown, false);
 	}
+	// the marker at each picked place of a power that has several (its button's TargetMarkerTemplate; drawn only: game.powerMarkers)
+	if (!TheThingFactory->findTemplate(Sage::objectName("PlayerPowerTargetMarker").c_str(), FALSE) &&
+	    TheSageAssetManager->find("GameObject", "PlayerPowerTargetMarker"))
+		importOne("PlayerPowerTargetMarker", opt, done, false, TheSageAssetManager);
 	// OpenCNC (rules 4 data, E48 11-27, M-31) the buildings' debris objects (RA3BuildingDestruction's RA3Debris: what a piece
 	// makes when it breaks) the engine has not got yet, last too: the others' template numbers stay as they were (the
 	// computers' save state, in the CRC, names templates by their numbers; e48b2b5: imported with their buildings they moved
@@ -7899,7 +8047,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	// OpenCNC (rules 4 data, E128 12-01, OC-1) what the OCL nuggets kept for rules 4 make (RA3OrdersR4Only: the rising balloon)
 	// that the engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_OCL_MOVE_OLD=1:
 	// none (the importer drops those nuggets, as before)
-	if (Sage::sage2Game() && TheRA3ObjectCreationListStore)
+	if (TheRA3ObjectCreationListStore)
 	{
 		std::vector<AsciiString> names;
 		TheRA3ObjectCreationListStore->laterObjects(names);
@@ -7909,7 +8057,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 				later.insert(n.str());
 		importEngineSet(later, false);
 	}
-	// OpenCNC (rules 4 data, E146 12-04, r45 2.1) what the chrono stores put on what they store (SageChronoSpecialPower's RA3TargetMarker:
+	// OpenCNC (rules 4 data, E146 12-04, r45 2.1) what the chrono stores put on what they store (RA3StoreObjectsSpecialPower's RA3TargetMarker:
 	// the Chrono Swap's ChronoTargetMarker) that the engine has not got yet, last too, as the debris above (the others' template numbers
 	// stay). GGC_RA3_PP_CHRONOMARKER_OLD=1 or GGC_RA3_PP_CHRONOTIME_OLD=1: not (no markers then)
 	if (!(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")[0] == '1') &&
@@ -7919,9 +8067,6 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
 		{
 			for (const AsciiString &n : RA3StoreObjectsSpecialPower::markerObjectsOf(tt))
-				if (!TheThingFactory->findTemplate(n, FALSE))
-					later.insert(n.str());
-			for (const AsciiString &n : SageChronoSpecialPower::markerObjectsOf(tt))
 				if (!TheThingFactory->findTemplate(n, FALSE))
 					later.insert(n.str());
 		}
@@ -8117,6 +8262,20 @@ std::string g_challenge;		///< the Commander's Challenge the last skirmish was s
 const char *RA3Game::activeChallenge()
 {
 	return TheGameLogic && TheGameLogic->isInSkirmishGame() ? g_challenge.c_str() : "";
+}
+
+static Bool g_testMission = FALSE;
+
+static Bool isMissionMap(const AsciiString &map)
+{
+	const char *slash = strrchr(map.str(), '\\');
+	const char *name = slash ? slash + 1 : map.str();
+	return _strnicmp(name, "camp_", 5) == 0 || _strnicmp(name, "tutorial_", 9) == 0;
+}
+
+Bool RA3Game::isTestMission()
+{
+	return g_testMission;
 }
 
 void RA3Game::startSkirmish()
@@ -8317,6 +8476,7 @@ void RA3Game::startSkirmish()
 	TheSkirmishGameInfo->setSeed((Int)ra3Seed);
 	TheSkirmishGameInfo->startGame(0);
 
+	g_testMission = isMissionMap(map);
 	TheWritableGlobalData->m_mapName = map;
 	TheWritableGlobalData->m_shellMapOn = FALSE;
 	TheWritableGlobalData->m_playIntro = FALSE;
@@ -8334,7 +8494,7 @@ void RA3Game::startSkirmish()
 }
 
 bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why,
-	const char *challenge)
+	const char *challenge, bool randomCrates)
 {
 	// (R7.7) the front end's skirmish screen: as the original's %StartGame, the game it set up starts
 	AsciiString map = mapName ? mapName : "";
@@ -8426,13 +8586,16 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 		slot.setPlayerTemplate(s.faction);
 		slot.setColor(s.color);
 		slot.setTeamNumber(s.team);
+		slot.setHandicap(s.handicap);
 		slot.setStartPos(s.faction == PLAYERTEMPLATE_OBSERVER ? -1 : s.position);
 		TheSkirmishGameInfo->setSlot(i, slot);
 	}
 	Money cash;
 	cash.init();
 	cash.deposit(money, FALSE, FALSE);
+	g_testMission = FALSE;
 	TheSkirmishGameInfo->setStartingCash(cash);
+	TheSkirmishGameInfo->setRandomCrates(randomCrates);
 	TheSkirmishGameInfo->setMap(map);
 	TheSkirmishGameInfo->setMapCRC(md->m_CRC);
 	TheSkirmishGameInfo->setMapSize(md->m_filesize);
@@ -8684,11 +8847,7 @@ void startPostGame()
 		if (!p || !p->isPlayableSide() || p->isPlayerObserver() || p->getPlayerIndex() < 0 || p->getPlayerIndex() >= MAX_PLAYER_COUNT)
 			continue;
 		RA3Game::PostGamePlayer r;
-		// its slot: its name is "player<slot>" (GameLogic::startNewGame)
-		const AsciiString key = TheNameKeyGenerator->keyToName(p->getPlayerNameKey());
-		int slot = -1;
-		if (!key.startsWith("player") || sscanf(key.str() + 6, "%d", &slot) != 1)
-			slot = -1;
+		const Int slot = ThePlayerList->getSlotIndex(p->getPlayerIndex());
 		r.slot = slot;
 		AsciiString text;
 		text.translate(p->getPlayerDisplayName());
@@ -8877,9 +9036,8 @@ const RA3Game::PostGame &RA3Game::postGame()
 // "loading" is said from the request on, 5 s at most (a start that fails). GGC_RA3_START_PENDING_OLD=1: as before.
 // (b) After a load the first drawn frames are held under the load screen: the first frame drawn after a load (logic frame
 // 1) is without the scene's shadows and lighting and the start's building stands low, the second (logic frame 2) and all
-// after it are right, the camera right from the first (diag/e263/runs/e263dg2: E3, ours). STAND-IN: 4 drawn frames and
-// logic frame 2, 1 s at most (the original's condition for taking its load screen away not read: E0; why our first frame
-// is so: not found yet). GGC_RA3_LOAD_HOLD_OLD=1: as before.
+// after it are right, the camera right from the first (diag/e263/runs/e263dg2: E3, ours). That is our renderer's own, so is
+// the remedy, not a copy of 1.12: 4 drawn frames and logic frame 2, 1 s at most (why our first frame is so: not found yet). GGC_RA3_LOAD_HOLD_OLD=1: as before.
 namespace
 {
 enum { UI_PEND_NONE = 0, UI_PEND_CLEAR, UI_PEND_LOAD };

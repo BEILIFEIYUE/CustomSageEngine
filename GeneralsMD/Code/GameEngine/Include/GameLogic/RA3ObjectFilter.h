@@ -72,8 +72,8 @@ public:
 	Bool matches(const Object *victim, const Object *source, Bool ignoreRelationship = FALSE) const;
 	/// Retail 0x004FBA30 / 0x004E9D10: player-sourced filter test
 	Bool matchesForPlayer(const Object *victim, const Player *sourcePlayer) const;
-	/// Retail 0x004DFF50: template-level filter test
-	Bool matchesTemplate(const ThingTemplate *vt, const Player *victimPlayer, const Object *source) const;
+	/// Retail 0x004DFF50: template-level filter test (ignoreRelationship: its last argument)
+	Bool matchesTemplate(const ThingTemplate *vt, const Player *victimPlayer, const Object *source, Bool ignoreRelationship = FALSE) const;
 
 	Bool isSet() const { return m_set; }
 	/// Relationship mask: 1 ALLIES, 2 ENEMIES, 4 NEUTRAL, 8 SAME_PLAYER
@@ -84,6 +84,7 @@ public:
 private:
 	Bool matchesRA3(const Object *victim, const Object *source, Bool ignoreRelationship = FALSE) const;
 	Bool matchesRA3Player(const Object *victim, const Player *sourcePlayer) const;
+	Bool restAllows(const Object *victim) const;
 	Bool relationshipAllows(const Object *victim, const Object *source) const;
 	Bool relationshipAllowsPlayer(const Object *victim, const Player *sourcePlayer) const;
 	Bool alignmentAllowsTemplate(const ThingTemplate *vt) const;

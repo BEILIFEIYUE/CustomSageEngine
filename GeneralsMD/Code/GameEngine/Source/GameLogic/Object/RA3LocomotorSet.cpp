@@ -164,10 +164,12 @@ void RA3LocomotorSet::xferSelfAndCurLocoPtr( Xfer *xfer, RA3Locomotor **loco )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 778BC0 (E1): the locomotors deleted, their list emptied, the surfaces (+20) none, +24 (downhill alone) off; +25 (it scales walls) is asked
+/// of the locomotors here (scalesWalls)
 void RA3LocomotorSet::clear()
 {
-	for (size_t i = 0; i < m_locomotors.size(); ++i)
-		deleteInstance( m_locomotors[i] );
+	for (RA3Locomotor *loco : m_locomotors)
+		deleteInstance( loco );
 	m_locomotors.clear();
 	m_validLocomotorSurfaces = NO_SURFACES;
 	m_validRA3Surfaces = 0;
@@ -175,41 +177,41 @@ void RA3LocomotorSet::clear()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 78DB10 (E1): a new one of that template and speed (715100) at the end; its surfaces (template +8) with the set's; one that only goes downhill
+/// (+374) makes the set so
 void RA3LocomotorSet::addLocomotor( const RA3LocomotorTemplate *lt, Real setSpeed, Real gravityMult )
 {
-	if (!lt || !TheRA3LocomotorTemplateStore)
+	RA3Locomotor *made = lt != nullptr && TheRA3LocomotorTemplateStore != nullptr
+		? TheRA3LocomotorTemplateStore->newLocomotor( lt, setSpeed, gravityMult ) : nullptr;
+	if (made == nullptr)
 		return;
-	RA3Locomotor *loco = TheRA3LocomotorTemplateStore->newLocomotor( lt, setSpeed, gravityMult );
-	if (loco)
-	{
-		m_locomotors.push_back( loco );
-		m_validLocomotorSurfaces |= loco->getLegalSurfaces();
-		m_validRA3Surfaces |= loco->getRA3Surfaces();
-		if (loco->getIsDownhillOnly())
-			m_downhillOnly = TRUE;
-	}
+	m_locomotors.push_back( made );
+	m_validLocomotorSurfaces |= made->getLegalSurfaces();
+	m_validRA3Surfaces |= made->getRA3Surfaces();
+	m_downhillOnly = m_downhillOnly || made->getIsDownhillOnly();
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3Locomotor *RA3LocomotorSet::findLocomotor( LocomotorSurfaceTypeMask t )
+/// (set +25, 78DB10: a locomotor with template +387) one of them scales walls
+Bool RA3LocomotorSet::scalesWalls() const
 {
-	for (size_t i = 0; i < m_locomotors.size(); ++i)
-	{
-		RA3Locomotor *cur = m_locomotors[i];
-		if (cur && (cur->getLegalSurfaces() & t))
-			return cur;
-	}
-	return nullptr;
+	for (const RA3Locomotor *loco : m_locomotors)
+		if (loco->getLocomotorTemplate()->getRA3ScalesWalls())
+			return TRUE;
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6FB240, E1, for 73ABC0) the first that goes on one of these surfaces
 const RA3Locomotor *RA3LocomotorSet::findLocomotor( LocomotorSurfaceTypeMask t ) const
 {
-	for (size_t i = 0; i < m_locomotors.size(); ++i)
-	{
-		const RA3Locomotor *cur = m_locomotors[i];
-		if (cur && (cur->getLegalSurfaces() & t))
-			return cur;
-	}
+	for (const RA3Locomotor *loco : m_locomotors)
+		if ((loco->getLegalSurfaces() & t) != 0)
+			return loco;
 	return nullptr;
+}
+
+RA3Locomotor *RA3LocomotorSet::findLocomotor( LocomotorSurfaceTypeMask t )
+{
+	return const_cast<RA3Locomotor *>( static_cast<const RA3LocomotorSet *>( this )->findLocomotor( t ) );
 }

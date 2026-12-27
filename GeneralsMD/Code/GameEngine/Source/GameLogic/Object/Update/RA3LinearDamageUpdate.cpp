@@ -19,9 +19,12 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3LinearDamageUpdate.h"
+#include "Common/SageAssetManager.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -35,6 +38,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
@@ -85,6 +89,58 @@ Bool ra3WaterSweepShoreStopOn()
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
 
+/// GGC_RA3_SWEEP_STEPS_OLD=1: a band that grows along the line, as before. Red Alert 3 alone (Uprising's own fields need the band)
+Bool ra3SweepStepsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_STEPS_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() &&
+		Sage::currentGame() != Sage::Game::Uprising && !(old != nullptr && old[0] == '1');
+}
+
+/// (6F3570, E1 + E2) the time takes Speed as the data hold it, a Velocity's fifth of a second's part, for a frame's. GGC_RA3_SONAR_SPAN_OLD=1: a frame's
+Real spanSpeed(Real aFrame)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_SPAN_OLD");
+	return !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') ? aFrame : aFrame * (Real)LOGICFRAMES_PER_SECOND / 5.0f;
+}
+
+/// (7B9A90, 70EA00, 6F3570 E1) how many whole steps cover the length, and how long they take: the lifetime, or less when it is faster
+struct SweepPlan
+{
+	Real step;
+	Int steps;
+	UnsignedInt span;
+
+	SweepPlan(const RA3LinearDamageUpdateModuleData *d, UnsignedInt lifetime) :
+		step(d->m_radius * 2.0f), steps((Int)ceilf(d->m_length / step)), span(lifetime)
+	{
+		if (d->m_speed > 0.0f)
+			span = std::min(span, (UnsignedInt)ceilf(((Real)steps * step + 1.0f) / spanSpeed(d->m_speed)));
+	}
+};
+
+/// GGC_RA3_SONAR_SHORE_OLD=1: the stepped sweep stops at the shore, when GGC_RA3_WATER_ANTIMASK_SWEEP_OLD does not say otherwise, as before.
+/// 1.12 has no such stop anywhere on its way (7B9A90, 70EA00, 7AB180, 7B98E0, 79F9F0, 790D80, 75A5D0 and the damage nugget, E1)
+Bool ra3StepsStopAtShore()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_SHORE_OLD");
+	return old != nullptr && old[0] == '1' && ra3WaterSweepShoreStopOn();
+}
+
+/** How far ahead of a swimmer the water ends, 0 when it does not or it can leave the water (ra3StepsStopAtShore) */
+Real shoreAhead(const Object *caster, const Coord3D &from, const Coord3D &dir, Real length)
+{
+	const AIUpdateInterface *ai = caster->getAI();
+	const LocomotorSurfaceTypeMask can = ai != nullptr ? ai->getCurLocomotorLegalSurfaces() : 0;
+	if ((can & LOCOMOTORSURFACE_WATER) == 0 || (can & (LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_AIR)) != 0)
+		return 0.0f;
+	const Real pace = 5.0f;
+	for (Int i = 1; (Real)i * pace <= length; ++i)
+		if (!TheTerrainLogic->isUnderwater(from.x + dir.x * pace * (Real)i, from.y + dir.y * pace * (Real)i))
+			return pace * (Real)i;
+	return 0.0f;
+}
+
 Bool rauLinearFilterOn()
 {
 	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
@@ -132,6 +188,13 @@ RA3LinearDamageUpdate::~RA3LinearDamageUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (C33C90: 7062C0, E2) under all: once begun it goes on whatever its ship has. GGC_RA3_SHOT_MASKS_OLD=1: under none
+DisabledMaskType RA3LinearDamageUpdate::getDisabledTypesToProcess() const
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3LinearDamageUpdate::statusesFit() const
 {
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
@@ -145,9 +208,10 @@ Bool RA3LinearDamageUpdate::statusesFit() const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LinearDamageUpdate::activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime)
+void RA3LinearDamageUpdate::activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime, const RA3WeaponTemplate *weapon)
 {
-	if (!shooter || shooter->isEffectivelyDead())
+	const Bool steps = ra3SweepStepsOn();
+	if (!shooter || (!steps && shooter->isEffectivelyDead()))
 		return;
 	static const NameKeyType key = NAMEKEY("RA3LinearDamageUpdate");
 	for (BehaviorModule **m = shooter->getBehaviorModules(); m && *m; ++m)
@@ -155,12 +219,100 @@ void RA3LinearDamageUpdate::activate(Object *shooter, const Coord3D *at, Unsigne
 		if ((*m)->getModuleNameKey() != key)
 			continue;
 		RA3LinearDamageUpdate *sweep = static_cast<RA3LinearDamageUpdate *>(*m);
-		if (sweep->statusesFit())
+		if (steps)
+		{
+			if (sweep->statusesFit() && at != nullptr)
+				sweep->startSteps(*at, lifetime, weapon);
+		}
+		else if (sweep->statusesFit())
 		{
 			sweep->start(at, lifetime);
 			return;
 		}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B9A90 E1) flat towards the target from its own height; the first point at once, at the offset, the others from the next frame on */
+void RA3LinearDamageUpdate::startSteps(const Coord3D &at, UnsignedInt lifetime, const RA3WeaponTemplate *weapon)
+{
+	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
+	const Coord3D *own = getObject()->getPosition();
+	const Real dx = at.x - own->x, dy = at.y - own->y, len = sqrtf(dx * dx + dy * dy);
+	if (d->m_radius <= 0.0f || d->m_length <= 0.0f || len <= 0.0f)
+		return;
+	m_dir.set(dx / len, dy / len, 0.0f);
+	m_origin.set(own->x + m_dir.x * d->m_startOffset, own->y + m_dir.y * d->m_startOffset, own->z);
+	m_active = TRUE;
+	m_startFrame = TheGameLogic->getFrame();
+	m_endFrame = m_startFrame + SweepPlan(d, lifetime).span;
+	m_done = 0.0f;
+	m_maxBlockDist = ra3StepsStopAtShore() ? shoreAhead(getObject(), m_origin, m_dir, d->m_length) : 0.0f;
+	m_hit.clear();
+	m_weaponSlot = -1;
+	for (Int slot = 0; weapon != nullptr && slot < WEAPONSLOT_COUNT && m_weaponSlot < 0; ++slot)
+	{
+		const Weapon *w = getObject()->getWeaponInWeaponSlot((WeaponSlotType)slot);
+		if (w != nullptr && RA3WeaponTemplate::cast(w->getTemplate()) == weapon)
+			m_weaponSlot = slot;
+	}
+	strikePoint(0.0f);
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+/** (7AB180 E1) one point of it: its effect, then its weapon on everyone there it has not struck yet. There: the shape touches the ball of
+	its radius; alive, not itself, as much on the map as it is, and infantry, a vehicle or a structure */
+void RA3LinearDamageUpdate::strikePoint(Real along)
+{
+	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
+	Object *obj = getObject();
+	playFront(along);
+	if (d->m_sweepWeapon == nullptr)
+		return;
+	Coord3D at = m_origin;
+	at.x += m_dir.x * along;
+	at.y += m_dir.y * along;
+	const GeometryInfo ball(GEOMETRY_SPHERE, TRUE, d->m_radius, d->m_radius, d->m_radius);
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&at, d->m_radius, FROM_BOUNDINGSPHERE_3D, nullptr);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o != nullptr; o = iter->next())
+	{
+		const Bool kind = o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE) ||
+			o->isKindOf(KINDOF_HUGE_VEHICLE);
+		if (!kind || o == obj || o->isEffectivelyDead() || o->isOffMap() != obj->isOffMap() ||
+			std::find(m_hit.begin(), m_hit.end(), o->getID()) != m_hit.end())
+			continue;
+		if (ThePartitionManager->geomCollidesWithGeom(&at, ball, 0.0f, o->getPosition(), o->getGeometryInfo(), o->getOrientation()))
+			hit(o);
+	}
+}
+
+/** (7B98E0 E1) as many points as the time gone by is worth, the last one at the end of the span */
+UpdateSleepTime RA3LinearDamageUpdate::updateSteps()
+{
+	// (711730, E2) no weapon any more where the one was that fired it. GGC_RA3_SONAR_WEAPON_OLD=1: it goes on
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_WEAPON_OLD");
+	if (Sage::isRedAlert3Family() && m_weaponSlot >= 0 && getObject()->getWeaponInWeaponSlot((WeaponSlotType)m_weaponSlot) == nullptr && !(old != nullptr && old[0] == '1'))
+	{
+		m_active = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	const SweepPlan plan(getRA3LinearDamageUpdateModuleData(), m_endFrame - m_startFrame);
+	const UnsignedInt gone = TheGameLogic->getFrame() - m_startFrame, span = m_endFrame - m_startFrame;
+	const Real part = gone >= span ? 1.0f : (Real)gone / (Real)span;
+	const Int due = (Int)(((Real)plan.steps * plan.step + 1.0f) * part / plan.step);
+	for (Int k = (Int)(m_done / plan.step + 0.5f); k < due; ++k)
+	{
+		m_done = (Real)(k + 1) * plan.step;
+		if (m_maxBlockDist > 0.0f && m_done > m_maxBlockDist)
+		{
+			m_active = FALSE;
+			return UPDATE_SLEEP_FOREVER;
+		}
+		strikePoint(m_done);
+	}
+	m_active = gone < span;
+	return m_active ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -311,7 +463,10 @@ void RA3LinearDamageUpdate::hit(Object *victim)
 {
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
-	if (d->m_sweepWeapon && RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask()))
+	// (7AB180 -> 79F9F0, 790D80, 75A5D0, 713950, E1) RequiredAntiMask is not asked: whoever the line touches is struck.
+	// GGC_RA3_SWEEP_ANTI_OLD=1: it is
+	const Bool asks = Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWEEP_ANTI_OLD"));
+	if (d->m_sweepWeapon && (!asks || RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask())))
 		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }
 
@@ -320,6 +475,8 @@ UpdateSleepTime RA3LinearDamageUpdate::update()
 {
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
 	Object *obj = getObject();
+	if (m_active && ra3SweepStepsOn())
+		return updateSteps();
 	if (!m_active || obj->isEffectivelyDead())
 	{
 		m_active = FALSE;
@@ -419,7 +576,8 @@ void RA3LinearDamageUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3LinearDamageUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// 2: the slot of the weapon that fired it
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -436,6 +594,8 @@ void RA3LinearDamageUpdate::xfer( Xfer *xfer )
 		m_hit.resize( n );
 	for ( UnsignedShort i = 0; i < n; ++i )
 		xfer->xferObjectID( &m_hit[i] );
+	if ( version >= 2 )
+		xfer->xferInt( &m_weaponSlot );
 }
 
 //-------------------------------------------------------------------------------------------------

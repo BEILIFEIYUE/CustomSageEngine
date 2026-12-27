@@ -29,10 +29,10 @@
 #pragma once
 
 #include "Common/StateMachine.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 
 //-------------------------------------------------------------------------------------------------
-class HackInternetStateMachine : public AIStateMachine
+class HackInternetStateMachine : public ZHAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( HackInternetStateMachine, "HackInternetStateMachine" );
 public:
@@ -178,7 +178,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class HackInternetAIUpdate : public AIUpdateInterface, public HackInternetAIInterface
+class HackInternetAIUpdate : public ZHAIUpdateInterface, public HackInternetAIInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( HackInternetAIUpdate, "HackInternetAIUpdate"  )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( HackInternetAIUpdate, HackInternetAIUpdateModuleData )

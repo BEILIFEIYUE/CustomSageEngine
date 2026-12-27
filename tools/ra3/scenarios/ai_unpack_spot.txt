@@ -10,6 +10,8 @@
 # choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_8, 12-26) The places come from 1.12's own search now (8C2AD0: a direction, a distance drawn; E1; GGC_RA3_AI_BUILD_OLD): not told here, they
+# follow the draws. The facings are still 45 + 90 k degrees (8893F0).
 players: 2
 observe: on
 ai p2: hard 1JapanBalanced
@@ -18,9 +20,10 @@ faction: Japan Allies
 1000: find pp JapanPowerPlant at 1260 1092
 1000: find br JapanBarracks at 1438 1477
 1002: expect pp facing = -45
-1002: expect br facing = -135
-1002: ifr4new GGC_RA3_AI_UNPACK_SPOT_OLD expect pp distance at 1259.7 1092.3 < 2
-1002: ifr4new GGC_RA3_AI_UNPACK_SPOT_OLD expect br distance at 1438.4 1477.2 < 2
+1002: ifr4old GGC_RA3_AI_BUILD_OLD expect br facing = -135
+1002: ifr4new GGC_RA3_AI_BUILD_OLD expect br facing = 45
+1002: ifr4old GGC_RA3_AI_BUILD_OLD ifr4new GGC_RA3_AI_UNPACK_SPOT_OLD expect pp distance at 1259.7 1092.3 < 2
+1002: ifr4old GGC_RA3_AI_BUILD_OLD ifr4new GGC_RA3_AI_UNPACK_SPOT_OLD expect br distance at 1438.4 1477.2 < 2
 1002: ifr4old GGC_RA3_AI_UNPACK_SPOT_OLD expect pp distance at 1273.2 1109.7 < 2
 1002: ifr4old GGC_RA3_AI_UNPACK_SPOT_OLD expect br distance at 1437.3 1455.1 < 2
 1010: quit

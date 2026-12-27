@@ -58,6 +58,8 @@ public:
 	virtual bool isLineClear(const RA3MoverVec &from, const RA3MoverVec &to, int layer, int surfaceMask, bool flag) override;
 	/// (the four-switch package B) the step's object's AI: its path's cursor (AIUpdateInterface::ra3PathStepped)
 	virtual void pathStepped(float speed) override;
+	virtual bool boundaryHit(const RA3MoverVec &p) override;	///< 690470: a cliff's cell
+	virtual int specialNodeKind(int special) override;	///< 864240, +96: the type of that waypoint
 	Object *m_obj = nullptr;
 };
 
@@ -70,6 +72,8 @@ public:
 
 	RA3MoverPath &getPath() { return m_path; }
 	const RA3MoverPath &getPath() const { return m_path; }
+	/// (7D9670 writes the locomotor's speed, +56, before each step: 7D7BA0) at that speed from the next step on, a first step too
+	void ra3GoesAt( Real speed, UnsignedInt frame );
 	RA3MoverLoco &getLoco() { return m_loco; }
 	const RA3MoverLoco &getLoco() const { return m_loco; }
 
@@ -79,7 +83,7 @@ public:
 
 	/// the curve build's parameters from the object and its locomotor (its RA3* values as Red Alert 3's data holds them):
 	/// speed the mover's own (Locomotor+56: fast above a quarter of its top speed), reversing it moves backwards. The
-	/// original's turning radii are also scaled by the object's attribute modifier 33 (6FAC70 / 6FACD0): not yet
+	/// original's turning radii are also scaled by the object's attribute modifier 33 (6FAC70 / 6FACD0)
 	static void fillCurveParams( const Object *obj, const RA3Locomotor *loco, Real speed, Bool reversing, RA3CurveParams &out );
 
 	/// does the new mover move this object (physics' mover part on for it, its locomotor of the first batch)
@@ -106,10 +110,22 @@ public:
 	/// (the aircraft move package; 7D8120's HOVER branch, E1: Locomotor+56 = 0, its +64 bit 1 off; 778800 from it clears +64 bit
 	/// 0x2000, R48A 5-3, E2) its speed 0, no end braking, the facing 7159F0 took at its path's first node dropped
 	void ra3HoverStop();
+	/// LOCO_OWN_SPEED (73ABC0, E1): another locomotor of the same set, as at a shore: it goes on with the speed and the marks it was left with itself, or
+	/// from standing the first time; only the height goes over (ra3BlendHeightFrom). GGC_RA3_LOCO_OWN_SPEED_OLD=1: with those of the one before
+	void ra3ChangeWithinSet( const RA3Locomotor *before, const RA3Locomotor *now );
+	/// SLOW_MARK (7D8120, E1; every locomotor's, each frame it stands): it brakes for nothing, and it has not been at speed on this way (+160), so that a
+	/// short one shows no slowing down. GGC_RA3_SLOW_MARK_OLD=1: once at speed, always
+	/// STAND_LOOK (its start): the conditions of its move (TURN_*, ACCELERATE, DECELERATE, WALKING) go too, but not while it is MOVING.
+	/// circles: circleStep shows its own. GGC_RA3_STAND_LOOK_OLD=1: they stay in the mover till its next step
+	void ra3Stands( Object *obj, Bool circles );
 	/// (the aircraft move package; 6FAA30, R48A 5-3, E2: called by 86's enter 8136B0 and AIInternalMoveTo's 817C90, it clears +64
 	/// bit 0x2000 and +192) a HOVER flier's move state starts (RA3MoveToGoalOnPathState / AIInternalMoveToState::onEnter, with
 	/// Locomotor::startMove): its h0 dropped from the frame after its path came in (R48T-10, E3)
+	/// START_FACING (E1): at once, whoever it is: 801F90 (85) answers in the frame its path is there, so 86 begins in it; the frame's wait of the
+	/// recording was 82B930's (an attack's 85), which always answers a frame later (RA3FsmTable.cpp). GGC_RA3_START_FACING_OLD=1: as above, and an
+	/// attack's 85 answers at once
 	static void ra3StartMove( Object *obj );
+	static Bool startFacingNew();
 	void ra3H0Renew() { m_h0Renew = TRUE; }
 	/// OpenCNC (rules 4, E197 12-07, the miner's facing 8e: DG6-8; R48A-19, E2 + E1: 6FAA30's and 778800's clears of Loc64 0x2000 are
 	/// every locomotor's) every unit with a mover, not only the HOVER fliers: ra3StartMove marks its h0 to be dropped (step: from the frame
@@ -123,14 +139,23 @@ public:
 	static Bool h0ClearNowOn( const Object *obj );
 	/// (E197 12-07; 7D8120 -> 778800, E2) the facing 7159F0 took at its path's first node dropped; its speed and braking kept
 	void ra3H0Drop() { m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE; }
-	/// (the aircraft move package, STAND-IN; t47q-a 983 f1785, E3: its first path step after the take-off from 7.5, the speed
-	/// 777DC0 braked to at the top) the speed its next step starts from, when that step comes within two frames
+	/// only with GGC_RA3_VERTICAL_MOVER_OLD=1 or GGC_RA3_DRONE_CARRY_OLD=1 (the original has nothing of it: +56 is the one speed): the speed its next step
+	/// starts from, when that step comes within two frames
 	void ra3CarrySpeed( Real speed );
 	/// (rules 4, S-E1 = r26 D W-5, E1: 7D02D0 + 777DC0 without a path) the hold circle's step: the facing straight at the
 	/// target (no turn rate), a straight step at the hold's speed held to [20 a second's frame, the XY distance]; Z as it is.
 	/// The speed (r27 C W-2, E1: 743CB0 / 777DC0 / 777A80 / 777B80): the mover's own goes toward want by up (faster) or
 	/// down (slower) a step and stops there; up and down both 0: want at once (GGC_RA3_W_HOLDSPEED_OLD=1)
-	void holdStep( Object *obj, const Coord3D &target, Real want, Real up, Real down );
+	/// One that stood has a turn rate (79C870: turn is what it turns by)
+	void holdStep( Object *obj, const Coord3D &target, Real want, Real up, Real down, const RA3StepParams &turn );
+	/// HOLD_BY_STEP (7D02D0's end, E1): its nose at the point, then a winged one's own step to it (7C1C30, 777DC0), at the speed it circles at, no way
+	/// left and no braking for that; it shows a turn to the right. GGC_RA3_HOLD_BY_STEP_OLD=1: holdStep
+	/// How far it was turned about its own upright (51D960); 0 for one that stood
+	Real circleStep( Object *obj, const Coord3D &target, Real want, const RA3StepParams &p );
+
+	/// 7DCFD0's path case where its way leads on through a portal waypoint (E1). GGC_RA3_PORTAL_STEP_OLD=1: as on any other way
+	enum PortalStep { PORTAL_NONE, PORTAL_TAKEN, PORTAL_ENDS };	///< none there; it was put on (no other step then); its path ends
+	PortalStep portalStep( Object *obj, const RA3Locomotor *loco, Real desired );
 
 	/// a new path (Locomotor::ra3NewPath, or one the mover was not made from): the polyline from where it is, then the
 	/// curve (6AD3A0, as 6B20A0 and its kin after a path result)
@@ -151,15 +176,43 @@ public:
 	/// the step on the path this frame (7DCFD0's goal and rest of the way, then 7D7BA0): Locomotor::locoUpdate_ra3Mover.
 	/// desiredSpeed: 7DCFD0's (the AI's, held down when blocked); blocked: 7DCFD0's (+400 > 0); turning: the object's
 	/// TURN_LEFT / TURN_RIGHT (6FAD50)
-	void step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning );
+	/// point: a place given instead of a path (7DCFD0's cases 2 and 4), extraDistance the whole way left then
+	void step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning,
+		const Coord3D *point = nullptr );
 	const Coord3D &getGoal() const { return m_goal; }
+
+	/// (715100) the unit has a new locomotor: its speed (+56), its flags (+64) and its slowing (+100, +104) are 0. sameTemplate (796890):
+	/// the first of the new set is the first of the old one's template: the speed goes over
+	void ra3NewLocomotor( Bool sameTemplate );
+	/// (78DE40; 7D7BA0's start) slowed down by what it ran over: no faster than that till then
+	void ra3SlowTo( Real speed, UnsignedInt until );
+	Real ra3SlowedTo( Real top ) const;	///< (778870)
 
 	/// PhysicsBehavior::update: the pose its step made this frame (its x axis: cos, sin of its facing)
 	Bool takePose( UnsignedInt frame, Coord3D *pos, Real *axisX, Real *axisY ) const;
+	/// (777DC0, E1) where its step of that frame says it will be after the next: along its path the way of one step on; without a path where it was
+	/// before this step (as the original's, so the speed of one that circles or goes straight at a point is the wrong way round). x and y
+	Bool ra3StepsNextTo( UnsignedInt frame, Coord3D &next ) const;
 	/// it stepped the frame before (and so moved the object then)
 	Bool steppedBefore( UnsignedInt frame ) const { return m_stepFrame != 0 && m_stepFrame + 1 == frame; }
 
-	static Bool segmentTangent();	///< GGC_RA3_MOVER_TANGENT=segment
+	/// (7DCFD0, 7DB200, 7D8120, 777DC0, E1) its locomotor's speed (+56) stays in a frame it takes no step in: as it turns where it stands, waits for
+	/// its path or is held. Only one without a goal stops (7D8120), and one that turns before it sets out (7F7530). Not Command & Conquer 3's.
+	/// GGC_RA3_SPEED_KEPT_OLD=1: 0 after such a frame, but for the winged ones and a pause
+	static Bool keepsSpeed();
+	/// 7DB200 -> 7C1330 -> 78D1D0: it was turned where it stands
+	void ra3TurnedInPlace( UnsignedInt frame ) { m_turnFrame = frame; }
+	Bool turnedLately( UnsignedInt now ) const { return m_turnFrame != 0 && ( m_turnFrame == now || m_turnFrame + 1 == now ); }
+
+	/// (7DCFD0, E1) a unit that pauses (status 53) keeps its locomotor's speed (+56) and goes on from it; with no goal it is 0 (7D8120, E1).
+	/// E3: t20p1, t20p2: 1011 frames of two tanks, each contact by it. Not Command & Conquer 3's nor Kane's Wrath's: not read there.
+	/// GGC_RA3_PAUSE_KEEP_SPEED_OLD=1: 0 from the second frame it stands, as before
+	static Bool keepsPausedSpeed();
+	/// it pauses this frame: its speed is kept, if it moved or paused the frame before
+	void ra3Paused( UnsignedInt frame );
+	Bool pausedOn( UnsignedInt frame ) const { return m_pausedFrame != 0 && m_pausedFrame == frame; }
+	Bool pausedBefore( UnsignedInt frame ) const { return m_pausedFrame != 0 && m_pausedFrame + 1 == frame; }
+
 
 	/// (the test of the shared Locomotor code: locoUpdate_ra3Mover counts its calls of what the old mover also calls)
 	enum SharedCall { SHARED_BEHAVIOR_Z = 0, SHARED_SEA_LEVEL, SHARED_SURFACE_REL, SHARED_OVER_WATER, SHARED_COUNT };
@@ -168,6 +221,8 @@ public:
 
 private:
 	void log( const Object *obj, const char *what, Real remaining, Bool blocked ) const;
+	RA3DisturbanceQueue *see( Object *obj, RA3StepObject &o );
+	void showGait( Object *obj, Bool wasWalking, Bool wasAccelerating, Bool wasDecelerating ) const;
 
 	RA3MoverPath		m_path;
 	RA3MoverLoco		m_loco;
@@ -176,6 +231,8 @@ private:
 	Coord3D					m_sourceLast;
 	Coord3D					m_goal;				///< this step's goal (7DCFD0: the point desired ahead)
 	UnsignedInt			m_stepFrame;	///< the frame of its last step (0: none)
+	UnsignedInt			m_pausedFrame = 0;	///< the last frame it paused with its speed kept (0: none)
+	UnsignedInt			m_turnFrame = 0;	///< the last frame it was turned where it stands (0: none); shown only
 	Bool						m_testPath;		///< GGC_RA3_MOVER_TESTPATH's polyline, kept
 	void writeCurve( Path *path );			///< (P-D PF-04) m_path's curve into path
 	Int indexOf( const PathNode *node ) const;	///< (P-D PF-04) m_path's node made from it (-1: none)
@@ -184,6 +241,19 @@ private:
 	Bool						m_curved = FALSE;	///< (P-D PF-04) m_path is the chain of m_source (the curve written into it)
 	Real						m_carrySpeed = -1.0f;	///< (the aircraft move package) ra3CarrySpeed's (-1: none)
 	UnsignedInt			m_carryFrame = 0;		///< and the frame it was given
+	/// (715100: Locomotor +56, +64, +100, +104, +160, +161, +164, +184, +192) what a locomotor of the set had as the unit left it for another
+	struct OwnMotion
+	{
+		const RA3Locomotor *of = nullptr;
+		Real speed = 0.0f, startAngle = 0.0f, slowTo = 0.0f;
+		UnsignedInt slowUntil = 0;
+		unsigned flags = 0;
+		Int turnDir = 0;
+		bool reverse = false, slowMove = false, shortLeg = false;
+	};
+	std::vector<OwnMotion>	m_leftMotions;	///< of the set in use; not saved, as nothing of the mover is
 	Bool						m_h0Renew = FALSE;		///< (the aircraft move package) ra3StartMove's: h0 to be dropped
+	Real						m_slowTo = 0.0f;			///< (Locomotor+100) ra3SlowTo's
+	UnsignedInt			m_slowUntil = 0;		///< (Locomotor+104)
 	UnsignedInt			m_pathFrame = 0;		///< the frame its path last came in (newPath)
 };

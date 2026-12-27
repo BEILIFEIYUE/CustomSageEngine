@@ -70,6 +70,7 @@ struct Mat
 	float m[4][4];
 	static Mat identity();
 	Mat operator*(const Mat &o) const;
+	Mat inverse() const;		///< the identity when there is none
 };
 
 /// a rigid transform: rotation quaternion (x, y, z, w) then translation, plus visibility

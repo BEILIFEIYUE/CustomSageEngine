@@ -29,16 +29,21 @@ class RA3ProjectileNugget : public RA3WeaponEffectNugget
 public:
 	virtual const char *getTypeName() const override { return "Projectile"; }
 	virtual Bool isProjectile() const override { return TRUE; }
+	virtual Real reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const override;	///< (78CDB0) its warhead's, by nobody's
+	virtual Real estimateOnTemplate(const RA3ArmorTemplate *armor, const ThingTemplate *victim) const override;
 	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const override;
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual Real estimate(const RA3WeaponHitContext &hit, const Object *victim) const override;
+	virtual void expect(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const override;	///< its warhead's do
 	
 	AsciiString m_weaponName;	///< WarheadTemplate
+
+	const RA3WeaponTemplate *warhead() const;	///< nullptr: none
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
 
 private:
-	const RA3WeaponTemplate *warhead() const;
 	mutable const RA3WeaponTemplate *m_weapon = nullptr;
 };

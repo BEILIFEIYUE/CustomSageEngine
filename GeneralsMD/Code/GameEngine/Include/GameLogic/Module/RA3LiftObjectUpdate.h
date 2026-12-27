@@ -23,7 +23,7 @@
 // most MaxTimeLifted; when she lets go it comes down as fast, unhurt (her SoftLandingWeapon's modifier: landing safely).
 // Ours goes no higher than 25 over the ground (Red Alert 3: MaxElevationFromGround, 200): above its locomotor's
 // AirborneTargetingHeight (30) it would be an air target, which her weapon does not take. One at a time.
-// (P2, the ballistic flight: claude/P2弹道运动规格.md §2) LiftVelocity each logic frame, up to MaxElevationFromGround; each
+// (P2, the ballistic flight: claude/P2 ballistic motion spec sec. 2) LiftVelocity each logic frame, up to MaxElevationFromGround; each
 // hold adds TimeIncrement to how long it is held (MaxTimeLifted at most: the original's counter); let go, it is thrown
 // with no velocity (PhysicsBehavior::ra3LaunchWithVelocity: straight down, turning to a random heading). Lifting one in
 // flight takes it out of its flight. GGC_RA3_BALLISTIC_OLD=1 (or GGC_RA3_LIFT_OLD=1): as before
@@ -38,6 +38,7 @@
 
 #pragma once
 
+#include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
@@ -65,6 +66,7 @@ public:
 	const WeaponTemplate *m_softLandingWeapon = nullptr;   ///< OpenCNC (RAU +36 SoftLandingWeapon)
 	Real m_shakeIntensity = 0.0f;       ///< OpenCNC (RAU +48 ShakeIntensity)
 	Real m_shakeRadius = -1.0f;         ///< OpenCNC (RAU +52 ShakeRadius)
+	Real m_rotationSpeed = 1.0f;        ///< (Uprising +40 RotationSpeed) the most its draws for the turning come to
 	std::vector<ModelStateEntry> m_modelStates; ///< OpenCNC (RAU +64 ModelStateObjectFilters)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -72,7 +74,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3LiftObjectUpdate : public UpdateModule
+class RA3LiftObjectUpdate : public UpdateModule, public DieModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3LiftObjectUpdate, "RA3LiftObjectUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3LiftObjectUpdate, RA3LiftObjectUpdateModuleData )
@@ -100,8 +102,35 @@ public:
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
+	virtual DieModuleInterface *getDie() override { return this; }
+	/// (7DDB40, by 79ECB0) its holder dies: all are let go
+	virtual void onDie(const DamageInfo *damageInfo) override;
+	/// (7DDB50, by 6DD630) its holder is disabled, whatever by: all are let go
+	virtual void onDisabledEdge(Bool nowDisabled) override;
 
 private:
+	/// (the 44 bytes 7CD840 makes) one it holds
+	struct Held
+	{
+		ObjectID id = INVALID_ID;
+		UnsignedInt left = 0;		///< the frames it is held on
+		Real turn[3] = { 0, 0, 0 };	///< how much it turns about each axis of the world a frame, at the top
+		Coord3D at = { 0, 0, 0 };	///< where it was taken
+		Bool thrown = FALSE;		///< in the air when it was taken: thrown down at once
+		Bool stays = FALSE;			///< (Uprising) it is shaken where it stands
+	};
+	static Bool holdsMany();
+	void hold(Object *victim);
+	void throwDown(Object *victim);
+	Bool raise(Held &held, Object *victim);
+	Bool shake(Held &held, Object *victim);
+	void letDown(Held &held, Object *victim);
+	void showEntry(Int entry);
+	Bool takeHeld(ObjectID id, Bool drop);
+	Int m_shown = -1;			///< (Uprising +64) the entry of ModelStateObjectFilters its holder shows
+	void letAllDown();
+	void stepHeld();
+
 	struct AreaLiftedEntry
 	{
 		ObjectID id = INVALID_ID;
@@ -118,5 +147,6 @@ private:
 	Real m_holdLeft;            ///< (P2) the frames it is held still (TimeIncrement a hold)
 	UnsignedInt m_holds;        ///< (P2) the holds since it took it (the log)
 	Bool m_victimIsAirborneCrash = FALSE; ///< (E4) latched when lift() grabs a true airborne unit (stays TRUE even below z=30)
+	std::vector<Held> m_held;	///< (+44) in the order they were taken
 	std::vector<AreaLiftedEntry> m_areaVictims; ///< (Uprising 0x007D5FC0) multi-target Psychic Slam list
 };

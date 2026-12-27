@@ -68,6 +68,9 @@ public:
 		return ocl ? ocl->createInternal(primary, secondary, lifetimeFrames) : nullptr;
 	}
 
+	/// (714970) for a weapon's shot at a place
+	static Object *createForShotAt(const RA3ObjectCreationList *ocl, const Object *shooter, const Coord3D &from, const Coord3D &place, Real angle);
+
 	Bool m_chooseOne = FALSE; ///< @Flags CHOOSE_ONE_CREATE_NUGGET_FROM_LIST
 
 private:
@@ -75,7 +78,7 @@ private:
 	Object *createInternal(const Object *primaryObj, const Coord3D *primary, const Coord3D *secondary, Real angle, UnsignedInt lifetimeFrames = 0) const;
 	Object *createInternal(const Object *primary, const Object *secondary, UnsignedInt lifetimeFrames = 0) const;
 
-	void chosenNuggets(NuggetVector::const_iterator &begin, NuggetVector::const_iterator &end) const;
+	template <class Make> Object *run(Make make) const;
 
 	NuggetVector m_nuggets;
 	NuggetVector m_ordered; ///< Retail 0x00790AD0 kind-sorted execution list

@@ -73,7 +73,9 @@ every 30: report c1 f1 c2 f2 y1 k1
 210: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health >= 45
 210: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health <= 55
 # the beam without High Technology (freeze.txt): not frozen after 8 s, frozen after 13.7 s
-250: expect f1 nostatus UNDER_FROZEN
+# (7D69F0, 6DB500, E1: each shot puts the cold's going down off by a second: 75 a second stay, frozen by the eighth)
+200: ifr4new GGC_RA3_COLD_TRACKER_OLD expect f1 nostatus UNDER_FROZEN
+250: ifr4old GGC_RA3_COLD_TRACKER_OLD expect f1 nostatus UNDER_FROZEN
 420: expect f1 status UNDER_FROZEN
 430: c1 stop
 # --- High Technology (the player's)
@@ -88,7 +90,8 @@ every 30: report c1 f1 c2 f2 y1 k1
 461: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect s2 modified AttributeMod_AlliedSupportAircraftShrinkRay
 # the beam with High Technology: 100 a shot (before 175): not frozen after 6 s (before: frozen), frozen after 11 s
 470: c2 attack f2
-650: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect f2 nostatus UNDER_FROZEN
+590: ifr4new GGC_RA3_COLD_TRACKER_OLD ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect f2 nostatus UNDER_FROZEN
+650: ifr4old GGC_RA3_COLD_TRACKER_OLD ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect f2 nostatus UNDER_FROZEN
 650: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect f2 status UNDER_FROZEN
 800: expect f2 status UNDER_FROZEN
 810: quit

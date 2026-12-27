@@ -53,7 +53,8 @@ public:
 	void setVeterancyLevel(VeterancyLevel newLevel, Bool provideFeedback = TRUE);
 	void setMinVeterancyLevel(VeterancyLevel newLevel, Bool provideFeedback = TRUE);
 	void addExperiencePoints(Int experienceGain, Bool canScaleForBonus = TRUE);
-	void addExperienceFloat(Real experienceGain, Bool canScaleForBonus = TRUE);
+	void addExperienceFloat(Real experienceGain, Bool canScaleForBonus = TRUE, Bool provideFeedback = TRUE);
+	Bool gainRanks(Int ranks, Bool canScaleForBonus, Bool provideFeedback);		///< (75C200)
 	Bool gainExpForLevel(Int levelsToGain, Bool canScaleForBonus = TRUE);
 	Bool canGainExpForLevel(Int levelsToGain) const;
 	void setExperienceAndLevel(Int experienceIn, Bool provideFeedback = TRUE);
@@ -62,11 +63,15 @@ public:
 	void setExperienceSink(ObjectID sink) { m_experienceSink = sink; }
 	ObjectID getExperienceSink() const { return m_experienceSink; }
 
+	void setMaxRank(Int rank) { m_maxRank = rank; }		///< (591520) a script's; 0: none
+
 	Real getExperienceScalar() const { return m_experienceScalar; }
 	void setExperienceScalar(Real scalar) { m_experienceScalar = scalar; }
 
 	/// Retail 0x0077DD90 -> 0x007437E0: structure rubble transition resets to Rank 1
 	void resetToRankOne();
+	void forgetAll();		///< its fields as those of one that is new
+	void startOver();		///< 777350: somebody new drives it
 	/// Retail Uprising 0x007F8A10 / 0x0075A100: transfer experience & scalar on ReplaceSelf
 	void transferExperienceFrom(const RA3ExperienceTracker *src, Bool provideFeedback = TRUE);
 
@@ -84,6 +89,14 @@ public:
 	virtual void loadPostProcess() override;
 
 private:
+	RA3ExperienceTracker *receiver(Real *gain);		///< (743920) along the sinks
+	Bool isAtMaxRank() const;
+	void rise(Bool provideFeedback);		///< (6DCD20) rank by rank
+	void addExperienceFloatOld(Real experienceGain, Bool canScaleForBonus);
+	void setExperienceAndLevelOld(Int experienceIn, Bool provideFeedback);
+	void setExperienceAndRaiseLevelOld(Int experience);
+	void setMinVeterancyLevelOld(VeterancyLevel newLevel, Bool provideFeedback);
+	const RA3ExperienceLevelTemplate *levelOfRank(Int rank) const;
 	Int computeVetLevelCap() const;
 	Int getRequiredExperienceForLevel(Int levelIndex) const;
 	Int getAwardValueForLevel(Int levelIndex) const;
@@ -99,4 +112,5 @@ private:
 	ObjectID m_experienceSink;
 	Real m_experienceScalar;
 	Bool m_isTrainable;
+	Int m_maxRank = 0;		///< (+40)
 };

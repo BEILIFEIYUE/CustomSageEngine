@@ -51,8 +51,10 @@
 class Object;
 class Player;
 class RA3LogicCommandSet;
+class RA3AIBuild;
 class RA3PlayerTech;
 class RA3SpecialPowerTemplate;
+class RA3Weapon;
 class RA3UpgradeTemplate;
 class Team;
 class TeamPrototype;
@@ -63,6 +65,8 @@ class Waypoint;
 #include "GameLogic/RA3AIData.h"
 
 #include <map>
+#include <tuple>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -102,6 +106,8 @@ Bool isOreNode(const Object *o);
 Int oreLeft(const Object *node);
 /// it is carrying out a special power (a nanocore on its way to unpack, unpacking)
 Bool usingPower(const Object *o);
+/// (996020, 750E80, E1) a question about a place finds it: it does not sit in something
+Bool isAbout(const Object *o);
 /// (R8.8) what a building packs into (a construction yard: its MCV), and the power that does it
 const Unpacks &packsOf(const ThingTemplate *t);
 /// (R8.8) a power was used at a place (SpecialPowerModule, any player's): the skirmish AIs that are that player's enemies
@@ -120,6 +126,7 @@ Bool attackViewBlocked(Object *obj, const Coord3D &from, const Object *target, c
 class RA3AIPlayer : public SkirmishAI
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AIPlayer, "RA3AIPlayer" )
+	friend class RA3AIBuild;
 
 public:
 	RA3AIPlayer( Player *p );
@@ -133,6 +140,17 @@ public:
 	virtual void onUnitProduced( Object *factory, Object *unit ) override;
 	virtual void onStructureProduced( Object *factory, Object *structure ) override;
 
+	// (88E7F0, 88E6E0, 88E7B0, 890BE0) what became of what it has in a queue
+	virtual void onProductionCancelled( Object *factory, const ThingTemplate *what, ProductionID id ) override;
+	virtual void onProductionFinished( Object *factory, const ThingTemplate *what, const RA3UpgradeTemplate *upgrade, ProductionID id ) override;
+	virtual void onProductionLeft( Object *factory, const AsciiString &queueType ) override;
+
+	// what its builder (RA3AIBuild) goes by, for whichever computer player it is about; nothing for the others
+	static Bool yardPaysByAccount();		///< GGC_RA3_AI_YARD_PAID_OLD unset
+	static void notePayment( Player *by, const ThingTemplate *what, Bool upgrade, UnsignedInt amount );	///< (8878E0) for what he is making
+	static void notePowerPayment( Player *by, UnsignedInt amount );
+	static void noteKill( const Object *killer, const Object *victim );			///< (857890, 84DF90) killer: nullptr when it is no one's kill
+
 	/// it plays (FALSE: a passive player, or not started yet)
 	Bool isActive() const { return m_personality != nullptr; }
 	const RA3AI::Personality *getPersonality() const { return m_personality; }
@@ -141,6 +159,8 @@ public:
 	/// what it is doing, one line (the report)
 	AsciiString describe() const;
 	/// (R8.8) the ones there are, in the order they were made (the players')
+	/// (779710 -> 8B5700, E1) a building he has taken: a base there is none of his own making (AIBaseType's CAPTURED)
+	void noteCaptured( const Object *building );
 	static std::vector<RA3AIPlayer *> &livePlayers();
 	/// (R8.8) the player it plays
 	const Player *ownerPlayer() const { return m_player; }
@@ -207,6 +227,8 @@ public:
 	/// TEAM_HUNT (57AA00): the members of this team that have nothing to do go for the nearest enemy, until it is gone
 	void huntWith( ::Team *team );
 	void updateScriptHunts();
+	const Object *goHunting( Object *unit );			///< whom it goes for; nullptr: nobody
+	static Bool huntsAsOriginal();
 	Object *nearestHunted( const Object *unit ) const;
 
 	/// AIEnemyManager scripted priority overrides (515..520, 459) & build-enemy mask (523..526)
@@ -221,6 +243,8 @@ public:
 	Bool hasScriptedEnemyPriorities() const { return m_ra3ScriptedEnemyOverride; }
 	void setConsiderEnemyWhenBuilding( Int playerIndex, Bool consider );
 	void considerAllEnemiesWhenBuilding();
+	/// (0x84D240) a script has made that player an enemy of this one's, or no enemy any more
+	void ra3RelationChanged( Player *other, Bool enemyNow );
 	void considerNoEnemiesWhenBuilding();
 	Bool considersEnemyWhenBuilding( const Player *enemy ) const;
 
@@ -265,6 +289,7 @@ protected:
 	virtual void loadPostProcess() override;
 
 private:
+	std::unique_ptr<RA3AIBuild> m_build;	///< what it builds, as the original; nullptr: as before (GGC_RA3_AI_BUILD_OLD)
 	Player *m_player;		///< the player it plays
 
 	/// what it knows of the game while its states are scored (rebuilt each time)
@@ -282,10 +307,17 @@ private:
 	void updateStates();
 	void look();
 	Real score( const std::vector<RA3AI::Heuristic> &heuristics );
+	Real stateScore( const RA3AI::StateDef &state );	///< (889960)
+	void payIn( Real amount, const RA3AI::StateDef &budget );	///< (87F4E0)
+	std::set<ObjectID> m_captured;						///< (SAVE, version 12) noteCaptured: a base there is of the kind CAPTURED
+	const Player *firstEnemy() const;					///< (88A7E0)
+	Bool originalValue( const RA3AI::Heuristic &h, Real &out ) const;	///< value()'s, by the original's rule
 	Real value( const RA3AI::Heuristic &h );
 	Real secondsSince( Int countFrom ) const;
 	Real power( Bool own, const RA3AI::Heuristic &h ) const;
 	Bool pathExists( const ThingTemplate *tester, Bool water );
+	/// (89BC10) from by its own base to by that of the first of the enemies it goes for, for one with tester's locomotors
+	Bool wayToTarget( const ThingTemplate *tester, Bool water ) const;
 	Bool findPath( const ThingTemplate *tester ) const;	///< (pathExists, not held: from near its base to an enemy's)
 	/// (rules 4, e12_ai) when a part that looks every `every` frames looks next (nextTick in RA3AIPlayer.cpp)
 	UnsignedInt nextTick( UnsignedInt now, UnsignedInt every ) const;
@@ -348,6 +380,7 @@ private:
 	Bool placeAllowed( const ThingTemplate *t, const Object *builder, Bool atYard, const Coord3D &pos, Real angle ) const;
 	/// the base's middle (its first construction yard; else its first structure); FALSE: none
 	Bool baseCenter( Coord3D &pos, const Object **yard = nullptr ) const;
+	void startCenter( Coord3D &pos ) const;		///< (882010) where it started, not where its base is
 	/// (R8.7) its bases: what builds its buildings (its construction yards first, then its outposts, cranes), the oldest
 	/// first; held for the frame
 	const std::vector<Object *> &bases() const;
@@ -404,7 +437,8 @@ private:
 	/// (Phase 2) resolves location-only TargetKinds (T_WAYPOINT, T_POINT, T_BEACON at location); TRUE when outPos is valid
 	Bool findTargetSpot( const RA3AI::TargetDef &def, Coord3D &outPos, Object *&outObj, const std::vector<ObjectID> &used );
 	/// (Phase 2) 0x008A9A00 Co-Op strategic directive monitor (30s enemy-clear / capture / target death auto-completion)
-	void updateCoopMonitor();
+	void updateCoopMonitor();								///< (8A9A00) whether the order his human ally gave him is done
+	void updateCoopMonitorOld();
 	/// a unit a team of that template may have (for that target)
 	Bool teamTakes( const RA3AI::TeamDef &team, const Object *unit, const Object *target ) const;
 	/// an operation's end: its units are free again (home: sent back to the base first)
@@ -413,6 +447,7 @@ private:
 	void orderMember( Object *unit, size_t op, Bool started );
 	/// (rules 4, e16_ai) may this order go to the unit now (and recorded when it may): orderMember's gate
 	Bool mayOrder( const Object *unit, Int cmd, const Object *obj, const Coord3D *pos );
+	void oldHuntOrder( Object *unit, class AIUpdateInterface *ai );	///< RA3AIStrategyOld.inl
 	/// (rules 4, e21_amove) the unit already enters target (AI_ENTER, that goal): the micro's enter does not go again
 	Bool alreadyEntering( const Object *unit, const Object *target ) const;
 	/// (R8.6) a team's CreateUnits entry the unit is one of (-1: none)
@@ -435,6 +470,7 @@ private:
 
 	// the micromanagers (RA3AIMicro.cpp, R8.6)
 	void updateMicro();
+	void updateMicroOld();
 	/// its abilities: used when the AI's hints say so
 	void useAbilities( Object *unit, size_t op, Real advantage, const std::vector<const Seen *> &foes );
 	/// the worth of its units and of the enemies that can attack round a place
@@ -453,6 +489,17 @@ private:
 	void updatePowers();
 	void buyProtocols();
 	void usePlayerPowers();
+	void usePlayerPowersOld();
+	// (GGC_RA3_AI_PLAYER_POWERS_OLD)
+	static Bool playerPowersAsOriginal();
+	Object *whereToStrike( const RA3AI::AbilityDef &a, const Object *source ) const;
+	Object *whereToHinder( const RA3AI::AbilityDef &a ) const;
+	Object *whereToHelp( const RA3AI::AbilityDef &a ) const;
+	Object *whereToPull( const RA3AI::AbilityDef &a, const Object *source ) const;
+	Bool whatToUncover( Coord3D places[2] ) const;
+	Bool whatToSwap( const RA3AI::AbilityDef &a, Object *&first, Object *&second ) const;
+	void steerBeams();
+	void steerBeamsOld();
 	/// where a player's power goes (at a place; at an object: target), worth how much; FALSE: nowhere worth it (not
 	/// within 'reach' of the places in 'taken')
 	Bool aimPower( const RA3AI::AbilityDef &a, const Object *source, const std::vector<Coord3D> &taken, Coord3D &at,
@@ -466,6 +513,10 @@ private:
 	/// the building (RA3AIBase.cpp); FALSE (nothing changed): the switch set or not rules 4
 	Bool unpackSpot( Object *user, const RA3SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos, Real &angle );
 	void updateRedAlert();
+	void updateRedAlertOld();
+	void packYardInDanger();
+	void callOffUnderAttack();
+	Bool mainBaseUnderAttack() const;
 	/// an enemy's power comes down there (RA3AI::noticePower): its units get out of the way
 	void noticeStrike( const Coord3D &at, Real radius );
 
@@ -560,12 +611,14 @@ private:
 			ObjectID unit;
 			const RA3SpecialPowerTemplate *power;
 		};
-		std::map<Int, Mark> used;           ///< (record +0x14) the uses marked used, by whom (STAND-IN: till its power is ready again)
+		std::map<Int, Mark> used;           ///< (record +0x14) the uses marked used, by whom; none at the next look (8891C0)
 		struct Block
 		{
 			Coord3D at;
 			Real radius;
 			UnsignedInt until;
+			ObjectID by = INVALID_ID;		///< (+0xC8) who still uses the power: its time has not begun
+			UnsignedInt frames = 0;			///< how long, from when that one is free again
 		};
 		std::vector<Block> blocks;          ///< (+0xC8 / +0xDC) where its AOE powers went lately (8C6F50)
 		// OpenCNC (rules 4, E152 12-05, package 8B, the combat states: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a)..(f))
@@ -579,14 +632,42 @@ private:
 		{
 			Coord3D pos;
 			UnsignedInt since;
+			Real stood = 0.0f;              ///< (seconds, 8B77F0)
 		};
-		std::map<ObjectID, Still> still;    ///< (STAND-IN for 8ACB40's record +0x224) where each member was, since when
+		// (RA3AITeamMoves.cpp)
+		std::map<ObjectID, Int> errands;    ///< (+0x60) the members sent for something, and what
+		UnsignedInt dodgeAt = 0;            ///< (+0x270) when it gets out of the way (0: nothing comes)
+		Coord3D fellBackFrom = {0.0f, 0.0f, 0.0f};    ///< (+0x248) where it was when it began to fall back
+		// (RA3AIToggles.cpp; made anew each time)
+		Coord3D stoodAt = {0.0f, 0.0f, 0.0f};    ///< (+0x27C) where its middle was at stateSince
+		Real powerAdvantage = FLT_MAX;      ///< (+0x23C) the hostile ones' time to destroy the army over its to destroy them
+		Real costAdvantage = FLT_MAX;       ///< (+0x240) its cost over theirs
+		Real searchMultiplier = 1.0f;       ///< its micromanager's
+		ObjectID tactical = INVALID_ID;     ///< its operation's target
+		std::map<ObjectID, UnsignedInt> toggleWaits;    ///< (the toggle's own +12) till when it waits for another target
+		std::map<ObjectID, Still> still;    ///< (+0x224: 8B77F0, 8ACB40) where each member was, since when
+	};
+	struct Ride
+	{
+		ObjectID carrier;
+		Int room;							///< TransportSlotCounts left
+		std::vector<ObjectID> riders;
 	};
 	struct Team
 	{
 		Int def;							///< the tactic's team template
 		std::vector<ObjectID> members;
 		TeamMicro micro;					///< (rules 4, E89) its micromanager (not saved)
+		Bool asked = FALSE;					///< (8DA720, +37) what it lacks of its CreateUnits is on the list of what is needed (RA3AIBuild)
+		// (SAVE, version 14; RA3AITactics.cpp)
+		Bool active = FALSE;				///< (+21) it has what it needs
+		Bool waiting = FALSE;				///< (+37) units are made for it
+		Bool fights = TRUE;					///< (+1184) its micromanager is at work
+		std::vector<ObjectID> lookedAt;		///< (+1036) the units it looked at for its CreateUnits
+		// (SAVE, version 15; RA3AITransport.cpp)
+		std::vector<Ride> rides;			///< (+1192) its transports, and who came because one takes him there
+		std::vector<std::pair<ObjectID, ObjectID> > boarding;	///< (AITeamInstance +4) who is on his way into which
+		Bool onFoot = FALSE;				///< (+1224) its transports have loaded: nobody comes for them any more
 	};
 	struct Operation
 	{
@@ -605,8 +686,269 @@ private:
 		Int targetKind = -1;				///< (Phase 2) TargetKind that spawned it (-1: default/targetless; T_BEACON, T_WAYPOINT, ...)
 		Int beaconKind = -1;				///< (Phase 2) AIBeaconType for T_BEACON (-1: any)
 		std::vector<Team> teams;
+		// (SAVE, version 14; RA3AITactics.cpp)
+		UnsignedInt id = 0;					///< its number, from 1 up
+		Int slot = -1;						///< its target slot (-1: none)
+		Bool complete = FALSE;				///< all its teams are active
+		UnsignedInt completeSince = 0;		///< when that was seen (0: not yet)
+		Bool unitsComing = FALSE;			///< units are made for one of its teams
+		UnsignedInt checkAt = 0;			///< when it is looked at whether it still makes sense
+		Bool gathering = FALSE;				///< (+172) sent to where it gets together
+		Bool rampages = FALSE;				///< (+74) its target is gone, it goes on against what is near
+		Bool faced = FALSE;					///< a patrol: it stands before an enemy
+		UnsignedInt idleSince = 0;			///< a patrol: since when it has stood still (0: it goes)
+		Int step = 0;						///< the engineer's, the garrison's: how far it is
+		Int countdown = 0;					///< the garrison's: looks left once inside; the reactive defense's till it looks again
+		ObjectID engineer = INVALID_ID;		///< (SAVE, version 15, as the next) the one who captures
+		UnsignedInt base = 0;				///< the reactive defense's: the number of the base it guards
+		Coord3D aim = {0.0f, 0.0f, 0.0f};	///< where its teams were sent last
+		std::vector<Coord3D> route;			///< the way round, FlankAttack and DefenseAvoidanceAttack
+		Int routeStep = 0;					///< its next point
 	};
 	std::vector<Operation> m_ops;
+	/// a place or an object it may go for (AITarget; 1.12's numbers of its fields)
+	struct TargetSlot
+	{
+		Int state = -1;						///< the strategic state it is for
+		Int heuristic = 0;					///< that filled it, in the state's
+		ObjectID object = INVALID_ID;
+		Coord3D at = {0.0f, 0.0f, 0.0f};
+		Coord3D firstAt = {0.0f, 0.0f, 0.0f};	///< where it was when it was chosen
+		Real radius = 400.0f;				///< the enemies this near are its threats
+		Int whose = 0;
+		Bool valid = FALSE;
+		Bool expired = FALSE;				///< (+118)
+		Bool byStatuses = FALSE;			///< the heuristic's statuses must stay true
+		UnsignedInt filledAt = 0;			///< (+704)
+		UnsignedInt triedAt = 0;			///< (+708)
+		UnsignedInt tactic = 0;				///< the number of the one that holds it (0: none)
+		std::vector<ObjectID> threats;		///< who can attack near it, as of
+		UnsignedInt threatsAt = 0;
+	};
+	std::vector<TargetSlot> m_slots;			///< (SAVE, version 14, as the next four)
+	enum { TACTIC_PARTS = 3 };
+	UnsignedInt m_partsAt[TACTIC_PARTS] = {};	///< when the targets, the tactics, the teams are looked at next
+	UnsignedInt m_nextOfKind[2] = {0, 0};		///< (8D3B80, 8D3CA0) from when on it may begin a ReactiveDefense, a Hunt again; not saved, a frame
+	UnsignedInt m_tacticNumber = 0;				///< the last one's
+	std::pair<UnsignedInt, Int> m_lastTeam = {0, -1};	///< the team last served: its tactic's number, its template
+	std::vector<UnsignedInt> m_stateOutUntil;	///< by strategic state: not before then
+	/// GGC_RA3_AI_TACTICS_OLD=1, and the other games: RA3AIStrategy.cpp's operations
+	static Bool tacticsAsOriginal();
+	void updateTactics();
+	void refreshTargets();
+	void updateTacticManager();
+	void updateTeamMaker();
+	void xferTactics( Xfer *xfer, XferVersion version );
+	const RA3AI::StateDef &stateOf( const Operation &op ) const;
+	const RA3AI::TacticDef &tacticOf( const Operation &op ) const;
+	TargetSlot *slotOfTactic( const Operation &op );
+	Operation *tacticNumber( UnsignedInt id );
+	std::vector<Object *> livingOf( const Team &team ) const;
+	std::vector<std::vector<Int> > enemyGroups() const;
+	void aimSlot( TargetSlot &slot, const Object *object, const Coord3D &at, Int whose, Real radius );
+	Bool slotLost( const TargetSlot &slot ) const;
+	Coord3D slotPlace( const TargetSlot &slot ) const;
+	Bool slotHolds( const TargetSlot &slot ) const;
+	Bool slotIsBeacon( const TargetSlot &slot ) const;
+	void loseBeaconSlots();
+	Bool slotStale( const TargetSlot &slot );
+	Bool isTargeted( const Object *object ) const;
+	void fillSlot( TargetSlot &slot, const RA3AI::TargetDef &def, Bool expansion );
+	static const Object *mainBuildingOf( Int player );		///< (844B20) his construction yard, else the dearest of his buildings
+	Bool slotAt( const Coord3D &place ) const;
+	const Player *humanAlly() const;
+	Object *whoNeedsHelp() const;
+	void chooseWhomToHelp();
+	ObjectID m_helped = INVALID_ID;		///< (+2248)
+	Int m_helpLeft = 0;					///< (+2252) frames till the next choice
+	Object *bridgeToMend() const;
+	Real threatAt( const Coord3D &at, Int sort ) const;
+	/// (89CC40) whom a threat of that sort is held against: its first aircraft; one of its ships and one that is submerged
+	void threatened( Int sort, Object *&first, Object *&second ) const;
+	Object *nearestEnemy( const Coord3D &at, Real within, const Object *viewer, Bool noWalls = FALSE, const Object *but = nullptr ) const;
+	Int drawState();
+	void giveSlot( TargetSlot &slot, Int stateIndex, const Operation *by = nullptr );
+	/// (state +32) its targets are places for what its team unpacks: no slot is given to it, its tactic takes one when the team is there
+	Bool needsTeam( const RA3AI::StateDef &state ) const;
+	Bool takeSlot( size_t i );					///< (8BE330) the first stale one no tactic holds; FALSE: none, or there is no place
+	Object *unpackerOf( const Operation &op ) const;
+	Bool expandersIdle( const Operation &op ) const;		///< (8AE090) its first two teams' micromanagers are at nothing
+	void escortUnpacker( const Operation &op, const Object *unit, Bool all ) const;
+	std::vector<Int> m_drawnInVain;				///< (not saved) by strategic state: how often one that needsTeam was drawn for a slot
+	Bool stateOut( Int state ) const;
+	void startTactic( Int state, Int tactic, Int slot );
+	void endTactic( size_t i );
+	Bool mayStart( const RA3AI::TacticDef &tactic, Bool hasSlot );
+	Bool copiesFull( Int state, Bool inactiveToo ) const;
+	void pickTactic();
+	void startTargetless();
+	Bool tacticGoesOn( size_t i );
+	void runTactic( size_t i );
+	void beginTactic( size_t i );
+	void stepTactic( size_t i );
+	void stepEngineer( size_t i );
+	void stepReactive( size_t i );
+	void stepExpansion( size_t i );
+	void keepDistance( TeamMicro &ms );
+	// (RA3AITeamMicro.cpp)
+	struct MicroLook;
+	static Bool teamMicroAsOriginal();
+	void thinkTeam( size_t i, Team &team );
+	void lookRound( MicroLook &look );
+	void testWalls( MicroLook &look );
+	void findFree( MicroLook &look );
+	static void timeStanding( MicroLook &look, Real passed );
+	Int chooseState( const MicroLook &look ) const;
+	Bool dealsWith( const TeamMicro &ms, const Object *o ) const;
+	Bool canDealWith( const std::vector<Object *> &members, Object *o ) const;
+	Bool passesOver( const MicroLook &look, const Object *o ) const;
+	Bool worthShooting( const MicroLook &look, const Object *o ) const;
+	static Bool hasNothingToDo( const TeamMicro &ms, const RA3AI::MicroDef &micro, const Object *unit );
+	/// (6D9AE0) its root is in state 0
+	static Bool standsIdle( const Object *unit );
+	static Bool asksRootState();
+	Bool sendAt( Team &team, const RA3AI::MicroDef &micro, Object *unit, Object *target, Bool mayCrush, Bool &crushes );
+	void allAt( MicroLook &look, Object *target, Bool mayCrush );
+	void fight( MicroLook &look );
+	void cleanUp( MicroLook &look );
+	void besiege( MicroLook &look );
+	void gather( MicroLook &look );
+	void breakWall( MicroLook &look );
+	void fetchCrate( MicroLook &look );
+	// (RA3AIToggles.cpp)
+	enum { POWER_SENT_AT = 0, POWER_USED = 1, POWER_NOTHING = 3 };	///< (8C6440) tryPower's
+	static Bool togglesAsOriginal();
+	static Object *targetIn( const TeamMicro &ms, const Object *unit );
+	static Real damageRate( Object *unit, Object *target );		///< (86E880) a second
+	static Real damageRateNow( Object *unit, Object *target );	///< (86E5F0) reckoned, not kept
+	static void forgetRates();
+	static Real weaponRate( const Object *unit, const RA3Weapon *weapon, const Object *target );	///< (86D970) by that weapon
+	void weighTeam( const Operation &op, TeamMicro &ms, const RA3AI::MicroDef &micro, const std::vector<Object *> &members, const std::vector<Object *> &hostiles );
+	Bool powerLetsGo( size_t i, Team &team, const RA3AI::MicroDef &micro, const std::vector<Object *> &members, const std::vector<Object *> &hostiles,
+					  const Coord3D &center, Object *unit );
+	void tryPowers( size_t i, Team &team, const RA3AI::MicroDef &micro, const std::vector<Object *> &members, const std::vector<Object *> &hostiles,
+					const Coord3D &center );
+	Int tryPower( size_t i, Team &team, const RA3AI::MicroDef &micro, const std::vector<Object *> &members, const std::vector<Object *> &hostiles,
+				  const Coord3D &center, Object *unit );
+	Bool toggleMay( const Team &team, const Object *unit, const RA3AI::ToggleStateDef &state, const std::vector<Object *> &hostiles, const Object *target ) const;
+	Bool otherWeaponBetter( const Team &team, const Object *unit, const RA3AI::ToggleStateDef &now, const RA3AI::ToggleStateDef &other,
+							const std::vector<Object *> &hostiles ) const;
+	Bool defendsItself( const TeamMicro &ms, const Object *unit, const RA3AI::ToggleStateDef &state, const std::vector<Object *> &hostiles ) const;
+	Bool heldAlready( const Team &team, const Object *unit, const Object *target, Int hint, Bool first, const std::vector<Object *> &members ) const;
+	Object *worthHolding( const Team &team, const Object *unit, const WeaponTemplate *weapon, Bool first, const std::vector<Object *> &members ) const;
+	Object *worthLocking( const Team &team, const Object *unit, const RA3AI::ToggleStateDef &plain, const RA3AI::ToggleStateDef &holds, Bool first,
+						  const std::vector<Object *> &members, const std::vector<Object *> &hostiles ) const;
+	Bool shortRangeServes( const TeamMicro &ms, const Object *unit, const RA3AI::ToggleStateDef &state, const std::vector<Object *> &hostiles, Object *&goFor ) const;
+	Bool strikesEnough( const TeamMicro &ms, const Object *unit, const RA3AI::ToggleStateDef &state, Bool goesOn, const std::vector<Object *> &hostiles ) const;
+	static Bool mayTakeWeapon( const Object *unit, const Object *target, const RA3AI::ToggleStateDef &state );
+	Bool leeches( const Team &team, const Object *unit, const RA3AI::ToggleStateDef &state, Bool goesOn, const std::vector<Object *> &members ) const;
+	Bool hidesSomebody( const TeamMicro &ms, const Object *unit, const RA3AI::ToggleStateDef &state, const std::vector<Object *> &members ) const;
+	Int toggleSays( Team &team, Object *unit, const RA3AI::AbilityDef &a, const std::vector<Object *> &members, const std::vector<Object *> &hostiles,
+					Object *&goFor );
+	void finishTactic( size_t i );
+	void checkTactic( size_t i );
+	Bool teamsReady( const Operation &op ) const;
+	void sendTeam( Operation &op, Team &team, const Coord3D &to );
+	void sendTeams( Operation &op, const Coord3D &to );
+	void gatherTactic( Operation &op );
+	Bool planesReload( const Operation &op ) const;
+	void patrol( Operation &op, Team &team, const Coord3D &place, Real distance, Real sight );
+	Bool teamHurts( const std::vector<Object *> &units, const Object *target ) const;
+	Real safestSide( const Team &team, const Coord3D &to, Real dx, Real dy ) const;
+	void layRoute( Operation &op, const TargetSlot &slot );
+	Bool rampage( Operation &op );
+	Bool homeAgain( Operation &op );
+	Bool hasTime( const Operation &op, const Team &team, const Object *unit ) const;
+	Bool canReach( const Operation &op, const Object *unit, const Coord3D &to, const Object *target );
+	// (RA3AITransport.cpp)
+	enum { CHECK_PATH = 0, CHECK_ATTACK_PATH, CHECK_NOTHING };	///< PathfindingCheckType
+	/// who is asked to come into a team
+	struct Recruits
+	{
+		Int check = CHECK_NOTHING;
+		Bool asksWay = FALSE;
+		Bool created = FALSE;				///< for the team's CreateUnits
+		const Object *target = nullptr;
+		Coord3D to = {0.0f, 0.0f, 0.0f};
+		Int most = 0, maxTypes = -1, count = 0;
+		Bool onFoot = FALSE;				///< no transports any more
+		Bool wallsOpen = FALSE;				///< one of the team breaks walls
+		std::vector<const ThingTemplate *> kinds;
+		std::vector<Object *> coming;		///< those who do
+		std::vector<Object *> waiting;		///< those who need a transport
+		std::vector<Object *> siege;		///< (+72) siege weapons that come
+		std::vector<Object *> siegeBefore;	///< (8BE700) the team's own, looked for when the first one comes
+		Bool again = FALSE;					///< it looks at one who waited
+		std::vector<Ride> rides;
+	};
+	struct WayKey
+	{
+		ObjectID unit;
+		UnsignedInt surfaces;
+		Int check;
+		ObjectID target;
+		Real x, y;
+		Bool operator<( const WayKey &o ) const { return std::tie(unit, surfaces, check, target, x, y) < std::tie(o.unit, o.surfaces, o.check, o.target, o.x, o.y); }
+	};
+	struct Way
+	{
+		UnsignedInt until;
+		Bool there;
+	};
+	std::map<WayKey, Way> m_ways;			///< (8AFB70's; not saved: asked again)
+	std::map<std::pair<ObjectID, ObjectID>, Way> m_boards;	///< (8A89C0's: the carrier, the unit; not saved: asked again)
+	Bool keptMayBoard( const Object *unit, const Object *carrier );
+	// (AI +1804; SAVE, versions 15 and 16) its miners and refineries (8A3FF0, 8A4790)
+	std::map<ObjectID, Bool> m_minersMade;	///< (+1912) the miners without a refinery; TRUE: made for a team, or the refinery is gone
+	std::map<ObjectID, ObjectID> m_minerHome;		///< (+1848) the refinery of each other miner
+	std::map<ObjectID, ObjectID> m_refineryMiner;	///< (+1816) and back
+	std::set<ObjectID> m_freeRefineries;	///< (+1880) those whose first miner is not made yet, or gone
+	std::set<ObjectID> m_refineriesSeen;
+	void noteMiners();
+	void giveRefinery( ObjectID miner, ObjectID refinery );
+	static Bool minersAsOriginal();
+	void minersWork( Team &team, const RA3AI::MicroDef &micro, const std::vector<Object *> &hostiles );
+	void sendToOre( TeamMicro &ms, const Object *miner );
+	Coord3D m_unitsMiddle = {0.0f, 0.0f, 0.0f};		///< (89D590) the middle of its units: from there the targets' distances count
+	void findUnitsMiddle();
+	static Bool transportsAsOriginal();
+	Int pathCheckOf( const Operation &op ) const;
+	Bool breaksWalls( const Object *unit ) const;
+	Bool teamBreaksWalls( const std::vector<Object *> &units ) const;
+	Bool getsThere( const Operation &op, const Object *unit, const Coord3D &to, const Object *target, Bool inReach );
+	Bool staysOnWay( Int check, const Object *unit, const Coord3D &to, const Object *target, Bool wallsOpen ) const;
+	Bool hasWayTo( Int check, const Object *unit, const Object *carrier, const Coord3D &to, const Object *target, Bool wallsOpen, Bool siegeOpens = TRUE );
+	static Bool waitsAsOriginal();
+	Int weigh( Recruits &r, Object *unit );
+	void consider( Recruits &r, Object *unit );
+	Recruits recruitsFor( Operation &op, const Team &team, Int most, Int maxTypes );
+	Bool loadUp( Team &team );
+	Bool stillBoarding( Team &team );
+	Coord3D throwTo( const Object *unit, const RA3AI::AbilityDef &a, const Team &team, const Coord3D *target ) const;
+	void unload( Team &team, const Coord3D *target );
+	void stopBoarding( Team &team );
+	Bool cannotGetUp( const Operation &op, const Object *target ) const;
+	std::vector<Int> missingOf( const RA3AI::TeamDef &def, const Team &team, Bool most ) const;
+	Bool teamGives( ObjectID unit, const Team &taker, const RA3AI::TeamDef &def ) const;
+	Bool mayRecruit( const Object *unit, const Operation &op, const Team &team, const RA3AI::TeamDef &def, const Object *target ) const;
+	std::vector<Object *> choiceFor( const Operation &op, const RA3AI::TeamDef &def, Int set );
+	void joinTeam( Object *unit, Team &team );
+	Bool strongEnough( Operation &op, const Team &team, const RA3AI::TeamDef &def, const std::vector<Object *> &coming );
+	Bool takeCreated( Operation &op, Team &team, const RA3AI::TeamDef &def, Bool mustMake );
+	void recruit( Operation &op, Team &team );
+	/// GGC_RA3_AI_TEAM_MOVES_OLD=1: updateMicro's own retreat, dodging, garrisons and repairs
+	static Bool teamMovesAsOriginal();
+	static Bool errandOver( const Player *player, TeamMicro &ms, const Object *unit );
+	static void sendOff( TeamMicro &ms, ObjectID id, Int errand );
+	void dodgeThreats( TeamMicro &ms, const RA3AI::MicroDef &micro );
+	void dodgeWithMiners( Team &team, const RA3AI::MicroDef &micro );
+	void clearGarrisons( Team &team, const RA3AI::MicroDef &micro, const std::vector<Object *> &hostiles );
+	void enterBuildings( Team &team, const RA3AI::MicroDef &micro, const std::set<ObjectID> &buildings );
+	void sendInjured( TeamMicro &ms, const RA3AI::MicroDef &micro );
+	Bool fallbackBase( const RA3AI::MicroDef &micro, const Coord3D &from, Coord3D &at ) const;
+	Bool fallsBack( const TeamMicro &ms, const RA3AI::MicroDef &micro, const std::vector<Object *> &hostiles, const Coord3D &middle, Real strength ) const;
+	void fallBack( Team &team, const RA3AI::MicroDef &micro, const Coord3D &middle );
+	static Real timeToDestroy( const std::vector<Object *> &units, const std::vector<Object *> &targets );
 	/// OpenCNC (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset and rules 4 (RA3Pathfinder::ra3Rules4Game)
 	static Bool microStateNew();
 	/// OpenCNC (rules 4, E152 12-05, package 8B) the combat states' switches (each: rules 4 and its GGC_RA3_AI_MICRO_*_OLD not 1):
@@ -624,6 +966,7 @@ private:
 	/// none (SKIRMISH_AI_DO_NOT_ATTACK, SKIRMISH_AI_DONT_MULTI_TARGET, already at it), 1 the attack branch (sent or not), 2 it goes to
 	/// crush it, 3 it gets in, 5 it picks it up
 	Int microOrder( Team &t, const RA3AI::MicroDef &micro, Object *m, Object *target, Int flag );
+	Int microOrderOld( Team &t, const RA3AI::MicroDef &micro, Object *m, Object *target, Int flag );
 	/// (E89) 8963A0: the member's view of x is blocked by an enemy's WALL_PIECE; *blocker: what blocks it, written whenever
 	/// something does (the original's out-parameter: the last blocker read when no wall blocks; nullptr when it is gone)
 	Bool viewBlockedByWall( Object *m, Object *x, Object **blocker ) const;
@@ -646,9 +989,20 @@ private:
 	/// member with that use), and its aim
 	Int powerSays( size_t op, Team &t, Object *u, const RA3AI::AbilityDef &a, const std::vector<Object *> &members,
 				   const std::vector<Object *> &hostiles, const Coord3D &center, Real advantage, PowerAim &aim );
+	// (RA3AIAbilityUses.cpp)
+	static Bool abilityUsesAsOriginal();
+	Int abilitySays( const Operation &op, const Team &team, Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &members,
+		const std::vector<Object *> &hostiles, PowerAim &aim ) const;
+	Int saysArea( const Team &team, Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &hostiles, PowerAim &aim ) const;
+	Int saysRush( const Team &team, const Object *unit, const RA3AI::AbilityDef &use, PowerAim &aim ) const;
+	Int saysInvulnerable( const Team &team, const Object *unit, const RA3AI::AbilityDef &use ) const;
+	Int saysDisguise( const Operation &op, const Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &members, PowerAim &aim ) const;
+	Int saysDumbFire( const Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &hostiles ) const;
+	Int saysDischarge( const Team &team, const Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &members ) const;
 	/// (E132, 8970C0) sends the power as its TargetType says (GGC_RA3_AI_AOE_SPOT_OLD=1: as the Options say, atObjectOf /
 	/// atPositionOf, as before); FALSE: nothing sent
 	Bool sendPower( Object *u, const RA3AI::AbilityDef &a, const PowerAim &aim );
+	Bool sendPowerOld( Object *u, const RA3AI::AbilityDef &a, const PowerAim &aim );
 	/// (E132) GGC_RA3_AI_POWER_DRAWS_OLD unset and the team micromanagers on (microStateNew)
 	static Bool powerDriverNew();
 	/// (R8.6) an operation's transports and passengers (by transport) still there
@@ -724,7 +1078,7 @@ private:
 	UnsignedInt m_nextRedAlert;			///< ... the red alert
 	UnsignedInt m_redAlertFrame;		///< when it called its red alert (0: it has not)
 	Int m_emergency;					///< the emergencies it is in (EM_*)
-	UnsignedInt m_packedFrame;			///< when it last packed a construction yard up (in danger; 0: never)
+	UnsignedInt m_packedFrame;			///< since when its construction yards are attacked (0: not; GGC_RA3_AI_EMERGENCY_OLD=1: when it last packed one up)
 	UnsignedInt m_nextDefend;			///< when its idle units are sent to its buildings under attack next
 	std::map<ObjectID, UnsignedInt> m_mcvSeen;	///< its MCVs, since when (one no operation takes is the emergency manager's)
 	struct Strike
@@ -746,7 +1100,9 @@ private:
 		UnsignedInt made;
 		const ThingTemplate *updateObject;
 		ObjectID controlled;
+		Bool stays = FALSE;		///< (87FDD0) its time ran out to the very frame: it waits for ever
 	};
+	void xferUpdatables( Xfer *xfer );
 	std::vector<Updatable> m_updatables;
 	std::vector<std::pair<const RA3PlayerTech *, Real>> m_protocols;	///< (R8.8) its PowerChoices: the PlayerTechs, their weights (found again)
 	Bool m_protocolsFound;
@@ -757,6 +1113,7 @@ private:
 	Int m_budget;						///< in the personality's budget states (-1: none)
 	std::vector<Bool> m_buildOn;		///< by the personality's build states
 	std::vector<Bool> m_strategicOn;	///< by its strategic states
+	std::vector<Real> m_strategicScore;	///< their last scores (not saved: scored again within a second)
 	UnsignedInt m_nextStates;			///< when they are scored next
 
 	// (not saved: found again)
@@ -795,6 +1152,7 @@ private:
 	std::set<ObjectID> m_recruitableUnits;	///< explicit recruitable unit IDs when m_campaignMode is TRUE
 	Bool m_ra3ScriptedEnemyOverride = FALSE;
 	std::map<Int, Int> m_scriptedEnemyPriorities;	///< playerIndex -> priority (>0 active; highest = primary)
+	enum { BUILD_ALL_ENEMIES = 0x80000000u };		///< in the mask, no player's bit: who becomes an enemy joins it (+38)
 	UnsignedInt m_buildEnemyMask = 0xFFFFFFFFu;		///< bit playerIndex: CONSIDER_ENEMY_WHEN_BUILDING
 	std::vector<ObjectID> m_scriptedBaseOf;			///< of each: the oldest building of the base it was before; INVALID_ID: a new one
 	std::vector<Coord3D> m_scriptedBases;			///< SKIRMISH_AI_MAKE_BASE anchor positions

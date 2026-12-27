@@ -44,6 +44,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <string>
@@ -57,6 +58,23 @@ namespace Sage
 uint32_t hash(const char *s, size_t len);
 inline uint32_t hash(const char *s) { return hash(s, strlen(s)); }
 uint32_t instanceHash(const char *s);
+
+/// a hash written as a name, wherever the name itself is not known. These three are the only spellings: a name is looked up letter by letter
+inline std::string hashName(uint32_t h)
+{
+	char b[16];
+	snprintf(b, sizeof(b), "#%08X", h);
+	return b;
+}
+/// the key of a NamedEntry of a unit's AudioArrayVoice among its named sounds (UnitSpecificSounds)
+inline std::string namedSoundKey(uint32_t h) { return "Named" + hashName(h).substr(1); }
+/// a module by its id
+inline std::string moduleIdName(uint32_t h)
+{
+	char b[16];
+	snprintf(b, sizeof(b), "%08x", h);
+	return b;
+}
 
 struct AssetId
 {

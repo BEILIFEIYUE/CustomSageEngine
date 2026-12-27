@@ -4,6 +4,8 @@
 # or uses energy: the rate is 1 (83B0C0 with no consumption), 75 frames (it was taken as no energy: 0.3, 249).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
+# (61BA1B: a faction not given is drawn, and the draw is the original's now)
+faction: Soviet Soviet
 0: anchor at 1520 1980
 0: money 20000
 0: find sy SovietConstructionYard near start 0 0

@@ -624,6 +624,9 @@ public:
 		MSG_RA3_REVERSE_MOVE,												///< (location) (R11.3) what is selected moves there, the ones that can backwards ("Current Selection" is assumed)
 		MSG_RA3_MOVE_FACING,												///< (location, Real angle) (S3) what is selected moves there and turns to the angle once there (the original's command 2C: a move dragged to face; GameLogicDispatch)
 		MSG_RA3_ORDER_MODE,													///< (Int mode) (S3-1) the player's order mode: 0 normal, 1 queue, 2 planning (the original's message 559; GameLogic/RA3OrderChain.h)
+		MSG_RA3_SIGNAL,															///< (object or INVALID_ID, location) a mark for one's allies, on the object or at the place (GameLogic/RA3AllySignals)
+		MSG_RA3_SIGNAL_REMOVE,											///< (Int number) one's own mark of that number goes
+		MSG_RA3_SIGNAL_TEXT,												///< (Int number, letter, letter, ...) what one's own mark of that number says
 
 		MSG_BEGIN_DEBUG_NETWORK_MESSAGES = 1900,		///< network messages that exist only in debug/internal builds. all grouped separately.
 

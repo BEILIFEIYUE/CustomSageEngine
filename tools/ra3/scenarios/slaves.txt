@@ -84,7 +84,11 @@ every 30: report e2
 # its TurnRate's (48), out to about 220 from its target: its first hit within 13.5 s of the upgrade (test10's longest
 # time between its shots), not by 700 as before
 810: expect e2 health < 480
-810: expect e2 health > 300
+# (12-26, 173 and 165) what test10 asks of a tank that stands 100 to 150 from the master (its decode, "slaves.txt"): the first hit within 10 s of the drone's
+# coming out, two within 30 s, any two at least 4 s apart (2 s of firing and 2 s of loading). "health > 300 at 810" was none of that: it was our own run of 11-03
+# (686f541ca, DEVLOG: hits at 780 and 1020). Now the first hit is at 594 and the second at 716: at 712 there may be one only (4 s are 120 here)
+590: expect e2 health = 480
+712: expect e2 health > 300
 600: expect l2 distance near h2 0 0 < 300
 700: expect l2 distance near h2 0 0 < 300
 800: expect l2 distance near h2 0 0 < 300
@@ -95,8 +99,9 @@ every 5: report ld hm l2 h2
 # 8.3 s): the second within 13.5 s after
 # (rules 4, the armor package, E95 11-30: GGC_RA3_ARMOR_AIRSRC_OLD; 75BF70, E1 + E2) the drone is in the air: no side
 # scalar on its missiles (150 each, not 157.5), two leave 180 (one 330); =1: 165 as before
-1080: ifr4old GGC_RA3_ARMOR_AIRSRC_OLD expect e2 health < 180
-1080: ifr4new GGC_RA3_ARMOR_AIRSRC_OLD expect e2 health <= 180
+# (asked at 1000, at 1080 before: four hits have killed it by 1046)
+1000: ifr4old GGC_RA3_ARMOR_AIRSRC_OLD expect e2 health < 180
+1000: ifr4new GGC_RA3_ARMOR_AIRSRC_OLD expect e2 health <= 180
 # the engineer's tent
 0: spawn ae me AlliedEngineer near start 400 -300 facing 0
 0: spawn gi me AlliedAntiInfantryInfantry near ae 50 0 facing 0

@@ -19,6 +19,7 @@
 #include "GameClient/RA3FXList/RA3TintDrawableFXNugget.h"
 
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/Object.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleBaseModule.h"
 
@@ -33,6 +34,8 @@ void RA3TintDrawableFXNugget::initFromAsset(const Sage::Asset &a, uint32_t offse
 	m_color.red = RA3FXBinary::f32(a, offset + 64);
 	m_color.green = RA3FXBinary::f32(a, offset + 68);
 	m_color.blue = RA3FXBinary::f32(a, offset + 72);
+	if (RA3DrawableExtension::tintLadderOn())		// (521540: the colour as it is written)
+		return;
 	if (m_color.red > 1.0f || m_color.green > 1.0f || m_color.blue > 1.0f)
 	{
 		m_color.red /= 255.0f;
@@ -45,6 +48,14 @@ void RA3TintDrawableFXNugget::doFX(const RA3FXPlayContext &ctx) const
 {
 	if (!ctx.primary || !ctx.primary->getDrawable())
 		return;
+	if (RA3DrawableExtension::tintLadderOn())
+	{
+		// (521540, E1: its seconds are taken as thousandths and then counted as client frames, the original's own mistake; no data has one)
+		const Real colour[3] = {m_color.red, m_color.green, m_color.blue};
+		RA3DrawableExtension::askTint(ctx.primary->getDrawable(), colour, (UnsignedInt)(m_preColorTimeSec * 1000.0f), (UnsignedInt)(m_postColorTimeSec * 1000.0f),
+			(UnsignedInt)(m_sustainedColorTimeSec * 1000.0f), m_frequency, m_amplitude);
+		return;
+	}
 	const UnsignedInt attackFrames = (UnsignedInt)ceilf(m_preColorTimeSec * LOGICFRAMES_PER_SECOND);
 	const UnsignedInt decayFrames = std::max<UnsignedInt>(1u, (UnsignedInt)ceilf(m_postColorTimeSec * LOGICFRAMES_PER_SECOND));
 	const UnsignedInt sustainFrames = (UnsignedInt)ceilf(m_sustainedColorTimeSec * LOGICFRAMES_PER_SECOND);

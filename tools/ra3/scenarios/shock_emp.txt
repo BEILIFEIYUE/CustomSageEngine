@@ -1,0 +1,29 @@
+# 95_1 (LAUNCH_HALTED; 757840, 7D64E0, 6F4580, 70F090, E1): thrown while an EMP holds it, it does not leave its place till that is over, then it flies
+# the whole curve. The other, not disabled, flies at once. GGC_RA3_LAUNCH_HALTED_OLD=1: two steps of the curve at once, the rest later.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn p1 me AlliedAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn e enemy SovietAntiInfantryInfantry near p1 20 0 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near start -420 -500 facing 0
+0: spawn f enemy SovietAntiInfantryInfantry near p2 20 0 facing 0
+0: everyone stance HOLD_FIRE
+2: e stop
+2: f stop
+5: p1 attack e
+5: p2 attack f
+10: e disable EMP 40
+12: measure e
+12: measure f
+18: p1 stop
+18: p2 stop
+every 5: e heal
+every 5: f heal
+every 1: within 12 80 report e f
+26: expect f displacement > 1
+45: expect e disabled EMP
+45: ifr4new GGC_RA3_LAUNCH_HALTED_OLD expect e displacement < 0.1
+45: ifr4old GGC_RA3_LAUNCH_HALTED_OLD expect e displacement > 0.1
+80: expect e displacement > 1
+82: quit

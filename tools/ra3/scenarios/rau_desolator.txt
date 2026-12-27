@@ -64,12 +64,15 @@ timebase: 15
 112: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect pp1 status BLATTED
 112: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect pp1 modified AttributeModifier_SovietDesolatorInfantryBlatSlowdown
 
+# (199, 12-26) The trail is due since 24 or so, but its maker looks every half second only (Uprising 1.0: 0x7F34F8, 0x7F3573, 0.5 s = 7 frames, E2), and not while his
+# status is wrong (0x7F333F): the count goes on when he is back in his first state, so within 7 frames of that. GGC_RAU_SPAWN_CADENCE_OLD=1: at once.
 # Toggle ds2 back to primary toxic spray (respawning its trail slave) and melt the BLATTED structure pp1
 115: ds2 ability RA3_SpecialPower_DesolatorWeaponMode
 120: report ds2 pp1
 120: expect ds2 nostatus GENERIC_TOGGLE_STATE
 120: expect ds2 weapon RA3_SovietDesolatorSpray
-120: expect objects DesolatorSprayDamageTrail = 2
+120: ifenv GGC_RAU_SPAWN_CADENCE_OLD=1 expect objects DesolatorSprayDamageTrail = 2
+125: expect objects DesolatorSprayDamageTrail = 2
 122: ds2 attack pp1
 
 220: report ds1 gt1 ds2 gt2 pp1

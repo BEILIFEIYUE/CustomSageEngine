@@ -25,11 +25,11 @@
 #include "Common/Team.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/AIStateMachine.h"
+#include "GameLogic/SageAIStates.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3TransportHelicopterAIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Module/OpenContain.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -241,11 +241,11 @@ CC3WaitForUnitsToExitState::~CC3WaitForUnitsToExitState() { }
 
 //-------------------------------------------------------------------------------------------------
 /// ChinookHeadOffMapState (5D70B9, 5C5008): by FlyOffMap; gone once outside the map with its border
-class CC3HeadOffMapState : public AIMoveToState
+class CC3HeadOffMapState : public SageAIMoveToState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3HeadOffMapState, "CC3HeadOffMapState" )
 public:
-	CC3HeadOffMapState( StateMachine *machine ) : AIMoveToState( machine ), m_extended( FALSE ) { m_to.zero(); }
+	CC3HeadOffMapState( StateMachine *machine ) : SageAIMoveToState( machine ), m_extended( FALSE ) { m_to.zero(); }
 	virtual StateReturnType onEnter() override
 	{
 		Object *obj = getMachineOwner();
@@ -278,7 +278,7 @@ public:
 		m_extended = FALSE;
 		if (RA3Locomotor *loco = ai->getRA3CurLocomotor())
 			loco->setAllowInvalidPosition( TRUE );
-		return AIMoveToState::onEnter();
+		return SageAIMoveToState::onEnter();
 	}
 	virtual StateReturnType update() override
 	{
@@ -295,7 +295,7 @@ public:
 				ai->getPath()->appendNode( &m_to, LAYER_GROUND );
 				m_extended = TRUE;
 			}
-			return AIMoveToState::update();
+			return SageAIMoveToState::update();
 		}
 		TheGameLogic->destroyObject( obj );
 		return STATE_SUCCESS;
@@ -306,7 +306,7 @@ protected:
 		XferVersion currentVersion = 1;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
-		AIMoveToState::xfer( xfer );
+		SageAIMoveToState::xfer( xfer );
 		xfer->xferCoord3D( &m_to );
 		xfer->xferBool( &m_extended );
 	}
@@ -405,7 +405,7 @@ UnsignedInt CC3TransportHelicopterAIUpdate::getDelay() const
 //-------------------------------------------------------------------------------------------------
 Bool CC3TransportHelicopterAIUpdate::isWantedInside( const Object *obj )
 {
-	const OpenContain *contain = obj->getContain() != nullptr ? dynamic_cast<const OpenContain *>( obj->getContain() ) : nullptr;
+	const RA3OpenContain *contain = obj->getContain() != nullptr ? dynamic_cast<const RA3OpenContain *>( obj->getContain() ) : nullptr;
 	return contain != nullptr && contain->hasObjectsWantingToEnter();
 }
 

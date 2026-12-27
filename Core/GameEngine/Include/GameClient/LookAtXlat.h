@@ -85,8 +85,10 @@ private:
 	ScrollType m_scrollType;
 	ScreenEdgeScrollMode m_screenEdgeScrollMode;
 	UnsignedInt m_lastMouseMoveTimeMsec;				// real-time in milliseconds when mouse last moved
+	Real m_scrollFrames = 0.0f;				///< how long it scrolls, in thirtieths of a second
 
 	void setScrolling( ScrollType scrollType );
+	Bool scrollGameWay( Real frames, Coord2D &offset );		///< FALSE: Zero Hour's way
 	Bool canScrollAtScreenEdge() const;
 };
 

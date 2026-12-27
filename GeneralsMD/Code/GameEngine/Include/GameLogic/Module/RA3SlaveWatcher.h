@@ -19,6 +19,7 @@
 #pragma once
 
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 #include <vector>
 
@@ -62,5 +63,8 @@ public:
 	virtual void onDelete( void ) override;
 
 private:
+	Bool ownSteps() const;
+	UpdateSleepTime watchOne();
 	std::vector<ObjectID> m_slaves;
+	RA3UpgradeMaskType m_shared;	///< (+40) its object's upgrades as its slave has them (not saved: given once more after a load)
 };

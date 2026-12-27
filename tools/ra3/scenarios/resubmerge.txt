@@ -13,6 +13,8 @@
 # lines of "at once": behind either =1.
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as sub.txt); without graphics:
 #   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
+# (the sides it was calibrated with: without them it draws, 61BA1B, and the start is another place)
+faction: Soviet Soviet
 timebase: 15
 0: spawn ak me SovietAntiNavyShipTech2 near start -1100 0 facing 90
 0: spawn tg enemy JapanAntiVehicleShip near ak 0 400 facing 270

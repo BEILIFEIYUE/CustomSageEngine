@@ -18,14 +18,21 @@ timebase: 15
 21: find sr AlliedSatelliteSweepShroudRevealer near start 5000 0
 21: expect sr distance near start 0 0 > 3000
 every 15: report sr
-196: expect sr distance near start -600 0 < 100
-196: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > -29.50   # (e212ca2: d = o, the preferred heights logged only)
-196: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < -29.30
-196: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 106.10   # (Route 1 R1-1: 744BA0 / 6FAF10 / 6F6830 / 6F68D0 surface-relative z step)
-196: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 106.30
-200: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > -63.20
-200: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < -63.00
-200: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 107.40
-200: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 107.60
+196: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD expect sr distance near start -600 0 < 100
+196: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > -29.50   # (e212ca2: d = o, the preferred heights logged only)
+196: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < -29.30
+196: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 106.10   # (Route 1 R1-1: 744BA0 / 6FAF10 / 6F6830 / 6F68D0 surface-relative z step)
+196: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 106.30
+200: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > -63.20
+200: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < -63.00
+200: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 107.40
+200: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 107.60
+# Its own flight (GGC_RA3_STRAFE_FLIGHT_OLD unset; 12-25 (67)): it sets out at 1/8 of its speed and gains 1/8 a step (AccelerationSeconds 0.5; E3 r51_trace_e
+# 1-4, ten planes with the same time), so it is about 117 behind the frames before: at 196 still 130 off, at 200 there. Its height by 744BA0 /
+# 6FAF10 as before: made on the ground, in the air (30) a 300th of what is left a frame; the dive (87.5, then 74.8, 6F6830 / 6F68D0) is two frames
+# long and takes less than 1 off. The band is reckoned from the values before, not measured.
+200: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect sr distance near start -600 0 < 100
+200: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect sr height > 106.00
+200: ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect sr height < 108.20
 500: expect objects AlliedSatelliteSweepShroudRevealer = 0
 520: quit

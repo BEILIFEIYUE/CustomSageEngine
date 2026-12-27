@@ -80,7 +80,7 @@ enum
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 WorkerAIUpdate::WorkerAIUpdate( Thing *thing, const ModuleData* moduleData ) :
-							 AIUpdateInterface( thing, moduleData )
+							 ZHAIUpdateInterface( thing, moduleData )
 
 {
 
@@ -254,7 +254,7 @@ UpdateSleepTime WorkerAIUpdate::update()
 		//getCurLocomotor()->setUltraAccurate( TRUE );
 
 	// extend the normal AI system
-	AIUpdateInterface::update();
+	ZHAIUpdateInterface::update();
 
 	// do nothing if we're dead
 	///@todo shouldn't this be at a higher level?
@@ -537,13 +537,13 @@ void WorkerAIUpdate::privateIdle(CommandSourceType cmdSource)
 //	if( cmdSource == CMD_FROM_PLAYER )
 //		setForceBusyState(TRUE);
 
-	AIUpdateInterface::privateIdle(cmdSource);
+	ZHAIUpdateInterface::privateIdle(cmdSource);
 }
 
 //----------------------------------------------------------------------------------------
 void WorkerAIUpdate::privateDock( Object *dock, CommandSourceType cmdSource )
 {
-	AIUpdateInterface::privateDock( dock, cmdSource );
+	ZHAIUpdateInterface::privateDock( dock, cmdSource );
 
 	// If this is a command from a player, I will remember this as my favorite dock to override
 	// ResourceManager searches.
@@ -1092,7 +1092,7 @@ void WorkerAIUpdate::aiDoCommand(const AICommandParms* parms)
 				cancelTask( getCurrentTask() );
 
 			// issue the command
-			AIUpdateInterface::aiDoCommand(parms);
+			ZHAIUpdateInterface::aiDoCommand(parms);
 
 			// when a player issues commands, this will cause the dozer to re-evaluate what it's doing
 			if( parms->m_cmdSource == CMD_FROM_PLAYER )
@@ -1492,7 +1492,7 @@ Int WorkerAIUpdate::getUpgradedSupplyBoost() const
 void WorkerAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1513,7 +1513,7 @@ void WorkerAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 
 	//------------------------- xfer Dozer info
@@ -1570,5 +1570,5 @@ void WorkerAIUpdate::xfer( Xfer *xfer )
 void WorkerAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }

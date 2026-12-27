@@ -15,7 +15,10 @@
 # The frames (e256sk2: h1 given at logic 52 in g, so 51; h2 at 60, after the EMP's end at logic 52) are the calibration's (GGC_RA3_STORED_LOG=1: [ra3stored] "dropped (frozen:
 # the gate, 70AB10)" for h1 in d; "toggle ... kept" for h2 in d; GGC_RA3_TOGGLE_LOG=1).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (12-26, 186) the presses are orders, as in the game: for 77 and 93 the order waits at the head of its unit's own list (81D5E0, E1), the ability itself for
+# nothing (73F6E0, 7EE300, E1). Without "messages" they came past that list.
 timebase: 15
+messages: on
 0: anchor at 1520 1980
 0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -450 0 facing 0
 0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -450 -200 facing 0
@@ -47,9 +50,13 @@ every 10: report h1 h2 h3 h4
 80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
 51: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
 # h2: HELD with EMP through the gate (new, the quirk) / refused (=1)
-40: expect h2 status GENERIC_TOGGLE_STATE
+# (through the gate it begins at once: only the 85 to its unit is kept, 787500, and its states ask nothing of that: 7EE300, 7EE2A0, E1)
+40: ifr4new GGC_RA3_ABILITY_HELD_OLD ifr4new GGC_RA3_SP_DISABLED_GATE_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
+40: ifr4old GGC_RA3_ABILITY_HELD_OLD expect h2 status GENERIC_TOGGLE_STATE
 80: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
-80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD expect h2 status GENERIC_TOGGLE_STATE
+# (174) its =1, refused, wants GGC_RA3_SP_FIRE_OLD=1 too: since that one a power is fired as 1.12 has it, and asks the original's gate (70AB10) whatever this switch is
+80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD ifr4old GGC_RA3_SP_FIRE_OLD expect h2 status GENERIC_TOGGLE_STATE
+80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_SP_FIRE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
 60: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
 # h3: EMP alone, refused both ways
 80: expect h3 enabled

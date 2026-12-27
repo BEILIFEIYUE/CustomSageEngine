@@ -48,6 +48,10 @@ public:
 	float getTurbulenceFrequency() const { return m_turbFreq; }
 
 private:
+	void turn(RA3FXParticleSystem &sys) const;		///< 6B6BA0
+	void initSystemStateOld(RA3FXParticleSystem &sys) const;		// (RA3FXParticleWindOld.inl)
+	void stepSystemOld(RA3FXParticleSystem &sys, float dtFrames, float clockFrame) const;
+
 	int m_motion = RA3_FXWIND_NOT_USED;
 	float m_strength = 0.0f;
 	float m_fullDist = 0.0f;

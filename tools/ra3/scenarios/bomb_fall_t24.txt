@@ -36,7 +36,9 @@ every 3: report kv pp
 303: ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
 303: ifr4old GGC_RA3_BOMB_FALL_OLD expect pp dead
 320: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive   # (E232: the 4th bomb (logic 301) + 22 = t 321, as t24's 4th + 22)
-321: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
+322: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD report pp
+# (164, 12-26) (t24: dead 22 frames after the 4th bomb; which frame that is hangs on the 14 to 17 frames drawn between two: 321 with the draws of 12-12, 322 or
+# 323 with those of 12-26; asked at 323)
 321: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
 322: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
 318: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive   # (E232, =1 as before: the 3rd real bomb (logic 299) + 22 = t 319)

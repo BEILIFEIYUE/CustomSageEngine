@@ -38,6 +38,7 @@
 #include "Common/GameState.h"
 #include "Common/GameUtility.h"
 #include "Common/ModuleFactory.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
@@ -72,9 +73,6 @@
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
-#include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
-#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -121,7 +119,6 @@
 #include "Common/AudioEventInfo.h"
 #include "Common/DynamicAudioEventInfo.h"
 #include "GameLogic/ObjectExtension.h"
-#include "GameLogic/RA3Scripts.h"
 
 
 #ifdef DEBUG_OBJECT_ID_EXISTS
@@ -307,6 +304,12 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	// assign unique object id
 	setID( TheGameLogic->allocateObjectID() );
 
+	if (m_extension)
+	{
+		m_extension->makeModules(tt, team);
+		return;
+	}
+
 	//
 	// allocate any modules we need to, we should keep
 	// this at or near the end of the drawable construction so that we have
@@ -325,92 +328,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	// to the neutral team.
 	setTeam(team ? team : ThePlayerList->getNeutralPlayer()->getDefaultTeam());
 
-	// the helpers are done first -- even before Behaviors! -- in case a module needs
-	// to call something that uses them.
-	static const NameKeyType smcHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_SMCHelper" );
-	static ObjectSMCHelperModuleData smcModuleData;
-	smcModuleData.setModuleTagNameKey( smcHelperModuleDataTagNameKey );
-	m_smcHelper = newInstance(ObjectSMCHelper)(this, &smcModuleData);
-	*curB++ = m_smcHelper;
-
-	//Inactive bodies can't take special damage since they can't take damage
-	Bool isInactiveBody = FALSE;
-	for( Int infoIndex = 0; infoIndex < mi.getCount(); ++infoIndex )
-	{
-		modName = mi.getNthName(infoIndex);
-		if (modName.isEmpty())
-			continue;
-
-		if( modName.compare("InactiveBody") == 0 )
-		{
-			isInactiveBody = TRUE;
-			break;
-		}
-	}
-
-	if( !isInactiveBody )
-	{
-		static const NameKeyType statusHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_StatusDamageHelper" );
-		static StatusDamageHelperModuleData statusModuleData;
-		statusModuleData.setModuleTagNameKey( statusHelperModuleDataTagNameKey );
-		m_statusDamageHelper = newInstance(StatusDamageHelper)(this, &statusModuleData);
-		*curB++ = m_statusDamageHelper;
-
-		static const NameKeyType subdualHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_SubdualDamageHelper" );
-		static SubdualDamageHelperModuleData subdualModuleData;
-		subdualModuleData.setModuleTagNameKey( subdualHelperModuleDataTagNameKey );
-		m_subdualDamageHelper = newInstance(SubdualDamageHelper)(this, &subdualModuleData);
-		*curB++ = m_subdualDamageHelper;
-	}
-
-	if (TheAI != nullptr &&
-			TheAI->getAiData()->m_enableRepulsors &&
-			isKindOf(KINDOF_CAN_BE_REPULSED))
-	{
-		// if we can ever be a temporary-repulsor, make a repulsor helper. (srj)
-		static const NameKeyType repulsorHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_RepulsorHelper" );
-		static ObjectRepulsorHelperModuleData repulsorModuleData;
-		repulsorModuleData.setModuleTagNameKey( repulsorHelperModuleDataTagNameKey );
-		m_repulsorHelper = newInstance(ObjectRepulsorHelper)(this, &repulsorModuleData);
-		*curB++ = m_repulsorHelper;
-	}
-
-	/** @todo srj -- figure out how to create this only on demand.
-		currently we don't have a good way to add/remove update modules from
-		an object on-the-fly, so we fake it here, and just skip the creation
-		if it is impossible for this object to ever defect... */
-
-	// shrubbery cannot defect. no, really.
-	if (!tt->isKindOf(KINDOF_SHRUBBERY))
-	{
-		static const NameKeyType defectionModuleDataTagNameKey = NAMEKEY( "ModuleTag_DefectionHelper" );
-		static ObjectDefectionHelperModuleData defectionModuleData;
-		defectionModuleData.setModuleTagNameKey( defectionModuleDataTagNameKey );
-		m_defectionHelper = newInstance(ObjectDefectionHelper)(this, &defectionModuleData);
-		*curB++ = m_defectionHelper;
-	}
-
-	if (tt->canPossiblyHaveAnyWeapon())
-	{
-		// we only need a firingtracker and wshelper if we can possibly have a weapon.
-		static const NameKeyType weaponStatusModuleDataTagNameKey = NAMEKEY( "ModuleTag_WeaponStatusHelper" );
-		static ObjectWeaponStatusHelperModuleData weaponStatusModuleData;
-		weaponStatusModuleData.setModuleTagNameKey( weaponStatusModuleDataTagNameKey );
-		m_wsHelper = newInstance(ObjectWeaponStatusHelper)(this, &weaponStatusModuleData);
-		*curB++ = m_wsHelper;
-
-		static const NameKeyType firingTrackerModuleDataTagNameKey = NAMEKEY( "ModuleTag_FiringTrackerHelper" );
-		static FiringTrackerModuleData firingTrackerModuleData;
-		firingTrackerModuleData.setModuleTagNameKey( firingTrackerModuleDataTagNameKey );
-		m_firingTracker = newInstance(FiringTracker)(this, &firingTrackerModuleData);
-		*curB++ = m_firingTracker;
-
-		static const NameKeyType tempWeaponBonusHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_TempWeaponBonusHelper" );
-		static TempWeaponBonusHelperModuleData tempWeaponBonusModuleData;
-		tempWeaponBonusModuleData.setModuleTagNameKey( tempWeaponBonusHelperModuleDataTagNameKey );
-		m_tempWeaponBonusHelper = newInstance(TempWeaponBonusHelper)(this, &tempWeaponBonusModuleData);
-		*curB++ = m_tempWeaponBonusHelper;
-	}
+	curB = makeHelpers(tt, curB, TRUE, TRUE);
 
 	// behaviors are always done first, so they get into the publicModule arrays
 	// before anything else.
@@ -418,9 +336,6 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	{
 		modName = mi.getNthName(modIdx);
 		if (modName.isEmpty())
-			continue;
-
-		if (m_extension && m_extension->skipsModule(mi.getNthData(modIdx)))
 			continue;
 
 		BehaviorModule* newMod = (BehaviorModule*)TheModuleFactory->newModule(this, modName, mi.getNthData(modIdx), MODULETYPE_BEHAVIOR);
@@ -436,7 +351,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		ContainModuleInterface* contain = newMod->getContain();
 		if (contain)
 		{
-			if (m_contain == nullptr || (m_extension && m_extension->replacesContain(m_contain, contain)))
+			if (m_contain == nullptr)
 				m_contain = contain;
 			m_contains.push_back(contain);
 		}
@@ -452,14 +367,12 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		AIUpdateInterface* ai = newMod->getAIUpdateInterface();
 		if (ai)
 		{
-			// (the object's AI stays the first one where a later engine's says so)
-			DEBUG_ASSERTCRASH( m_ai == nullptr || m_extension != nullptr, ("%s has more than one AI module. This is illegal!", getTemplate()->getName().str()) );
-			if( m_ai == nullptr || m_extension == nullptr || !m_extension->keepsAI(m_ai) )
-				m_ai = ai;
+			DEBUG_ASSERTCRASH( m_ai == nullptr, ("%s has more than one AI module. This is illegal!", getTemplate()->getName().str()) );
+			m_ai = ai;
 		}
 
 		static NameKeyType key_PhysicsUpdate = NAMEKEY("PhysicsBehavior");
-		if (newMod->getModuleNameKey() == key_PhysicsUpdate || (m_extension && m_extension->isPhysicsModule(newMod)))
+		if (newMod->getModuleNameKey() == key_PhysicsUpdate)
 		{
 			DEBUG_ASSERTCRASH(m_physics == nullptr, ("You should never have more than one Physics module (%s)",getTemplate()->getName().str()));
 			m_physics = (PhysicsBehavior*)newMod;
@@ -483,24 +396,14 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	// allocate experience tracker
 	// If a valid team has been assigned me, then I have a Player I can ask about my starting level
 	const Player* controller = getControllingPlayer();
-	if (m_extension && m_extension->createExperienceTracker(controller))
-		m_experienceTracker = nullptr;
-	else
-	{
-		m_experienceTracker = newInstance(ExperienceTracker)(this);
-		m_experienceTracker->setVeterancyLevel( controller->getProductionVeterancyLevel( getTemplate()->getName() ) );
-	}
+	m_experienceTracker = newInstance(ExperienceTracker)(this);
+	m_experienceTracker->setVeterancyLevel( controller->getProductionVeterancyLevel( getTemplate()->getName() ) );
 
 	/// allow for inter-Module resolution
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
 	{
-		if (m_extension)
-			m_extension->createdModule(*b);
-		else
-			(*b)->onObjectCreated();
+		(*b)->onObjectCreated();
 	}
-	if (m_extension)
-		m_extension->createdModules();
 
 	m_numTriggerAreasActive = 0;
 	m_enteredOrExitedFrame = 0;
@@ -528,9 +431,108 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 
 	// emit message announcing object's creation
 	TheGameLogic->sendObjectCreated( this );
+}
 
-	if (m_extension)
-		m_extension->created();
+//-------------------------------------------------------------------------------------------------
+BehaviorModule **Object::makeHelpers(const ThingTemplate *tt, BehaviorModule **next, Bool general, Bool weapons)
+{
+	// the helpers are done first -- even before Behaviors! -- in case a module needs
+	// to call something that uses them.
+	if (general)
+	{
+		static const NameKeyType smcHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_SMCHelper" );
+		static ObjectSMCHelperModuleData smcModuleData;
+		smcModuleData.setModuleTagNameKey( smcHelperModuleDataTagNameKey );
+		m_smcHelper = newInstance(ObjectSMCHelper)(this, &smcModuleData);
+		*next++ = m_smcHelper;
+	}
+
+	//Inactive bodies can't take special damage since they can't take damage
+	Bool isInactiveBody = FALSE;
+	const ModuleInfo& mi = tt->getBehaviorModuleInfo();
+	for( Int infoIndex = 0; infoIndex < mi.getCount(); ++infoIndex )
+	{
+		const AsciiString &modName = mi.getNthName(infoIndex);
+		if (modName.isEmpty())
+			continue;
+
+		if( modName.compare("InactiveBody") == 0 || (m_extension && m_extension->isInactiveBody(modName)) )
+		{
+			isInactiveBody = TRUE;
+			break;
+		}
+	}
+
+	if( !isInactiveBody && general )
+	{
+		static const NameKeyType statusHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_StatusDamageHelper" );
+		static StatusDamageHelperModuleData statusModuleData;
+		statusModuleData.setModuleTagNameKey( statusHelperModuleDataTagNameKey );
+		m_statusDamageHelper = newInstance(StatusDamageHelper)(this, &statusModuleData);
+		*next++ = m_statusDamageHelper;
+
+		static const NameKeyType subdualHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_SubdualDamageHelper" );
+		static SubdualDamageHelperModuleData subdualModuleData;
+		subdualModuleData.setModuleTagNameKey( subdualHelperModuleDataTagNameKey );
+		m_subdualDamageHelper = newInstance(SubdualDamageHelper)(this, &subdualModuleData);
+		*next++ = m_subdualDamageHelper;
+	}
+
+	if (general && TheAI != nullptr &&
+			TheAI->getAiData()->m_enableRepulsors &&
+			isKindOf(KINDOF_CAN_BE_REPULSED))
+	{
+		// if we can ever be a temporary-repulsor, make a repulsor helper. (srj)
+		static const NameKeyType repulsorHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_RepulsorHelper" );
+		static ObjectRepulsorHelperModuleData repulsorModuleData;
+		repulsorModuleData.setModuleTagNameKey( repulsorHelperModuleDataTagNameKey );
+		m_repulsorHelper = newInstance(ObjectRepulsorHelper)(this, &repulsorModuleData);
+		*next++ = m_repulsorHelper;
+	}
+
+	/** @todo srj -- figure out how to create this only on demand.
+		currently we don't have a good way to add/remove update modules from
+		an object on-the-fly, so we fake it here, and just skip the creation
+		if it is impossible for this object to ever defect... */
+
+	// shrubbery cannot defect. no, really.
+	if (!tt->isKindOf(KINDOF_SHRUBBERY) && general)
+	{
+		static const NameKeyType defectionModuleDataTagNameKey = NAMEKEY( "ModuleTag_DefectionHelper" );
+		static ObjectDefectionHelperModuleData defectionModuleData;
+		defectionModuleData.setModuleTagNameKey( defectionModuleDataTagNameKey );
+		m_defectionHelper = newInstance(ObjectDefectionHelper)(this, &defectionModuleData);
+		*next++ = m_defectionHelper;
+	}
+
+	if (tt->canPossiblyHaveAnyWeapon())
+	{
+		// we only need a firingtracker and wshelper if we can possibly have a weapon.
+		if (weapons)
+		{
+			static const NameKeyType weaponStatusModuleDataTagNameKey = NAMEKEY( "ModuleTag_WeaponStatusHelper" );
+			static ObjectWeaponStatusHelperModuleData weaponStatusModuleData;
+			weaponStatusModuleData.setModuleTagNameKey( weaponStatusModuleDataTagNameKey );
+			m_wsHelper = newInstance(ObjectWeaponStatusHelper)(this, &weaponStatusModuleData);
+			*next++ = m_wsHelper;
+
+			static const NameKeyType firingTrackerModuleDataTagNameKey = NAMEKEY( "ModuleTag_FiringTrackerHelper" );
+			static FiringTrackerModuleData firingTrackerModuleData;
+			firingTrackerModuleData.setModuleTagNameKey( firingTrackerModuleDataTagNameKey );
+			m_firingTracker = newInstance(FiringTracker)(this, &firingTrackerModuleData);
+			*next++ = m_firingTracker;
+		}
+
+		if (general)
+		{
+			static const NameKeyType tempWeaponBonusHelperModuleDataTagNameKey = NAMEKEY( "ModuleTag_TempWeaponBonusHelper" );
+			static TempWeaponBonusHelperModuleData tempWeaponBonusModuleData;
+			tempWeaponBonusModuleData.setModuleTagNameKey( tempWeaponBonusHelperModuleDataTagNameKey );
+			m_tempWeaponBonusHelper = newInstance(TempWeaponBonusHelper)(this, &tempWeaponBonusModuleData);
+			*next++ = m_tempWeaponBonusHelper;
+		}
+	}
+	return next;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -541,6 +543,11 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 //-------------------------------------------------------------------------------------------------
 void Object::initObject()
 {
+	if (m_extension)
+	{
+		m_extension->initialize();
+		return;
+	}
 	// Weapons & Damage -------------------------------------------------------------------------------------------------
 	// Force the initial weapon set to be instantiated & reloaded.
 
@@ -572,9 +579,6 @@ void Object::initObject()
 			controller->applyBattlePlanBonusesForObject( this );
 		}
 	}
-	if (m_extension)
-		m_extension->initStarted();
-
 
 	//For each special power module that we have, add it's type to the specialpower bits. This is
 	//for optimal access later.
@@ -613,8 +617,6 @@ void Object::initObject()
 
 	// Everything (like weaponSet flags) is inited, so check if the WeaponSet needs to change.
 	m_weaponSet->updateWeaponSet(this);
-	if (m_extension)
-		m_extension->initDone();
 
 	if( isKindOf( KINDOF_MINE ) || isKindOf( KINDOF_BOOBY_TRAP ) || isKindOf( KINDOF_DEMOTRAP ) )
 	{
@@ -626,33 +628,58 @@ void Object::initObject()
 //-------------------------------------------------------------------------------------------------
 Object::~Object()
 {
+	if (m_extension)
+		m_extension->unmake();
+	else
+	{
+		// tell the AI the building is gone
+		/// @todo Generalize the notion of objects entering and leaving the world, so we don't have to special case this
+		TheAI->pathfinder()->removeObjectFromPathfindMap( this );
 
-	// tell the AI the building is gone
-	/// @todo Generalize the notion of objects entering and leaving the world, so we don't have to special case this
-	TheAI->pathfinder()->removeObjectFromPathfindMap( this );
+		if (!isKindOf(KINDOF_PROJECTILE) && !isKindOf(KINDOF_INERT)) {
+			// Notify script conditions to update conditions that consider unit counts.
+			// We ignore projectiles cause they are frequently created & destroyed, and are not
+			// of general interest.  Normal unit count tests consider tanks or infantry or planes, etc. jba.
+			TheGameLogic->updateObjectsChangedTriggerAreas();
+			TheScriptEngine->notifyOfObjectCreationOrDestruction();
+		}
 
-	if (!isKindOf(KINDOF_PROJECTILE) && !isKindOf(KINDOF_INERT)) {
-		// Notify script conditions to update conditions that consider unit counts.
-		// We ignore projectiles cause they are frequently created & destroyed, and are not
-		// of general interest.  Normal unit count tests consider tanks or infantry or planes, etc. jba.
-		TheGameLogic->updateObjectsChangedTriggerAreas();
-		TheScriptEngine->notifyOfObjectCreationOrDestruction();
+		//
+		// remove from radar before we null out the team ... the order of ops are critical here
+		// because the radar code will sometimes look at the team info and it is assumed through
+		// the team and player code that the team is valid
+		//
+		if( m_radarData )
+			TheRadar->removeObject( this );
+
+		// emit message announcing object's destruction. Again, order is important; we must do this
+		// before wiping out the team.
+		TheGameLogic->sendObjectDestroyed( this );
+
+		// empty the team
+		setTeam( nullptr );
+
+		// remove the object from the partition system if present
+		if( m_partitionData )
+			ThePartitionManager->unRegisterObject( this );
+
+		// if we are in a group, remove us
+		leaveGroup();
+
+		// note, do NOT free these, there are just a shadow copy!
+		m_ai = nullptr;
+		m_physics = nullptr;
+
+		// delete any modules present
+		for (BehaviorModule** b = m_behaviors; *b; ++b)
+		{
+			deleteInstance(*b);
+			*b = nullptr;	// in case other modules call findModule from their dtor!
+		}
+
+		delete [] m_behaviors;
+		m_behaviors = nullptr;
 	}
-
-	//
-	// remove from radar before we null out the team ... the order of ops are critical here
-	// because the radar code will sometimes look at the team info and it is assumed through
-	// the team and player code that the team is valid
-	//
-	if( m_radarData )
-		TheRadar->removeObject( this );
-
-	// emit message announcing object's destruction. Again, order is important; we must do this
-	// before wiping out the team.
-	TheGameLogic->sendObjectDestroyed( this );
-
-	// empty the team
-	setTeam( nullptr );
 
 	// Object's set of these persist for the life of the object.
 	deleteInstance(m_partitionLastLook);
@@ -665,27 +692,6 @@ Object::~Object()
 	m_partitionLastThreat = nullptr;
 	deleteInstance(m_partitionLastValue);
 	m_partitionLastValue = nullptr;
-
-	// remove the object from the partition system if present
-	if( m_partitionData )
-		ThePartitionManager->unRegisterObject( this );
-
-	// if we are in a group, remove us
-	leaveGroup();
-
-	// note, do NOT free these, there are just a shadow copy!
-	m_ai = nullptr;
-	m_physics = nullptr;
-
-	// delete any modules present
-	for (BehaviorModule** b = m_behaviors; *b; ++b)
-	{
-		deleteInstance(*b);
-		*b = nullptr;	// in case other modules call findModule from their dtor!
-	}
-
-	delete [] m_behaviors;
-	m_behaviors = nullptr;
 
 	delete m_extension;
 	m_extension = nullptr;
@@ -722,6 +728,11 @@ Object::~Object()
 //-------------------------------------------------------------------------------------------------
 void Object::onContainedBy( Object *containedBy )
 {
+	if (m_extension)
+	{
+		m_extension->contained(containedBy);
+		return;
+	}
 	setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
 	ContainModuleInterface *cm = containedBy ? containedBy->findContainingModule(this) : nullptr;
 	if (cm && cm->isEnclosingContainerFor(this))
@@ -743,6 +754,11 @@ void Object::onContainedBy( Object *containedBy )
 //-------------------------------------------------------------------------------------------------
 void Object::onRemovedFrom( Object *removedFrom )
 {
+	if (m_extension)
+	{
+		m_extension->uncontained(removedFrom);
+		return;
+	}
 	clearStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE ) );
 	m_containedBy = nullptr;
 	m_containedByFrame = 0;
@@ -773,6 +789,8 @@ void Object::removeFromTunnelContain()
 Int Object::getTransportSlotCount() const
 {
 	Int count = getTemplate()->getRawTransportSlotCount();
+	if (m_extension)
+		return count;		// (6DD100) the data's, whatever it holds
 	ContainModuleInterface* contain = getContain();
 	if ( contain && contain->isSpecialZeroSlotContainer() )
 	{
@@ -851,6 +869,11 @@ const Object* Object::getOuterObject() const
 //-------------------------------------------------------------------------------------------------
 void Object::onDestroy()
 {
+	if (m_extension)
+	{
+		m_extension->destroyed();
+		return;
+	}
 
 	// This is the old cleanUpContain safeguard.  Say goodbye so they don't try to look us up.
 	if( m_containedBy && m_containedBy->getContain() )
@@ -884,8 +907,6 @@ void Object::onDestroy()
 
 	//Have to remove ourself from looking as well.  RebuildHoleWorkers definitely hit here.
 	handlePartitionCellMaintenance();
-	if (m_extension)
-		m_extension->removed();
 }
 
 //=============================================================================
@@ -911,7 +932,8 @@ void Object::setGeometryInfo(const GeometryInfo& geom)
 void Object::setGeometryInfoZ( Real newZ )
 {
 	// A Z change only does not need to un/register with the PartitionManager
-	m_geometryInfo.setMaxHeightAbovePosition( newZ );
+	if (!(m_extension && m_extension->changeHeight( newZ )))
+		m_geometryInfo.setMaxHeightAbovePosition( newZ );
 
 	if (m_drawable)
 		m_drawable->reactToGeometryChange();
@@ -952,6 +974,11 @@ void Object::restoreOriginalTeam()
 //=============================================================================
 void Object::setTeam( Team *team )
 {
+	if (m_extension)
+	{
+		m_extension->joinTeam(team);
+		return;
+	}
 	// In order to prevent spawning useful units for a player after he dies, we
 	// just assign objects to the neutral player if we try to misbehave.
 	if (team && !team->getControllingPlayer()->isPlayerActive())
@@ -976,6 +1003,12 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 	// don't do anything if the team hasn't changed
 	if( m_team == team )
 		return;
+
+	if (m_extension)
+	{
+		m_extension->changeTeam(team, restoring);
+		return;
+	}
 
 	Team* oldTeam = m_team;
 
@@ -1027,12 +1060,8 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 	// This can't just go in ::defect, because some things just do setTeam.  The act of
 	// setting a new team needs to tell the modules and do other important stuff.
 	// And it needs to happen after the switch.
-	if (m_extension)
-		m_extension->teamSet(oldTeam);
 	if( oldTeam && team && !restoring )
 		onCapture( oldTeam->getControllingPlayer(), team->getControllingPlayer() );
-	if( m_extension && oldTeam && team )
-		m_extension->teamChanged( team );
 
 	//
 	// the team changed we have a change in priorities on the radar if we are
@@ -1104,6 +1133,12 @@ Bool Object::checkAndDetonateBoobyTrap(const Object *victim)
 //=============================================================================
 void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 {
+	if (m_extension)
+	{
+		m_extension->changeStatus( objectStatus, set );
+		return;
+	}
+
 	ObjectStatusMaskType oldStatus = m_status;
 
 	if (set)
@@ -1162,8 +1197,6 @@ void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 				m_partitionData->makeDirty(true);
 		}
 
-		if (m_extension)
-			m_extension->statusChanged();
 
 	}
 
@@ -1172,6 +1205,11 @@ void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 //=============================================================================
 void Object::setScriptStatus( ObjectScriptStatusBit bit, Bool set )
 {
+	if (m_extension)
+	{
+		m_extension->setScriptFlag(bit, set);
+		return;
+	}
 	UnsignedInt oldScriptStatus = m_scriptStatus;
 
 	if( set )
@@ -1236,6 +1274,9 @@ Bool Object::canCrushOrSquish(Object *otherObj, CrushSquishTestType testType ) c
 		//Can't crush anything.
 		return false;
 	}
+	Bool can;
+	if (m_extension && testType != TEST_SQUISH_ONLY && m_extension->canCrush(otherObj, can))
+		return can;
 
 	if( isDisabledByType( DISABLED_UNMANNED ) )
 	{
@@ -1512,7 +1553,10 @@ void Object::setSpecialModelConditionState( ModelConditionFlagType set, Unsigned
 	}
 
 	m_smcUntil = TheGameLogic->getFrame() + frames;
-	m_smcHelper->sleepUntil(m_smcUntil);
+	if (m_smcHelper)
+		m_smcHelper->sleepUntil(m_smcUntil);
+	else if (m_extension)
+		m_extension->endSpecialConditionAt(m_smcUntil);
 }
 
 //=============================================================================
@@ -1597,17 +1641,9 @@ CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const
 	//if (!isAbleToAttack())
 	//	return FALSE;
 
-	// OpenCNC (Command & Conquer 3, 645BDF) a squad: up to the weapons of the member that speaks for it (its own weapon does no
-	// damage). GGC_CC3_HORDE_ATTACK_OLD=1: up to its own, as before
-	if (TheGlobalData->m_ra3Only && isKindOf(KINDOF_MOB_NEXUS) && CC3HordeContain::attackOn())
-		if (const CC3HordeContain *horde = CC3HordeContain::of(this))
-		{
-			const CC3HordeContain *enemy = CC3HordeContain::of(target);
-			const Object *speaker = horde->getSpeaker();
-			if (enemy)
-				target = enemy->getNearestMember(this);
-			return speaker && target ? speaker->getAbleToAttackSpecificObject( t, target, commandSource, specificSlot ) : ATTACKRESULT_NOT_POSSIBLE;
-		}
+	CanAttackResult result;
+	if (m_extension && m_extension->attacksThroughOther( t, target, commandSource, specificSlot, result ))
+		return result;
 
 	// Otherwise leave it up to our weapons.
 	return m_weaponSet->getAbleToAttackSpecificObject( t, this, target, commandSource, specificSlot );
@@ -1631,20 +1667,21 @@ Bool Object::chooseBestWeaponForTarget(const Object* target, WeaponChoiceCriteri
 //=============================================================================
 void Object::fireCurrentWeapon(Object *target, Bool noRange)
 {
+	if (m_extension)
+	{
+		m_extension->fireInHand(target, nullptr, noRange);
+		return;
+	}
 	//USE_PERF_TIMER(fireCurrentWeapon)
 
 	// victim may have already been destroyed
 	if (target == nullptr)
 		return;
 
-	Object *redirected = m_extension ? m_extension->redirectShot(target) : nullptr;
-	if (redirected)
-		target = redirected;
-
 	Weapon* weapon = m_weaponSet->getCurWeapon();
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
-		Bool reloaded = m_extension ? m_extension->fireWeapon(weapon, target, redirected != nullptr, noRange) : weapon->fireWeapon(this, target);
+		Bool reloaded = weapon->fireWeapon(this, target);
 		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, target->getID());
@@ -1658,6 +1695,11 @@ void Object::fireCurrentWeapon(Object *target, Bool noRange)
 //=============================================================================
 void Object::fireCurrentWeapon(const Coord3D* pos, Bool noRange)
 {
+	if (m_extension)
+	{
+		m_extension->fireInHand(nullptr, pos, noRange);
+		return;
+	}
 	//USE_PERF_TIMER(fireCurrentWeapon)
 
 	if (pos == nullptr)
@@ -1666,7 +1708,7 @@ void Object::fireCurrentWeapon(const Coord3D* pos, Bool noRange)
 	Weapon* weapon = m_weaponSet->getCurWeapon();
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
-		Bool reloaded = m_extension ? m_extension->fireWeapon(weapon, pos, noRange) : weapon->fireWeapon(this, pos);
+		Bool reloaded = weapon->fireWeapon(this, pos);
 		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, INVALID_ID);
@@ -1682,6 +1724,8 @@ void Object::notifyFiringTrackerShotFired( const Weapon* weaponFired, ObjectID v
 {
   if ( m_firingTracker )
     m_firingTracker->shotFired( weaponFired, victimID );
+  else if ( m_extension )
+    m_extension->shotFired( weaponFired, victimID );
 }
 
 
@@ -1724,7 +1768,7 @@ UnsignedInt Object::getLastShotFiredFrame() const
 // ============================================================================
 ObjectID Object::getLastVictimID() const
 {
-	return m_firingTracker ? m_firingTracker->getLastShotVictim() : INVALID_ID;
+	return m_firingTracker ? m_firingTracker->getLastShotVictim() : m_extension ? m_extension->getLastShotVictim() : INVALID_ID;
 }
 
 //=============================================================================
@@ -1742,6 +1786,8 @@ void Object::setSeenTeam(const Object *obj, Team *team)
 
 Relationship Object::getRelationship(const Object *that) const
 {
+	if (m_extension)
+		return m_extension->relationshipTo(that, this == s_seenObject ? s_seenTeam : m_team, that && that == s_seenObject ? s_seenTeam : (that ? that->m_team : nullptr));
 	const Team *myTeam = this == s_seenObject ? s_seenTeam : getTeam();
 
 	if (myTeam && that)
@@ -1947,6 +1993,8 @@ inline Bool isAngleDifferent(Real a, Real b)
 //-------------------------------------------------------------------------------------------------
 void Object::reactToTurretChange( WhichTurretType turret, Real oldRotation, Real oldPitch )
 {
+	if (m_extension && m_extension->turretMovesNobody())
+		return;
 	Real currentRotation = 0.0f;
 	Real currentPitch = 0.0f;
 	if( getAI() )
@@ -1982,6 +2030,11 @@ void Object::reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPo
 		const Real dx = getPosition()->x - oldPos->x, dy = getPosition()->y - oldPos->y;
 		if (dx * dx + dy * dy > TheObjectJumpDistance * TheObjectJumpDistance)
 			TheObjectJumpWatch(this, *oldPos);
+	}
+	if (m_extension)
+	{
+		m_extension->moved(*oldPos, oldAngle);
+		return;
 	}
 	if (m_drawable)
 	{
@@ -2035,8 +2088,11 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 //-------------------------------------------------------------------------------------------------
 void Object::attemptDamage( DamageInfo *damageInfo )
 {
-	if (m_extension && m_extension->takeDamage(damageInfo))
+	if (m_extension)
+	{
+		m_extension->attemptDamage(damageInfo);
 		return;
+	}
 
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
@@ -2092,7 +2148,6 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 	if( damageInfo->out.m_actualDamageDealt > 0.0f &&
 			damageInfo->in.m_damageType != DAMAGE_PENALTY &&
 			damageInfo->in.m_damageType != DAMAGE_HEALING &&
-			!(m_extension && m_extension->holdsRadarEvent(damageInfo)) &&
 			getControllingPlayer() &&
 			!BitIsSet(damageInfo->in.m_sourcePlayerMask, getControllingPlayer()->getPlayerMask()) &&
 			m_radarData != nullptr &&
@@ -2100,14 +2155,17 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			!isKindOf( KINDOF_NO_ATTACK_WARNING ) )
 		TheRadar->tryUnderAttackEvent( this );
 
-	if (m_extension)
-		m_extension->damaged(damageInfo);
 
 }
 
 //-------------------------------------------------------------------------------------------------
 void Object::attemptHealing(Real amount, const Object* source)
 {
+	if (m_extension)
+	{
+		m_extension->heal(amount, source);
+		return;
+	}
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
 	{
@@ -2180,6 +2238,11 @@ Real Object::estimateDamage( DamageInfoInput& damageInfo ) const
 //-------------------------------------------------------------------------------------------------
 void Object::kill( DamageType damageType, DeathType deathType )
 {
+	if (m_extension)
+	{
+		m_extension->killNow(damageType, deathType);
+		return;
+	}
 	DamageInfo damageInfo;
 
 	// Do unmodifiable damage equal to their max health to kill.
@@ -2206,6 +2269,11 @@ void Object::healCompletely()
 //-------------------------------------------------------------------------------------------------
 void Object::setEffectivelyDead(Bool dead)
 {
+	if (m_extension)
+	{
+		m_extension->setDead(dead);
+		return;
+	}
 	if (dead)
 		BitSet(m_privateStatus, EFFECTIVELY_DEAD);
 	else
@@ -2215,8 +2283,6 @@ void Object::setEffectivelyDead(Bool dead)
 	{
 		if( m_radarData )
 			TheRadar->removeObject( this );
-		if (m_extension)
-			m_extension->removed();
 	}
 }
 
@@ -2297,10 +2363,12 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		DEBUG_CRASH( ("Invalid disabled type value %d specified -- doesn't not exist!", type ) );
 		return;
 	}
-
 	if (m_extension)
-		m_extension->disabling( type, frame );
-	const Bool freeze = m_extension && m_extension->subduedIsFreeze();	// (no power is lost by one)
+	{
+		m_extension->disable( type, frame );
+		return;
+	}
+
 
 	//Handle audio events!
  	AudioEventRTS sound;
@@ -2311,13 +2379,13 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		sound.setPosition( getPosition() );
 		TheAudio->addAudioEvent( &sound );
 	}
-	else if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || ( type == DISABLED_SUBDUED && !freeze ) || type == DISABLED_HACKED )
+	else if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || type == DISABLED_SUBDUED || type == DISABLED_HACKED )
 	{
 		//We've lost power -- make sure we aren't already out of power as the sounds shouldn't happen
 		//if you were already disabled.
 		if( !isDisabledByType( DISABLED_UNDERPOWERED ) &&
 				!isDisabledByType( DISABLED_EMP ) &&
-				( !isDisabledByType( DISABLED_SUBDUED ) || freeze ) &&
+				!isDisabledByType( DISABLED_SUBDUED ) &&
 				!isDisabledByType( DISABLED_HACKED ) )
 		{
 			if( isKindOf( KINDOF_STRUCTURE ) )
@@ -2335,21 +2403,15 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		}
 	}
 
-	const Bool pausesLate = m_extension && m_extension->pausesPowersLate();
-	Bool pauseEdge = FALSE;
 	if( m_disabledTillFrame[ type ] != frame )
 	{
 		// an edge-test for disabledness, for type. This INCREMENTS m_pauseCount
 		// srj sez: HELD never disables special powers.
-		if ( !pausesLate && type != DISABLED_HELD && !isDisabledByType( type ) )
+		if ( type != DISABLED_HELD && !isDisabledByType( type ) )
 			pauseAllSpecialPowers( TRUE );
-		pauseEdge = pausesLate && !isDisabledByType( type ) && frame > TheGameLogic->getFrame();
 
-		const Bool wasType = isDisabledByType( type );
 		m_disabledTillFrame[ type ] = frame;
 		m_disabledMask.set( type, frame > TheGameLogic->getFrame() );
-		if (m_extension)
-			m_extension->disabledSet( type, wasType );
 
 		if( m_drawable )
 		{
@@ -2360,16 +2422,9 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 				// Doh. Also shouldn't be tinting when disabled by scripting.
 				// Doh^2. Also shouldn't be CLEARING tinting if we're disabling by held or script disabledness
 				// Doh^3. Unmanned is no tint too
-				DisabledMaskType untinted;
-				if( m_extension )
-					m_extension->getUntinted( untinted );
-				if( type != DISABLED_HELD && type != DISABLED_SCRIPT_DISABLED && type != DISABLED_UNMANNED && !untinted.test( type ) )
+				if( type != DISABLED_HELD && type != DISABLED_SCRIPT_DISABLED && type != DISABLED_UNMANNED )
 				{
 					m_drawable->setTintStatus( TINT_STATUS_DISABLED );
-				}
-				else if( m_extension )
-				{
-					m_extension->tintDisabled( type, TRUE );
 				}
 			}
 		}
@@ -2378,8 +2433,7 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		{
 			if ( !contain )
 				continue;
-			const Bool passed = m_extension && m_extension->passDisabled( contain, type, frame, TRUE );
-			Object *rider = passed ? nullptr : (Object*)contain->friend_getRider();
+			Object *rider = (Object*)contain->friend_getRider();
 			if ( rider )
 			{
 				rider->setDisabledUntil(type, frame);
@@ -2402,8 +2456,6 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 
 	}
 
-	if( pauseEdge )
-		m_extension->pausePowers();
 
 	if( type == DISABLED_UNMANNED && !isKindOf( KINDOF_DRONE ) )
 	{
@@ -2427,7 +2479,7 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		{
 			//This vehicle's pilot has been sniped, so we want to clear the veterancy rating (if any)
 			ExperienceTracker *xpTracker = getExperienceTracker();
-			if( !(m_extension && m_extension->resetExperience()) && xpTracker )
+			if( xpTracker )
 			{
 				xpTracker->setExperienceAndLevel( 0, FALSE );
 			}
@@ -2437,8 +2489,6 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 				AutoHealBehavior* autoHeal = (AutoHealBehavior*)(findUpdateModule( key_AutoHealBehavior ));
 				if (autoHeal)
 					autoHeal->undoUpgrade();
-				else if (m_extension)
-					m_extension->undoAutoHeal();
 
 
 			}
@@ -2451,8 +2501,6 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		onDisabledEdge(true);
 	}
 
-	if (m_extension)
-		m_extension->disabledDone( type );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2492,18 +2540,20 @@ Bool Object::clearDisabled( DisabledType type )
 	if (!isDisabledByType(type)) {
 		return FALSE;
 	}
-
 	if (m_extension)
-		m_extension->enabling( type );
-	const Bool freeze = m_extension && m_extension->subduedIsFreeze();
+	{
+		m_extension->enable( type );
+		return TRUE;
+	}
 
-	if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || ( type == DISABLED_SUBDUED && !freeze ) || type == DISABLED_HACKED )
+
+	if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || type == DISABLED_SUBDUED || type == DISABLED_HACKED )
 	{
 		//We've regained power-- make sure we aren't still disabled by another type.
 	 	AudioEventRTS sound;
 		if( (!isDisabledByType( DISABLED_UNDERPOWERED ) || type == DISABLED_UNDERPOWERED ) &&
 				(!isDisabledByType( DISABLED_EMP ) || type == DISABLED_EMP ) &&
-				(!isDisabledByType( DISABLED_SUBDUED ) || type == DISABLED_SUBDUED || freeze ) &&
+				(!isDisabledByType( DISABLED_SUBDUED ) || type == DISABLED_SUBDUED ) &&
 				(!isDisabledByType( DISABLED_HACKED ) || type == DISABLED_HACKED ) )
 		{
 			if( isKindOf( KINDOF_STRUCTURE ) )
@@ -2524,15 +2574,14 @@ Bool Object::clearDisabled( DisabledType type )
 
 	// an edge-test for disabledness, for type. This DECREMENTS m_pauseCount
 	// srj sez: HELD never disables special powers.
-	if ( ( type != DISABLED_HELD || (m_extension && m_extension->pausesPowersLate()) ) && isDisabledByType( type ) )
+	if ( type != DISABLED_HELD && isDisabledByType( type ) )
 		pauseAllSpecialPowers( FALSE );
 
 	for (ContainModuleInterface *contain : m_contains)
 	{
 		if ( !contain )
 			continue;
-		const Bool passed = m_extension && m_extension->passDisabled( contain, type, 0, FALSE );
-		Object *rider = passed ? nullptr : (Object*)contain->friend_getRider();
+		Object *rider = (Object*)contain->friend_getRider();
 		if( rider  &&  (m_disabledTillFrame[ type ] == FOREVER) )
 		{
 			rider->clearDisabled(type);
@@ -2553,18 +2602,11 @@ Bool Object::clearDisabled( DisabledType type )
 
 	m_disabledTillFrame[ type ] = NEVER;
 	m_disabledMask.set( type, 0 );
-	if (m_extension)
-		m_extension->enabled( type );
 
 	DisabledMaskType exceptions;
 	exceptions.set(DISABLED_HELD);
 	exceptions.set(DISABLED_SCRIPT_DISABLED);
 	exceptions.set(DISABLED_UNMANNED);
-	if (m_extension)
-	{
-		m_extension->getUntinted( exceptions );
-		m_extension->tintDisabled( type, FALSE );
-	}
 
 	DisabledMaskType myFlagsMinusExceptions = getDisabledFlags();
 	myFlagsMinusExceptions.clearAndSet(exceptions, DISABLEDMASK_NONE);
@@ -2616,10 +2658,13 @@ void Object::checkDisabledStatus()
 //-------------------------------------------------------------------------------------------------
 void Object::pauseAllSpecialPowers( const Bool disabling ) const
 {
+	if (m_extension)
+	{
+		m_extension->pauseAllPowers(disabling);
+		return;
+	}
 	for (BehaviorModule** m = m_behaviors; *m; ++m)
 	{
-		if (m_extension && m_extension->pausePower(*m, disabling))
-			continue;
 		SpecialPowerModuleInterface* sp = (*m)->getSpecialPower();
 		if (!sp)
 			continue;
@@ -2653,7 +2698,10 @@ void Object::updateTriggerAreaFlags()
 void Object::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal )
 {
 	if (m_extension)
-		m_extension->collided(other);
+	{
+		m_extension->collide(other, loc, normal);
+		return;
+	}
 	for (BehaviorModule** m = m_behaviors; *m; ++m)
 	{
 		CollideModuleInterface* collide = (*m)->getCollide();
@@ -2704,8 +2752,11 @@ void Object::updateUpgradeModules()
 	if( getControllingPlayer() == nullptr )
 		return;  // This can only happen in game teardown.  No upgrades for you without a player.  Weird crashes are bad.
 
-	if (m_extension && m_extension->updateUpgradeModules())
+	if (m_extension)
+	{
+		m_extension->updateUpgradeModules();
 		return;
+	}
 
 	const UpgradeMaskType& playerMask = getControllingPlayer()->getCompletedUpgradeMask();
 	const UpgradeMaskType& objectMask = getObjectCompletedUpgradeMask();
@@ -2725,8 +2776,6 @@ void Object::updateUpgradeModules()
 			upgrade->attemptUpgrade( maskToCheck );
 		}
 	}
-	if (m_extension)
-		m_extension->statusChanged();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2739,8 +2788,11 @@ void Object::updateUpgradeModules()
 //-------------------------------------------------------------------------------------------------
 void Object::forceRefreshSubObjectUpgradeStatus()
 {
-	if (m_extension && m_extension->refreshSubObjectUpgrades())
+	if (m_extension)
+	{
+		m_extension->refreshSubObjectUpgrades();
 		return;
+	}
 	for (BehaviorModule** module = m_behaviors; *module; ++module)
 	{
 		UpgradeModuleInterface* upgrade = (*module)->getUpgrade();
@@ -2855,6 +2907,11 @@ ExitInterface *Object::getObjectExitInterface() const
 //-------------------------------------------------------------------------------------------------
 void Object::setTriggerAreaFlagsForChangeInPosition()
 {
+	if (m_extension)
+	{
+		m_extension->noteTriggerAreas();
+		return;
+	}
 	// projectiles cannot trigger areas. (jkmcd)
 	// neither can inert objects, like the radar ping, etc. (jkmcd)
 	if (isKindOf(KINDOF_PROJECTILE) || isKindOf(KINDOF_INERT))
@@ -2921,7 +2978,7 @@ void Object::setTriggerAreaFlagsForChangeInPosition()
 			continue;
 		if (pTrig->pointInTrigger(m_iPos))
 		{
-			if (m_numTriggerAreasActive < MAX_TRIGGER_AREA_INFOS)
+			if (m_numTriggerAreasActive < (Int)MOST_TRIGGER_AREAS)
 			{
 				m_triggerInfo[m_numTriggerAreasActive].isInside = true;
 				m_triggerInfo[m_numTriggerAreasActive].entered = true;
@@ -2991,6 +3048,11 @@ void Object::prependToList(Object **pListHead)
 //-------------------------------------------------------------------------------------------------
 void Object::setLayer(PathfindLayerEnum layer)
 {
+	if (m_extension)
+	{
+		m_extension->changeLayer(layer);
+		return;
+	}
 	if (layer!=m_layer) {
 #define no_SET_LAYER_INTENSE_DEBUG
 #ifdef SET_LAYER_INTENSE_DEBUG
@@ -3043,10 +3105,10 @@ void Object::setID( ObjectID id )
 // ------------------------------------------------------------------------------------------------
 Real Object::calculateHeightAboveTerrain() const
 {
+	if (m_extension)
+		return m_extension->heightAboveSurface();
 	const Coord3D* pos = getPosition();
 	Real terrainZ = TheTerrainLogic->getLayerHeight( pos->x, pos->y, m_layer );
-	if (m_extension)
-		terrainZ = m_extension->getSurfaceHeight(terrainZ);
 	Real myZ = pos->z;
 	return myZ - terrainZ;
 }
@@ -3178,10 +3240,12 @@ Module* Object::findModule(NameKeyType key) const
 
 Bool Object::isMobile() const
 {
+	if (m_extension)
+		return m_extension->isMobile();
 	if (isKindOf(KINDOF_IMMOBILE))
 		return false;
 
-	if( isDisabled() && !(m_extension && m_extension->canMoveWhenDisabled()) )
+	if( isDisabled() )
 		return false;
 
 	return true;
@@ -3190,6 +3254,12 @@ Bool Object::isMobile() const
 //-------------------------------------------------------------------------------------------------
 void Object::scoreTheKill( const Object *victim )
 {
+	if (m_extension)
+	{
+		m_extension->scoreTheKill(victim);
+		return;
+	}
+
 	// Do stuff that has nothing to do with experience points here, like tell our Player we killed something
 	/// @todo Multiplayer score hook location?
 
@@ -3204,16 +3274,14 @@ void Object::scoreTheKill( const Object *victim )
 
 	// a squad's member is worth its experience to its killer; the rest (the players' tallies, ranks, bounties) is the
 	// squad's, scored when its last member dies, which gives no experience of its own (its members gave theirs)
-	const Bool squadMember = victim->m_extension && victim->m_extension->isSquadMember();
-	const Bool squad = victim->m_extension && victim->m_extension->isSquad();
 
-	if ( victim->isKindOf( KINDOF_IGNORED_IN_GUI ) && !squadMember )
+	if ( victim->isKindOf( KINDOF_IGNORED_IN_GUI ) )
 		return;
 
 
 	Player* controller = getControllingPlayer();
 
-	if (victimController && !squadMember)
+	if (victimController)
 	{
 		victimController->getScoreKeeper()->addObjectLost(victim);
 	}
@@ -3228,7 +3296,7 @@ void Object::scoreTheKill( const Object *victim )
 		return;
 	}
 
-	if (controller && !squadMember)
+	if (controller)
 	{
 		controller->getScoreKeeper()->addObjectDestroyed(victim);
 		controller->addSkillPointsForKill(this, victim);
@@ -3236,9 +3304,7 @@ void Object::scoreTheKill( const Object *victim )
 	}
 
 	// Now handle experience, if we can gain any
-	if (m_extension && !squad && m_extension->gainExperience(victim))
-		return;
-	if (m_experienceTracker && m_experienceTracker->isAcceptingExperiencePoints() && !squad)
+	if (m_experienceTracker && m_experienceTracker->isAcceptingExperiencePoints())
 	{
 		// srj sez: per dustin, no experience (et al) for killing things under construction.
 		if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && victim->getExperienceTracker())
@@ -3261,6 +3327,8 @@ VeterancyLevel Object::getVeterancyLevel() const
 //-------------------------------------------------------------------------------------------------
 void Object::friend_bindToDrawable( Drawable *draw )
 {
+	if (m_extension && m_extension->bound(draw))
+		return;
 	m_drawable = draw;
 	if (m_drawable)
 	{
@@ -3311,6 +3379,9 @@ void Object::setSelectable(Bool selectable)
 //-------------------------------------------------------------------------------------------------
 Bool Object::isSelectable() const
 {
+	Bool can;
+	if (m_extension && m_extension->canBeSelected(can))
+		return can;
 //	return getTemplate()->isKindOf(KINDOF_ALWAYS_SELECTABLE)
 //				|| (m_isSelectable
 //						&& !testStatus(OBJECT_STATUS_UNSELECTABLE)
@@ -3336,6 +3407,9 @@ Bool Object::isSelectable() const
 //-------------------------------------------------------------------------------------------------
 Bool Object::isMassSelectable() const
 {
+	Bool can;
+	if (m_extension && m_extension->canBeSelectedWithOthers(can))
+		return can;
 	return isSelectable() && !isKindOf(KINDOF_STRUCTURE);
 }
 
@@ -3376,6 +3450,9 @@ Bool Object::hasAnySpecialPower() const
 //-------------------------------------------------------------------------------------------------
 void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback )
 {
+	if (m_extension && m_extension->levelChanged(oldLevel, newLevel, provideFeedback))
+		return;
+
 #if !RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @bugfix Stubbjax 10/12/2025 Do not apply veterancy bonuses and animations for dead units.
 	if (isEffectivelyDead())
@@ -3477,6 +3554,12 @@ void Object::createVeterancyLevelFX(VeterancyLevel oldLevel, VeterancyLevel newL
  */
 Bool Object::isAbleToAttack() const
 {
+	Bool able;
+	if (m_extension)
+	{
+		m_extension->isAbleToAttack(able);
+		return able;
+	}
 
 	//******************************************************
 	//********* AUTOMATICALLY FALSE CONDITIONS *************
@@ -3502,8 +3585,7 @@ Bool Object::isAbleToAttack() const
 	if( testStatus(OBJECT_STATUS_SOLD) )
 		return false;
 
-	const Bool freeze = m_extension && m_extension->subduedIsFreeze();
-	if ( isDisabledByType( DISABLED_SUBDUED ) && !freeze )
+	if ( isDisabledByType( DISABLED_SUBDUED ) )
     return FALSE; // A Microwave Tank is cooking me
 
 	//We can't fire if we, as a portable structure, are aptly disabled
@@ -3523,7 +3605,7 @@ Bool Object::isAbleToAttack() const
           if ( slaverID != INVALID_ID )
           {
             Object *slaver = TheGameLogic->findObjectByID( slaverID );
-			if ( slaver && slaver->isDisabledByType( DISABLED_SUBDUED ) && !freeze )
+			if ( slaver && slaver->isDisabledByType( DISABLED_SUBDUED ) )
               return FALSE;// if my stinger site is subdued, so am I
           }
 
@@ -3731,8 +3813,9 @@ Bool Object::getHealthBoxDimensions(Real &healthBoxHeight, Real &healthBoxWidth)
 
 	// a squad's members have their own (shown while their squad is selected or under the mouse); the squad itself (nobody
 	// sees it, it cannot be hurt) has none
-	const Bool squadMember = m_extension && m_extension->isSquadMember();
-	if ( (isKindOf( KINDOF_IGNORED_IN_GUI ) && !squadMember) || (m_extension && m_extension->isSquad()) )
+	if (m_extension)
+		return m_extension->getHealthBox(healthBoxHeight, healthBoxWidth);
+	if ( isKindOf( KINDOF_IGNORED_IN_GUI ) )
 	{
 		healthBoxHeight = 0;
 		healthBoxWidth = 0;
@@ -3743,8 +3826,6 @@ Bool Object::getHealthBoxDimensions(Real &healthBoxHeight, Real &healthBoxWidth)
 	Real size = MAX(20.0f, MIN(150.0f, (getGeometryInfo().getMajorRadius() + getGeometryInfo().getMinorRadius())) );
 	healthBoxHeight = 3.0f;
 	healthBoxWidth = MAX(20.0f, size * 2.0f);
-	if (m_extension)
-		m_extension->getHealthBoxSize(size, healthBoxHeight, healthBoxWidth);
 	return TRUE;
 
 #endif
@@ -3759,6 +3840,11 @@ Bool Object::getHealthBoxDimensions(Real &healthBoxHeight, Real &healthBoxWidth)
  */
 void Object::updateObjValuesFromMapProperties(Dict* properties)
 {
+	if (m_extension)
+	{
+		m_extension->applyMapProperties(properties);
+		return;
+	}
 	Bool exists;
 
 	AsciiString valStr;
@@ -3806,8 +3892,6 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		}
 	}
 
-	if (m_extension)
-		m_extension->applyMapStance(properties);
 
 	// set recruitable
 	valBool = properties->getBool(TheKey_objectRecruitableAI, &exists);
@@ -3816,8 +3900,6 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		{
 			getAIUpdateInterface()->setIsRecruitable(valBool);
 		}
-		if (m_extension)
-			m_extension->applyMapRecruitable(valBool);
 	}
 
 	// set selectable
@@ -3900,12 +3982,9 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 
 		if (exists)
 		{
-			if (!(m_extension && m_extension->applyMapUpgrade(valStr)))
-			{
-				const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(valStr);
-				if (ut)
-					giveUpgrade(ut);
-			}
+			const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(valStr);
+			if (ut)
+				giveUpgrade(ut);
 		}
 		else
 		{
@@ -3915,8 +3994,6 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		++upgradeNum;
 	} while (!valStr.isEmpty());
 
-	if (m_extension)
-		m_extension->applyMapUpgrades(properties);
 
 	updateDrawableValuesFromMapProperties( getDrawable(), properties );
 }
@@ -4126,6 +4203,9 @@ void Object::updateDrawableValuesFromMapProperties( Drawable *drawable, Dict *pr
 //-------------------------------------------------------------------------------------------------
 void Object::friend_adjustPowerForPlayer( Bool incoming )
 {
+	if (m_extension && m_extension->adjustPower(incoming))
+		return;
+
 	if (isDisabled() && getTemplate()->getEnergyProduction() > 0)
 	{
 		// Disabledness only affects Producers, not Consumers.
@@ -4146,6 +4226,12 @@ void Object::friend_adjustPowerForPlayer( Bool incoming )
 //-------------------------------------------------------------------------------------------------
 void Object::onDisabledEdge(Bool becomingDisabled)
 {
+	if (m_extension)
+	{
+		m_extension->disabledEdge(becomingDisabled);
+		return;
+	}
+
 #if !(RTS_GENERALS && RETAIL_COMPATIBLE_CRC)
 	// rip through the behavior modules and call the onDisabledEdge for any modules that care
 	for( BehaviorModule **module = m_behaviors; *module; ++module )
@@ -4195,8 +4281,6 @@ void Object::onDisabledEdge(Bool becomingDisabled)
 			if (powerPlantMod->isAlreadyUpgraded()) {
 				powerToAdjust += getTemplate()->getEnergyBonus();
 			}
-		} else if (m_extension) {
-			powerToAdjust += m_extension->getUpgradedEnergyBonus();
 		}
 
 		mod = findModule(overCharge);
@@ -4218,6 +4302,11 @@ void Object::onDisabledEdge(Bool becomingDisabled)
 //-------------------------------------------------------------------------------------------------
 void Object::crc( Xfer *xfer )
 {
+	if (m_extension)
+	{
+		m_extension->crcOfObject( xfer );
+		return;
+	}
 #ifdef DEBUG_CRC
 //	g_logObjectCRCs = TRUE;
 //	Bool g_logAllObjects = TRUE;
@@ -4281,21 +4370,14 @@ void Object::crc( Xfer *xfer )
 		logString.concat(tmp);
 	}
 #endif // DEBUG_CRC
-	if (m_extension)
-		m_extension->crcUpgrades(xfer);
-	Snapshot *experience = m_extension ? m_extension->getExperienceSnapshot() : nullptr;
-	if (experience)
-		xfer->xferSnapshot( experience );
-	else if (m_experienceTracker)
+	if (m_experienceTracker)
 		xfer->xferSnapshot( m_experienceTracker );
 #ifdef DEBUG_CRC
 	if (doLogging)
 	{
 		XferCRC tmpXfer;
 		tmpXfer.open("tmp");
-		if (experience)
-			tmpXfer.xferSnapshot(experience);
-		else if (m_experienceTracker)
+		if (m_experienceTracker)
 			tmpXfer.xferSnapshot(m_experienceTracker);
 		tmp.format("m_experienceTracker: %8.8X, ", tmpXfer.getCRC());
 		tmpXfer.close();
@@ -4372,12 +4454,17 @@ void Object::xfer( Xfer *xfer )
 #endif
 
 #else
-	const XferVersion currentVersion = m_extension ? 13 : 9;	// (10 to 13: an object with an extension; 13: the extension's own snapshot)
+	const XferVersion currentVersion = m_extension ? 14 : 9;	// (10 to 14: an object with an extension; 13: the extension's own snapshot; 14: up to 7 trigger areas)
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 13)
 		ObjectExtension::attach(this);
+	if (m_extension)
+	{
+		m_extension->xferObject(xfer, version);
+		return;
+	}
 
 	// object ID
 	ObjectID id = getID();
@@ -4585,10 +4672,7 @@ void Object::xfer( Xfer *xfer )
 		TheRadar->removeObject( this );
 
 	// experience tracker
-	if (Snapshot *experience = m_extension ? m_extension->getExperienceSnapshot() : nullptr)
-		xfer->xferSnapshot( experience );
-	else
-		xfer->xferSnapshot( m_experienceTracker );
+	xfer->xferSnapshot( m_experienceTracker );
 
 	//
 	// we do not need to do anything with our m_containedBy pointer, the post process
@@ -4620,8 +4704,6 @@ void Object::xfer( Xfer *xfer )
 
 	// upgrades completed
 	xfer->xferUpgradeMask( &m_objectUpgradesCompleted );
-	if (version >= 13)
-		m_extension->xferUpgrades( xfer );
 
 	// original team name
 	xfer->xferAsciiString( &m_originalTeamName );
@@ -4833,8 +4915,6 @@ void Object::xfer( Xfer *xfer )
 	else
 		m_isReceivingDifficultyBonus = FALSE;
 
-	if (version >= 13)
-		xfer->xferSnapshot(m_extension);
 
 }
 
@@ -4932,24 +5012,22 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 //-------------------------------------------------------------------------------------------------
 void Object::onCapture( Player *oldOwner, Player *newOwner )
 {
+	if (m_extension)
+	{
+		m_extension->capture(oldOwner, newOwner);
+		return;
+	}
+
 	// Everybody chills when they captured so they don't keep doing something the new player might not want him to be doing
 	// TheSuperHackers @tweak Stubbjax 19/11/2025 Except when the new owner is an ally, so that Hackers keep on hacking, etc.
-	// OpenCNC (Red Alert 3): not when a map script gives it away
-	const Bool ra3HandedOver = TheGlobalData->m_ra3Only && RA3Scripts::handingOver();
-	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) && !ra3HandedOver )
+	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) )
 	{
 #if RETAIL_COMPATIBLE_CRC
-		if (m_extension)
-			m_extension->idleForNewOwner(getAIUpdateInterface());
-		else
-			getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
+		getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
 #else
 		if (oldOwner->getRelationship(newOwner->getDefaultTeam()) != ALLIES)
 		{
-			if (m_extension)
-				m_extension->idleForNewOwner(getAIUpdateInterface());
-			else
-				getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
+			getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
 
 			DozerAIInterface* dozerAI = getAIUpdateInterface()->getDozerAIInterface();
 			if (dozerAI)
@@ -4961,8 +5039,7 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	}
 
 	// this gets the new owner some points
-	if (!ra3HandedOver)
-		newOwner->getScoreKeeper()->addObjectCaptured(this);
+	newOwner->getScoreKeeper()->addObjectCaptured(this);
 
 	// rip through the behavior modules and call the onCapture for any modules that care
 	for( BehaviorModule **module = m_behaviors; *module; ++module )
@@ -4983,7 +5060,7 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	// mark the command bar to redraw
 	TheControlBar->markUIDirty();
 
-	if (oldOwner!=newOwner && newOwner->isSkirmishAIPlayer() && !ra3HandedOver) {
+	if (oldOwner!=newOwner && newOwner->isSkirmishAIPlayer()) {
 		// The skirmish ai doesn't know what to do with captured faction buildings except sell them.
 		if (isFactionStructure()) {
 			TheBuildAssistant->sellObject( this );
@@ -4997,6 +5074,11 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 /// Object level events that need to happen upon game death
 void Object::onDie( DamageInfo *damageInfo )
 {
+	if (m_extension)
+	{
+		m_extension->die(damageInfo);
+		return;
+	}
 
 	checkAndDetonateBoobyTrap(nullptr);// Already dying, so no need to handle death case of explosion
 
@@ -5007,8 +5089,6 @@ void Object::onDie( DamageInfo *damageInfo )
 
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 
-	if (m_extension)
-		m_extension->dying(damageInfo);
 
 	// FIRST, call our die modules.
 	for (BehaviorModule** d = m_behaviors; *d; ++d)
@@ -5018,8 +5098,6 @@ void Object::onDie( DamageInfo *damageInfo )
 			die->onDie(damageInfo);
 	}
 
-	if (m_extension)
-		m_extension->diedModules(damageInfo);
 
 	// When objects die we remove from the radar as they're really not interesting anymore
 	if( m_radarData )
@@ -5047,8 +5125,6 @@ void Object::onDie( DamageInfo *damageInfo )
 	handlePartitionCellMaintenance();
 	if(m_team)
 		m_team->notifyTeamOfObjectDeath();
-	if (m_extension)
-		m_extension->died(damageInfo);
 #if RTS_GENERALS && RETAIL_COMPATIBLE_DATA
 	// Play death sound here.
 
@@ -5263,6 +5339,13 @@ void Object::onPartitionCellChange()
 //-------------------------------------------------------------------------------------------------
 void Object::handlePartitionCellMaintenance()
 {
+	if (m_partitionData)
+		ThePartitionManager->onOwnerMayChange(m_partitionData);
+	if (m_extension)
+	{
+		m_extension->lookAgain();
+		return;
+	}
 	handleShroud();
 	handleValueMap();
 	handleThreatMap();
@@ -5406,7 +5489,6 @@ void Object::look()
 		DEBUG_CRASH( ("An Object is looking, but hasn't unlooked the last one.") );
 		return;
 	}
-
 	Player* controller = getControllingPlayer();
 	if ( controller )
 	{
@@ -5433,7 +5515,7 @@ void Object::look()
 			{
 				PlayerMaskType lookingMask = 0;
 
-				if ( isKindOf(KINDOF_REVEAL_TO_ALL) || (TheGlobalData->m_ra3Only && RA3Scripts::revealsToAll(this)) )
+				if ( isKindOf(KINDOF_REVEAL_TO_ALL) )
 				{
 					lookingMask = PLAYERMASK_ALL;
 				}
@@ -5456,9 +5538,11 @@ void Object::look()
 				}
 
 				Coord3D pos = *getPosition();
-				ThePartitionManager->doShroudReveal( pos.x, pos.y, shroudClearingRange, lookingMask );
+				const Real eyeHeight = ThePartitionManager->getEyeHeight( this );
+				ThePartitionManager->doShroudReveal( pos.x, pos.y, shroudClearingRange, lookingMask, eyeHeight );
 
 				m_partitionLastLook->m_where = pos;
+				m_partitionLastLook->m_eyeHeight = eyeHeight;
 				m_partitionLastLook->m_forWhom = lookingMask;
 				m_partitionLastLook->m_howFar = getShroudClearingRange();
 
@@ -5476,8 +5560,6 @@ void Object::look()
 			//reveal to all range can specify a different value so we can get a much smaller reveal distance.
 			// And don't reveal while under construction.  When finished, a refresh occurs, so don't worry.
 			Real shroudRevealToAllRange = getTemplate()->getShroudRevealToAllRange();
-			if (m_extension)
-				shroudRevealToAllRange = m_extension->getRevealToAllRange( shroudRevealToAllRange );
 			if( shroudRevealToAllRange > 0.0f && !testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 			{
 				//Kris: August 20, 2003
@@ -5511,7 +5593,8 @@ void Object::unlook()
 	ThePartitionManager->queueUndoShroudReveal(m_partitionLastLook->m_where.x,
 																				m_partitionLastLook->m_where.y,
 																				m_partitionLastLook->m_howFar,
-																				m_partitionLastLook->m_forWhom
+																				m_partitionLastLook->m_forWhom,
+																				m_partitionLastLook->m_eyeHeight
 																				);
 
 //			DEBUG_LOG(( "A %s queues an unlook at %f, %f for %x at range %f",
@@ -5624,7 +5707,8 @@ Real Object::getShroudClearingRange() const
 {
 	Real shroudClearingRange=m_shroudClearingRange;
 
-	if( getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+	if( getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) &&
+			!(m_extension && m_extension->seesWhileBuilt( shroudClearingRange )) )
 	{
 		//structures under construction have limited vision range.  For now, base it
 		//on the geometry extents so the structure can only see itself.
@@ -5653,6 +5737,8 @@ Real Object::getShroudClearingRange() const
 //-------------------------------------------------------------------------------------------------
 void Object::setShroudClearingRange( Real newShroudClearingRange )
 {
+	if (m_extension && m_extension->setSight(newShroudClearingRange))
+		return;
  	if( newShroudClearingRange != m_shroudClearingRange )
  	{
  		// The partition cell refresh is a slow operation, so only do it if you really have to.
@@ -6495,7 +6581,8 @@ SpecialPowerCompletionDie* Object::findSpecialPowerCompletionDie() const
 // ------------------------------------------------------------------------------------------------
 Int Object::getNumConsecutiveShotsFiredAtTarget( const Object *victim ) const
 {
-	return m_firingTracker ? m_firingTracker->getNumConsecutiveShotsAtVictim( victim ) : 0;
+	return m_firingTracker ? m_firingTracker->getNumConsecutiveShotsAtVictim( victim )
+		: m_extension && victim ? m_extension->getShotsInRowAt( victim->getID() ) : 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -6626,6 +6713,12 @@ Bool Object::canProduceUpgrade( const UpgradeTemplate *upgrade )
 //=============================================================================
 void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 {
+	if (m_extension)
+	{
+		m_extension->defect(newTeam, detectionTime);
+		return;
+	}
+
 	if ( isContained() ) //@todo (KRIS?) make contained units unselectable, until then... lorenzen
 	{
 		return;
@@ -6647,15 +6740,6 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 	}
 
 	// Before switch ////////////////////////////////////////
-
-	// OpenCNC (Red Alert 3, 7AEDB0: 86B340; Command & Conquer 3, 650DC4: 72197C) whoever controls its mind loses it
-	if (TheGlobalData->m_ra3Only)
-	{
-		RA3TemporaryOwnerSpecialPower::onDefecting( this );
-		// (655CEB) those that are one with it go too
-		if (RA3AIUpdateInterface *own = RA3AIUpdateInterface::of( this ))
-			own->combinedDefect( newTeam );
-	}
 
 	//Design says:
 	ProductionUpdateInterface *production = getProductionUpdateInterface();
@@ -6691,10 +6775,7 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 
 	if ( ai )
 	{
-		if (m_extension)
-			m_extension->idleForNewOwner( ai );
-		else
-			ai->aiIdle( CMD_FROM_AI );
+		ai->aiIdle( CMD_FROM_AI );
 	}
 
 	// Play our sound indicating we've been defected. (weird verbiage, but true.)
@@ -6761,6 +6842,8 @@ void Object::goInvulnerable( UnsignedInt time )
 
 	if (m_defectionHelper)
 		m_defectionHelper->startDefectionTimer(time, WITHOUT_DEFECTOR_FX);
+	else if (m_extension)
+		m_extension->startDefection(time, WITHOUT_DEFECTOR_FX);
 
 }
 
@@ -6769,6 +6852,8 @@ void Object::goInvulnerable( UnsignedInt time )
 // ------------------------------------------------------------------------------------------------
 RadarPriorityType Object::getRadarPriority() const
 {
+	if (m_extension)
+		return m_extension->radarPriority();
 	// first, get the priority at the thing template level
 	RadarPriorityType priority = getTemplate()->getDefaultRadarPriority();
 
@@ -6931,11 +7016,10 @@ ObjectID Object::calculateCountermeasureToDivertTo( const Object& victim )
 //-------------------------------------------------------------------------------------------------
 Bool Object::isDisguised() const
 {
-	Bool disguised;
 	const ThingTemplate *as;
 	Int playerIndex;
-	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
-		return disguised;
+	if ( m_extension )
+		return m_extension->getDisguise( as, playerIndex );
 	if ( const StealthUpdate *s = getStealth() )
 		return s->isDisguised();
 	return FALSE;
@@ -6944,11 +7028,13 @@ Bool Object::isDisguised() const
 //-------------------------------------------------------------------------------------------------
 const ThingTemplate *Object::getDisguisedTemplate() const
 {
-	Bool disguised;
 	const ThingTemplate *as;
 	Int playerIndex;
-	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
+	if ( m_extension )
+	{
+		m_extension->getDisguise( as, playerIndex );
 		return as;
+	}
 	if ( StealthUpdate *s = getStealth() )
 		return s->getDisguisedTemplate();
 	return nullptr;
@@ -6957,11 +7043,13 @@ const ThingTemplate *Object::getDisguisedTemplate() const
 //-------------------------------------------------------------------------------------------------
 Int Object::getDisguisedPlayerIndex() const
 {
-	Bool disguised;
 	const ThingTemplate *as;
 	Int playerIndex;
-	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
+	if ( m_extension )
+	{
+		m_extension->getDisguise( as, playerIndex );
 		return playerIndex;
+	}
 	if ( const StealthUpdate *s = getStealth() )
 		return s->getDisguisedPlayerIndex();
 	return -1;
@@ -6979,4 +7067,5 @@ ObjectExtension *ObjectExtension::attach(Object *obj)
 
 DisabledMaskType &ObjectExtension::disabledMaskOf(Object *obj) { return obj->m_disabledMask; }
 WeaponSetFlags &ObjectExtension::weaponSetFlagsOf(Object *obj) { return obj->m_curWeaponSetFlags; }
+ObjectStatusMaskType &ObjectExtension::statusBitsOf(Object *obj) { return obj->m_status; }
 std::vector<Byte> &ObjectExtension::lastWeaponConditionOf(Object *obj) { return obj->m_lastWeaponCondition; }

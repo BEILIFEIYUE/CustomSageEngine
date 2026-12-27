@@ -11,6 +11,7 @@ timebase: 15
 0: anchor at 1520 1980
 0: find cy JapanConstructionYard near start 0 0
 1: rankpoints 1440
+2: protocol PlayerTech_Japan_AdvancedMissilePacks
 3: protocol PlayerTech_Japan_FinalSquadron_Rank1
 5: spawn k1 me JapanAntiInfantryInfantry near start 300 0 facing 0
 10: spawn a1 enemy AlliedAntiVehicleVehicleTech1 near start 600 300 facing 180

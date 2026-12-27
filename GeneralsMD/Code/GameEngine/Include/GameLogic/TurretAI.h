@@ -25,6 +25,9 @@
 // TurretAI.h
 // Author: Steven Johnson, April 2002
 // Simple turret behavior
+//
+// What every engine's turret is to AIUpdateInterface: TurretAI (the turret) and TurretAIData (its data), no behavior in either.
+// Zero Hour's are ZHTurretAI (ZHTurretAI.h); SAGE 2's are RA3TurretAI (RA3TurretAI.h).
 
 #pragma once
 
@@ -32,11 +35,8 @@
 #include "Common/StateMachine.h"
 #include "Common/GameMemory.h"
 
-const Real DEFAULT_TURN_RATE = 0.01f;
-const Real DEFAULT_PITCH_RATE = 0.01f;
-
 /**
- * The TurretAI state IDs.
+ * The turret state IDs, of both engines (a saved game has them).
  * Each of these constants will be associated with an instance of a State class
  * in a given StateMachine.
  */
@@ -54,203 +54,43 @@ enum TurretStateType CPP_11(: Int)
 };
 
 // FORWARD DECLARATIONS ///////////////////////////////////////////////////////////////////////////
-class Weapon;
 class TurretAI;
 
-//-----------------------------------------------------------------------------------------------------------
-/**
- * The AI state machine.  This is used by AIUpdate to implement all of the
- * commands in the AICommandInterface.
- */
-class TurretStateMachine : public StateMachine
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( TurretStateMachine, "TurretStateMachine" );
-
-public:
-	/**
-	 * The implementation of this constructor defines the states
-	 * used by this machine.
-	 */
-	TurretStateMachine( TurretAI* tai, Object* owner, AsciiString name );
-
-	TurretAI* getTurretAI() const { return m_turretAI; }
-
-	virtual void clear() override;
-	virtual StateReturnType resetToDefaultState() override;
-	virtual StateReturnType setState( StateID newStateID ) override;
-
-private:
-	TurretAI* m_turretAI;
-
-protected:
-	// snapshot interface
-	virtual void crc( Xfer *xfer ) override;
-	virtual void xfer( Xfer *xfer ) override;
-	virtual void loadPostProcess() override;
-};
-
-//-----------------------------------------------------------------------------------------------------------
-class TurretState : public State
-{
-	MEMORY_POOL_GLUE_ABC(TurretState)
-protected:
-	TurretState( TurretStateMachine* machine, AsciiString name ) : State( machine, name) { }
-	TurretAI* getTurretAI() { return ((TurretStateMachine*)getMachine())->getTurretAI(); }
-};
-EMPTY_DTOR(TurretState)
-
-//-----------------------------------------------------------------------------------------------------------
-class TurretAIIdleState : public TurretState
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TurretAIIdleState, "TurretAIIdleState")
-public:
-	TurretAIIdleState( TurretStateMachine* machine ) : TurretState( machine, "TurretAIIdleState"), m_nextIdleScan(0) { }
-	virtual StateReturnType onEnter() override;
-	virtual StateReturnType update() override;
-
-protected:
-	// snapshot interface
-	virtual void crc( Xfer *xfer ) override;
-	virtual void xfer( Xfer *xfer ) override;
-	virtual void loadPostProcess() override;
-private:
-	void resetIdleScan();
-	UnsignedInt m_nextIdleScan;
-};
-EMPTY_DTOR(TurretAIIdleState)
-
-//-----------------------------------------------------------------------------------------------------------
-class TurretAIIdleScanState : public TurretState
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TurretAIIdleScanState, "TurretAIIdleScanState")
-public:
-	TurretAIIdleScanState( TurretStateMachine* machine ) : TurretState( machine, "TurretAIIdleScanState"), m_desiredAngle(0) { }
-	virtual StateReturnType onEnter() override;
-	virtual void onExit( StateExitType status ) override;
-	virtual StateReturnType update() override;
-
-protected:
-	// snapshot interface
-	virtual void crc( Xfer *xfer ) override;
-	virtual void xfer( Xfer *xfer ) override;
-	virtual void loadPostProcess() override;
-private:
-	Real m_desiredAngle;
-};
-EMPTY_DTOR(TurretAIIdleScanState)
-
-//-----------------------------------------------------------------------------------------------------------
-/**
- * Aim a turret at GoalObject
- */
-class TurretAIAimTurretState : public TurretState
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TurretAIAimTurretState, "TurretAIAimTurretState")
-private:
-#ifdef INTER_TURRET_DELAY
-	UnsignedInt m_extraDelay;
-#endif
-public:
-	TurretAIAimTurretState( TurretStateMachine* machine ) : TurretState( machine, "TurretAIAimTurretState" )
-	{
-
-	}
-	virtual StateReturnType onEnter() override;
-	virtual void onExit( StateExitType status ) override;
-	virtual StateReturnType update() override;
-protected:
-	// snapshot interface	STUBBED - no member vars to save. jba.
-	virtual void crc( Xfer *xfer ) override {};
-	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
-	virtual void loadPostProcess() override {};
-};
-EMPTY_DTOR(TurretAIAimTurretState)
-
-//-----------------------------------------------------------------------------------------------------------
-/**
- * Rotate a turret back to its default position
- */
-class TurretAIRecenterTurretState : public TurretState
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TurretAIRecenterTurretState, "TurretAIRecenterTurretState")
-public:
-	TurretAIRecenterTurretState( TurretStateMachine* machine ) : TurretState( machine, "TurretAIRecenterTurretState" ) { }
-	virtual StateReturnType onEnter() override;
-	virtual void onExit( StateExitType status ) override;
-	virtual StateReturnType update() override;
-protected:
-	// snapshot interface	STUBBED - no member vars to save. jba.
-	virtual void crc( Xfer *xfer ) override {};
-	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
-	virtual void loadPostProcess() override {};
-};
-EMPTY_DTOR(TurretAIRecenterTurretState)
-
-//-----------------------------------------------------------------------------------------------------------
-/**
- * Hold turret position for a bit before recenter
- */
-class TurretAIHoldTurretState : public TurretState
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TurretAIHoldTurretState, "TurretAIHoldTurretState")
-private:
-	UnsignedInt m_timestamp;										///< frame this state was last entered
-public:
-	TurretAIHoldTurretState( TurretStateMachine* machine ) : TurretState( machine , "AIHoldTurretState")
-	{
-		m_timestamp = 0;
-	}
-	virtual StateReturnType onEnter() override;
-	virtual void onExit( StateExitType status ) override;
-	virtual StateReturnType update() override;
-protected:
-	// snapshot interface
-	virtual void crc( Xfer *xfer ) override;
-	virtual void xfer( Xfer *xfer ) override;
-	virtual void loadPostProcess() override;
-};
-EMPTY_DTOR(TurretAIHoldTurretState)
-
 //-------------------------------------------------------------------------------------------------
+/// a turret's data: what both engines have. Each engine's own class sets its defaults
 class TurretAIData : public MemoryPoolObject
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TurretAIData, "TurretAIData")
+	MEMORY_POOL_GLUE_ABC(TurretAIData)
 public:
-	Real						m_turnRate;
-	Real						m_pitchRate;
-	Real						m_naturalTurretAngle;
-	Real						m_naturalTurretPitch;
-	Real						m_turretFireAngleSweep[WEAPONSLOT_COUNT];	///< if nonzero, sweep within +/- this angle range while firing
-	Real						m_turretSweepSpeedModifier[WEAPONSLOT_COUNT];	///< While sweeping, change your speed by this
-	Real						m_firePitch;						///< if nonzero, I am on target at this fixed pitch, not when pointing at target
-	Real						m_minPitch;							///< dependent on allowspitch. defaults to 0 (horizontal). The lowest pitch allowed (negative to allow pointing down of a high turret)
-	Real						m_groundUnitPitch;			///< dependent on allowspitch. defaults to 0 (horizontal). The lowest pitch allowed when firing at ground units to give the weapon an arc.  jba
-	UnsignedInt			m_turretWeaponSlots;		///< which WeaponSlots are controlled by this turret
+	Real						m_turnRate = 0.0f;
+	Real						m_pitchRate = 0.0f;
+	Real						m_naturalTurretAngle = 0.0f;
+	Real						m_naturalTurretPitch = 0.0f;
+	Real						m_firePitch = 0.0f;						///< if nonzero, I am on target at this fixed pitch, not when pointing at target
+	Real						m_minPitch = 0.0f;							///< dependent on allowspitch. defaults to 0 (horizontal). The lowest pitch allowed (negative to allow pointing down of a high turret)
+	Real						m_groundUnitPitch = 0.0f;			///< dependent on allowspitch. defaults to 0 (horizontal). The lowest pitch allowed when firing at ground units to give the weapon an arc.  jba
+	UnsignedInt			m_turretWeaponSlots = 0;		///< which WeaponSlots are controlled by this turret
 #ifdef INTER_TURRET_DELAY
-	UnsignedInt			m_interTurretDelay;			///< special-case for multiturret battleships
+	UnsignedInt			m_interTurretDelay = 0;			///< special-case for multiturret battleships
 #endif
-	Real						m_minIdleScanAngle;			///< max angle the turret can turn while idling
-	Real						m_maxIdleScanAngle;			///< max angle the turret can turn while idling
-	UnsignedInt			m_minIdleScanInterval;	///< min interval between idle scans
-	UnsignedInt			m_maxIdleScanInterval;	///< max interval between idle scans
-	UnsignedInt			m_recenterTime;					///< time to wait before recentering turret
-	Bool						m_initiallyDisabled;		///< manually controlled and disabled.
-	Bool						m_firesWhileTurning;    ///< so the firing state does not instantly expire the turning state
-	Bool						m_isAllowsPitch;				///< This type of turret can pitch up and down as well as spin
+	Real						m_minIdleScanAngle = 0.0f;			///< max angle the turret can turn while idling
+	Real						m_maxIdleScanAngle = 0.0f;			///< max angle the turret can turn while idling
+	UnsignedInt			m_minIdleScanInterval = 0;	///< min interval between idle scans
+	UnsignedInt			m_maxIdleScanInterval = 0;	///< max interval between idle scans
+	UnsignedInt			m_recenterTime = 0;					///< time to wait before recentering turret
+	Bool						m_initiallyDisabled = FALSE;		///< manually controlled and disabled.
+	Bool						m_firesWhileTurning = FALSE;    ///< so the firing state does not instantly expire the turning state
+	Bool						m_isAllowsPitch = FALSE;				///< This type of turret can pitch up and down as well as spin
 
-	TurretAIData();
-	static void buildFieldParse(MultiIniFieldParse& p);
-	virtual BuildMultiIniFieldProc getFieldParseProc() const { return buildFieldParse; }
+	virtual BuildMultiIniFieldProc getFieldParseProc() const = 0;
 
 	/// an object's turret with these data; nullptr: it gets none
-	virtual TurretAI *createTurret(Object *owner, WhichTurretType tur) const;
-	/// new data for an AI module; a later engine may make its own class (setFactory; its function returns nullptr: these)
+	virtual TurretAI *createTurret(Object *owner, WhichTurretType tur) const = 0;
+	virtual Bool mayHoldNoWeapon() const { return FALSE; }		///< it may turn without a weapon (ControlledWeaponSlots none)
+	/// new data for an AI module: a later engine's own class (setFactory; its function returns nullptr: not its game), else Zero Hour's
 	static TurretAIData *create();
 	typedef TurretAIData *(*Factory)();
 	static void setFactory(Factory factory) { s_factory = factory; }
-
-	static void parseTurretSweep(INI* ini, void *instance, void *store, const void* userData);
-	static void parseTurretSweepSpeed(INI* ini, void *instance, void *store, const void* userData);
 
 private:
 	static Factory s_factory;
@@ -267,16 +107,13 @@ enum TurretTargetType CPP_11(: Int)
 
 //-----------------------------------------------------------------------------------------------------
 /**
- * Turret behavior implementation.
+ * A turret, whichever engine's. Its state machine, its aim and what else it keeps are its own class's.
  */
 class TurretAI : public MemoryPoolObject, public Snapshot, public NotifyWeaponFiredInterface
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( TurretAI, "TurretAI" )
+	MEMORY_POOL_GLUE_ABC( TurretAI )
 
 public:
-	TurretAI(Object* owner, const TurretAIData* data, WhichTurretType tur);
-	// virtual destructor prototype provided by memory pool declaration
-
 	Real getTurretAngle() const { return m_angle; }
 	Real getTurretPitch() const { return m_pitch; }
 	Real getMinPitch() const { return m_data->m_minPitch; }
@@ -287,8 +124,6 @@ public:
 	Real getFirePitch() const { return m_data->m_firePitch; }
 	Real getGroundUnitPitch() const { return m_data->m_groundUnitPitch; }
 	Real getNaturalTurretPitch() const { return m_data->m_naturalTurretPitch;	}
-	Real getTurretFireAngleSweepForWeaponSlot( WeaponSlotType slot ) const;
-	Real getTurretSweepSpeedModifierForWeaponSlot( WeaponSlotType slot ) const;
 	Real getMinIdleScanAngle() const { return m_data->m_minIdleScanAngle;	}
 	Real getMaxIdleScanAngle() const { return m_data->m_maxIdleScanAngle;	}
 	UnsignedInt getMinIdleScanInterval() const { return m_data->m_minIdleScanInterval;	}
@@ -296,93 +131,44 @@ public:
 	UnsignedInt getRecenterTime() const { return m_data->m_recenterTime;	}
 	Object* getOwner() { return m_owner; }
 	const Object* getOwner() const { return m_owner; }
+	WhichTurretType friend_getWhichTurret() const { return m_whichTurret; }
+	Bool isTurretEnabled() const { return m_enabled; }
 
-	virtual Bool isOwnersCurWeaponOnTurret() const;
-	virtual Bool isWeaponSlotOnTurret(WeaponSlotType wslot) const;
-	virtual Bool isAttackingObject() const override { return m_target == TARGET_OBJECT; }
-	Bool isForceAttacking() const { return m_isForceAttacking; }
+	virtual Bool isOwnersCurWeaponOnTurret() const = 0;
+	virtual Bool isWeaponSlotOnTurret(WeaponSlotType wslot) const = 0;
 
 	// this will cause the turret to continuously track the given victim.
 	// passing null will allow the turret to revert back to "normal" position.
-	virtual void setTurretTargetObject(Object* o, Bool forceAttacking);
-	virtual void setTurretTargetPosition(const Coord3D* pos);
-	virtual void recenterTurret();
-	virtual Bool isTurretInNaturalPosition() const;
+	virtual void setTurretTargetObject(Object* o, Bool forceAttacking) = 0;
+	virtual void setTurretTargetPosition(const Coord3D* pos) = 0;
+	virtual void recenterTurret() = 0;
+	virtual Bool isTurretInNaturalPosition() const = 0;
 
-	virtual void setTurretEnabled( Bool enabled );
-	Bool isTurretEnabled() const { return m_enabled; }
+	virtual void setTurretEnabled( Bool enabled ) = 0;
 
 	/**
 		return true iff the turret is trying to aim at the victim, BUT not yet pointing in
 		the right dir.
 	*/
-	virtual Bool isTryingToAimAtTarget(const Object* victim) const;
+	virtual Bool isTryingToAimAtTarget(const Object* victim) const = 0;
 
-	virtual UpdateSleepTime updateTurretAI();			///< implement this module's behavior
+	virtual UpdateSleepTime updateTurretAI() = 0;			///< implement this module's behavior
 
-	virtual void notifyFired() override;
-	virtual void notifyNewVictimChosen(Object* victim) override;
-	virtual const Coord3D* getOriginalVictimPos() const override { return nullptr; }	// yes, we return nullptr here
-	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const override;
+	virtual TurretTargetType friend_getTurretTarget( Object*& obj, Coord3D& pos, Bool clearDeadTargets = TRUE ) const = 0;
 
 	/// whether AIUpdateInterface saves it (a later engine's AI saves some itself)
-	virtual Bool isSavedWithAI() const { return TRUE; }
-
-	// these are only for use by the state machines... don't call them otherwise, please
-	Bool friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh);
-	Bool friend_turnTowardsPitch(Real pitch, Real rateModifier);
-	Bool friend_getPositiveSweep() const { return m_positiveSweep; }
-	void friend_setPositiveSweep(Bool b) { m_positiveSweep = b; }
-	Bool friend_isSweepEnabled() const;
-	WhichTurretType friend_getWhichTurret() const { return m_whichTurret; }
-#ifdef INTER_TURRET_DELAY
-	UnsignedInt friend_getInterTurretDelay();
-#endif
-	Bool friend_isAnyWeaponInRangeOf(const Object* o) const;
-	virtual TurretTargetType friend_getTurretTarget( Object*& obj, Coord3D& pos, Bool clearDeadTargets = TRUE ) const;
-	Bool friend_getTargetWasSetByIdleMood() const { return m_targetWasSetByIdleMood; }
-	const Team* friend_getVictimInitialTeam() const { return m_victimInitialTeam; }
-	void friend_checkForIdleMoodTarget();
-	UnsignedInt friend_getNextIdleMoodTargetFrame() const;
-	void friend_notifyStateMachineChanged();
+	virtual Bool isSavedWithAI() const = 0;
 
 protected:
-	// snapshot interface
-	virtual void crc( Xfer *xfer ) override;
-	virtual void xfer( Xfer *xfer ) override;
-	virtual void loadPostProcess() override;
-
-	/// for a class with a state machine of its own (makeMachine FALSE: its constructor makes it)
-	TurretAI(Object* owner, const TurretAIData* data, WhichTurretType tur, Bool makeMachine);
-
-	void startRotOrPitchSound();					///< start turret rotation sound
-	void stopRotOrPitchSound();						///< stop turret rotation sound
-	void removeSelfAsTargeter();
-
-#ifdef INTER_TURRET_DELAY
-	void getOtherTurretWeaponInfo(Int& numSelf, Int& numSelfReloading, Int& numSelfReady, Int& numOther, Int& numOtherReloading, Int& numOtherReady) const;
-#endif
+	/// at its natural angle, no target; no weapon slot in its data: INI_INVALID_DATA
+	TurretAI(Object* owner, const TurretAIData* data, WhichTurretType tur);
 
 	const TurretAIData*				m_data;
 	const WhichTurretType			m_whichTurret;
 	Object*										m_owner;
-	StateMachine*							m_turretStateMachine;							///< the state machine
 	Real											m_angle;										///< angle of the turret
 	Real											m_pitch;										///< pitch angle, if this supports it
-	AudioEventRTS							m_turretRotOrPitchSound;		///< Sound of turret rotation
-	UnsignedInt								m_enableSweepUntil;
-	Team*											m_victimInitialTeam; // The team of the victim at the BEGINNING of the attack. If it changes, we may need to stop the attack.
 	mutable TurretTargetType	m_target;
-	UnsignedInt								m_continuousFireExpirationFrame;
-	UnsignedInt								m_sleepUntil;
-
-	Bool										m_playRotSound : 1;
-	Bool										m_playPitchSound : 1;
-	Bool										m_positiveSweep : 1;
-	Bool										m_didFire : 1;
-	Bool										m_enabled : 1;
-	Bool										m_firesWhileTurning : 1;
-	Bool										m_isForceAttacking : 1;
-	mutable Bool						m_targetWasSetByIdleMood : 1;
-
+	Bool											m_enabled;
 };
+EMPTY_DTOR(TurretAI)

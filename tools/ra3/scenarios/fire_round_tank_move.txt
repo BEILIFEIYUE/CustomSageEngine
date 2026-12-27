@@ -25,6 +25,8 @@ every 1: within 12 100 report gd tg
 90: expect gd shots >= 2
 90: ifr4new GGC_RA3_FIRE_ROUND_OLD expect gd shotlag < 0.01
 90: ifr4old GGC_RA3_FIRE_ROUND_OLD expect gd shotlag > 5.0   # (e192ca2: 5.33, a full step)
-90: ifr4new GGC_RA3_FIRE_ROUND_OLD expect gd shotframe = 63
+# (172, 12-26: 836A80 with 719040, E1) it takes the tank as soon as that is in its vision (22), three frames sooner: its shots three sooner too
+90: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_CHOOSER_OLD expect gd shotframe = 60
+90: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4old GGC_RA3_CHOOSER_OLD expect gd shotframe = 63
 120: expect tg health < 431   # (e192ca2: 430 in d, o and c)
 121: quit

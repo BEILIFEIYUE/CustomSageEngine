@@ -24,15 +24,20 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
+#include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
+#include "GameLogic/RA3ConquerMetrics.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -101,6 +106,9 @@ Bool RA3SlaughterHordeContain::isVictim( const Object *obj ) const
 	return obj != nullptr && obj != getObject() && d->m_slaughterFilter.isSet() && ra3On() && d->m_slaughterFilter.matches(obj, getObject());
 }
 
+/** (6E7F90, E1) not into one that is packing or disabled; what can drive on the ground, or into one over water what can swim; and the filter.
+	* (CanAlwaysEnterStatus: no data has it.) GGC_RA3_CONTAIN_WHO_OLD=1: any locomotor, and a dead one, one that is built or sold takes none.
+	* (7E37A0, 7E37D0 -> 7E3720, E1) any locomotor of any set of its template counts. GGC_RA3_SLAUGHTER_SETS_OLD=1: of the set it uses now */
 Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*checkCapacity*/ ) const
 {
 	if (!isVictim(obj))
@@ -108,7 +116,17 @@ Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*ch
 	const Object *us = getObject();
 	if (slaughterHordeFrozenOn() && us->isDisabled())
 		return FALSE;
-	return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
+	if (!whoOn())
+		return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
+	const Bool atSea = RA3WeaponStatuses::isOn(us, "OVER_WATER");
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_SETS_OLD")))
+	{
+		const UnsignedInt GROUND = 1u << 0, SEA = (1u << 1) | (1u << 7);		// (the data's: WATER, DEEP_WATER)
+		return !RA3WeaponStatuses::isOn(us, "UNPACKING") && (RA3ConquerMetrics::locomotorSurfaces(obj->getTemplate()) & (atSea ? SEA : GROUND)) != 0;
+	}
+	const AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	const LocomotorSurfaceTypeMask needed = atSea ? LOCOMOTORSURFACE_WATER : LOCOMOTORSURFACE_GROUND;
+	return !RA3WeaponStatuses::isOn(us, "UNPACKING") && ai != nullptr && (ai->getLocomotorSetValidSurfaces() & needed) != 0;
 }
 
 Bool RA3SlaughterHordeContain::canAlwaysEnter( const Object *obj ) const
@@ -116,22 +134,25 @@ Bool RA3SlaughterHordeContain::canAlwaysEnter( const Object *obj ) const
 	return isVictim(obj);
 }
 
+/** (750090, E1) not one that is in something, nor while it is disabled */
 void RA3SlaughterHordeContain::addToContain( Object *obj )
 {
-	if (isVictim(obj) && !obj->isDestroyed())
+	if (!isVictim(obj) || obj->isDestroyed() || (whoOn() && obj->getContainedBy() != nullptr))
+		return;
+	const Object *us = getObject();
+	if (!slaughterHordeFrozenOn() || !us->isDisabled())
 	{
-		if (slaughterHordeFrozenOn() && getObject()->isDisabled())
-		{
-			if (slaughterHordeLog())
-				fprintf(stderr, "[ra3slaughter] f=%u %s %u disabled: %s %u not taken\n", TheGameLogic->getFrame(),
-					getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), obj->getTemplate()->getName().str(),
-					(unsigned)obj->getID());
-			return;
-		}
 		slaughter(obj);
+		return;
 	}
+	if (slaughterHordeLog())
+		fprintf(stderr, "[ra3slaughter] f=%u %s %u disabled: %s %u not taken\n", TheGameLogic->getFrame(), us->getTemplate()->getName().str(),
+			(unsigned)us->getID(), obj->getTemplate()->getName().str(), (unsigned)obj->getID());
 }
 
+/** (7D37F0, E1) CashBackPercent of its price, rounded up, times the building's PRODUCTION, rounded up again: money for its player, experience for the
+	* building; it is not seen any more; the effect where the building is; it is killed and gone. (Not here: OnSlaughtered, no script of the data's
+	* has it; the statistics, 84DF90) */
 void RA3SlaughterHordeContain::slaughter( Object *obj )
 {
 	const RA3SlaughterHordeContainModuleData *d = getRA3SlaughterHordeContainModuleData();
@@ -145,7 +166,7 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 	if (price > 0 && d->m_cashBackPercent > 0.0f)
 	{
 		back = (Real)(Int)ceilf((Real)price * d->m_cashBackPercent);
-		if (Money *money = owner->getMoney())
+		if (owner->getMoney() != nullptr)
 		{
 			const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(us);
 			Real f = 1.0f;
@@ -157,9 +178,9 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			cash = (Int)ceilf(back);
 			if (cash > 0)
 			{
-				money->deposit((UnsignedInt)cash, TRUE, FALSE);
+				RA3Player::gain(owner, (UnsignedInt)cash, TRUE, FALSE);
 				if (TheInGameUI)
-					RA3InGameUI::addCashFloatingText(us, cash, owner);
+					RA3InGameUI::addCashFloatingText(us, cash, owner, RA3InGameUI::CASH_ABOUT, obj);		// (86A860)
 			}
 		}
 		experience = (Int)ceilf(back);
@@ -174,6 +195,8 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			TheGameLogic->getFrame(), us->getTemplate()->getName().str(), (unsigned)us->getID(), obj->getTemplate()->getName().str(),
 			(unsigned)obj->getID(), (int)owner->getPlayerIndex(), obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f, price,
 			d->m_cashBackPercent, fold, cash, experience, d->m_slaughterFX ? "yes" : "none");
+	if (Drawable *draw = whoOn() ? obj->getDrawable() : nullptr)
+		draw->setDrawableHidden(TRUE);
 	SageFXList::doFXPos(d->m_slaughterFX, us->getPosition());
 	if (obj->getBodyModule() != nullptr)
 		obj->kill(DAMAGE_UNRESISTABLE, DEATH_EXTRA_7);

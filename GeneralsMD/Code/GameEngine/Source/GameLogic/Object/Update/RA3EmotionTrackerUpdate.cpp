@@ -19,14 +19,19 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3GlobalSettings1C.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 
+/** The original has more (756AA0 every four frames, 73C500, 4DB510, 4DE580, 4ED8E0, E1: an emotion begins only while its type is marked, 746890), and its
+	* data use none of it (the compiled data of 1.12 and of Uprising, the maps' own too): the only two emotions are of the type CHEER, and nothing marks
+	* CHEER. So none ever begins, nor does one here */
 static RA3EmotionTrackerUpdate *findEmotionModule(const Object *obj)
 {
 	if (!obj)
@@ -181,6 +186,20 @@ Bool RA3EmotionTrackerUpdate::ra3IsEmotionPreventingPlayerCommands(const Object 
 	return mod && mod->m_activeIdx >= 0 && mod->m_preventPlayerCmds;
 }
 
+/// GGC_RA3_TEMP_EMOTION_OLD=1: it goes on to its end, as before
+void RA3EmotionTrackerUpdate::ra3TemporaryStateCut(const Object *obj)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEMP_EMOTION_OLD");
+	RA3EmotionTrackerUpdate *mod = !(old != nullptr && old[0] == '1') && RA3GlobalSettings1C::emotionTrackerOn() ? findEmotionModule(obj) : nullptr;
+	if (mod == nullptr || mod->m_activeIdx < 0)
+		return;
+	const std::vector<AsciiString> &emotions = mod->getRA3EmotionTrackerUpdateModuleData()->m_emotions;
+	const RA3GlobalSettings1C::EmotionTemplateData *tpl =
+		mod->m_activeIdx < (Int)emotions.size() ? RA3GlobalSettings1C::findEmotionTemplate(emotions[mod->m_activeIdx].str()) : nullptr;
+	if (tpl != nullptr && tpl->aiState != 0)
+		mod->endEmotion();
+}
+
 Int RA3EmotionTrackerUpdate::ra3ActiveEmotionIndex(const Object *obj)
 {
 	const RA3EmotionTrackerUpdate *mod = findEmotionModule(obj);
@@ -195,6 +214,12 @@ UpdateSleepTime RA3EmotionTrackerUpdate::update()
 	if (m_until == 0)
 		return UPDATE_SLEEP_FOREVER;
 	return m_until > now ? UPDATE_SLEEP(m_until - now) : UPDATE_SLEEP_NONE;
+}
+
+Int RA3EmotionTrackerUpdate::getUpdatePhaseSlot() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_EMOTION_PHASE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? 0 : UpdateModule::getUpdatePhaseSlot();
 }
 
 DisabledMaskType RA3EmotionTrackerUpdate::getDisabledTypesToProcess() const

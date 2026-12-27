@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
 
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/SageFsm.h"
 
 #include "Common/GameState.h"
@@ -30,7 +31,10 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/Squad.h"
 
 #include <float.h>
 #include <map>
@@ -111,6 +115,13 @@ State *makeRow( StateMachine *machine, const SageFsm::MachineDef *def, const Sag
 	if ( !conds.empty() )
 		conds.push_back( StateConditionInfo( nullptr, 0, nullptr ) );
 	return state;
+}
+
+/// (SageMachine) the root machine by 1.12's AIStateMachine. GGC_RA3_ROOT_MACHINE_OLD=1, and Command & Conquer 3's games: SageAIStateMachine's
+Bool runsAs112()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ROOT_MACHINE_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
 /// the state of the row with this number (nullptr: none)
@@ -337,6 +348,21 @@ Bool SageFsm::nativeRow( const Object *obj, StateID id )
 	std::map<const Object *, SageMachine *>::const_iterator it = s_machines.find( obj );
 	return it != s_machines.end() && it->second->isNative( id );
 }
+
+//-------------------------------------------------------------------------------------------------
+Bool SageFsm::restOf112()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FSM_REST_OLD");
+	return runsAs112() && !( old != nullptr && old[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool SageFsm::rootIsRunning( const AIUpdateInterface *ai )
+{
+	const SageAIStateMachine *root = ai != nullptr ? dynamic_cast<const SageAIStateMachine *>( ai->getRootStateMachine() ) : nullptr;
+	return root != nullptr && root->isRunning();
+}
+
 //-------------------------------------------------------------------------------------------------
 void SageFsm::ra3SetObjectMachine( const Object *obj, AIStateMachine *machine )
 {
@@ -463,50 +489,50 @@ void SageFsm::dumpTables( const char *path )
 //-------------------------------------------------------------------------------------------------
 State *SageFsm::makeGenerals( StateMachine *m, const StateDef &def )
 {
-	// exactly as AIStateMachine's constructor makes them (AIStates.cpp)
+	// SageAIStates.h's classes; Generals' where it has none yet
 	switch ( def.param )
 	{
-	case AI_IDLE:																			return newInstance(AIIdleState)( m, AIIdleState::LOOK_FOR_TARGETS );
-	case AI_MOVE_TO:																	return newInstance(AIMoveToState)( m );
-	case AI_MOVE_OUT_OF_THE_WAY:											return newInstance(AIMoveOutOfTheWayState)( m );
-	case AI_MOVE_AND_TIGHTEN:													return newInstance(AIMoveAndTightenState)( m );
-	case AI_MOVE_AWAY_FROM_REPULSORS:									return newInstance(AIMoveAwayFromRepulsorsState)( m );
-	case AI_WANDER_IN_PLACE:													return newInstance(AIWanderInPlaceState)( m );
-	case AI_ATTACK_MOVE_TO:														return newInstance(AIAttackMoveToState)( m );
-	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM:				return newInstance(AIAttackFollowWaypointPathState)( m, true );
-	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:	return newInstance(AIAttackFollowWaypointPathState)( m, false );
-	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM:							return newInstance(AIFollowWaypointPathState)( m, true );
-	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:			return newInstance(AIFollowWaypointPathState)( m, false );
-	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT:				return newInstance(AIFollowWaypointPathExactState)( m, true );
-	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT:	return newInstance(AIFollowWaypointPathExactState)( m, false );
-	case AI_FOLLOW_PATH:															return newInstance(AIFollowPathState)( m );
-	case AI_FOLLOW_EXITPRODUCTION_PATH:								return newInstance(AIFollowPathState)( m );
-	case AI_MOVE_AND_EVACUATE:												return newInstance(AIMoveAndEvacuateState)( m );
-	case AI_MOVE_AND_EVACUATE_AND_EXIT:								return newInstance(AIMoveAndEvacuateState)( m );
-	case AI_MOVE_AND_DELETE:													return newInstance(AIMoveAndDeleteState)( m );
-	case AI_WAIT:																			return newInstance(AIWaitState)( m );
-	case AI_ATTACK_POSITION:													return newInstance(AIAttackState)( m, false, false, false, nullptr );
-	case AI_ATTACK_OBJECT:														return newInstance(AIAttackState)( m, false, true, false, nullptr );
-	case AI_FORCE_ATTACK_OBJECT:											return newInstance(AIAttackState)( m, false, true, true, nullptr );
-	case AI_ATTACK_AND_FOLLOW_OBJECT:									return newInstance(AIAttackState)( m, true, true, false, nullptr );
-	case AI_ATTACK_SQUAD:															return newInstance(AIAttackSquadState)( m, nullptr );
-	case AI_WANDER:																		return newInstance(AIWanderState)( m );
-	case AI_PANIC:																		return newInstance(AIPanicState)( m );
-	case AI_DEAD:																			return newInstance(AIDeadState)( m );
-	case AI_DOCK:																			return newInstance(AIDockState)( m );
-	case AI_ENTER:																		return newInstance(AIEnterState)( m );
-	case AI_EXIT:																			return newInstance(AIExitState)( m );
-	case AI_EXIT_INSTANTLY:														return newInstance(AIExitInstantlyState)( m );
-	case AI_GUARD:																		return newInstance(AIGuardState)( m );
-	case AI_GUARD_TUNNEL_NETWORK:											return newInstance(AITunnelNetworkGuardState)( m );
-	case AI_GUARD_RETALIATE:													return newInstance(AIGuardRetaliateState)( m );
-	case AI_HUNT:																			return newInstance(AIHuntState)( m );
-	case AI_ATTACK_AREA:															return newInstance(AIAttackAreaState)( m );
-	case AI_FACE_OBJECT:															return newInstance(AIFaceState)( m, true );
-	case AI_FACE_POSITION:														return newInstance(AIFaceState)( m, false );
-	case AI_PICK_UP_CRATE:														return newInstance(AIPickUpCrateState)( m );
-	case AI_RAPPEL_INTO:															return newInstance(AIRappelState)( m );
-	case AI_BUSY:																			return newInstance(AIBusyState)( m );
+	case AI_IDLE:																			return newInstance(SageAIIdleState)( m, SageAIIdleState::LOOK_FOR_TARGETS );
+	case AI_MOVE_TO:																	return newInstance(SageAIMoveToState)( m );
+	case AI_MOVE_OUT_OF_THE_WAY:											return newInstance(SageAIMoveOutOfTheWayState)( m );
+	case AI_MOVE_AND_TIGHTEN:													return newInstance(SageAIMoveAndTightenState)( m );
+	case AI_MOVE_AWAY_FROM_REPULSORS:									return newInstance(SageAIMoveAwayFromRepulsorsState)( m );
+	case AI_WANDER_IN_PLACE:													return newInstance(SageAIWanderInPlaceState)( m );
+	case AI_ATTACK_MOVE_TO:														return newInstance(SageAIAttackMoveToState)( m );
+	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM:				return newInstance(SageAIAttackFollowWaypointPathState)( m, true );
+	case AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:	return newInstance(SageAIAttackFollowWaypointPathState)( m, false );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM:							return newInstance(SageAIFollowWaypointPathState)( m, true );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS:			return newInstance(SageAIFollowWaypointPathState)( m, false );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT:				return newInstance(SageAIFollowWaypointPathExactState)( m, true );
+	case AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT:	return newInstance(SageAIFollowWaypointPathExactState)( m, false );
+	case AI_FOLLOW_PATH:															return newInstance(SageAIFollowPathState)( m );
+	case AI_FOLLOW_EXITPRODUCTION_PATH:								return newInstance(SageAIFollowPathState)( m );
+	case AI_MOVE_AND_EVACUATE:												return newInstance(SageAIMoveAndEvacuateState)( m );
+	case AI_MOVE_AND_EVACUATE_AND_EXIT:								return newInstance(SageAIMoveAndEvacuateState)( m );
+	case AI_MOVE_AND_DELETE:													return newInstance(SageAIMoveAndDeleteState)( m );
+	case AI_WAIT:																			return newInstance(SageAIWaitState)( m );
+	case AI_ATTACK_POSITION:													return newInstance(SageAIAttackState)( m, false, false, false, nullptr );
+	case AI_ATTACK_OBJECT:														return newInstance(SageAIAttackState)( m, false, true, false, nullptr );
+	case AI_FORCE_ATTACK_OBJECT:											return newInstance(SageAIAttackState)( m, false, true, true, nullptr );
+	case AI_ATTACK_AND_FOLLOW_OBJECT:									return newInstance(SageAIAttackState)( m, true, true, false, nullptr );
+	case AI_ATTACK_SQUAD:															return newInstance(SageAIAttackSquadState)( m, nullptr );
+	case AI_WANDER:																		return newInstance(SageAIWanderState)( m );
+	case AI_PANIC:																		return newInstance(SageAIPanicState)( m );
+	case AI_DEAD:																			return newInstance(SageAIDeadState)( m );
+	case AI_DOCK:																			return newInstance(SageAIDockState)( m );
+	case AI_ENTER:																		return newInstance(SageAIEnterState)( m );
+	case AI_EXIT:																			return newInstance(SageAIExitState)( m );
+	case AI_EXIT_INSTANTLY:														return newInstance(SageAIExitInstantlyState)( m );
+	case AI_GUARD:																		return newInstance(SageAIGuardState)( m );
+	case AI_GUARD_TUNNEL_NETWORK:											return newInstance(SageAITunnelNetworkGuardState)( m );
+	case AI_GUARD_RETALIATE:													return newInstance(SageAIGuardRetaliateState)( m );
+	case AI_HUNT:																			return newInstance(SageAIHuntState)( m );
+	case AI_ATTACK_AREA:															return newInstance(SageAIAttackAreaState)( m );
+	case AI_FACE_OBJECT:															return newInstance(SageAIFaceState)( m, true );
+	case AI_FACE_POSITION:														return newInstance(SageAIFaceState)( m, false );
+	case AI_PICK_UP_CRATE:														return newInstance(SageAIPickUpCrateState)( m );
+	case AI_RAPPEL_INTO:															return newInstance(SageAIRappelState)( m );
+	case AI_BUSY:																			return newInstance(SageAIBusyState)( m );
 	}
 	// (AI_GET_REPAIRED, AI_HACK_INTERNET, AI_COMBATDROP: not states of AIStateMachine, but of other modules' machines)
 	return nullptr;
@@ -572,7 +598,7 @@ State *SageFsm::makeGap( StateMachine *machine, const StateDef &def )
 // SageMachine
 //-------------------------------------------------------------------------------------------------
 SageMachine::SageMachine( Object *owner, const SageFsm::GameTable *table, Int mode, const SageFsm::MachineDef *root,
-	AsciiString name ) : AIStateMachine( owner, name, AIStateMachine::DEFINE_NO_STATES )
+	AsciiString name ) : SageAIStateMachine( owner, name )
 {
 	m_table = table;
 	m_root = root;
@@ -583,6 +609,8 @@ SageMachine::SageMachine( Object *owner, const SageFsm::GameTable *table, Int mo
 	m_ra3HasAdjust = FALSE;
 	m_ra3AdjustFrom.zero();
 	m_ra3AdjustTo.zero();
+	m_keptGoalObject = INVALID_ID;
+	m_keptGoalPosition.zero();
 
 	// in the table's order: the first is the default state
 	m_states.reserve( root->count );
@@ -645,6 +673,18 @@ Int SageMachine::getPath( StateID *ids, Int max ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Only GGC_RA3_PICK_ALWAYS_OLD=1's, and Command & Conquer 3's games: the place picked last, if it was for this very point (1.12 picks anew: pickPlace) */
+Bool SageMachine::getRA3LastAdjust( const Coord3D &from, Coord3D &to ) const
+{
+	const Real dx = from.x - m_ra3AdjustFrom.x;
+	const Real dy = from.y - m_ra3AdjustFrom.y;
+	if ( !m_ra3HasAdjust || dx > 0.01f || dx < -0.01f || dy > 0.01f || dy < -0.01f )
+		return FALSE;
+	to = m_ra3AdjustTo;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void SageMachine::describePath( char *buf, Int size ) const
 {
 	if ( buf == nullptr || size <= 0 )
@@ -691,17 +731,26 @@ StateID SageMachine::rootForStance( Int stance ) const
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::enterGameState( StateID machineState )
 {
+	const Call call( *this );
 	if ( m_halted || machineState == INVALID_STATE_ID || !rowFor( machineState ) )
 		return STATE_FAILURE;
 	RefCountPtr<StateMachine> hold( this );
 	const StateID oldID = getCurrentStateID();
-	// (as AIStateMachine::setState, without its translation from Generals' numbers)
-	const StateReturnType status = StateMachine::setState( machineState );
+	StateReturnType status;
+	if ( runsAs112() )
+		status = setStateOfRoot( machineState );
+	else
+	{
+		// (as AIStateMachine::setState, without its translation from Generals' numbers)
+		status = SageStateKernel::setState( *this, machineState );
+		if ( m_halted )
+			return status;
+		AIUpdateInterface *ai = getOwner()->getAI();
+		if ( ai && oldID != machineState )
+			ai->friend_notifyStateMachineChanged();
+	}
 	if ( m_halted )
 		return status;
-	AIUpdateInterface *ai = getOwner()->getAI();
-	if ( ai && oldID != machineState )
-		ai->friend_notifyStateMachineChanged();
 	if ( s_log )
 		noteChange( "game state" );
 	return status;
@@ -724,17 +773,162 @@ void SageMachine::noteChange( const char *reason )
 }
 
 //-------------------------------------------------------------------------------------------------
+// 1.12's root machine (AIStateMachine, vtable C528E0; E1 all). A temporary state runs in place of the current one, which stays entered; the goal it
+// began with is kept and given back. +140 is the last frame it may run: TEMPORARY_FOREVER, it goes only by its own end, and no order
+// moves the machine; TEMPORARY_TILL_ORDER, any order ends it
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+const UnsignedInt TEMPORARY_FOREVER = 0xFFFFFFFF;				// (-1)
+const UnsignedInt TEMPORARY_TILL_ORDER = 0xFFFFFFFE;		// (-2)
+}
+
+/// (8233E0, 8234F0) the kept goal object and point the machine's again, the kept object none; no angle with them (603A70's FLT_MAX), so a move that asks for
+/// the machine's as it ends (808370's) does not turn any more. A move of 803CB0's has its own since it began (609A70); ours is told it a little later, so
+/// here at the latest. GGC_RA3_TEMPORARY_FACING_OLD=1: the angle stays
+void SageMachine::giveGoalBack()
+{
+	const char *facingOld = GGC_LOGIC_ENV("GGC_RA3_TEMPORARY_FACING_OLD");
+	RA3AIUpdateInterface *ai = Sage::isRedAlert3Family() && !( facingOld != nullptr && facingOld[0] == '1' ) ? RA3AIUpdateInterface::of( getOwner() ) : nullptr;
+	Real facing = FLT_MAX;
+	if ( ai != nullptr && ai->getRA3FinalFacing( &facing ) )
+	{
+		const SageState *under = dynamic_cast<const SageState *>( stateOf( m_root, m_states, getCurrentStateID() ) );
+		SageChildMachine *move = under != nullptr && under->getDef().id == AI_MOVE_TO ? under->getChild() : nullptr;
+		if ( move != nullptr && move->getAngle() == FLT_MAX )
+			move->setAngle( facing );
+		ai->clearRA3FinalFacing();
+	}
+	setGoalObject( m_keptGoalObject != INVALID_ID ? TheGameLogic->findObjectByID( m_keptGoalObject ) : nullptr );
+	setGoalPosition( &m_keptGoalPosition );
+	if ( !isLocked() )
+		m_ownPoint = m_keptOwn.m_ownPoint;
+	m_keptGoalObject = INVALID_ID;
+}
+
+/// 8233E0. The temporary state is updated alone; one past its last frame that would go on has succeeded. Done, it leaves, the goal comes back, and
+/// the state under it goes on in the same frame
+StateReturnType SageMachine::updateOfRoot()
+{
+	if ( m_temporaryState == nullptr )
+		return runUpdate();
+	RefCountPtr<StateMachine> hold( this );
+	StateReturnType result = m_temporaryState->update();
+	if ( m_temporaryStateFramEnd < TheGameLogic->getFrame() && result == STATE_CONTINUE )
+		result = STATE_SUCCESS;
+	if ( result != STATE_SUCCESS && result != STATE_FAILURE )
+		return result;
+	if ( m_temporaryState == nullptr )
+		return result;		// (its own update has ended it)
+	m_temporaryState->onExit( EXIT_NORMAL );
+	giveGoalBack();
+	m_temporaryState = nullptr;
+	if ( SageAIInternalMoveToState *under = dynamic_cast<SageAIInternalMoveToState *>( stateOf( m_root, m_states, getCurrentStateID() ) ) )
+		under->temporaryStateOver();
+	return runUpdate();
+}
+
+/// (8234F0, before each order) the temporary state left with a reset and the goal given back. FALSE: it is one that no order moves. Not here: the
+/// owner's module at +804, whose record of it (+156) goes too (no such module in Red Alert 3's data)
+Bool SageMachine::endTemporaryState()
+{
+	if ( m_temporaryState == nullptr )
+		return TRUE;
+	if ( m_temporaryStateFramEnd == TEMPORARY_FOREVER )
+		return FALSE;
+	m_temporaryState->onExit( EXIT_RESET );
+	giveGoalBack();
+	m_temporaryState = nullptr;
+	RA3EmotionTrackerUpdate::ra3TemporaryStateCut( getOwner() );
+	return TRUE;
+}
+
+/// 823680, by the machine's own number: the AI is told when it is another state than the one it was in
+StateReturnType SageMachine::setStateOfRoot( StateID machineState )
+{
+	if ( !endTemporaryState() )
+		return STATE_CONTINUE;
+	const StateID before = getCurrentStateID();
+	const StateReturnType result = SageStateKernel::setState( *this, machineState );
+	if ( !m_halted && getOwner()->getAI() != nullptr && before != machineState )
+		getOwner()->getAI()->friend_notifyStateMachineChanged();
+	return result;
+}
+
+/// 823630 -> 6149D0: the state left with a reset, the goal and the goal path empty, the default state entered; the AI told
+StateReturnType SageMachine::resetOfRoot()
+{
+	if ( !endTemporaryState() )
+		return STATE_CONTINUE;
+	StateReturnType result = STATE_FAILURE;
+	if ( !isLocked() && SageStateKernel::isStarted( *this ) )
+	{
+		SageStateKernel::clear( *this );
+		m_goalPath.clear();
+		result = SageStateKernel::enter( *this, INVALID_STATE_ID );
+	}
+	if ( !m_halted && getOwner()->getAI() != nullptr )
+		getOwner()->getAI()->friend_notifyStateMachineChanged();
+	return result;
+}
+
+/// 7F0140, after the goal is kept (7F0100: all its callers, 6D9630, 6D9810, 6F0310). None longer than a minute; a negative time is one of the two above
+StateReturnType SageMachine::setTemporaryState( StateID newStateID, Int frameLimit )
+{
+	const Call call( *this );
+	if ( !runsAs112() )
+		return SageAIStateMachine::setTemporaryState( newStateID, frameLimit );
+	const StateID machineState = machineStateFor( newStateID );
+	// (ours alone: the original gives no temporary state of the number the machine is in; the same state twice would lose its child)
+	const char *droneIdleOld = GGC_LOGIC_ENV("GGC_RA3_DRONE_DETACH_IDLE_OLD");
+	if ( !( droneIdleOld != nullptr && droneIdleOld[0] == '1' ) && machineState == getCurrentStateID() )
+	{
+		if ( m_temporaryState != nullptr )
+			m_temporaryState->onExit( EXIT_RESET );
+		m_temporaryState = nullptr;
+		return setState( newStateID );
+	}
+	const Object *goal = getGoalObject();
+	m_keptGoalObject = goal != nullptr ? goal->getID() : INVALID_ID;
+	m_keptGoalPosition = *getGoalPosition();
+	m_keptOwn.m_ownPoint = m_ownPoint;
+	State *state = stateOf( m_root, m_states, machineState );
+	if ( m_temporaryState != nullptr )
+		m_temporaryState->onExit( EXIT_RESET );
+	m_temporaryState = nullptr;
+	if ( state == nullptr )
+		return STATE_FAILURE;
+	if ( AIUpdateInterface *ai = getOwner()->getAI() )
+		ai->setLocomotorGoalNone();
+	m_temporaryState = state;
+	const StateReturnType entered = state->onEnter();
+	if ( entered != STATE_CONTINUE )
+	{
+		m_temporaryState->onExit( EXIT_NORMAL );
+		m_temporaryState = nullptr;
+		return entered;
+	}
+	const Int longest = 60 * LOGICFRAMES_PER_SECOND;
+	const Int frames = frameLimit < longest ? frameLimit : longest;
+	m_temporaryStateFramEnd = frames == (Int)TEMPORARY_TILL_ORDER ? TEMPORARY_TILL_ORDER : frames < 0 ? TEMPORARY_FOREVER : TheGameLogic->getFrame() + frames;
+	return STATE_CONTINUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::updateStateMachine()
 {
+	const Call call( *this );
+	if ( runsAs112() && ( !s_log || m_halted ) )
+		return updateOfRoot();
 	if ( !s_log || m_halted )
-		return AIStateMachine::updateStateMachine();
+		return SageAIStateMachine::updateStateMachine();
 
 	// (the update may release this machine: AIStateMachine::updateStateMachine's own hold ends before ours)
 	RefCountPtr<StateMachine> hold( this );
 	const StateID before = getCurrentStateID();
 	const SageFsm::StateDef *row = rowOf( m_root, before );
 	s_condFired = nullptr;
-	const StateReturnType status = AIStateMachine::updateStateMachine();
+	const StateReturnType status = runsAs112() ? updateOfRoot() : SageAIStateMachine::updateStateMachine();
 	if ( !m_halted )
 	{
 		const StateID after = getCurrentStateID();
@@ -759,11 +953,14 @@ StateReturnType SageMachine::updateStateMachine()
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::setState( StateID newStateID )
 {
+	const Call call( *this );
+	if ( runsAs112() && ( !s_log || m_halted ) )
+		return setStateOfRoot( machineStateFor( newStateID ) );
 	if ( !s_log || m_halted )
-		return AIStateMachine::setState( newStateID );
+		return SageAIStateMachine::setState( newStateID );
 
 	RefCountPtr<StateMachine> hold( this );
-	const StateReturnType status = AIStateMachine::setState( newStateID );
+	const StateReturnType status = runsAs112() ? setStateOfRoot( machineStateFor( newStateID ) ) : SageAIStateMachine::setState( newStateID );
 	if ( !m_halted )
 	{
 		char reason[32];
@@ -776,11 +973,14 @@ StateReturnType SageMachine::setState( StateID newStateID )
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::resetToDefaultState()
 {
+	const Call call( *this );
+	if ( runsAs112() && ( !s_log || m_halted ) )
+		return resetOfRoot();
 	if ( !s_log || m_halted )
-		return AIStateMachine::resetToDefaultState();
+		return SageAIStateMachine::resetToDefaultState();
 
 	RefCountPtr<StateMachine> hold( this );
-	const StateReturnType status = AIStateMachine::resetToDefaultState();
+	const StateReturnType status = runsAs112() ? resetOfRoot() : SageAIStateMachine::resetToDefaultState();
 	if ( !m_halted )
 		noteChange( "reset" );
 	return status;
@@ -789,22 +989,71 @@ StateReturnType SageMachine::resetToDefaultState()
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageMachine::initDefaultState()
 {
+	const Call call( *this );
 	if ( !s_log || m_halted )
-		return AIStateMachine::initDefaultState();
+		return SageAIStateMachine::initDefaultState();
 
 	RefCountPtr<StateMachine> hold( this );
-	const StateReturnType status = AIStateMachine::initDefaultState();
+	const StateReturnType status = SageAIStateMachine::initDefaultState();
 	if ( !m_halted )
 		noteChange( "init" );
 	return status;
 }
 
 //-------------------------------------------------------------------------------------------------
+void SageMachine::goOnFromBirth()
+{
+	const Call call( *this );
+	if ( !runsAs112() || m_halted || m_temporaryState != nullptr )
+		return;
+	SageStateKernel::goOnFromStart( *this );
+	if ( s_log && !m_halted )
+		noteChange( "birth" );
+}
+
+//-------------------------------------------------------------------------------------------------
 void SageMachine::clear()
 {
-	AIStateMachine::clear();
+	const Call call( *this );
+	if ( !runsAs112() )
+		SageAIStateMachine::clear();
+	else if ( endTemporaryState() )
+	{
+		// (8235C0 -> 614950: locked, the state, the goal and the goal path stay; the waypoint and the squad go all the same)
+		if ( !isLocked() )
+		{
+			SageStateKernel::clear( *this );
+			m_goalPath.clear();
+		}
+		m_goalWaypoint = nullptr;
+		if ( m_goalSquad != nullptr )
+			deleteInstance( m_goalSquad );
+		m_goalSquad = nullptr;
+		if ( getOwner()->getAI() != nullptr )
+			getOwner()->getAI()->friend_notifyStateMachineChanged();
+	}
 	if ( s_log && !m_halted )
 		noteChange( "clear" );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 601870 (vtable +52; the AI module's destructor, 796580, calls it before the machine is deleted): unlocked, cleared (8235C0 -> 614950: the state is
+	* left by a reset, 7F3DC0 for a miner at a mine: its place there is free again), locked. Ours comes with the object's onDelete: in our destructor of the
+	* object its AI and its physics are gone already.
+	* GGC_RA3_MACHINE_HALT_OLD=1: the state of an object that goes before its AI was in the dead state is never left */
+void SageMachine::leaveForGood()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MACHINE_HALT_OLD");
+	if ( m_halted || !runsAs112() || ( old != nullptr && old[0] == '1' ) )
+		return;
+	if ( m_calls > 0 )
+	{
+		m_leaving = TRUE;
+		return;
+	}
+	unlock();
+	clear();
+	lock( "SageMachine::leaveForGood" );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -812,7 +1061,7 @@ void SageMachine::halt()
 {
 	m_halted = true;
 	removeMachine( getOwner(), this );
-	AIStateMachine::halt();
+	SageAIStateMachine::halt();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -824,10 +1073,40 @@ void SageMachine::halt()
 	* Version Info
 	* 1: Initial version
 	* 2: (the dock package W1) the remembered ore node (an old save: none); 85's last adjust (104's skip test)
+	* 3: the goal kept while a temporary state runs
+	* 7: (609B20) whether it is in no state at all
+	* 8: (603A40, 603A70) its own point, and the one kept while a temporary state runs. Before: where its goal was as it was told
 	*/
+State *SageMachine::internalGetState( StateID id )
+{
+	const SageFsm::StateDef *dropped = m_readsRowsOf5 && rowFor( id ) == nullptr ? SageFsm::droppedRow( m_root, id ) : nullptr;
+	if ( dropped != nullptr )
+		if ( State *old = dropped->make( this, *dropped ) )
+		{
+			m_oldRows.push_back( old );
+			return old;
+		}
+	if ( m_readsOldRows || m_readsRowsOf4 )
+	{
+		const SageFsm::StateDef *row = rowFor( id );
+		if ( ( m_readsOldRows && ( row == nullptr || ( row->flags & SageFsm::SF_WAS_GENERALS ) != 0 ) ) ||
+			( row != nullptr && ( row->flags & SageFsm::SF_WAS_GENERALS_4 ) != 0 ) )
+		{
+			const SageFsm::StateDef was = { id, nullptr, &SageFsm::makeGenerals, (Int)m_table->toGenerals( m_mode, id ), id, id, nullptr, 0, nullptr, 0 };
+			if ( State *old = SageFsm::makeGenerals( this, was ) )
+			{
+				m_oldRows.push_back( old );
+				return old;
+			}
+		}
+	}
+	return SageAIStateMachine::internalGetState( id );
+}
+
 void SageMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = xfer->getXferMode() != XFER_LOAD && !runsAs112() ? 2 : !SageFsm::rowsAreDropped() ? 5 :	// 6: rows dropped (droppedRow)
+		xfer->getXferMode() == XFER_LOAD || SageStateKernel::hasOwnPoints() ? 8 : 7;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -857,15 +1136,60 @@ void SageMachine::xfer( Xfer *xfer )
 		m_ra3OreNode = INVALID_ID;
 		m_ra3HasAdjust = FALSE;
 	}
+	if ( version >= 3 )
+	{
+		xfer->xferObjectID( &m_keptGoalObject );
+		xfer->xferReal( &m_keptGoalPosition.x );
+		xfer->xferReal( &m_keptGoalPosition.y );
+		xfer->xferReal( &m_keptGoalPosition.z );
+	}
 
-	AIStateMachine::xfer( xfer );
+	// (before 4: Generals' states in rows this root has no more, or has as its own)
+	m_readsOldRows = xfer->getXferMode() == XFER_LOAD && version < 4;
+	m_readsRowsOf4 = xfer->getXferMode() == XFER_LOAD && version < 5;
+	m_readsRowsOf5 = xfer->getXferMode() == XFER_LOAD && version < 6;
+	// (an order for a state it has none of leaves it in none till the next, 609B20: a save must not put it in its first one, StateMachine::xfer's way out)
+	Bool inNone = version >= 7 && getCurrentStateID() == INVALID_STATE_ID;
+	if ( version >= 7 )
+		xfer->xferBool( &inNone );
+	if ( inNone && xfer->getXferMode() != XFER_LOAD )
+		SageStateKernel::standInFirst( *this );
+	SageAIStateMachine::xfer( xfer );
+	if ( inNone )
+		SageStateKernel::beInNone( *this );
+	m_readsOldRows = FALSE;
+	m_readsRowsOf4 = FALSE;
+	m_readsRowsOf5 = FALSE;
+	for ( State *old : m_oldRows )
+	{
+		SageStateKernel::putInDefaultFor( *this, old );
+		if ( m_temporaryState == old )
+			m_temporaryState = nullptr;
+		deleteInstance( old );
+	}
+	m_oldRows.clear();
+	if ( version < 3 && m_temporaryState != nullptr )
+	{
+		m_keptGoalObject = getGoalObject() != nullptr ? getGoalObject()->getID() : INVALID_ID;
+		m_keptGoalPosition = *getGoalPosition();
+	}
+	if ( version >= 8 )
+	{
+		xfer->xferCoord3D( &m_ownPoint );
+		xfer->xferCoord3D( &m_keptOwn.m_ownPoint );
+	}
+	else if ( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_ownPoint = *getGoalPosition();
+		m_keptOwn.m_ownPoint = m_keptGoalPosition;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 // SageChildMachine
 //-------------------------------------------------------------------------------------------------
 SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *def ) :
-	StateMachine( owner, def ? def->name : "SageChildMachine" )
+	SageStateMachine( owner, def ? def->name : "SageChildMachine" )
 {
 	m_def = def;
 	m_cursor = 0;
@@ -948,10 +1272,11 @@ void SageChildMachine::crc( Xfer *xfer )
 	* 2: (F2 part 2) the cursor, the offset and the flags
 	* 3: (F2 part 3) the angle (+84)
 	* 4: (F3) the goal type (+108) and the relationship (+128)
+	* 5: (603A40, 603A70) its own point. Before: where its goal was as it was told
 	*/
 void SageChildMachine::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = xfer->getXferMode() == XFER_LOAD || SageStateKernel::hasOwnPoints() ? 5 : 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	StateMachine::xfer( xfer );
@@ -969,6 +1294,10 @@ void SageChildMachine::xfer( Xfer *xfer )
 		xfer->xferInt( &m_goalType );
 		xfer->xferInt( &m_relationship );
 	}
+	if ( version >= 5 )
+		xfer->xferCoord3D( &m_ownPoint );
+	else if ( xfer->getXferMode() == XFER_LOAD )
+		m_ownPoint = *getGoalPosition();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1201,32 +1530,29 @@ void SageEmptyState::loadPostProcess()
 //-------------------------------------------------------------------------------------------------
 SageGapState::SageGapState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 {
-	m_idle = newInstance(AIIdleState)( machine, AIIdleState::LOOK_FOR_TARGETS );
 }
 
 //-------------------------------------------------------------------------------------------------
 SageGapState::~SageGapState()
 {
-	deleteInstance( m_idle );
 }
 
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageGapState::onEnter()
 {
 	noteGap( *m_def, getMachine() );
-	return m_idle->onEnter();
+	return STATE_CONTINUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 StateReturnType SageGapState::update()
 {
-	return m_idle->update();
+	return STATE_CONTINUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 void SageGapState::onExit( StateExitType status )
 {
-	m_idle->onExit( status );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1238,14 +1564,20 @@ void SageGapState::crc( Xfer *xfer )
 /** Xfer Method
 	* Version Info
 	* 1: Initial version: SageState's, then the idle state inside
+	* 2: no idle state inside
 	*/
 void SageGapState::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SageState::xfer( xfer );
-	xfer->xferSnapshot( m_idle );
+	if ( version < 2 )
+	{
+		SageAIIdleState *old = newInstance(SageAIIdleState)( getMachine(), SageAIIdleState::DO_NOT_LOOK_FOR_TARGETS );
+		xfer->xferSnapshot( old );
+		deleteInstance( old );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

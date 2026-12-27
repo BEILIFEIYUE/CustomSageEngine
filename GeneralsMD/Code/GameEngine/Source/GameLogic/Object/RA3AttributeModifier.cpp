@@ -209,10 +209,9 @@ void RA3AttributeModifierStore::loadFromAssetManager(SageAssetManager *mgr)
 		if (!a || !a->data)
 			continue;
 		const char *instName = a->instanceName();
-		char hashBuf[16];
-		snprintf(hashBuf, sizeof(hashBuf), "#%08X", (unsigned)a->instanceId);
+		const std::string hashBuf = Sage::hashName(a->instanceId);
 		const std::string primaryKey = isDualSecondary
-			? (std::string("RAU:") + (instName && instName[0] ? instName : hashBuf))
+			? (std::string(Sage::dualTag()) + ":" + (instName && instName[0] ? instName : hashBuf))
 			: std::string(instName && instName[0] ? instName : hashBuf);
 
 		RA3AttributeModifier mod;
@@ -221,7 +220,7 @@ void RA3AttributeModifierStore::loadFromAssetManager(SageAssetManager *mgr)
 		m_byKey[primaryKey] = mod;
 		m_byInstance[makeInstKey(mgr->game(), a->instanceId)] = primaryKey;
 
-		const std::string hashKey = isDualSecondary ? (std::string("RAU:") + hashBuf) : std::string(hashBuf);
+		const std::string hashKey = isDualSecondary ? (std::string(Sage::dualTag()) + ":" + hashBuf) : std::string(hashBuf);
 		if (hashKey != primaryKey)
 			m_byKey[hashKey] = mod;
 	}
@@ -246,7 +245,7 @@ const RA3AttributeModifier *RA3AttributeModifierStore::findModifier(const char *
 	if (m_missing.count(key))
 		return nullptr;
 
-	const bool rau = (TheRauAssetManager != nullptr && _strnicmp(key.c_str(), "RAU:", 4) == 0);
+	const bool rau = (TheRauAssetManager != nullptr && Sage::isDualDrawTag(key.c_str()));
 	SageAssetManager *mgr = rau ? TheRauAssetManager : TheSageAssetManager;
 	if (!mgr)
 		return nullptr;
@@ -278,10 +277,8 @@ const RA3AttributeModifier *RA3AttributeModifierStore::findByInstanceId(Unsigned
 		if (it != m_byKey.end())
 			return &it->second;
 	}
-	char hashBuf[24];
+	std::string byHash = Sage::hashName(instanceId);
 	if (TheRauAssetManager != nullptr && game == TheRauAssetManager->game() && TheSageAssetManager && game != TheSageAssetManager->game())
-		snprintf(hashBuf, sizeof(hashBuf), "RAU:#%08X", (unsigned)instanceId);
-	else
-		snprintf(hashBuf, sizeof(hashBuf), "#%08X", (unsigned)instanceId);
-	return findModifier(hashBuf);
+		byHash = std::string(Sage::dualTag()) + ":" + byHash;
+	return findModifier(byHash.c_str());
 }

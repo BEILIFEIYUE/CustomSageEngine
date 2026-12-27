@@ -1,0 +1,45 @@
+# cut_orders (12-24; Red Alert 3's orders, cut from Zero Hour's: claude_docs 03_ai_orders.md)
+# 1. GGC_RA3_ORD_EVACIDLE_OLD (721F70, E1): a transport told to let everyone out while it drives stops first. rt loaded, on its way to a
+#    point 700 off when told at 60: stands; =1: goes on.
+# 2. GGC_RA3_ORD_EXITDISG_OLD (755E20 -> 753BB0, E1): one who gets out of a disguised transport gives its disguise away.
+# 3. GGC_RA3_ORD_ATKPOS_OLD (76EA80, E1): told again to fire at the ground it is firing at, it goes on as it is; =1: it begins anew each time.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn rt me AlliedAntiInfantryVehicle near start -400 -150 facing 90
+0: spawn p1 me AlliedAntiInfantryInfantry near rt -80 -20 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near rt -80 20 facing 0
+0: spawn st me JapanLightTransportVehicle near start -100 -150 facing 0
+0: spawn t1 me JapanAntiVehicleInfantry near st -80 0 facing 0
+0: spawn ht enemy SovietAntiVehicleVehicleTech1 near st 150 0 facing 180
+0: spawn g1 me SovietAntiVehicleVehicleTech1 near start 300 100 facing 0
+0: spawn g2 me SovietAntiVehicleVehicleTech1 near start 300 160 facing 0   # (12-25: was 300 400: from there the place is out of view)
+0: everyone stance HOLD_FIRE
+2: t1 enter st
+2: p1 enter rt
+2: p2 enter rt
+40: expect rt passengers = 2
+41: rt move near start -400 550
+52: expect rt moving
+52: rt evacuate
+56: measure rt
+90: expect rt passengers = 0
+90: ifr4new GGC_RA3_ORD_EVACIDLE_OLD expect rt moved < 60
+90: ifr4old GGC_RA3_ORD_EVACIDLE_OLD expect rt moved > 120
+40: expect st passengers = 1
+41: st ability RA3_SpecialPower_JapanLightTransportVehicleDisguise ht
+110: expect st status DISGUISED
+111: st evacuate
+125: expect t1 outside
+125: ifr4new GGC_RA3_ORD_EXITDISG_OLD expect st nostatus DISGUISED
+125: ifr4old GGC_RA3_ORD_EXITDISG_OLD expect st status DISGUISED
+9: measure g1
+9: measure g2
+10: g1 attackground near start 450 100
+every 4: g2 attackground near start 450 160
+every 20: report g1 g2
+130: expect g1 shots >= 2
+130: expect g2 shots >= 0
+130: ifr4new GGC_RA3_ORD_ATKPOS_OLD expect g2 shots >= 2
+131: quit

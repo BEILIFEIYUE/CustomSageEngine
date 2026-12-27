@@ -33,13 +33,10 @@
 //-------------------------------------------------------------------------------------------------
 void CC3SupplyCenterDockUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
-	SupplyCenterDockUpdateModuleData::buildFieldParse(p);
+	RA3SupplyCenterDockUpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "MinDockTime", INI::parseReal, nullptr, offsetof(CC3SupplyCenterDockUpdateModuleData, m_minDockTime) },
-		{ "ObjectsInLineWeight", INI::parseReal, nullptr, offsetof(CC3SupplyCenterDockUpdateModuleData, m_objectsInLineWeight) },
 		{ "ValueMultiplier", INI::parseReal, nullptr, offsetof(CC3SupplyCenterDockUpdateModuleData, m_valueMultiplier) },
-		{ "DistributedDeposit", INI::parseBool, nullptr, offsetof(CC3SupplyCenterDockUpdateModuleData, m_distributedDeposit) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -56,7 +53,7 @@ ModuleData *CC3SupplyCenterDockUpdate::friend_newModuleData( INI *ini )
 
 //-------------------------------------------------------------------------------------------------
 CC3SupplyCenterDockUpdate::CC3SupplyCenterDockUpdate( Thing *thing, const ModuleData *moduleData )
-	: SupplyCenterDockUpdate( thing, moduleData )
+	: RA3SupplyCenterDockUpdate( thing, moduleData )
 {
 }
 
@@ -70,16 +67,6 @@ CC3SupplyCenterDockUpdate *CC3SupplyCenterDockUpdate::of( const Object *obj )
 {
 	static const NameKeyType key = NAMEKEY("SupplyCenterDockUpdate");
 	return obj ? dynamic_cast<CC3SupplyCenterDockUpdate *>(obj->findUpdateModule(key)) : nullptr;
-}
-
-//-------------------------------------------------------------------------------------------------
-Real CC3SupplyCenterDockUpdate::getLineCost() const
-{
-	Int count = m_activeDocker != INVALID_ID ? 1 : 0;
-	for (const ObjectID id : m_approachPositionOwners)
-		if (id != INVALID_ID)
-			++count;
-	return (Real)LOGICFRAMES_PER_SECOND * data()->m_objectsInLineWeight * (Real)count;
 }
 
 //-------------------------------------------------------------------------------------------------

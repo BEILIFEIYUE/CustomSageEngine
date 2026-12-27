@@ -37,10 +37,11 @@ RA3ManagedImmortalBody::~RA3ManagedImmortalBody()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (765860, E1: ImmortalBody's, in its table C475C0 too) no change leaves it with less than 1 */
 void RA3ManagedImmortalBody::internalChangeHealth(Real delta)
 {
-	delta = max(delta, -RA3ActiveBody::getHealth() + 1.0f);
-	RA3ManagedActiveBody::internalChangeHealth(delta);
+	const Real most = 1.0f - RA3ActiveBody::getHealth();
+	RA3ManagedActiveBody::internalChangeHealth(delta > most ? delta : most);
 	DEBUG_ASSERTCRASH((getHealth() > 0.0f && !getObject()->isEffectivelyDead()), ("RA3ManagedImmortalBody objects should never get marked as dead!"));
 }
 

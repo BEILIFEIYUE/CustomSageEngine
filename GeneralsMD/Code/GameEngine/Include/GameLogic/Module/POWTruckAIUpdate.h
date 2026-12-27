@@ -30,7 +30,7 @@
 #pragma once
 
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 
 #ifdef ALLOW_SURRENDER
 
@@ -80,7 +80,7 @@ public:
 	* structures available to a player, as well as repairing building, and fortifying
 	* civilian structures */
 //-------------------------------------------------------------------------------------------------
-class POWTruckAIUpdate : public AIUpdateInterface,
+class POWTruckAIUpdate : public ZHAIUpdateInterface,
 												 public POWTruckAIUpdateInterface
 {
 

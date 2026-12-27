@@ -40,6 +40,7 @@
 #include "Common/STLTypedefs.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/CollideModule.h"
+#include "GameLogic/Object.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponBonusConditionFlags.h"
 #include "WWMath/matrix3d.h"
@@ -113,11 +114,7 @@ public:
 
 	UnsignedInt m_finalStuckTime = 0;			///< +52 FinalStuckTime (frames)
 	UnsignedInt m_preLandingStateTime = 0;		///< +56 PreLandingStateTime (frames)
-
-	Int m_garrisonHitKillCount = 0;				///< +156 GarrisonHitKillCount
-	KindOfMaskType m_garrisonHitKillKindof;		///< +84 GarrisonHitKillRequiredKindOf
-	KindOfMaskType m_garrisonHitKillKindofNot;	///< +120 GarrisonHitKillForbiddenKindOf
-	const SageFXList *m_garrisonHitKillFX = nullptr;///< +160 GarrisonHitKillFX
+	Real m_preLandingSeconds = 0.0f;			///< +56 PreLandingStateTime as the data has it
 
 	RA3BezierProjectileUpdateModuleData();
 
@@ -125,7 +122,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3BezierProjectileUpdate : public UpdateModule, public ProjectileUpdateInterface
+class RA3BezierProjectileUpdate : public UpdateModule, public ProjectileUpdateInterface, public CollideModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3BezierProjectileUpdate, "RA3BezierProjectileUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3BezierProjectileUpdate, RA3BezierProjectileUpdateModuleData )
@@ -157,9 +154,20 @@ public:
 	virtual void setStoredTarget(ObjectID id) override { m_ra3StoredTargetID = id; }
 	virtual void setDirectShot(Bool direct) override { m_ra3Direct = direct; }
 
+	// CollideModuleInterface: only for a projectile without a physics module, which would hand the collisions on (RA3PhysicsBehavior::onCollide)
+	// or a unit that flies itself
+	virtual CollideModuleInterface *getCollide() override;
+	virtual void onCollide(Object *other, const Coord3D *, const Coord3D *) override { projectileHandleCollision(other); }
+	virtual Bool wouldLikeToCollideWith(const Object *) const override { return FALSE; }
+	virtual Bool isHijackedVehicleCrateCollide() const override { return FALSE; }
+	virtual Bool isSabotageBuildingCrateCollide() const override { return FALSE; }
+	virtual Bool isCarBombCrateCollide() const override { return FALSE; }
+	virtual Bool isRailroad() const override { return FALSE; }
+	virtual Bool isSalvageCrateCollide() const override { return FALSE; }
+
 	// ShieldSphereUpdate / MagneticEffectUpdate / FireWeaponWhenDeadBehavior hooks
 	void ra3Redirect(const Object *victim);
-	void ra3PickAim(const Object *victim, const WeaponTemplate *weapon, Coord3D &aim);
+	void ra3ComesDown(const Coord3D &at);		///< 761920
 	ObjectID getVictimID() const { return m_victimID; }
 	const Coord3D &getRA3Destination() const { return m_flightPathEnd; }
 	ObjectID getRA3StoredTarget() const { return m_ra3StoredTargetID; }
@@ -176,7 +184,7 @@ public:
 	Bool isBusy() const { return m_state != STATE_IDLE; }
 	static Bool isDetonating() { return s_detonating; }
 	static Bool ra3BiteSplitOn();
-	void ra3FireHalf(const WeaponTemplate *w, const Object *source, const Object *victim, const Coord3D &at, const WeaponBonus &bonus);
+	void ra3FireHalf(const WeaponTemplate *weapon, const Object *source, const Object *victim, const Coord3D &at, const WeaponBonus &bonus);
 	static Int ra3TakeSplitPhase(const WeaponTemplate *w)
 	{
 		if (w == nullptr || w != s_ra3SplitWeapon)
@@ -187,6 +195,7 @@ public:
 		return p;
 	}
 	static Bool ra3LandsNow() { return s_ra3LandNow; }
+	static Real highestOnTheWay(const Coord3D &from, const Coord3D &to);	///< 8E7400
 	static Bool ra3SelfWarheadNowOn();
 	static Bool ra3FlightAxis(const Object *obj, Coord3D &axis);
 
@@ -198,25 +207,51 @@ private:
 	static const WeaponTemplate *s_ra3SplitWeapon;
 	static Bool s_ra3LandNow;
 
-	// Standalone projectile helpers
-	UpdateSleepTime updateProjectileFlight();
-	Bool calcFlightPath(Bool recalcNumSegments);
-	void detonateProjectile();
-	void finishProjectileNoDetonate();
-	Bool bounceProjectile();
+	// Red Alert 3's flight
+	Bool ownFlight() const;		///< it flies the 1.12 way: Red Alert 3 and Uprising, without the _OLD switch for its kind
+	void takeOff(const Object *victim, const Coord3D *place, const Object *launcher, const WeaponTemplate *weapon, Bool toThePlace = FALSE);	///< 7B0040
+	Real speedTo(const Coord3D &to) const;
+	void flyTo(const Coord3D &to);					///< 77B6C0
+	void buildPath(Bool fresh, Bool straight = FALSE);						///< 760FB0
+	void meetDome();											///< 7D0C10
+	UpdateSleepTime flightUpdate();				///< 7D8670
+	void followTarget();
+	Int advance(Coord3D &at);							///< 6E0FB0
+	void placeAlongWay(const Coord3D &at);	///< 7B08D0
+	Bool staysInTheAir();									///< 6E0E70
+	Bool wentFarEnough();									///< 6E1190
+	Bool runsInto(const Object *other) const;	///< 791FD0
+	void backOutOf(const Object *other);		///< 6E0C70
+	Bool hit(Object *other);							///< 7C3640
+	void bounce();												///< 7B0F10
+	void goOff();													///< 7B0420
+	void finishFlight();									///< 7A02F0
+	void deal(Object *victim, const Coord3D &at);
+	void killSelf(DeathType death, ObjectID by);
+	UpdateSleepTime stuckUpdate();
+	void letGo();
 	void ra3GoOffAt(const Coord3D &at, const char *why, const Object *by);
-	Bool recordUniqueHitTarget(ObjectID id);
-#if defined(RTS_DEBUG)
-	void displayFlightPath();
-#endif
 
-	// Self-projectile unit helpers
-	UpdateSleepTime updateSelfFlight();
-	void selfControlPoints(Coord3D p[4]) const;
-	void detonateSelf();
-	void landSelf(Bool releaseNow = TRUE);
-	Bool bounceSelf();
-	void releaseSelf();
+	// The flight before (RA3BezierProjectileUpdateOld.inl): Command & Conquer 3's, Kane's Wrath's
+	void projectileLaunchAtObjectOrPositionOld(const Object *victim, const Coord3D *victimPos, const Object *launcher, WeaponSlotType wslot, Int specificBarrelToUse, const WeaponTemplate *detWeap, const ParticleSystemTemplate *exhaustSysOverride);
+	void projectileFireAtObjectOrPositionOld(const Object *victim, const Coord3D *victimPos, const WeaponTemplate *detWeap, const ParticleSystemTemplate *exhaustSysOverride);
+	Bool projectileHandleCollisionOld(Object *other);
+	void ra3PickAimOld(const Object *victim, const WeaponTemplate *weapon, Coord3D &aim);
+	void ra3RedirectOld(const Object *victim);
+	UpdateSleepTime updateProjectileFlightOld();
+	Bool calcFlightPathOld(Bool recalcNumSegments);
+	void detonateProjectileOld();
+	void finishProjectileNoDetonateOld();
+	Bool bounceProjectileOld();
+	void ra3GoOffAtOld(const Coord3D &at, const char *why, const Object *by);
+	Bool recordUniqueHitTargetOld(ObjectID id);
+	Bool launchOld(const WeaponTemplate *weapon, const Object *target, const Coord3D &pos, Bool idle);
+	UpdateSleepTime updateSelfFlightOld();
+	void selfControlPointsOld(Coord3D p[4]) const;
+	void detonateSelfOld();
+	void landSelfOld(Bool releaseNow = TRUE);
+	Bool bounceSelfOld();
+	void releaseSelfOld();
 
 	Int m_state = STATE_IDLE;
 	Bool m_isSelfFlight = FALSE;
@@ -246,10 +281,16 @@ private:
 	Bool m_fireStraightActive = FALSE;
 	Int m_bounceCount = 0;
 	std::vector<ObjectID> m_hitTargets;
+	Real m_curveScale = 1.0f;							///< +156: less than 1 nearer than CurveFlattenMinDist
+	Real m_curveHeight[2] = { 0.0f, 0.0f };		///< +160, +164: the two inner points' heights
+	Coord3D m_curveDrift[2];							///< +168, +180: how far they are moved aside
+	Int m_domeStep = -1;									///< +196: the point of its way in the dome it stops at (not saved: found again); -1 none
+	Coord3D m_nextPlace;									///< (the object's +552) where it will be the next frame
 
 	// Shield sphere & magnetic pull state
 	Bool m_ra3Registered = FALSE;
 	Bool m_ra3HitShieldFlag = FALSE;
+	ObjectID m_shieldOwner = INVALID_ID;	///< whose (not saved: it goes off at once)
 	Bool m_ra3Magnetized = FALSE;
 	Bool m_ra3Captured = FALSE;
 	UnsignedInt m_ra3BirthFrame = 0;

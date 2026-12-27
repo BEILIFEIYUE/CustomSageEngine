@@ -1,6 +1,7 @@
 -- tests/game/water.lua -- OpenCNC (R7.8 (2)): buildings on water, as the scenario tools/ra3/scenarios/onwater.txt sets
 -- it up (map_mp_2_feasel1: the Allies' start is on the sea by the shore):
---   the construction yard at the start, on the sea: it floats (OVER_WATER, at the sea's height, over the sea bed);
+--   the construction yard at the start, on the sea: it floats (OVER_WATER, over the sea bed, 5 over the sea: its StructureUnpackUpdate's
+--   OffsetHeightAboveWater, 0x7411C0, and the original's test19; with GGC_RA3_WATER_BUILDING_HEIGHT_OLD=1 at the sea's height);
 --   by it, a place on the sea where a power plant may go (BaseStructure: CAN_BUILD_ON_WATER, CAN_BUILD_ON_DEEP_WATER)
 --   and a naval yard too (CAN_NOT_BUILD_ON_LAND), a war factory not (no water kinds);
 --   a place on land where a war factory may go and a naval yard not;
@@ -35,12 +36,18 @@ local function around(test, rmin, rmax)
   end
 end
 
--- floating: on water, at the sea's height (above the ground there)
+local function swNew(name)
+  return not game.ruleSwitch or game.ruleSwitch(name)
+end
+
+-- floating: on water, above the ground there, 5 over the sea (test19, E3; 0x7411C0) and nothing else; with GGC_RA3_WATER_BUILDING_HEIGHT_OLD=1
+-- right on it and nothing else
 local function floats(o)
   local ground, water = game.ground(o.x, o.y)
   memo.log = string.format("%s at %.0f,%.0f z %.1f, ground %.1f, sea %s, onWater %s", o.template, o.x, o.y, o.z, ground,
                            water and string.format("%.1f", water) or "-", tostring(o.onWater))
-  return water ~= nil and o.onWater and math.abs(o.z - water) < 0.5 and water > ground
+  return water ~= nil and o.onWater and math.abs(o.z - water - (swNew("GGC_RA3_WATER_BUILDING_HEIGHT_OLD") and 5 or 0)) < 0.5 and
+    water > ground
 end
 
 local function entry()
@@ -66,7 +73,7 @@ local steps = {
   { "a place on the sea: a power plant and a naval yard may go there, a war factory not", function()
       local x, y = around(function(x, y)
         local _, water = game.ground(x, y)
-        return water ~= nil and can(PLANT, x, y)
+        return water ~= nil and can(PLANT, x, y) and can(NAVAL, x, y)		-- (the naval yard is the larger one)
       end, 260, 700)
       if not x then
         memo.log = "no place on the sea for a power plant"

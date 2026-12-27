@@ -199,7 +199,7 @@ public:
 	const RA3UpgradeTemplate *findUpgradeById(UnsignedInt instanceId, Sage::Game game = Sage::currentGame()) const;
 	const RA3UpgradeTemplate *findVeterancyUpgrade(VeterancyLevel level) const;
 
-	Bool canAffordUpgrade(Player *player, const RA3UpgradeTemplate *upgradeTemplate, Bool displayReason = FALSE) const;
+	Bool canAffordUpgrade(Player *player, const RA3UpgradeTemplate *upgradeTemplate) const;
 
 	const std::vector<RA3UpgradeTemplate *> &getAllUpgrades() const { return m_all; }
 

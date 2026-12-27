@@ -36,9 +36,11 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/RA3Team.h"
 #include "Common/ThingTemplate.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
+#include "Common/ZHTeam.h"
 #include "GameClient/Drawable.h"
 
 #include "GameLogic/SidesList.h"
@@ -49,9 +51,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
-#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
-#include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
 
 
 ///@todo - do delayed script evaluations for team scripts. jba.
@@ -184,6 +184,14 @@ TeamFactory::~TeamFactory()
 }
 
 // ------------------------------------------------------------------------
+TeamFactory *TeamFactory::create()
+{
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+		return MSGNEW("GameEngineSubsystem") RA3TeamFactory();
+	return MSGNEW("GameEngineSubsystem") ZHTeamFactory();
+}
+
+// ------------------------------------------------------------------------
 void TeamFactory::init()
 {
 	clear();
@@ -241,7 +249,7 @@ void TeamFactory::initTeam(const AsciiString& name, const AsciiString& owner, Bo
 	DEBUG_ASSERTCRASH(pOwner, ("no owner found for team %s (%s)",name.str(),owner.str()));
 	if (!pOwner)
 		pOwner = ThePlayerList->getNeutralPlayer();
-	/*TeamPrototype *tp =*/ newInstance(TeamPrototype)(this, name, pOwner, isSingleton, d, ++m_uniqueTeamPrototypeID);
+	/*TeamPrototype *tp =*/ makePrototype(name, pOwner, isSingleton, d, ++m_uniqueTeamPrototypeID);
 	if (isSingleton) {
 		// Create the singleton team.
 		createInactiveTeam(name);
@@ -279,22 +287,7 @@ TeamPrototype *TeamFactory::findTeamPrototype(const AsciiString& name)
 	if (it != m_prototypes.end())
 		return it->second;
 
-	// (merge 12-14) Red Alert 3's maps without a game info only (SidesList::ParseTeamsListDataChunk)
-	const char *slash = (TheGlobalData && TheGlobalData->m_ra3Only && (TheGameInfo == nullptr || RA3Scripts::uprisingRules())) ? strchr(name.str(), '/') : nullptr;
-	if (slash && slash[1] != '\0')
-	{
-		AsciiString shortName(slash + 1);
-		TeamPrototypeMap::iterator sit = m_prototypes.find(NAMEKEY(shortName));
-		if (sit != m_prototypes.end() && sit->second)
-		{
-			const std::string ownerPart(name.str(), static_cast<size_t>(slash - name.str()));
-			Player *ctrl = sit->second->getControllingPlayer();
-			if (ownerPart.empty() || !ctrl || ctrl->getPlayerNameKey() == NAMEKEY(AsciiString(ownerPart.c_str())))
-				return sit->second;
-		}
-	}
-
-	return nullptr;
+	return findByFullName(name);
 }
 
 // ------------------------------------------------------------------------
@@ -365,7 +358,7 @@ Team *TeamFactory::createInactiveTeam(const AsciiString& name)
 		}
 	}
 
-	t = newInstance(Team)(tp, ++m_uniqueTeamID );
+	t = makeTeam(tp, ++m_uniqueTeamID );
 	if (tp->getTemplateInfo()->m_executeActions) {
 		tp->runProductionActions();
 	}
@@ -397,7 +390,7 @@ Team *TeamFactory::createTeamOnPrototype( TeamPrototype *prototype )
 		if( t )
 			return t;
 	}
-	t = newInstance(Team)( prototype, ++m_uniqueTeamID );
+	t = makeTeam( prototype, ++m_uniqueTeamID );
 	t->setActive();
 	return t;
 }
@@ -465,6 +458,9 @@ void TeamFactory::xfer( Xfer *xfer )
 
 		DEBUG_CRASH(( "TeamFactory::xfer - Prototype count mismatch '%d should be '%d'",
 									prototypeCount, m_prototypes.size() ));
+		fprintf( stderr, "[savegame] the save has %d team prototypes, this game %d\n", (int)prototypeCount, (int)m_prototypes.size() );
+		if (getenv( "GGC_SAVE_CHECK" ) != nullptr) for( TeamPrototypeMap::iterator p = m_prototypes.begin(); p != m_prototypes.end(); ++p )
+			fprintf( stderr, "[savegame] team %s of player %d\n", p->second->getName().str(), p->second->getControllingPlayer() ? p->second->getControllingPlayer()->getPlayerIndex() : -1 );
 		throw SC_INVALID_DATA;
 
 	}
@@ -998,6 +994,7 @@ void TeamPrototype::iterateObjects( ObjectIterateFunc func, void *userData )
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		iter.cur()->iterateObjects( func, userData );
 	}
 }
@@ -1010,6 +1007,7 @@ Int TeamPrototype::countTeamInstances()
 {
 	Int count = 0;
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
+		if (iter.cur()->hasPlace())
 		count++;
 
 	return count;
@@ -1021,6 +1019,7 @@ Bool TeamPrototype::hasAnyBuildings() const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyBuildings()) return true;
 	}
 	return false;
@@ -1031,6 +1030,7 @@ Bool TeamPrototype::hasAnyBuildings(KindOfMaskType kindOf) const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyBuildings(kindOf)) return true;
 	}
 	return false;
@@ -1041,6 +1041,7 @@ Bool TeamPrototype::hasAnyUnits() const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyUnits()) return true;
 	}
 	return false;
@@ -1051,6 +1052,7 @@ Bool TeamPrototype::hasAnyObjects() const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyObjects()) return true;
 	}
 	return false;
@@ -1061,6 +1063,7 @@ void TeamPrototype::updateState()
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		iter.cur()->updateState();
 	}
 	/* remove empty teams. */
@@ -1069,6 +1072,7 @@ void TeamPrototype::updateState()
 		done = true;
 		for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 		{
+			if (!iter.cur()->hasPlace()) continue;
 			if (iter.cur()->getFirstItemIn_TeamMemberList() == nullptr)
 			{
 				// Team has no members.
@@ -1077,7 +1081,7 @@ void TeamPrototype::updateState()
 					continue; // Don't delete singleton teams, even if they are empty.
 				}
 
-				if (iter.cur()->getControllingPlayer() && iter.cur()->getControllingPlayer()->getDefaultTeam() == iter.cur())
+				if (iter.cur()->staysWhenEmpty())
 				{
 					// This is the player's default team, so don't remove it.
 					continue;
@@ -1105,6 +1109,7 @@ Bool TeamPrototype::hasAnyBuildFacility() const
 {
 	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
 	{
+		if (!iter.cur()->hasPlace()) continue;
 		if (iter.cur()->hasAnyBuildFacility()) return true;
 	}
 	return false;
@@ -1127,89 +1132,6 @@ void TeamPrototype::moveTeamTo(Coord3D destination)
 	{
 		iter.cur()->moveTeamTo(destination);
 	}
-}
-
-// ------------------------------------------------------------------------
-Bool TeamPrototype::hasProductionActions()
-{
-	if (RA3Scripts::ownsTeamScripts())
-		return RA3Scripts::productionConditionHasActions(this);
-	const Script *script = TheScriptEngine->findScriptByName(m_teamTemplate.m_productionCondition);
-	return script && script->getAction();
-}
-
-// ------------------------------------------------------------------------
-void TeamPrototype::runProductionActions(Team *team)
-{
-	if (RA3Scripts::ownsTeamScripts()) {
-		RA3Scripts::runProductionActions(this, team);
-		return;
-	}
-	const Script *script = TheScriptEngine->findScriptByName(m_teamTemplate.m_productionCondition);
-	if (script) {
-		TheScriptEngine->friend_executeAction(script->getAction(), team);
-	}
-}
-
-// ------------------------------------------------------------------------
-Bool TeamPrototype::evaluateProductionCondition()
-{
-	if (RA3Scripts::ownsTeamScripts())
-		return RA3Scripts::evaluateProductionCondition(this);
-	if (m_productionConditionAlwaysFalse) {
-		// Set if we don't have a script.
-		return false;
-	}
-	if (m_productionConditionScript) {
-		// If we are doing periodic evaluation, check the frame.
-		if (TheGameLogic->getFrame()<m_productionConditionScript->getFrameToEvaluate()) {
-			return false;
-		}
-		Int delaySeconds = m_productionConditionScript->getDelayEvalSeconds();
-
-		if (delaySeconds>0) {
-			m_productionConditionScript->setFrameToEvaluate(TheGameLogic->getFrame()+delaySeconds*LOGICFRAMES_PER_SECOND);
-		}
-		return TheScriptEngine->evaluateConditions(m_productionConditionScript, nullptr, getControllingPlayer());
-	}
-	// We don't have a script yet, so check for one.
-	if (m_teamTemplate.m_productionCondition.isEmpty()) {
-		// No script defined.
-		m_productionConditionAlwaysFalse = true;
-		return false;
-	}
-	const Script *pScript = TheScriptEngine->findScriptByName(m_teamTemplate.m_productionCondition);
-	if (pScript) {
-		// Check difficulty.
-		switch (getControllingPlayer()->getPlayerDifficulty() ) {
-			case DIFFICULTY_EASY:
-				if (!pScript->isEasy()) {
-					m_productionConditionAlwaysFalse = true;
-					return false;
-				}
-				break;
-			case DIFFICULTY_NORMAL:
-				if (!pScript->isNormal()) {
-					m_productionConditionAlwaysFalse = true;
-					return false;
-				}
-				break;
-			case DIFFICULTY_HARD:
-				if (!pScript->isHard()) {
-					m_productionConditionAlwaysFalse = true;
-					return false;
-				}
-				break;
-		}
-
-		// Make a copy of the script locally, just for paranoia's sake.  We can't be sure
-		// exactly what order the teams & scripts will get reset, so be safe.
-		m_productionConditionScript = pScript->duplicate();
-		return TheScriptEngine->evaluateConditions(m_productionConditionScript, nullptr, getControllingPlayer());
-	}
-	// Couldn't find a script.
-	m_productionConditionAlwaysFalse = true;
-	return false;
 }
 
 // ------------------------------------------------------------------------
@@ -1387,8 +1309,6 @@ Team::~Team()
 //	DEBUG_ASSERTCRASH(getFirstItemIn_TeamMemberList() == nullptr, ("Team still has members in existence"));
 
 	TheScriptEngine->notifyOfTeamDestruction(this);
-	if (RA3Scripts::ownsTeamScripts())
-		RA3Scripts::notifyTeamDestroyed(this);
 
 	// Tell the players a team is going away.
 	Int i;
@@ -1418,6 +1338,12 @@ Team::~Team()
 	// make sure the xfer list is clear
 	m_xferMemberIDList.clear();
 
+}
+
+// ------------------------------------------------------------------------
+Bool Team::staysWhenEmpty() const
+{
+	return getControllingPlayer() && getControllingPlayer()->getDefaultTeam() == this;
 }
 
 // ------------------------------------------------------------------------
@@ -1551,39 +1477,6 @@ void Team::setTeamTargetObject(const Object *target)
 }
 
 // ------------------------------------------------------------------------
-Object *Team::getTeamTargetObject()
-{
-	if (m_commonAttackTarget == INVALID_ID) {
-		return nullptr;
-	}
-	Object *target = TheGameLogic->findObjectByID(m_commonAttackTarget);
-	if (target) {
-		//If the enemy unit is stealthed and not detected, then we can't attack it!
-	if( target->testStatus( OBJECT_STATUS_STEALTHED ) &&
-			!target->testStatus( OBJECT_STATUS_DETECTED ) &&
-			!target->testStatus( OBJECT_STATUS_DISGUISED ) )
-		{
-			target = nullptr;
-		}
-	}
-	if (target && target->isEffectivelyDead()) {
-		target = nullptr;
-	}
-	if (target && target->getContainedBy()) {
-		target = nullptr; // target entered a building or vehicle, so stop targeting.
-	}
-	if (target && target->isKindOf(KINDOF_AIRCRAFT)) {
-		// It is just generally bad to have an aircraft as the team target.
-		// Let team members acquire aircraft individually.  jba. [8/27/2003]
-		target = nullptr;
-	}
-	if (target == nullptr) {
-		m_commonAttackTarget = INVALID_ID;
-	}
-	return target;
-}
-
-// ------------------------------------------------------------------------
  void Team::setOverrideTeamRelationship( TeamID teamID, Relationship r)
 {
 	if (teamID != TEAM_ID_INVALID )
@@ -1614,6 +1507,12 @@ Bool Team::removeOverrideTeamRelationship( TeamID teamID )
 		}
 	}
 	return false;
+}
+
+// ------------------------------------------------------------------------
+Bool Team::hasOverrideRelationship() const
+{
+	return !m_teamRelations->m_map.empty() || !m_playerRelations->m_map.empty();
 }
 
 // ------------------------------------------------------------------------
@@ -1839,133 +1738,6 @@ Bool Team::hasAnyObjects() const
 }
 
 // ------------------------------------------------------------------------
-/** Runs one of a team's scripts: by Red Alert 3's script engine (RA3Scripts.cpp) if the map's scripts are its. */
-static void runTeamScript(const AsciiString &scriptName, Team *team)
-{
-	if (RA3Scripts::ownsTeamScripts())
-		RA3Scripts::runTeamScript(scriptName, team);
-	else
-		TheScriptEngine->runScript(scriptName, team);
-}
-
-// ------------------------------------------------------------------------
-/** Clears m_enteredExited, checks & clears m_created. */
-void Team::updateState()
-{
-	m_enteredOrExited = false;
-	if (!m_active) {
-		return;
-	}
-	const TeamTemplateInfo *pInfo = m_proto->getTemplateInfo();
-	if (m_created)
-	{
-		m_created = false;
-		// Run the on create script, if any.
-		if (!pInfo->m_scriptOnCreate.isEmpty())
-		{
-			runTeamScript(pInfo->m_scriptOnCreate, this);
-		}
-
-		// Set up info for the onDestroyed script, if needed.
-		if (!pInfo->m_scriptOnDestroyed.isEmpty() )
-		{
-			for (DLINK_ITERATOR<Object> iter = iterate_TeamMemberList(); !iter.done(); iter.advance())
-			{
-				m_curUnits++;
-			}
-			m_destroyThreshold = m_curUnits - (m_curUnits * pInfo->m_destroyedThreshold);
-			if (m_destroyThreshold>m_curUnits-1) m_destroyThreshold = m_curUnits-1;
-			if (m_destroyThreshold<0) m_destroyThreshold = 0;
-		}
-	}
-
-	// Do enemy sighted/on clear checks.
-	if (m_checkEnemySighted) {
-		m_prevSeeEnemy = m_seeEnemy;
-		m_seeEnemy = false;
-		Bool anyAliveInTeam = false; // If we're all dead, don't do all clear.
-		// only consider enemies.
-		for (DLINK_ITERATOR<Object> iter = iterate_TeamMemberList(); !iter.done(); iter.advance())
-		{
-			if (iter.cur()->isEffectivelyDead())
-				continue;
-
-			PartitionFilterRelationship	filterTeam(iter.cur(), PartitionFilterRelationship::ALLOW_ENEMIES);
-
-			// and only stuff that is not dead
-			PartitionFilterAlive filterAlive;
-			PartitionFilterSameMapStatus filterMapStatus(iter.cur());
-
-			PartitionFilter *filters[] = { &filterTeam, &filterAlive, &filterMapStatus, nullptr };
-			Real visionRange = iter.cur()->getVisionRange();
-			anyAliveInTeam = true;
-			Object *pObj = ThePartitionManager->getClosestObject( iter.cur(), visionRange,
-				FROM_CENTER_2D, filters );
-			if (pObj) {
-				m_seeEnemy = true;
-				break;
-			}
-		}
-		if (anyAliveInTeam) {
-			if (m_prevSeeEnemy != m_seeEnemy)
-			{
-				if (m_seeEnemy)
-				{
-					// fire onEnemySighted
-					runTeamScript(pInfo->m_scriptOnEnemySighted, this);
-				} else {
-					// fire on all clear.
-					runTeamScript(pInfo->m_scriptOnAllClear, this);
-				}
-			}
-		}
-	}
-
-	// Do onDestroyed checks.
-	if (!pInfo->m_scriptOnDestroyed.isEmpty())
-	{
-		Int prevUnits = m_curUnits;
-		m_curUnits = 0;
-		for (DLINK_ITERATOR<Object> iter = iterate_TeamMemberList(); !iter.done(); iter.advance())
-		{
-			if (iter.cur()->isEffectivelyDead())
-				continue;
-
-			m_curUnits++;
-		}
-		if (m_curUnits != prevUnits && m_curUnits <= m_destroyThreshold)
-		{
-			runTeamScript(pInfo->m_scriptOnDestroyed, this);
-			m_destroyThreshold = -1; // don't trigger again.
-		}
-	}
-
-	// Do onIdle checks.
-	if (!pInfo->m_scriptOnIdle.isEmpty())
-	{
-		Bool isIdle = true;
-		Bool anyAliveInTeam = false; // If we're all dead, don't do all clear.
-		for (DLINK_ITERATOR<Object> iter = iterate_TeamMemberList(); !iter.done(); iter.advance())
-		{
-			if (iter.cur()->isEffectivelyDead()) {
-				continue;
-			}
-			AIUpdateInterface *ai = iter.cur()->getAIUpdateInterface();
-			if (!ai) continue;
-			anyAliveInTeam = true;
-			if (!ai->isIdle()) {
-				isIdle = false;
-			}
-		}
-		if (anyAliveInTeam && isIdle && m_wasIdle)
-		{
-			runTeamScript(pInfo->m_scriptOnIdle, this);
-		}
-		m_wasIdle = isIdle;
-	}
-}
-
-// ------------------------------------------------------------------------
 void Team::notifyTeamOfObjectDeath()
 {
 	const TeamTemplateInfo *pInfo = m_proto->getTemplateInfo();
@@ -1977,7 +1749,7 @@ void Team::notifyTeamOfObjectDeath()
 		return;
 	}
 
-	runTeamScript(pInfo->m_scriptOnUnitDestroyed, this);
+	runScript(pInfo->m_scriptOnUnitDestroyed);
 }
 
 // ------------------------------------------------------------------------
@@ -2552,40 +2324,6 @@ Bool Team::hasAnyBuildFacility() const
 	return false;
 }
 
-// ------------------------------------------------------------------------
-//DECLARE_PERF_TIMER(updateGenericScripts)
-void Team::updateGenericScripts()
-{
-	//USE_PERF_TIMER(updateGenericScripts)
-	if (RA3Scripts::ownsTeamScripts()) {
-		RA3Scripts::updateGenericScripts(this);
-		return;
-	}
-	for (Int i = 0; i < MAX_GENERIC_SCRIPTS; ++i) {
-		if (m_shouldAttemptGenericScript[i]) {
-			// Does the condition succeed? If so, run it. If it is a run once script, also mark that we
-			// shouldn't run it again.
-			Script *script = m_proto->getGenericScript(i);
-			if (script) {
-				if (TheScriptEngine->evaluateConditions(script, this)) {
-					// It was successful.
-					if (script->isOneShot()) {
-						m_shouldAttemptGenericScript[i] = false;
-					}
-					TheScriptEngine->friend_executeAction(script->getAction(), this);
-					AsciiString msg = "Generic script '";
-					msg.concat(script->getName());
-					msg.concat("' run on team ");
-					msg.concat(getName());
-					TheScriptEngine->AppendDebugMessage(msg, false);
-				}
-			} else {
-				m_shouldAttemptGenericScript[i] = false;
-			}
-		}
-	}
-}
-
 // ------------------------------------------------------------------------------------------------
 /** CRC */
 // ------------------------------------------------------------------------------------------------
@@ -2777,7 +2515,6 @@ void Team::loadPostProcess()
 	m_xferMemberIDList.clear();
 
 }
-
 
 
 // ------------------------------------------------------------------------

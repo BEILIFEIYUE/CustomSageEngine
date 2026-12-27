@@ -126,6 +126,9 @@ public:
 	Real getRA3AccDecTrigger() const { return m_ra3AccDecTrigger; }
 	Real getRA3LateralRollFactor() const { return m_ra3LateralRollFactor; }
 	Real getRA3UniformAxialDamping() const { return m_ra3UniformAxialDamping; }
+	Real getRA3YawStiffness() const { return m_ra3YawStiffness; }
+	Real getRA3YawDamping() const { return m_ra3YawDamping; }
+	Bool getRA3EnableHighSpeedTurnFlags() const { return m_ra3EnableHighSpeedTurnFlags; }
 	Bool getRA3UseTerrainSmoothing() const { return m_ra3UseTerrainSmoothing; }
 	Real getRA3WalkDistance() const { return m_ra3WalkDistance; }
 	Real getRA3CirclingRadius() const { return m_ra3CirclingRadius; }
@@ -139,6 +142,7 @@ public:
 	Real getRA3PreferredAttackHeight() const { return m_ra3PreferredAttackHeight; }
 	Real getRA3PreferredHeightPitchingEpsilon() const { return m_ra3PreferredHeightPitchingEpsilon; }
 	Bool getRA3BrakeBeforeReorienting() const { return m_ra3BrakeBeforeReorienting; }
+	Bool getRA3ScalesWalls() const { return m_ra3ScalesWalls; }
 	Bool getRA3IgnoreLowSpeedAngleMultiplier() const { return m_ra3IgnoreLowSpeedAngleMultiplier; }
 	Bool getRA3JetNoCircleWhileUsingSpecialPower() const { return m_ra3JetNoCircleWhileUsingSpecialPower; }
 	Real getRA3AttackPathClimbDistance() const { return m_ra3AttackPathClimbDistance; }
@@ -200,6 +204,7 @@ private:
 	UnsignedInt m_resubmergeDelay = 0;
 	Real m_ra3WaterSurfaceOffset = 0.0f;
 	Bool m_ra3StandsOnWater = FALSE;
+	Bool m_ra3NoMotiveZ = FALSE;	///< BehaviorZ NO_MOTIVE_FORCE itself, not one of those the engine's has no name for
 	Bool m_ra3SmoothZ = FALSE;
 	Real m_takeOffAndLandingSpeed = 0.0f;
 	Real m_takeOffAndLandingEasing = 0.0f;
@@ -219,6 +224,8 @@ private:
 
 	Bool m_ra3HasRawVerticalStep = FALSE;
 	Bool m_ra3ZeroHeightToo = FALSE;	///< SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT
+	Bool m_ra3WalksAtHeight = FALSE;	///< (SURFACE_RELATIVE_HEIGHT without the AIR surface: the Tengu and the Striker-VX on the ground) RA3Locomotor::ra3WalkStep
+	Real m_ra3WalkHeight = 0.0f;		///< and its PreferredHeight
 	Real m_ra3RawTakeOffSpeed = 0.0f;
 	Real m_ra3RawSlowDownDelta = 0.0f;
 	Real m_ra3RawSlowDownTime = 2.0f;
@@ -228,7 +235,8 @@ private:
 
 	Bool m_locomotorWorksWhenDead = FALSE;
 	Bool m_ra3LocomotorWorksWhenDead = FALSE;
-	Bool m_allowMotiveForceWhileAirborne = FALSE;
+	Bool m_allowMotiveForceWhileAirborne = FALSE;	///< (the old update's: TRUE for every one with an AIR surface)
+	Bool m_ra3AllowMotiveAirborne = FALSE;			///< +372, as the data has it
 	Bool m_apply2DFrictionWhenAirborne = FALSE;
 	Bool m_downhillOnly = FALSE;
 	Bool m_stickToGround = FALSE;
@@ -275,6 +283,9 @@ private:
 	Real m_ra3AccDecTrigger = 0.5f;
 	Real m_ra3LateralRollFactor = 0.0f;
 	Real m_ra3UniformAxialDamping = 1.0f;
+	Real m_ra3YawStiffness = 0.0f;	///< YawStiffness (+164)
+	Real m_ra3YawDamping = 0.0f;	///< YawDamping (+168)
+	Bool m_ra3EnableHighSpeedTurnFlags = FALSE;	///< EnableHighSpeedTurnFlags (+384)
 	Bool m_ra3UseTerrainSmoothing = FALSE;
 	Real m_ra3WalkDistance = 0.0f;
 	Real m_ra3CirclingRadius = 0.0f;
@@ -301,7 +312,9 @@ private:
 	Real m_ra3SpeedBasedHeightOffset = 0.0f;
 	Real m_ra3PreferredAttackHeight = 0.0f;
 	Real m_ra3PreferredHeightPitchingEpsilon = 10.0f;
+	Bool m_ra3FloatingZ = FALSE;	///< BehaviorZ FLOATING_Z (9)
 	Bool m_ra3BrakeBeforeReorienting = FALSE;
+	Bool m_ra3ScalesWalls = FALSE;	///< ScalesWalls (+387)
 	Bool m_ra3IgnoreLowSpeedAngleMultiplier = FALSE;
 	Bool m_ra3JetNoCircleWhileUsingSpecialPower = FALSE;
 	Real m_ra3AttackPathClimbDistance = 0.0f;

@@ -959,7 +959,7 @@ void ThingTemplate::parseWeaponTemplateSet( INI* ini, void *instance, void * /*s
 		self->m_weaponTemplateSets.clear();
 	}
 
-	WeaponTemplateSet ws;
+	ZHWeaponTemplateSet ws;
 	ws.parseWeaponTemplateSet(ini, self);
 #if defined(RTS_DEBUG)
 	if (ini->getLoadType() != INI_LOAD_CREATE_OVERRIDES)

@@ -65,7 +65,7 @@ public:
 	enum { SET_CLASS = 1 };
 
 	RA3WeaponTemplateSet() { clear(); }
-	/// one of Zero Hour's sets as one of these: no groups, no independent slots
+	/// a set of three slots (the common template's INI ones) as one of these: no groups, no independent slots
 	explicit RA3WeaponTemplateSet(const WeaponTemplateSet &zh);
 
 	virtual Int getSetClass() const override { return SET_CLASS; }
@@ -119,7 +119,7 @@ private:
 	Bool											m_hasDamageWeapon;
 	// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0's remembered weapon (the slot's +24: -1 = its 5, none), the AI's current weapon
 	// to put back after the fire round and the one picked for it (-1: none). Not in the CRC. (E253 12-14, E240-D5) the remembered one saved by
-	// version 4 (a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on; else not saved, the HEAD's STAND-IN)
+	// version 4 and up: every saved game
 	Int m_ra3IlMem = -1;
 	Int m_ra3IlRestore = -1;
 	Int m_ra3IlPicked = -1;
@@ -130,6 +130,20 @@ private:
 	// change parks them, kept with their state (rounds, timers, reload, mark), taken back by (slot, template) when a set has them again
 	// (ra3Reuse); deleted with the weapon set. Saved by version 4; not in the CRC
 	std::vector<RA3Weapon *> m_ra3Cache;
+	void ra3MakeAll( const Object *owner, const RA3WeaponTemplateSet &first );	///< BIRTH_WEAPONS: all it will ever have, parked
+	/// (7AD200) what the slots' weapons were last chosen for, and in which set: not chosen again till one of them changes. (not saved: chosen anew)
+	static Bool ra3ChoiceOnceOn();
+	Bool ra3FireHanded( Object *owner );	///< TRUE: over
+	Bool m_ra3Handed = FALSE;
+	Int m_ra3HandedSlot = 0;
+	ObjectID m_ra3HandedAt = INVALID_ID;
+	Coord3D m_ra3HandedPlace = { 0.0f, 0.0f, 0.0f };
+	UnsignedInt m_ra3HandedSeen = 0;		///< the updates since
+	Bool m_ra3Runs = FALSE;					///< ra3RunWeapons runs it
+	const RA3Weapon *m_ra3InUse[RA3_WEAPONSLOT_COUNT] = {};		///< each slot's at its last step (+20; only compared; not saved)
+	ObjectID m_ra3ChosenFor = INVALID_ID;
+	const RA3WeaponTemplateSet *m_ra3ChosenIn = nullptr;
+	Bool m_ra3ChosenFound = FALSE;
 	RA3Weapon *ra3Reuse(RA3Weapon *old, const WeaponTemplate *t, WeaponSlotType wslot);
 	RA3WeaponTemplateSet m_ra3LiveSets[2];
 	Byte m_ra3LiveSetIdx = 0;
@@ -141,6 +155,10 @@ private:
 	static void evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet &outSet);
 
 	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
+	CanAttackResult ableAgainstOld( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const;	///< (RA3WeaponSetOld.inl, as the two below)
+	Bool lockWeaponOld( WeaponSlotType weaponSlot, WeaponLockType lockType );
+	Bool chooseBestOld( const Object *obj, const Object *victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource );
+	CanAttackResult ra3AbleAgainst( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const;	///< (79A620) the best any of its weapons, or its riders, can do
 
 protected:
 	// snapshot methods
@@ -153,12 +171,42 @@ public:
 	RA3WeaponSet();
 	virtual ~RA3WeaponSet() override;
 
-	/// WeaponSet::create's: a RA3WeaponSet for a template with SAGE 2 weapon sets, or for every object of a game without Zero Hour's data
+	/// WeaponSet::create's: a RA3WeaponSet for a template with SAGE 2 weapon sets, or for every object of a game without Zero Hour's data;
+	/// nullptr: not SAGE 2's object
 	static WeaponSet *create(const ThingTemplate *tt);
 	/// the RA3WeaponSet a weapon set is; nullptr: it is Zero Hour's
 	static RA3WeaponSet *cast(WeaponSet *s);
 	/// an object's, for asking and stepping it: one without weapons for an object with Zero Hour's weapon set
 	static RA3WeaponSet &of(const Object *obj);
+	/// 7AD200's machines, from its module's update (RA3WeaponSetUpdate), before the frame's requests and shots: every weapon it has, the parked
+	/// ones too; then the shot handed to it
+	void ra3RunWeapons( Object *owner );
+	/** (7576E0, E1) one shot of that slot's weapon handed to it, at an object, else (INVALID_ID) at a place: it fires by itself at its weapon
+		set's second update from then on (the first leaves Ready), so a frame sooner when the set stands behind the module that hands it (test27:
+		1046, 1038), once it is ready, asking neither range nor aim, whether its owner has an AI or not. An object that is gone: no shot.
+		Handed again before it fired: at the new one. ra3TakeShotBack: not any more */
+	void ra3HandShot( const Object *owner, WeaponSlotType slot, ObjectID victim, const Coord3D &place );
+	void ra3TakeShotBack();
+	Bool ra3HasShotHanded() const { return m_ra3Handed; }
+	/// SHOT_GOES: the shot handed to it asked for once its slot's weapons have stepped, till that shot is gone; a shot asked for of any weapon
+	void ra3HandedAsks( Object *owner );
+	Bool ra3AnyAsked() const;
+	/// (7AD200, E1) a slot that takes another weapon in use: the one before is no more asked for
+	void ra3NoteInUse( Int group );
+	/// CHOICE_FIRST (7AD200: 79B8D0 after 75A070, before the machines; E1): what the slot takes for the target it has now, the slot in hand too
+	void ra3ChooseFirst( const Object *owner, Int group );
+	/// (RA3AIUpdateInterface::chooseWeaponForPosition) it was told to attack a place: the slot in hand is chosen as the weapon set runs next
+	void ra3ChooseForPlaceLater() { m_ra3PlaceDue = TRUE; }
+	Bool ra3TakePlaceDue() { const Bool due = m_ra3PlaceDue; m_ra3PlaceDue = FALSE; return due; }
+	/// CHOICE_NONE (712FE0): each slot (or that one) that has just been left without a target; TURRET_RETARGET (6DC060): one that has another object now, its turret
+	/// is told. After its weapons have looked (ra3ReacquireStep)
+	void ra3ChoiceWithout( const Object *owner, Int onlyGroup = -1 );
+	/// PARKED_IN_SLOT (7AD200, E1): a parked weapon steps with the others of its slot
+	Bool ra3StepTakesParked( const Object *owner, RA3Weapon *weapon ) const;
+	WeaponLockType ra3LockNow() const { return m_curWeaponLockedStatus; }
+	void ra3LockAs( WeaponLockType lock ) { m_curWeaponLockedStatus = lock; }
+	static void ra3RunHandedShots();	///< each frame, after the objects' updates
+	static void ra3ListHandedShots( Object *first );	///< the list anew, of the objects from that one on (nullptr: empty)
 	static const RA3WeaponSet *cast(const WeaponSet *s) { return cast(const_cast<WeaponSet *>(s)); }
 
 	/// (rules 4, E252 12-14, KNOCK_NOFIRE: R51-05, 759DF0 asked for each slot, E2) an object's independent weapons fired; none while it is
@@ -174,9 +222,12 @@ public:
 	virtual Bool isOutOfAmmo() const override;
 	virtual Bool hasAnyWeapon() const override { return m_filledWeaponSlotMask != 0; }
 	virtual Bool hasAnyDamageWeapon() const override { return m_hasDamageWeapon; }
+	const std::vector<RA3Weapon *> &ra3Parked() const { return m_ra3Cache; }	///< those of its slots that are not in use now
 	virtual Bool hasWeaponToDealDamageType(DamageType typeToDeal) const override { return m_totalDamageTypeMask.test(typeToDeal); }
 	virtual Bool hasSingleDamageType(DamageType typeToDeal) const override { return (m_totalDamageTypeMask.test(typeToDeal) && (m_totalDamageTypeMask.count() == 1) ); }
-	virtual Bool isCurWeaponLocked() const override { return m_curWeaponLockedStatus != NOT_LOCKED; }
+	virtual Bool isCurWeaponLocked() const override { return ra3HasLocks() && m_curWeaponLockedStatus != NOT_LOCKED; }
+	/// WEAPON_LOCK: Red Alert 3 has none; GGC_RA3_WEAPON_LOCK_OLD=1 and Command & Conquer 3's games do. Who would lock a weapon or free it asks this first
+	static Bool ra3HasLocks();
 	virtual RA3Weapon* getCurWeapon() override { return m_weapons[m_curWeapon]; }
 	virtual const RA3Weapon* getCurWeapon() const override { return m_weapons[m_curWeapon]; }
 	virtual WeaponSlotType getCurWeaponSlot() const override { return m_curWeapon; }
@@ -218,6 +269,45 @@ public:
 	void ra3LeftAimAll();
 	void fireIndependentWeapons(Object *source, Object *victim);
 	void fireIndependentWeapons(Object *source, const Coord3D *pos);
+	/// SLOT_ORDER: the slots can be run one by one; the group that is in hand; the slot number a group has (0: none)
+	Bool ra3RunsByNumber() const;
+	Int ra3GroupInHand() const;
+	Int ra3SlotIdOfGroup(Int group) const;
+	static Int s_ra3OnlyGroup;		///< fireIndependentWeapons: that group alone (-1: all but the one in hand)
+	/// SLOT_BY_SLOT (7AD200, E1): the group whose weapons the steps before a shot are for. ALL: every weapon's; REST: those of no group, the parked ones
+	/// and what is done once
+	enum { STEP_ALL = -1, STEP_REST = RA3_WEAPONSLOT_COUNT };
+	static Int s_ra3StepGroup;
+	Bool ra3StepTakes(Int slot) const;
+	static Bool ra3StepEnds() { return s_ra3StepGroup == STEP_ALL || s_ra3StepGroup == STEP_REST; }
+	Bool ra3HasGroup(Int group) const;
+private:
+	Bool ra3AskHanded( Object *owner, Object *victim );
+	/// (7AD200, E1) every slot but the one in hand, or the one slot of s_ra3OnlySlotTurret: at the object, or at the place
+	void ra3FireOtherSlots(Object *source, Object *victim, const Coord3D *pos);
+	Int ra3SlotsChoice(Int group, const Object *source, const Object *victim, const Coord3D *pos);
+	/// what each slot chose and for which target (+28, +32, +36 of a slot; not saved, as m_ra3ChosenFor: chosen anew after a load)
+	struct SlotChoice
+	{
+		const RA3WeaponTemplateSet *in = nullptr;
+		ObjectID target = INVALID_ID;
+		Coord3D place = { 0.0f, 0.0f, 0.0f };
+		Int slot = -1;
+		UnsignedInt at = ~0u;		///< the update ra3ChooseFirst asked in: one draw in it
+	};
+	SlotChoice m_ra3SlotChoice[RA3_WEAPONSLOT_COUNT];
+	Bool m_ra3PlaceDue = FALSE;		///< (not saved: over within the frame; ra3ChooseFirst chooses for that place all the same)
+	UnsignedInt m_ra3HadTarget = 0;		///< the slots (a bit each) with a target at their last look (version 9)
+	ObjectID m_ra3LookedAt[RA3_WEAPONSLOT_COUNT] = {};		///< the object each had then (INVALID_ID: none or a place; version 9)
+	void ra3TellTurret( const Object *owner, Int group ) const;
+	void fireOthersOld( Object *source, Object *victim );				///< (RA3WeaponSetOld.inl)
+	void fireOthersOld( Object *source, const Coord3D *pos );
+public:
+	static Bool ra3EverySlotOn();
+	Bool ra3OnlyEmpty( AbleToAttackType attackType, const Object *source, const Object *victim ) const;	///< (759420's 1) of an INVALID_SHOT: it could, were a clip not empty just now
+	Bool ra3SlotsAsk() const;		///< every slot of it has its weapon note its request (759DF0), each update it has one
+	/// that slot's weapon the current one; the slot that was
+	Int ra3TakeInHand(Int slot);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);
 	/// (R11.2 (3)) one of the wanted classes and none of the forbidden ones (Red Alert 3's RequiredAntiMask and
@@ -227,6 +317,15 @@ public:
 	/// filters not looked at when choosing a target)
 	static Bool ra3AntiOld();
 	static Bool ra3ReachOld();
+	/// (747260, E1) the weapon can do something to that one: one of its classes, and an effect that takes it. Nothing of its state or its range
+	/// forcedToo: 713950 is told when the source attacks that one by force (then whose it is does not matter)
+	static Bool ra3CanHit( const RA3Weapon *weapon, const Object *source, const Object *victim, Bool forcedToo = TRUE );
+	/// CARRIED_REACH (759420, E1): one inside something can attack what is out of its reach "after moving", as any that is not IMMOBILE itself.
+	/// Whoever would move it asks whether it may go (7454F0). GGC_RA3_CARRIED_REACH_OLD=1: it cannot
+	static Bool ra3CarriedReachOn();
+	/// ABLE_SET_GATE (79A620, 83AEE0; E1): those inside are asked before the thing itself, and by its weapons only when these take that class of
+	/// target. GGC_RA3_ABLE_SET_GATE_OLD=1: by its weapons, always
+	static Bool ra3AbleSetGateOn();
 	/// (R11.2 (5)) GGC_RA3_CHOICE_OLD=1: Red Alert 3's weapon sets choose as Zero Hour's (chooseBestWeaponForTarget)
 	static Bool ra3ChoiceOld();
 	/// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16 / -17 / -18, rcu52 E2 + test29-1-p40 E3) a Red Alert 3 game of
@@ -241,12 +340,15 @@ public:
 	/// (R11.2 (5)) Red Alert 3: the weapon one of its slots (a group of engine slots) chooses against the victim, by the
 	/// slot's WeaponChoiceCriteria (the original's 0x79B8D0); -1 when the group has no weapon. `found`: one that can
 	/// target it (else the group's first, the original's 0x712FE0)
+	Int ra3ChooseForPlace(Int group, const Object *obj, const Coord3D *place) const;
+	const RA3Weapon *ra3WeaponInUseOf(Int slotId, const Object *owner, const Object *victim) const;
 	Int ra3ChooseInGroup(Int group, const Object *obj, const Object *victim, CommandSourceType cmdSource, Bool &found) const;
 	/// (R11.2) what a weapon must be able to target to target the victim (ra3: with Red Alert 3's classes)
 	static Int victimAntiMask(const Object *victim, Bool ra3);
 	virtual UnsignedInt getMostPercentReadyToFireAnyWeapon() const override;
 	virtual UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const override { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getNthCommandSourceMask( n ) : 0; }
 
+	/// Red Alert 3 has no weapon lock (RA3WeaponSet.cpp, WEAPON_LOCK): the first says whether there is a weapon there, the second does nothing
 	virtual Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ) override;
 	virtual void releaseWeaponLock(WeaponLockType lockType) override;
 	virtual Bool isSharedReloadTime() const override;

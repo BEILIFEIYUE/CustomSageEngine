@@ -38,17 +38,17 @@ class Team;
 
 
 // =================================================================================================
-// 15. RA3ActivatePowerOnCreate (ActivateSpecialPowerOnCreate, RAU 0x007200D0)
+// RA3ActivatePowerOnCreate -- ActivateSpecialPowerOnCreate (update 734920, E1): what is made uses its powers of itself, once it is built
 // =================================================================================================
-class RA3ActivatePowerOnCreateModuleData : public CreateModuleData
+class RA3ActivatePowerOnCreateModuleData : public UpdateModuleData
 {
 public:
-	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	std::vector<const RA3SpecialPowerTemplate *> m_specialPowerTemplates;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
-class RA3ActivatePowerOnCreate : public CreateModule
+class RA3ActivatePowerOnCreate : public UpdateModule, public CreateModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3ActivatePowerOnCreate, "RA3ActivatePowerOnCreate")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3ActivatePowerOnCreate, RA3ActivatePowerOnCreateModuleData)
@@ -56,7 +56,17 @@ class RA3ActivatePowerOnCreate : public CreateModule
 public:
 	RA3ActivatePowerOnCreate(Thing *thing, const ModuleData *moduleData);
 
+	static Int getInterfaceMask() { return MODULEINTERFACE_UPDATE | MODULEINTERFACE_CREATE; }
+	virtual CreateModuleInterface *getCreate() override { return this; }
+
+	virtual UpdateSleepTime update() override;
+
 	virtual void onCreate() override {}
 	virtual void onBuildComplete() override;
-	virtual void onCapture(Player *, Player *) override {}
+	virtual Bool shouldDoOnBuildComplete() const override { return m_needToRunOnBuildComplete; }
+
+private:
+	static Bool ownStepsOn();		///< GGC_RA3_CREATE_POWER_OLD=1: the first power alone, as it is finished
+
+	Bool m_needToRunOnBuildComplete = TRUE;		///< (the old way's)
 };

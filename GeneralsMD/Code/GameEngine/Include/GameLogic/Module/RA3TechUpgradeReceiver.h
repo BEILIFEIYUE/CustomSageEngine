@@ -71,7 +71,7 @@ public:
 	/// not turned with it), one of its Sources (STAND-IN: BE8FCC's filter as those names), not EMP'd (EMP, status 141
 	/// POWERED_DOWN_EMP) nor frozen (206 UNDER_FROZEN), that has the upgrade: the first (its player's objects' order: STAND-IN
 	/// for the area scan's) gives it the upgrade (if it has not got it) and is noted; none: as it was
-	Bool ra3FindSource();
+	Bool ra3FindSource( const Object *but = nullptr );
 	ObjectID ra3SourceID() const { return m_ra3SourceID; }
 	void ra3SetSource( ObjectID id ) { m_ra3SourceID = id; }
 	const AsciiString &fxLineBoneName() const { return getRA3TechUpgradeReceiverModuleData()->m_fxLineBoneName; }
@@ -86,6 +86,11 @@ public:
 	static Bool stepRadarForDrawModule( const Object *obj, const char *drawModuleTag, AsciiString &outBone, Real &outAngle );
 
 private:
+	// RA3TechUpgradeReceiverOld.inl
+	void onBuildCompleteOld();
+	Bool ra3SourceBrokenOld() const;
+	Bool ra3FindSourceOld();
+
 	ObjectID m_ra3SourceID;	///< (GD-5; the module's +0x34) where it took its upgrade from; INVALID_ID: none
 	mutable Real m_radarAngle = 0.0f;
 	mutable Real m_radarPrevSign = 0.0f;

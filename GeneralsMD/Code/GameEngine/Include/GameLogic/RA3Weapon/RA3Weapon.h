@@ -47,7 +47,9 @@ protected:
 
 	RA3Weapon(const RA3WeaponTemplate *tmpl, WeaponSlotType wslot);
 
+	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override {}	///< no projectile stream to look for (the import gives no ProjectileStreamName)
 
 public:
 
@@ -81,11 +83,29 @@ public:
 	virtual void onWeaponBonusChange(const Object *source) override;
 	virtual Bool isWithinAttackRange(const Object *source, const Object *target) const override;
 	virtual Bool isWithinAttackRange(const Object *source, const Coord3D* pos) const override;
+	virtual Bool isTooClose(const Object *source, const Object *target) const override;
+	virtual Bool isTooClose(const Object *source, const Coord3D *pos) const override;
+	virtual Bool isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const override;
+	virtual Bool isSourceObjectWithGoalPositionWithinAttackRange(const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos) const override;
+	virtual Real getAttackDistance(const Object *source, const Object *victim, const Coord3D* victimPos) const override;
+	/// (725950, E1 + E2) whether its owner, standing at from, has the target (or, without one, the place at) within its range, the least
+	/// range asked too (747220 / 7471E0 pass 1). A bridge: not here (its two attack points)
+	Bool ra3ReachesFrom(const Object *source, const Coord3D &from, const Object *target, const Coord3D *at, Bool least = TRUE, const Coord3D *asIfAt = nullptr, Real apart = 0.0f) const;	///< asIfAt: the target taken as if there
+	static Bool ra3GoalRangeOn();	///< a SAGE 2 game with its own ranges unless GGC_RA3_GOAL_RANGE_OLD=1
+	static Bool ra3ReachOn();		///< ra3ReachesFrom is asked everywhere (the attack machine's ranges too) unless GGC_RA3_WEAPON_REACH_OLD=1
+	virtual WeaponStatus getStatus() const override;
+	virtual Real getPercentReadyToFire() const override;
+	virtual Bool isDamageWeapon() const override;
+	virtual Bool isWithinTargetPitch(const Object *source, const Object *victim) const override;
+	virtual Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const override;
+	virtual Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const override;
 	virtual Bool computeApproachTarget(const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D& approachTargetPos) const override;
 	virtual void transferNextShotStatsFrom( const Weapon &weapon ) override;
 	virtual Real getAttackRange(const Object *source) const override;
 	virtual Int getPreAttackDelay( const Object *source, const Object *victim ) const override;
 	virtual void setClipPercentFull(Real percent, Bool allowReduction) override;
+	static Bool ra3PadRoundsOn();
+	void ra3LoadTo( Real share );	///< the rounds that share of its load comes to, when that is more than it has
 
 	/// Weapon's, with a launcher's own turret bones
 	static void calcProjectileLaunchPosition(
@@ -112,11 +132,14 @@ public:
 	Bool ra3FireWeaponNoRange( const Object *source, Object *target ) { return privateFireWeapon( source, target, nullptr, false, true, 0, nullptr, TRUE ); }
 	Bool ra3FireWeaponNoRange( const Object *source, const Coord3D *pos ) { return privateFireWeapon( source, nullptr, pos, false, true, 0, nullptr, TRUE ); }
 	/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 RAM_COLLIDE_FIRE: R51-68, 790F30 -> 790D80, E2) this weapon's effects on the
-	/// victim now, a straight shot with its owner's bonus: no weapon state machine, no clip, no range, no delay (RA3MovementAbilityUpdate's
+	/// victim now, a straight shot with its owner's bonus: no clip, no range, no delay (RA3MovementAbilityUpdate's
 	/// ram at its first contact; the IDs and the place handed in: Object is not complete here)
-	void ra3FireStraight( const Object *source, ObjectID sourceID, ObjectID victimID, const Coord3D *victimPos ) const { WeaponBonus bonus; computeBonus( source, 0, bonus ); ra3Template()->ra3DealNow( sourceID, victimID, victimPos, bonus ); }
+	void ra3FireStraight( const Object *source, ObjectID sourceID, ObjectID victimID, const Coord3D *victimPos ) const;
 	/// OpenCNC (rules 4, f3d; IDA round 23 B 23.3.3): Red Alert 3's reach 713770 against a target dz above the shooter
 	Real getRA3Reach(const Object *source, Real dz) const;
+	/// (7142D0) what a shot of it does to that one, whatever it is at: 0 when all of its effects refuse it
+	Real ra3ShotAt(const Object *source, const Object *target) const;
+	Real getReachOfOwner(const Object *source) const;		///< (725490) as RA3ObjectExtension::longestReach asks it
 	/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; claude_docs/wpnpkg_1204.md; Weapon_ctor 6FE7D0 (its clip 0),
 	/// WeaponInitState 742470, 725830, E1 + E2; t44w 57 / 57, test26 W-12 E3: a new Guardian's first shot 29 frames after it is
 	/// made) a weapon its unit's weapon set makes new (a Red Alert 3 object's): with InstantLoadClipOnActivate or without a clip
@@ -133,7 +156,7 @@ public:
 	/// full -> state 5; AutoReloadsClip not read, the aircraft not apart) -> 7BDF60 (7BE04E-7BE074: the clip full as the Reload starts, ready
 	/// R frames later), E2, checked again by the analysis session; t51b: a new plane's 1014 0 frames long, its clip full the next frame, E3)
 	/// ra3InstantClipOn and GGC_RA3_BIRTH_RELOAD_ALL_OLD not 1: a new weapon of a RETURN_TO_BASE / NONE template and an aircraft's reload at
-	/// their making as the others' (born full, ready a reload later: WP17's STAND-IN gone); the aircraft's tests of a weapon's rounds (7251E0,
+	/// their making as the others' (born full, ready a reload later: WP17's substitute gone); the aircraft's tests of a weapon's rounds (7251E0,
 	/// 80DDD0, 713020 / 1014, 7A1EF0) read the clip's rounds as the original's +0x1C (ra3ReadsClipRounds)
 	static Bool ra3BirthReloadAllOn();
 	/// (E253, BIRTH_RELOAD_ALL) a new weapon of t, obj's, enters its Reload as it is made (ra3StartNew; RA3ToggleAbilityUpdate's birth draws of
@@ -158,7 +181,7 @@ public:
 	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, 7AD200 pushes every weapon of the slots each frame,
 	/// 7AD288-7AD2CB, E2; t52f 999 / t52b 1109, E3) rules 4 with WEAPON_CACHE's new way, unless GGC_RA3_PARKED_STEP_OLD=1: the parked
 	/// weapons (WeaponSet::m_ra3Cache) take the bonus changes, the reloads of all weapons and a toggle's, enter the state after their Fire
-	/// when it is due, and let their mark go at their Ready entry. Stepped only: none made that was not (E253-D3 / D6's STAND-INS gone;
+	/// when it is due, and let their mark go at their Ready entry. Stepped only: none made that was not (E253-D3 / D6;
 	/// "made when first needed" stays one)
 	static Bool ra3ParkedStepOn();
 	/// OpenCNC (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D5 / D9 / D10 / D12, 787500 + 830470 + 7AD200 + 75A460, E2)
@@ -171,8 +194,8 @@ public:
 	/// (E268, PARKED_STEP) a parked weapon's ra3EnterAfterFire: no fire request is held for it (759DF0 asks the chosen weapon only)
 	static void ra3ParkedEnter(RA3Weapon *w, const Object *owner);
 	/// (E268, PARKED_STEP; 75A460, E2) a parked weapon with a mark, its Ready entered since the mark (its CoolDown / Reload over by now,
-	/// no Fire's end pending, no PreFire): the mark let go unless its owner is MAGNETIZED (it has no target: 75A460's IN_SHIELD_SPHERE
-	/// test none). STAND-IN: looked at when its weapon set changes and at the parked weapons' enter step, the status read then
+	/// no Fire's end pending, no PreFire): the mark let go unless its owner is MAGNETIZED. Only with RA3MagneticEffectUpdate::ra3AskedWhenReady off;
+	/// else its weapon set's update asks all of 75A460 of each weapon that is Ready (the target's IN_SHIELD_SPHERE too)
 	void ra3ParkedReadyMark(const Object *owner);
 	/// (E253, WEAPON_CACHE) its engine slot now (a kept weapon taken back into another slot of its set: WeaponSet::ra3Reuse)
 	void ra3SetSlot(WeaponSlotType wslot) { m_wslot = wslot; }
@@ -215,6 +238,12 @@ public:
 	/// 1 -> 2), 3 CoolDown, 5 Reload, 4 out of ammo for good (ra3RestsOutOfAmmo), else 0 Ready. Read without getStatus()'s write of m_status
 	/// (Weapon::crc reads it)
 	Int ra3MachineStateNow() const;
+	/// WEAPON_MACHINE (6DED70, E1): each weapon keeps the state it is in and the frame it is over; what changes its times enters the next one,
+	/// its weapon set's update leaves those that are over (7AD200; a weapon in no weapon set that runs: the frame's end), and getStatus only reads. Red Alert 3's; GGC_RA3_WEAPON_MACHINE_OLD=1: worked
+	/// out of the frames at each question, as before
+	enum MachineState { STATE_READY = 0, STATE_PREFIRE, STATE_FIRE, STATE_COOLDOWN, STATE_OUT_OF_AMMO, STATE_RELOAD };
+	static Bool ra3MachineOn();
+	static void ra3StepMachines( UnsignedInt now );	///< the frame now begins: every weapon no weapon set steps and whose state is over goes on
 	/// (E240, WEAPON_STATE_OOA: R50-38 = R50A-24, 75A5AE, E2) 75A540 leaves it in 4 (713310(4)): a clip, no round left, AutoReloadsClip not
 	/// AUTO (the template's +0xB8 not 0: NONE, RETURN_TO_BASE); an AUTO one goes on to its Reload at once
 	Bool ra3RestsOutOfAmmo() const { return ra3Template()->getClipSize() > 0 && m_ammoInClip == 0 && !ra3Template()->getAutoReloadsClip(); }
@@ -272,35 +301,44 @@ public:
 	private:
 		Bool m_on;
 	};
-	/// (E222, R47B-17) 75A070's part, from the owner's AI update after its machine (STAND-IN for the weapon set's update start, phase 2):
-	/// the owner's target (AIUpdateInterface::ra3SyncTarget) not the one the cache holds -> an object: each weapon's contact point chosen
+	/// (E222, R47B-17) 75A070's part, first in its slot's step (RA3AIUpdateInterface::ra3StepSlot, in 7AD200's order):
+	/// its target (its turret's record's, else its unit's) not the one the cache holds -> an object: each weapon's contact point chosen
 	/// again (ra3Reacquire), none / a point: the kept point dropped. Not while disabled by more than HELD
 	static void ra3ReacquireStep( Object *owner );
+	Object *ra3SlotVictim() const;		///< the object its slot is at now, as ra3ReacquireStep left it
+	void clipFull();						///< its Reload is left: the scripts of the one it reloaded for hear of it
+	ObjectID m_ra3ReloadsFor = INVALID_ID;	///< whose Reload it is in (not saved: only the scripts are told)
 	/// (E222, R47B-17) at its Fire's end (ra3EnterAfterFire, before the next state's draw): POST_FIRE (75A4C0), PER_CLIP with no rounds
 	/// (75A540), at the shot's victim still there and not lost
 	void ra3ReacquireAtFireEnd( const Object *owner );
 	/// (E222, R50-28 (2): the cache is the slot's, its weapons kept across the weapon sets) the cache read / put: WeaponSet::updateWeaponSet
 	/// carries it to the new weapons
 	void ra3GetSetCache( Int &kind, ObjectID &id, Coord3D &pos ) const { kind = m_ra3SetKind; id = m_ra3SetID; pos = m_ra3SetPos; }
-	void ra3PutSetCache( Int kind, ObjectID id, const Coord3D &pos ) { m_ra3SetKind = kind; m_ra3SetID = id; m_ra3SetPos = pos; }
+	Bool ra3HadTarget() const { return m_ra3SetKind != 0; }	///< (+0x5C, 75A070) at its weapon set's last update
+	static Bool ra3EachSlotNoted();													///< that is kept for every slot
+	void ra3PutSetCache( Int kind, ObjectID id, const Coord3D &pos ) { m_ra3SetKind = kind; m_ra3SetID = id; if (kind == 2) m_ra3SetPos = pos; }
+	/// (+64: 6FE7D0, 6E0280; E1) the last place it was given to shoot at; -1 -1 -1: never one
+	const Coord3D &ra3LastPlace() const { return m_ra3SetPos; }
 	/// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; R45C-4 / R45C-5) the damage multiplier of the shot being fired
 	/// now (1 but in privateFireWeapon: a premature discharge's PreFire progress, an overcharge's charge); DamageEffect::deal
 	static Real ra3FireScalarNow();
 	/// a premature discharge's PreFire progress (RA3PrematureDischargeUpdate, then PREEMPT_PRE_ATTACK on its owner)
 	void ra3SetPreProgress(Real progress) { m_ra3PreProgress = progress; }
+	/// (6F9100) its owner has PREEMPT_PRE_ATTACK: its PreFire is over now, its shot worth as much as it had charged. FALSE: none under way
+	Bool ra3LetGo();
 	static Bool ra3ChargeOn();	///< (E145 12-04) rules 4 unless GGC_RA3_CHARGE_WEAPON_OLD=1 (BHR-2)
 	static Bool ra3ChargeScalarOn();	///< (E145 12-04) rules 4 unless GGC_RA3_CHARGE_SCALAR_OLD=1 (BHR-2)
 	/// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: R47A-1..5, 7C475D / 75A070 / 759DFA / 6F9110, E1 + E2; R47T-5..7, R48T-13 /
 	/// R48T-14, E3) the coil's misfire, second half: rules 4 unless GGC_RA3_WEAPON_TARGETSYNC_OLD=1
 	static Bool ra3TargetSyncOn();
-	/// (E202) the notify tail's write (7C475D: +0x5C = -1): this weapon has lost its target. Its slot's cache (STAND-IN: kept with the
-	/// weapon; the owner's AI target before the tail clears it) taken unless lost already (the weapon set has not run since). =1: nothing
+	/// (E202) the notify tail's write (7C475D: +0x5C = -1): this weapon has lost its target. Its slot's target then (75A070 keeps it by the slot and
+	/// writes it to each weapon of it, so it may be kept with the weapon) taken unless lost already (its weapon set has not run since). =1: nothing
 	void ra3MarkTargetLost(const Object *owner);
 	/// (E202) TRUE: lost (759DFA: no fire request, so no PreFire and no shot); only ever TRUE with the switch on
 	Bool ra3TargetLost() const { return m_ra3TargetLost; }
 	void ra3ClearTargetLost() { m_ra3TargetLost = FALSE; }
-	/// (E202) 75A070 + 6F9110 for the owner's lost weapons, from its AI update after its machine (STAND-IN for the weapon set's own
-	/// update), not while it is disabled by more than HELD (the weapon set's mask 0x8): its target not the cache's -> found again;
+	/// (E202) 75A070 + 6F9110 for the owner's lost weapons, first in their slot's step (RA3AIUpdateInterface::ra3StepSlot),
+	/// not while it is disabled by more than HELD (the weapon set's mask 0x8): its target not the cache's -> found again;
 	/// the same -> a PreFire under way ends (ra3CancelPreFire). TRUE: one still lost (its AI kept awake)
 	static Bool ra3TargetSyncStep(Object *owner);
 	/// (E202) 75A070 at a fire request's own target (weaponSetFireNow: the victim, else the point): not the cache's -> found again
@@ -351,7 +389,7 @@ public:
 	/// (E221, PREFIRE_ABORT) its PreFire was begun by the weapon set's request (weaponSetFireNow): the weapon step fires it when due
 	void ra3MarkPreFireBySet() { m_ra3PreFireBySet = TRUE; }
 	/// (E221, PREFIRE_ABORT / LOS_PREFIRE_CANCEL) the PreFire's own update (6F9100) for the owner's weapons, once a frame: from the fire round's
-	/// start (STAND-IN for the weapon set's place in phase 2; without the round: the AI update's start). Not while the owner is disabled
+	/// start, each slot's after its other machines (RA3AIUpdateInterface::ra3StepSlot, in 7AD200's order). Not while the owner is disabled
 	/// by more than HELD (the weapon set's mask 0x8: kept for when it runs). ABORT: no request in the frame the weapon set last ran or its
 	/// target gone -> the PreFire ends; due with both -> the weapon set's own PreFire fires now (f-4). LOS only: one marked in an earlier
 	/// frame with no request since ends
@@ -359,6 +397,16 @@ public:
 	/// latch's writers counted and 7AE860 (a disable) not one of them, E2: "due with its request: fired" E1 -> E2, and the latch kept
 	/// through a disable (E221-PA-LATCH) E2, both as ours: made final)
 	static void ra3PreFireStep( Object *owner );
+	/// SHOT_GOES (7AD200, 75A460, 6DC1F0; E1): +96, the shot asked for, and at what; its owner's next step sees it and lets it go again, its shot gone or not
+	void ra3Ask( const Object *victim, const Coord3D *pos );
+	void ra3AskOff() { m_ra3Asked = FALSE; }
+	void ra3DropRequest() { m_ra3Asked = FALSE; m_ra3RequestFrame = m_ra3RequestBefore = 0; }		///< (7C4400: +96 = 0)
+	Bool ra3IsAsked() const { return m_ra3Asked; }
+	Int m_ra3Shown = -1;		///< MC_BY_WEAPON: the state its drawing was last told of; -1: none (not saved: told again)
+	Int m_ra3ParkedOf = 0;		///< PARKED_IN_SLOT: the slot (its ID) a parked one is of; 0: to be looked up (not saved)
+	static void ra3ReadyStep( Object *owner );
+	/// (7AD200: +96) asked in the update before this one too
+	Bool ra3AskedBefore() const;
 	/// (E221) one of the owner's weapons has a PreFire under way (ABORT) or is marked (LOS): its AI kept awake, queued for the round
 	static Bool ra3PreFirePending( const Object *owner );
 	/// (E221, PREFIRE_ABORT) the target its PreFire is for: 0 none (the object gone), 1 the object, 2 the point (*pos), 3 a PreFire the
@@ -389,8 +437,8 @@ public:
 	/// now); rounds left -> the CoolDown (7136A0: its draw now); with RELOAD_STOPS and no fire request (ra3RequestHeld) the Reload when
 	/// RELOAD_WHEN_ATTACK_STOPS (a clip), else Ready (no draw)
 	void ra3EnterAfterFire(const Object *owner);
-	/// (E203, RELOAD_STOPS) 742510's +0x60, the fire request of the frame before: ra3NoteRequest then. STAND-IN: a turret's weapon whose
-	/// turret still has a living target object; a weapon not the current one while its owner attacks (fireIndependentWeapons notes none)
+	/// (E203, RELOAD_STOPS) 742510's +0x60, the fire request of the frame before: ra3NoteRequest then. With GGC_RA3_REQUEST_ONLY_OLD=1 also a turret's
+	/// weapon whose turret still has a living target object, and a weapon not the current one while its owner attacks
 	Bool ra3RequestHeld(const Object *owner) const;
 	/// (E203, TOGGLE_BIRTH_RELOAD) the scenario runner's "loadclips" (TEST-ONLY) is on
 	static Bool ra3ScenarioLoadedClipsOn();
@@ -403,16 +451,16 @@ public:
 	/// OpenCNC (Red Alert 3): this weapon has aimed (preFireWeapon) or fired at that object since it last aimed at or
 	/// fired at another
 	Bool hasRA3AimedAt( const Object *victim ) const;
+	/// (weapon +40, 790D80, E1) the barrel its next shot goes out of
+	Int ra3NextBarrel() const { return m_curBarrel; }
 	ObjectID ra3AimedTargetID() const { return m_ra3TargetLost ? INVALID_ID : m_ra3AimedAt; }
 	Bool ra3AimedTargetPoint( Coord3D &outPos ) const { if ( !m_ra3AimedPointOn || m_ra3TargetLost ) return FALSE; outPos = m_ra3AimedPoint; return TRUE; }
 	/// its aiming was cut short: it aims again (OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1): at a point too, m_ra3AimedPointOn)
 	void clearRA3Aim() { m_ra3AimedAt = INVALID_ID; m_ra3PreFired = FALSE; m_ra3AimedPointOn = FALSE; }
 	Bool isRA3PreFired() const { return m_ra3PreFired; }	///< (S3-2) aimed, not fired yet (Red Alert 3's times only)
-	/// OpenCNC (S3-2, IDA round 11 11.5): does the next shot at this victim aim first (the original's PreFire)? With Red
-	/// Alert 3's times (WeaponTemplate::hasRA3Times): from Ready (an attack's first shot, a clip's first shot after its
-	/// reload, a shot later than it could have been: the permission lapsed), and from CoolDown too when PER_SHOT;
-	/// PER_ATTACK (the original's PER_TARGET, PER_POSITION) only at another target (our guess). Once for each shot. Without
-	/// them: the first shot at another target, as before
+	/// does the next shot at this victim aim first? (6F8D80's table: Ready goes to PreFire always; 6DC1F0: a CoolDown that is over to PreFire when PER_SHOT,
+	/// PER_TARGET or PER_POSITION, straight to Fire when PER_CLIP or PER_BURST; 7AD3E0: PER_TARGET takes no time once its unit's weapons have shot at
+	/// that target, PER_POSITION never any; E1.) Once for each shot. Without Red Alert 3's times: the first shot at another target
 	Bool ra3WantsPreFire( const Object *victim, const Object *source = nullptr ) const;
 	static Bool ra3PreFirePerTargetSetOn();
 	Int ra3ShotsAtTarget( const Object *victim, const Coord3D *pos ) const;
@@ -428,6 +476,7 @@ public:
 	void ra3NoteRequest() const;
 	/// OpenCNC (rules 4, E148 12-05, 4C AttackAssist: 7C4400 reads the weapon's request byte +0x60) the last frame of ra3NoteRequest
 	UnsignedInt ra3RequestFrame() const { return m_ra3RequestFrame; }
+	MachineState ra3MachineState() const { return m_ra3State; }		///< (with ra3MachineOn)
 	/// OpenCNC (IDA round 14, 14.2.1: 6FED50): a FinishAttackOnceStarted weapon finishing what it began: aiming (PreFire),
 	/// aimed and not fired yet, or still in Fire (its FiringDuration after the shot). The unit's attack then stays at it
 	/// though the target goes out of range, and waits for it when the target dies (AIStates)
@@ -459,16 +508,52 @@ private:
 	Int m_ra3SyncKind = 0;	///< (E202) its slot's cache while lost: 0 no target, 1 an object (m_ra3SyncID), 2 a point (m_ra3SyncPos)
 	ObjectID m_ra3SyncID = INVALID_ID;	///< (E202) the cache's object
 	Coord3D m_ra3SyncPos = { 0.0f, 0.0f, 0.0f };	///< (E202) the cache's point
+	void ra3RoundsNow( UnsignedInt rounds );
+	void ra3Enter();						///< the state its times and its rounds now give
+	void ra3EnterFire( UnsignedInt until );	///< its shot's Fire, when it lasts; else as ra3Enter
+	void ra3Hold( MachineState state, UnsignedInt until );
+	void ra3StepMachine( UnsignedInt now );
+	MachineState m_ra3State = STATE_READY;	///< (entered again from its times when loaded)
+	UnsignedInt m_ra3StateUntil = 0;		///< the frame it is over; NEVER: only something new ends it
+	Bool m_ra3SetSteps = FALSE;				///< its weapon set steps it (RA3WeaponSet::ra3RunWeapons)
+	Int m_ra3Waiting = -1;					///< its place among the weapons whose state will be over
+	static constexpr UnsignedInt NEVER = 0x7fffffff;
 	UnsignedInt m_ra3EnterDue = 0;	///< OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER) its shot's Fire ends then: ra3EnterStep (saved: Weapon 6)
 	ObjectID m_ra3MarkTo = INVALID_ID;    ///< OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON) ra3MarkTo (saved: WeaponSet 4; not in the CRC)
 	UnsignedInt m_ra3MarkFrame = 0;    ///< (E253) the frame it was set
 	Coord3D m_ra3AimLocal;	///< (E145 12-04, WPN-2) ra3Reacquire's point in the victim's frame (valid with m_ra3AimValid; not saved)
 	ObjectID m_ra3AimVictim = INVALID_ID;	///< (E145 12-04, WPN-2) whom it was chosen on (another: a new target)
 	Bool m_ra3AimFixed = FALSE;	///< (E145 12-04, WPN-2) a structure's / IMMOBILE's (not followed)
+	/// (747810) the miss settled with the aim point, at a place of the map; FALSE from ra3KeptMiss: the shot is not settled here. (not saved, as
+	/// the point: chosen again)
+public:
+	Bool ra3KeptMiss( const Object *victim, Bool &missed, Coord3D &lands ) const;
+private:
+	Bool m_ra3AimMissed = FALSE;
+	Coord3D m_ra3AimLands = { 0.0f, 0.0f, 0.0f };
 	Bool m_ra3AimValid = FALSE;	///< (E145 12-04, WPN-2) a point kept
+	Bool m_ra3Asked = FALSE;	///< SHOT_GOES (not saved, as m_ra3RequestFrame: loaded, it is asked again in the next update)
+	UnsignedInt m_ra3AskedOn = 0;
+	ObjectID m_ra3AskedAt = INVALID_ID;	///< INVALID_ID: at the place
+	Coord3D m_ra3AskedPlace = { 0.0f, 0.0f, 0.0f };
+	void xferMachine( Xfer *xfer );		///< (saved: Weapon 8) what it asks for, aims at and is about
+	Int m_ra3LetGoOf = 0;		///< (ra3LetGo) how long its PreFire was to be
+	Bool m_ra3LetGo = FALSE;	///< (ra3LetGo) its next step fires it, a turret's too (not saved: that step is this frame's or the next)
+public:
+	/// CLIP_STRAIGHT (6016A0): the states still to enter before its next shot goes, where its last step had to stop; asked in the update after. (not saved)
+	Int ra3StraightFrom( UnsignedInt now ) const { return m_ra3StraightAt != 0 && m_ra3StraightAt + 1 == now ? m_ra3StraightFrom : 0; }
+	void ra3StraightStops( UnsignedInt now, Int from ) { m_ra3StraightAt = now; m_ra3StraightFrom = from; }
+private:
+	UnsignedInt m_ra3StraightAt = 0;
+	Int m_ra3StraightFrom = 0;
 	Real m_ra3PreProgress = 1.0f;	///< (E145 12-04, BHR-2) ra3SetPreProgress (not saved)
 	mutable UnsignedInt				m_ra3RequestBefore = 0;			///< OpenCNC (rules 4, round 24 D (a)): the one before it (not saved)
 	Int												m_ra3FiringBeforeReload = 0;	///< OpenCNC (S3-2): the last shot's FiringDuration while privateFireWeapon reloads
+	void ra3RecordShot( const Object *victim, const Coord3D *pos );
+	Bool ra3ShotAtLast( const Object *victim, const Coord3D *pos ) const;	///< SHOT_RECORD: its last shot was at that one, or at that very place
+	ObjectID m_ra3ShotOf = INVALID_ID;	///< (741F10: the record's +16, +20, +32; not saved, as the count)
+	Coord3D m_ra3ShotPlace = { 0.0f, 0.0f, 0.0f };
+	Bool m_ra3ShotAtPlace = FALSE;
 	Int												m_ra3ShotsAtAimed = 0;			///< OpenCNC (IDA round 14): shots at m_ra3AimedAt since the unit began aiming (ra3LeftAim; not saved)
 	UnsignedInt								m_ra3FireUntil = 0;					///< OpenCNC (IDA round 14): the frame its last shot's FiringDuration ends (ra3Finishing; not saved)
 	Coord3D m_ra3ShotFrom = { 0.0f, 0.0f, 0.0f };	///< OpenCNC (E192 12-07, FIRE_ROUND test aid) ra3LastShotFrom (not saved, not in the CRC)
@@ -476,7 +561,12 @@ private:
 	Bool m_ra3Ability = FALSE;	///< (E222, R50-28 (1)) an ability's temporary weapon: ra3SetAbility (never saved)
 	Int m_ra3SetKind = 0;	///< (E222, R47B-17) the owner's target the cache holds: 0 none, 1 an object, 2 a point (not saved, as m_ra3Aim*)
 	ObjectID m_ra3SetID = INVALID_ID;	///< (E222, R47B-17) that object
-	Coord3D m_ra3SetPos = { 0.0f, 0.0f, 0.0f };	///< (E222, R47B-17) that point
+	Coord3D m_ra3SetPos = { -1.0f, -1.0f, -1.0f };	///< (E222, R47B-17) that point; it stays when the target is none any more (ra3LastPlace)
+	/// (719E80, called by 79BDE0) where its next shot at m_ra3StrayOf goes; forgotten at another target (75A070). (saved: Weapon 7)
+	void ra3StrayFor( const Coord3D &place );
+	Bool m_ra3StrayOn = FALSE;
+	Coord3D m_ra3StrayOf = { 0.0f, 0.0f, 0.0f };
+	Coord3D m_ra3StrayTo = { 0.0f, 0.0f, 0.0f };
 	Bool m_ra3AimedPointOn = FALSE;	///< OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) it aimed at a point last: ra3AimedAtPoint (not saved)
 	Coord3D m_ra3AimedPoint = { 0.0f, 0.0f, 0.0f };	///< (E221, COIL-PT-1) that point (not saved)
 	mutable UnsignedInt m_ra3LosRefusedAt = 0;	///< OpenCNC (rules 4, E221 12-12, 10'-a LOS-10-1 (b)) ra3NoteLosRefused's frame, 0 none (not saved)

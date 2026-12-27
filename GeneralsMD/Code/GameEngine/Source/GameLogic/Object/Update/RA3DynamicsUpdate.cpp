@@ -19,11 +19,27 @@
 // ---------------------------------------------------------------------------
 // RA3DynamicsUpdate.cpp -- 1:1 module for DynamicsUpdate.xsd
 // (retail DynamicsUpdate ctor 0x008E4770, hash 0x155A87BB).
+//
+// STAND-IN (launch, touched, update; Uprising alone comes here: only its FLINGABLE_PROPs are thrown). The original's thing is a rigid body
+// of a world of its own; ours goes along a parabola, not turning, and is done with at the first touch. In 1.12, then in Uprising's
+// executable, which has the same code (the ten calls of the world's step in the same order; E2):
+// - 8E4770 / 925680 makes the body from the module's Volume (its shapes, Mass, LinearDrag, AngularDrag, Spinniness, ContactTag) or, without
+//   one, from the object's geometry, and 8E45A0 puts it into the world by Collision, one of four lists;
+// - 8E2250 -> 8E1090 / 922B00 throws it: the velocity, and a turn by chance, each axis up to its Spinniness;
+// - 8E4110 (GameLogic's 4F85DE) steps the world: the TRACKED ones that moved are put in (8E1C20), then 8E3F80 / 924A40: the ones too many go
+//   (8E3D00, 8E3B10), the broad phase (A02780, 8DD980, 8DDA40), each pair's contacts (A2A440 -> A29CE0, A28260), those with the ground
+//   (8E1F90 -> 8E1CD0 -> 8DF570: the height map's triangles), the solver (A1BD00 -> A1F0F0, A1EDA0, A1EA40, A1E0D0; made by 8E2850);
+//   then each contact's speed goes to the two (8DD3A0);
+// - 8E3180 (phase 2): 8E1C70 gives the object the body's place and turn, 8E25F0 slows it down after its lifetime and takes it out.
+// Missing here: the world, its bodies, shapes and drags, contacts, friction, the turning, bouncing and rolling, a thing pushed by a vehicle
+// or by another, the lifetime. About 140 functions, 92 KB of machine code of a library of its own (A0xxxx to A3xxxx), all of it single
+// precision with approximate roots (rsqrtps, as in 8DF570), which are not the same on every processor: a package of its own.
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
 
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -94,7 +110,7 @@ void RA3DynamicsUpdate::launch( const Coord3D &velocity, Real gravity, ObjectID 
 }
 
 //-------------------------------------------------------------------------------------------------
-/// what it runs into there (nullptr: nothing): not its thrower nor another one flying (0x7E8CB0 leaves those out)
+/// what it runs into there (nullptr: nothing): not its thrower nor another one flying (Uprising's 0x7E8CB0: status 74, E2)
 Object *RA3DynamicsUpdate::touched( const Coord3D &at ) const
 {
 	const Object *obj = getObject();
@@ -121,9 +137,12 @@ UpdateSleepTime RA3DynamicsUpdate::update()
 	at.x = m_from.x + m_velocity.x * t;
 	at.y = m_from.y + m_velocity.y * t;
 	at.z = m_from.z + m_velocity.z * t - m_gravity * 0.5f * t * t;
+	// (8E1A20 -> 8DF570, E1; Uprising's 922180, 9227B0, E2) the ground these bodies meet is the height map alone, 10 a cell and 0.0390625 a
+	// step: no bridge and no water is in their world. GGC_RAU_THROWN_WATER_OLD=1: it stops on the water
 	Real floor = TheTerrainLogic->getGroundHeight( at.x, at.y );
 	Real water = 0.0f;
-	if (TheTerrainLogic->isUnderwater( at.x, at.y, &water ) && water > floor)
+	const char *waterOld = GGC_LOGIC_ENV("GGC_RAU_THROWN_WATER_OLD");
+	if (waterOld != nullptr && waterOld[0] == '1' && TheTerrainLogic->isUnderwater( at.x, at.y, &water ) && water > floor)
 		floor = water;
 	const Bool down = at.z <= floor;
 	if (down)
@@ -151,12 +170,26 @@ void RA3DynamicsUpdate::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Xfer Method (8E48D0 -> 8E1730, E1: the body's place, velocity, turning and whether it rests are saved too; ours: the parabola)
+	* Version Info
+	* 1: UpdateModule's alone (one in the air as it was saved stays where it was)
+	* 2: the flight
+	*/
 void RA3DynamicsUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
+	if (version >= 2)
+	{
+		xfer->xferBool( &m_flying );
+		xfer->xferCoord3D( &m_from );
+		xfer->xferCoord3D( &m_velocity );
+		xfer->xferReal( &m_gravity );
+		xfer->xferUnsignedInt( &m_launched );
+		xfer->xferObjectID( &m_thrower );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -35,7 +35,9 @@
 30: expect s1 moved < 5
 30: ifenv GGC_RULES_ON= expect e1 health = 550
 24: ifenv GGC_RULES_ON=physics,fsm expect e1 health = 550
-32: ifenv GGC_RULES_ON=physics,fsm expect e1 health < 550
+# (172, 12-26: 831410 -> 6FEDD0, 7AD200, E1) its turret turns a little, to the point chosen on the tank, and what is asked for in one update goes on in the next:
+# at the longest PreFire (11) 15 frames after the order, as in planning mode 2
+38: ifenv GGC_RULES_ON=physics,fsm expect e1 health < 550
 42: report s1 e1
 42: expect s1 shots > 0
 42: expect e1 health < 550

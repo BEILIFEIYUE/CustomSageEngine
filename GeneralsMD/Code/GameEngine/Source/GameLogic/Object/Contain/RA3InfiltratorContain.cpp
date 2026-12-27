@@ -17,6 +17,7 @@
 */
 
 #include "PreRTS.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/RA3InfiltratorContain.h"
@@ -25,7 +26,10 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "Common/GameAudio.h"
 #include "Common/PlayerList.h"
+#include "Common/Radar.h"
+#include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3Eva.h"
 #include "GameClient/RA3FXList/SageFXList.h"
@@ -33,8 +37,11 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3LifetimeUpdate.h"
+#include "GameLogic/Module/RA3UnitVisionBehavior.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -42,6 +49,9 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
 
 namespace
 {
@@ -80,9 +90,7 @@ Bool ra3InfContainerParalyzed(const Object *us)
 {
 	if (us == nullptr)
 		return FALSE;
-	return us->isDisabledByType(DISABLED_PARALYZED) ||
-	       (RA3ObjectExtension::freezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
-	       RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
+	return RA3ObjectExtension::isUserParalyzed(us) || RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
 }
 } // namespace
 
@@ -110,6 +118,8 @@ void RA3InfiltratorContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "InfiltrateAmount", INI::parseReal, nullptr, offsetof(RA3InfiltratorContainModuleData, m_amount) },
 		{ "InfiltrateUnits", parseInfFilter, nullptr, offsetof(RA3InfiltratorContainModuleData, m_units) },
 		{ "InfiltrateStructures", parseInfFilter, nullptr, offsetof(RA3InfiltratorContainModuleData, m_structures) },
+		{ "InfiltrateObject", INI::parseAsciiString, nullptr, offsetof(RA3InfiltratorContainModuleData, m_leaves) },
+		{ "InfiltrateDeathVoice", INI::parseAsciiString, nullptr, offsetof(RA3InfiltratorContainModuleData, m_deathVoice) },
 		{ "InfiltrateStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltrateStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -151,277 +161,327 @@ Int RA3InfiltratorContain::getInfiltratorEffectFor( const Object *obj ) const
 	return getRA3InfiltratorContainModuleData()->m_effect;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** GGC_RA3_SPY_OLD=1: as before (RA3InfiltratorContainOld.inl) */
+Bool RA3InfiltratorContain::atOnceOn()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SPY_OLD") );
+}
+
+/// INFILTRATED (11) is our HACKED
+DisabledType RA3InfiltratorContain::stoppedBy()
+{
+	return atOnceOn() ? DISABLED_HACKED : DISABLED_PARALYZED;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E87D0, E1) BlockedDuration after the last one was in; not USER_PARALYZED; none of InfiltratedStatusFilter (all data: gone, being built, sold,
+	* packing); whom CanEnterFilter takes; not under the iron curtain. (It opens when the building is complete, 6D6850. Whether he gets there,
+	* 6AFFC0: whoever orders him asks) */
 Bool RA3InfiltratorContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
-	if (!isInfiltrator(obj))
-		return FALSE;
+	if (!atOnceOn())
+		return isValidContainerForOld(obj, checkCapacity);
 	const Object *us = getObject();
-	if (ra3InfiltrateContainExactOn() && ra3InfContainerParalyzed(us))
-		return FALSE;
-	return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD) &&
-	       TheGameLogic->getFrame() >= m_blockedUntil && (!checkCapacity || getContainCount() == 0);
+	const WeaponObjectFilter &filter = getRA3InfiltratorContainModuleData()->m_infiltratorFilter;
+	return obj != nullptr && m_blockedUntil <= TheGameLogic->getFrame() && !isParalyzed(us) && !us->isDestroyed() &&
+		!us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD) && !RA3WeaponStatuses::isOn(us, "UNPACKING") &&
+		filter.isSet() && filter.matches(obj, us) && !RA3WeaponStatuses::isOn(us, "UNDER_IRON_CURTAIN");
 }
 
-UpdateSleepTime RA3InfiltratorContain::update()
+//-------------------------------------------------------------------------------------------------
+/** (750580, E1) whom his order sends in here, when he may. (The statistics' count of them, 8399D0: not kept) */
+void RA3InfiltratorContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal )
 {
-	RA3OpenContain::update();
-	Object *us = getObject();
-	ContainedItemsList::const_iterator it = getContainList().begin();
-	while (it != getContainList().end())
+	if (!atOnceOn())
 	{
-		Object *spy = *it;
-		++it;
-		Bool spyFlungKilled = FALSE;
-		if (!us->isEffectivelyDead() && isInfiltrator(spy))
-		{
-			spyFlungKilled = infiltrate(spy, TRUE);
-			// Trigger any additional matching sibling RA3InfiltratorContain modules on the same building
-			for (ContainModuleInterface *c : us->getContains())
-			{
-				if (c == nullptr || c == this || !RA3OpenContain::isInfiltratorContain(c))
-					continue;
-				RA3InfiltratorContain *sib = static_cast<RA3InfiltratorContain *>(c);
-				if (sib->isInfiltrator(spy) && TheGameLogic->getFrame() >= sib->m_blockedUntil)
-				{
-					if (sib->infiltrate(spy, FALSE))
-						spyFlungKilled = TRUE;
-				}
-			}
-		}
-		if (!spyFlungKilled)
-		{
-			removeFromContain(spy);
-			TheGameLogic->destroyObject(spy);
-		}
+		RA3OpenContain::onCollide(other, loc, normal);
+		return;
 	}
-	if (!m_lasting.empty())
-		updateInfiltrations();
-	return UPDATE_SLEEP_NONE;
-}
-
-Bool RA3InfiltratorContain::infiltrate( Object *spy, Bool playSharedFeedback )
-{
-	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
-	Object *us = getObject();
-	Player *victim = us->getControllingPlayer();
-	Player *thief = spy->getControllingPlayer();
-	if (!victim || !thief)
-		return FALSE;
-	const UnsignedInt now = TheGameLogic->getFrame();
-	m_blockedUntil = now + d->m_infiltrateBlocked;
-	if (playSharedFeedback)
+	AIUpdateInterface *ai = other != nullptr ? other->getAIUpdateInterface() : nullptr;
+	if (ai == nullptr || ai->getEnterTarget() != getObject() || !isValidContainerFor(other, TRUE) || other->getContainedBy() == getObject())
+		return;
+	if (!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SPY_EACH_MODULE_OLD") ))
 	{
-		SageFXList::doFXObj(d->m_infiltrateFX, us);
-		if (TheEva && TheGlobalData->m_ra3Only)
-		{
-			Player *local = rts::getObservedOrLocalPlayer();
-			if (local == thief)
-				RA3Eva::get()->playRA3(d->m_evaInfiltrating);
-			else if (local == victim)
-				RA3Eva::get()->playRA3(d->m_evaInfiltrated);
-		}
+		addToContain(other);
+		return;
 	}
-	if (RA3WeaponStatuses::engineStatuses())
-		for (const AsciiString &st : d->m_infiltrateStatus)
-			RA3WeaponStatuses::set(us, st.str(), TRUE);
-
-	Bool spyFlungKilled = FALSE;
-	applySingleEffect(spy, spyFlungKilled);
-	if (!m_lasting.empty())
-		updateInfiltrations();
-	return spyFlungKilled;
+	// (each module is told of the touch by itself there; ours has no order of his left once the first has destroyed him)
+	std::vector<RA3InfiltratorContain *> takers;
+	for (BehaviorModule **module = getObject()->getBehaviorModules(); *module != nullptr; ++module)
+		if (RA3InfiltratorContain *way = dynamic_cast<RA3InfiltratorContain *>(*module))
+			if (way == this || way->isValidContainerFor(other, TRUE))
+				takers.push_back(way);
+	for (RA3InfiltratorContain *way : takers)
+		way->addToContain(other);
 }
 
-/// 0x7B4770: Amount seconds for each unit of energy the building makes (not the EnergyDisabler's own lifetime, which it sets)
-UnsignedInt RA3InfiltratorContain::energyFrames() const
+//-------------------------------------------------------------------------------------------------
+/** (7C5E20, E1) at once, he never is inside: ObjectStatusToSet on him; the effect; the player whose spy it is hears of it, else the one whose
+	* building it is; the FX; he is gone, but for KILL, which throws him out; nobody else for BlockedDuration. A second module of the building does
+	* its own with him too */
+void RA3InfiltratorContain::addToContain( Object *spy )
 {
-	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_ENERGY_OLD");
-	if (old != nullptr && old[0] == '1')
-		return std::max(d->m_duration, 1u);
-	const Int seconds = (Int)(RA3GameObjectTemplate::of(getObject()->getTemplate()).getEnergyProduction() * d->m_amount);
-	return std::max(seconds, 0) * LOGICFRAMES_PER_SECOND + (seconds <= 0 ? 1u : 0u);
-}
-
-Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled )
-{
-	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
-	Object *us = getObject();
-	Player *victim = us->getControllingPlayer();
-	Player *thief = spy->getControllingPlayer();
-	if (!victim || !thief)
-		return FALSE;
-	const UnsignedInt now = TheGameLogic->getFrame();
-	auto his = [&](const WeaponObjectFilter &f, Bool structures, std::vector<Object *> &out)
+	if (!atOnceOn())
 	{
-		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
-			if (o->getControllingPlayer() == victim && !o->isEffectivelyDead() && o->isKindOf(KINDOF_STRUCTURE) == structures &&
-			    f.isSet() && f.matches(o, us))
-				out.push_back(o);
-	};
+		RA3OpenContain::addToContain(spy);
+		return;
+	}
+	if (spy == nullptr)
+		return;
+	Object *us = getObject();
+	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
+	const Player *local = rts::getObservedOrLocalPlayer();
+	const Bool his = spy->getControllingPlayer() == local, ours = us->getControllingPlayer() == local;
+	for (const AsciiString &status : d->m_infiltrateStatus)
+		RA3WeaponStatuses::set(spy, status.str(), TRUE);
+	take(spy);
+	if (his)
+		RA3Eva::get()->playRA3(d->m_evaInfiltrating);
+	else if (ours)
+		RA3Eva::get()->playRA3(d->m_evaInfiltrated);
+	SageFXList::doFXObj(d->m_infiltrateFX, us, spy);
+	if (d->m_effect != RA3InfiltratorContainModuleData::KILL)
+	{
+		// (86AEA0's two listeners, E1: B18B60, his radar shows the place; 539730, StructureInfiltrated, the same announcement as above)
+		if (ours)
+			TheRadar->createEvent(us->getPosition(), RADAR_EVENT_INFILTRATION);
+		TheGameLogic->destroyObject(spy);
+	}
+	m_blockedUntil = TheGameLogic->getFrame() + d->m_infiltrateBlocked;
+}
 
-	Lasting l;
-	l.spy = thief->getPlayerIndex();
-	l.victim = victim->getPlayerIndex();
-	l.end = d->m_forever ? 0 : now + d->m_duration;
-	l.unitEnd = now + d->m_unitDuration;
+namespace
+{
+/// its look while that lasts; 0: for good
+void shows( const Object *building, const char *condition, UnsignedInt frames )
+{
+	RA3Scripts::setBuildingState(building, condition, std::max(frames, 1u));
+}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C5E20's nine) */
+void RA3InfiltratorContain::take( Object *spy )
+{
+	Object *us = getObject();
+	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
+	Player *victim = us->getControllingPlayer(), *thief = spy->getControllingPlayer();
+	const UnsignedInt now = TheGameLogic->getFrame();
 	switch (d->m_effect)
 	{
-		case RA3InfiltratorContainModuleData::RADAR_FREEZE:
-			RA3Player::of(victim)->freezeRA3Radar(TRUE);
-			m_lasting.push_back(l);
+		case RA3InfiltratorContainModuleData::RADAR_FREEZE:		// (750600) no radar for Duration
+			RA3Player::of(victim)->takeRadarJam(now + d->m_duration);
+			shows(us, "INFILTRATED_RADAR_FREEZE", d->m_duration);
 			break;
-		case RA3InfiltratorContainModuleData::DISABLE:
-			us->setDisabledUntil(DISABLED_HACKED, now + std::max(d->m_duration, 1u));
+		case RA3InfiltratorContainModuleData::DISABLE:			// (7B4340) Duration more than it is stopped for already
+			shows(us, "INFILTRATED_DISABLE", d->m_duration);
+			us->setDisabledUntil(stoppedBy(), std::max(now, us->getDisabledUntil(stoppedBy())) + d->m_duration);
 			break;
-		case RA3InfiltratorContainModuleData::STEAL_MONEY:
+		case RA3InfiltratorContainModuleData::STEAL_MONEY:		// (750780) he gets Amount, whatever the other has; the other loses what he has of it
 		{
-			const UnsignedInt has = victim->getMoney()->countMoney();
-			UnsignedInt take = d->m_amount >= 1.0f ? std::min(has, (UnsignedInt)d->m_amount) : (UnsignedInt)(has * std::max(d->m_amount, 0.0f));
-			take = victim->getMoney()->withdraw(take);
-			thief->getMoney()->deposit(take);
+			const UnsignedInt amount = (UnsignedInt)d->m_amount;
+			RA3Player::gain(thief, amount);
+			const UnsignedInt lost = std::min(amount, victim->getMoney()->countMoney());
+			RA3Player::pay(victim, lost);
+			if (RA3AIPlayer::yardPaysByAccount())
+				RA3AIPlayer::notePayment(victim, nullptr, FALSE, lost);
+			shows(us, "INFILTRATED_STEAL_MONEY", LOGICFRAMES_PER_SECOND);
 			break;
 		}
 		case RA3InfiltratorContainModuleData::VISION:
-			us->setVisionSpied(TRUE, l.spy);
-			RA3Scripts::setBuildingState(us, "INFILTRATED_VISION", d->m_forever ? 0 : std::max(d->m_duration, 1u));		// 0x7508C0
-			l.spied.push_back(us->getID());
-			m_lasting.push_back(l);
+			watchBuilding(thief);
 			break;
 		case RA3InfiltratorContainModuleData::ENERGY:
+			cutEnergy(victim);
+			break;
+		case RA3InfiltratorContainModuleData::RESET:			// (750D40, 6EC7A0) its powers that are IS_PLAYER_POWER, from nothing
 		{
-			std::vector<Object *> plants;
-			his(d->m_structures, TRUE, plants);
-			const UnsignedInt frames = energyFrames();
-			RA3Scripts::setBuildingState(us, "INFILTRATED_ENERGY", frames);
-			for (Object *o : plants)
-			{
-				o->setDisabledUntil(DISABLED_HACKED, now + frames);
-				RA3Scripts::setBuildingState(o, "INFILTRATED_ENERGY", frames);
-			}
+			static const Int s_super = RA3GameObjectTemplate::kindOfBit("SUPER_WEAPON");
+			if (!RA3GameObjectTemplate::of(us->getTemplate()).hasKindOfBit(s_super))
+				break;
+			for (BehaviorModule **module = us->getBehaviorModules(); *module != nullptr; ++module)
+				if (RA3SpecialPowerModule *power = RA3SpecialPowerModule::fromBehavior(*module))
+					if (power->getSpecialPowerTemplate() != nullptr && power->getSpecialPowerTemplate()->ra3IsPlayerPower())
+						power->startPowerRecharge();
+			shows(us, "INFILTRATED_RESET", LOGICFRAMES_PER_SECOND);
 			break;
 		}
-		case RA3InfiltratorContainModuleData::RESET:
-			for (BehaviorModule **m = us->getBehaviorModules(); *m; ++m)
-				if (RA3SpecialPowerModule *sp = RA3SpecialPowerModule::fromBehavior(*m))
-					sp->startPowerRecharge();
-			break;
 		case RA3InfiltratorContainModuleData::VISION_UNITS:
-			m_lasting.push_back(l);
-			m_nextScan = now;
+			watchUnits(thief, victim);
+			stopAll(spy, d->m_structures);
 			break;
 		case RA3InfiltratorContainModuleData::PARALYZE:
-		{
-			std::vector<Object *> units;
-			his(d->m_units, FALSE, units);
-			for (Object *o : units)
-				o->setDisabledUntil(DISABLED_PARALYZED, now + std::max(d->m_duration, 1u));
+			stopAll(spy, d->m_units);
 			break;
-		}
 		case RA3InfiltratorContainModuleData::KILL:
-			if (ra3InfiltrateContainExactOn())
-			{
-				if (!spyFlungKilled)
-				{
-					if (spy->getContainedBy() == us)
-						us->findContainingModule(spy)->removeFromContain(spy);
-					spyFlungKilled = TRUE;
-				}
-				DamageInfo killInfo;
-				killInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
-				killInfo.in.m_deathType = DEATH_NORMAL;
-				killInfo.in.m_sourceID = us->getID();
-				killInfo.in.m_amount = spy->getBodyModule() ? spy->getBodyModule()->getMaxHealth() : HUGE_DAMAGE_AMOUNT;
-				killInfo.in.m_kill = TRUE;
-				spy->attemptDamage(&killInfo);
-				if (PhysicsBehavior *physics = spy->getPhysics())
-				{
-					const Real rx = GameLogicRandomValueReal(-1.0f, 1.0f);
-					const Real ry = GameLogicRandomValueReal(-1.0f, 1.0f);
-					const Real lenSq = rx * rx + ry * ry + 1.0f;
-					const Real invLen = lenSq == 0.0f ? 0.0f : 1.0f / sqrtf(lenSq);
-					Coord3D vel;
-					vel.x = d->m_amount * (rx * invLen);
-					vel.y = d->m_amount * (ry * invLen);
-					vel.z = d->m_amount * invLen;
-					spy->setPosition(us->getPosition());
-					RA3PhysicsBehavior *ra3Phys = RA3PhysicsBehavior::of(spy);
-					if (ra3Phys != nullptr && RA3PhysicsBehavior::ra3Ballistic(spy))
-						ra3Phys->ra3LaunchWithVelocity(vel, nullptr, nullptr, FALSE);
-					else
-					{
-						physics->addVelocityTo(&vel);
-						Coord3D none;
-						none.zero();
-						physics->applyForce(&none);
-						physics->setAllowToFall(TRUE);
-					}
-				}
-			}
-			else
-			{
-				us->kill();
-			}
+			killSpy(spy);
 			break;
 	}
-	return spyFlungKilled;
 }
 
-/// 0x750E00: whoever takes it has none of it
+//-------------------------------------------------------------------------------------------------
+/** ObjectRef's object of that player's, where the building is and turned as it is; it lives that long (forever: for good) */
+Object *RA3InfiltratorContain::leave( Player *owner, UnsignedInt frames, Bool forever ) const
+{
+	const Object *us = getObject();
+	const ThingTemplate *what = TheThingFactory->findTemplate(getRA3InfiltratorContainModuleData()->m_leaves);
+	Object *left = what != nullptr ? TheThingFactory->newObject(what, RA3Player::givenTeam(owner)) : nullptr;		// (75091A, 750B48, 7B485B)
+	static const Bool s_log = getenv("GGC_RA3_SPY_LOG") != nullptr;
+	if (s_log)
+		fprintf(stderr, "[ra3spy] f=%u %s %u: %s %s (id %u) for player %d, %d frames, lifetime %s\n", TheGameLogic->getFrame(),
+			us->getTemplate()->getName().str(), (unsigned)us->getID(), getRA3InfiltratorContainModuleData()->m_leaves.str(),
+			what == nullptr ? "NOT KNOWN" : left == nullptr ? "NOT MADE" : "made", left != nullptr ? (unsigned)left->getID() : 0u,
+			(int)owner->getPlayerIndex(), forever ? -1 : (int)frames, RA3LifetimeUpdate::of(left) != nullptr ? "yes" : "none");
+	if (left == nullptr)
+		return nullptr;
+	left->setOrientation(us->getOrientation());
+	left->setPosition(us->getPosition());
+	if (RA3LifetimeUpdate *lifetime = RA3LifetimeUpdate::of(left))
+	{
+		const UnsignedInt lives = forever ? 0x3FFFFFFF : frames;
+		lifetime->setLifetimeRange(lives, lives);
+	}
+	return left;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7508C0, E1) an observer of the spy's player sees as far as the building does, and stays on it */
+void RA3InfiltratorContain::watchBuilding( Player *thief )
+{
+	Object *us = getObject();
+	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
+	Object *observer = leave(thief, d->m_duration, d->m_forever);
+	if (observer == nullptr)
+		return;
+	observer->setVisionRange(us->getVisionRange());
+	observer->setShroudClearingRange(us->getShroudClearingRange());
+	RA3Scripts::setBuildingState(us, "INFILTRATED_VISION", d->m_forever ? 0 : std::max(d->m_duration, 1u));
+	if (RA3AttachUpdate *on = RA3AttachUpdate::of(observer))
+		on->attachTo(us);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B4770, E1) no energy for Amount seconds for each unit the building makes (whole seconds): an EnergyDisabler of his own; the building is
+	* UNDERPOWERED as long; those StructureFilter takes show it, those he builds meanwhile too (7B4A30) */
+void RA3InfiltratorContain::cutEnergy( Player *victim )
+{
+	Object *us = getObject();
+	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
+	const Int seconds = (Int)(RA3GameObjectTemplate::of(us->getTemplate()).getEnergyProduction() * d->m_amount);
+	const UnsignedInt frames = std::max(seconds, 0) * LOGICFRAMES_PER_SECOND;
+	if (leave(victim, frames, FALSE) != nullptr)
+	{
+		shows(us, "INFILTRATED_ENERGY", frames);
+		us->setDisabledUntil(DISABLED_UNDERPOWERED, TheGameLogic->getFrame() + frames);
+	}
+	for (Object *one = TheGameLogic->getFirstObject(); one != nullptr; one = one->getNextObject())
+		if (one->getControllingPlayer() == victim && d->m_structures.isSet() && d->m_structures.matches(one, nullptr))
+			shows(one, "INFILTRATED_ENERGY", frames);
+	RA3Player::of(victim)->addLastingDark(us, &d->m_structures, TheGameLogic->getFrame() + frames);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (750AE0, E1) for UnitDuration an observer sees what those of his units see that UnitFilter takes */
+void RA3InfiltratorContain::watchUnits( Player *thief, const Player *victim )
+{
+	const Object *us = getObject();
+	const UnsignedInt frames = getRA3InfiltratorContainModuleData()->m_unitDuration;
+	Object *observer = leave(thief, frames, FALSE);
+	if (observer == nullptr)
+		return;
+	for (BehaviorModule **module = observer->getBehaviorModules(); *module != nullptr; ++module)
+		if (RA3UnitVisionBehavior *vision = dynamic_cast<RA3UnitVisionBehavior *>(*module))
+			vision->watch(victim->getPlayerIndex(), us->getTemplate());
+	shows(us, "INFILTRATED_VISION_UNITS", frames);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B4480, E1) all of the building's player's the filter takes are stopped for Duration, and those he gets meanwhile (850D40, 84A020); what flies
+	* falls: killed */
+void RA3InfiltratorContain::stopAll( const Object *spy, const WeaponObjectFilter &filter )
+{
+	const Object *us = getObject();
+	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
+	Player *victim = us->getControllingPlayer();
+	const UnsignedInt until = TheGameLogic->getFrame() + d->m_duration;
+	shows(us, "INFILTRATED_DISABLE", d->m_duration);
+	if (!filter.isSet())
+		return;
+	std::vector<Object *> all;
+	for (Object *one = TheGameLogic->getFirstObject(); one != nullptr; one = one->getNextObject())
+		if (one->getControllingPlayer() == victim && filter.matches(one, nullptr))
+			all.push_back(one);
+	for (Object *one : all)
+	{
+		one->setDisabledUntil(stoppedBy(), until);
+		shows(one, "INFILTRATED_DISABLE", d->m_duration);
+		if (one->isKindOf(KINDOF_AIRCRAFT))
+			killBy(one, spy);
+	}
+	RA3Player::of(victim)->addLastingParalysis(us, &filter, until);
+}
+
+/// (79EA50, E1) UNRESISTABLE, NORMAL, all its health
+void RA3InfiltratorContain::killBy( Object *who, const Object *killer )
+{
+	DamageInfo kill;
+	kill.in.m_damageType = DAMAGE_UNRESISTABLE;
+	kill.in.m_deathType = DEATH_NORMAL;
+	kill.in.m_sourceID = killer->getID();
+	kill.in.m_amount = who->getBodyModule()->getMaxHealth();
+	kill.in.m_kill = TRUE;
+	who->attemptDamage(&kill);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7A54D0, E1) his NameOfVoiceToUseForInfiltrationDeath; dead by the building, from its middle thrown any way and up, by Amount. Two random numbers */
+void RA3InfiltratorContain::killSpy( Object *spy )
+{
+	const Object *us = getObject();
+	const AudioEventRTS *voice = spy->getTemplate()->getPerUnitSound(getRA3InfiltratorContainModuleData()->m_deathVoice);
+	if (voice != nullptr && !voice->getEventName().isEmpty())
+	{
+		AudioEventRTS says = *voice;
+		says.setObjectID(spy->getID());
+		TheAudio->addAudioEvent(&says);
+	}
+	killBy(spy, us);
+	RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(spy);
+	if (physics == nullptr)
+		return;
+	Coord3D way;
+	way.x = GameLogicRandomValueReal(-1.0f, 1.0f);
+	way.y = GameLogicRandomValueReal(-1.0f, 1.0f);
+	way.z = 1.0f;
+	way.scale(getRA3InfiltratorContainModuleData()->m_amount / sqrtf(way.x * way.x + way.y * way.y + 1.0f));
+	placeAt(spy, *us->getPosition());
+	physics->ra3LaunchWithVelocity(way, nullptr, nullptr, FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (none is in it with the new; an older file's are)
+UpdateSleepTime RA3InfiltratorContain::update()
+{
+	RA3OpenContain::update();
+	updateOld();
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (750E00, E1) whoever takes it has none of it */
 void RA3InfiltratorContain::onCapture( Player *oldOwner, Player *newOwner )
 {
-	RA3OpenContain::onCapture( oldOwner, newOwner );
-	RA3Scripts::clearBuildingStates( getObject() );
+	Object *us = getObject();
+	if (!atOnceOn())
+		RA3OpenContain::onCapture( oldOwner, newOwner );
+	else if (us->isDisabledByType( stoppedBy() ))
+		us->clearDisabled( stoppedBy() );
+	RA3Scripts::clearBuildingStates( us );
 }
 
-void RA3InfiltratorContain::updateInfiltrations()
-{
-	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
-	const UnsignedInt now = TheGameLogic->getFrame();
-	const Bool scan = now >= m_nextScan;
-	if (scan)
-		m_nextScan = now + 5;
-	for (size_t i = 0; i < m_lasting.size();)
-	{
-		Lasting &l = m_lasting[i];
-		if (l.end != 0 && now >= l.end)
-		{
-			endInfiltration(i);
-			continue;
-		}
-		Player *victim = ThePlayerList->getNthPlayer(l.victim);
-		if (scan && victim && d->m_effect == RA3InfiltratorContainModuleData::VISION_UNITS)
-			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
-			{
-				if (o->getControllingPlayer() != victim || o->isEffectivelyDead())
-					continue;
-				const Bool structure = o->isKindOf(KINDOF_STRUCTURE);
-				const WeaponObjectFilter &f = structure ? d->m_structures : d->m_units;
-				if (!f.isSet() || !f.matches(o, getObject()) || (!structure && now >= l.unitEnd))
-					continue;
-				if (std::find(l.spied.begin(), l.spied.end(), o->getID()) == l.spied.end())
-				{
-					o->setVisionSpied(TRUE, l.spy);
-					l.spied.push_back(o->getID());
-				}
-			}
-		++i;
-	}
-}
-
-void RA3InfiltratorContain::endInfiltration( size_t i )
-{
-	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
-	const Lasting l = m_lasting[i];
-	m_lasting.erase(m_lasting.begin() + i);
-	if (d->m_effect == RA3InfiltratorContainModuleData::RADAR_FREEZE)
-		if (Player *victim = ThePlayerList->getNthPlayer(l.victim))
-			RA3Player::of(victim)->freezeRA3Radar(FALSE);
-	for (ObjectID id : l.spied)
-		if (Object *o = TheGameLogic->findObjectByID(id))
-			o->setVisionSpied(FALSE, l.spy);
-}
-
+//-------------------------------------------------------------------------------------------------
+// what an older file has
 void RA3InfiltratorContain::onDelete()
 {
 	while (!m_lasting.empty())
@@ -459,3 +519,5 @@ void RA3InfiltratorContain::xfer( Xfer *xfer )
 }
 
 void RA3InfiltratorContain::loadPostProcess() { RA3OpenContain::loadPostProcess(); }
+
+#include "RA3InfiltratorContainOld.inl"

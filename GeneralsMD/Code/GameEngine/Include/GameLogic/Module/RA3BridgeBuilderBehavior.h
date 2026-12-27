@@ -102,16 +102,18 @@ public:
 	static void buildAll(Bool afterMapObjects);
 	/// (commit 4) a Red Alert 3 bridge's part: its shell's BridgeBuilder and its part number (nullptr: not one)
 	static RA3BridgeBuilderBehavior *ownerOf(const Object *part, Int *index);
+	static const Object *shellOf(const Object *part);		///< ... the shell itself
 	/// (commit 4; 4b) ActiveBody::attemptDamage / attemptHealing: a shell's, gatehouse's, end cap's or centre piece's
 	/// damage or heal goes to the live centre pieces and the four gatehouses and end caps, one from each source a logic
 	/// frame (7659B0) (TRUE: taken)
 	static Bool passDamage(Object *part, DamageInfo *damageInfo);
+	static Bool asksPartsFirst();		///< a hit goes to the whole bridge before it is asked whether the one hit can be hurt (7D3170)
 	/// (commit 4) ActiveBody::estimateDamage: a shell, gatehouse or end cap whose bridge has no live centre piece takes none
 	static Bool takesNoDamage(const Object *part);
 	/// (4b; test15's C2) a weapon's blast: TRUE when `victim` is a Red Alert 3 bridge's part and not the shot's target
-	/// (`target`, `intended`, or the projectile's stored target) nor of a shot at the same bridge: the blast passes it by
-	/// (GGC_RA3_BRIDGE_SPLASH_ON=1: never; GGC_RA3_BRIDGE_SPLASH_EXACT=1: the shot's target only counts on that part)
+	/// (`target`, or the projectile's stored target): the blast passes it by (7BE8D0, 75B0F0; GGC_RA3_BRIDGE_SPLASH_ON=1: never)
 	static Bool splashSpares(const Object *victim, ObjectID target, ObjectID intended, Bool heal);
+	static Bool splashSparesOld(const Object *victim, ObjectID target, ObjectID intended, Bool heal);	///< GGC_RA3_BRIDGE_DIRECT_ONLY_OLD=1
 	/// (commit 4; IDA round 20, 20.11.1) ImmortalBody::getHealth / getMaxHealth: a shell's are its parts' averages (TRUE)
 	static Bool shellHealth(const Object *shell, Real *health, Real *maxHealth);
 	/// (commit 4) Object::onDie: a centre piece died: the bridge breaks there (7D1030)

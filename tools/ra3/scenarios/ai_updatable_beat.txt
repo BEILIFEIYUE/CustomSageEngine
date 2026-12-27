@@ -16,6 +16,11 @@
 # e230ak2 / ak3 (logic frames; the scenario's t runs 2 behind them): the first beam alive at logic 1081, gone by F = 1096 (the beats
 # 901 + 15 n): old uses it at 1096 (not ready from logic 1097 = t 1095), new at 1111 (from logic 1112 = t 1110) (RA3_AI_POWERS=1 RA3_AI_REPORT=10).
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
+# So the power is made ready at 890 here, not at 5: its next look is at 901, as before.
+# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it. So the places are told from it.
+# (162_9, 12-26) Its units put down at 895 only: 1.12's computer builds and fights from its first frame on (8CC130, E1) and had killed some of them by 901.
+# (162_9) Of the two alike the one that was there first is taken first (8B8ED0, 898BF0, E1; GGC_RA3_AI_PLAYER_POWERS_OLD): v1, then v3.
 timebase: 15
 players: 2
 ai p2: hard 1SovietBalanced
@@ -27,15 +32,17 @@ faction: Allies Soviet
 3: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1 enemy
 12: expect protocolpoints enemy = 0
 12: expect rank enemy = 3
-0: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
-0: spawn v3 me AlliedAntiAirVehicleTech1 near cy -300 0
-1: all stance HOLD_FIRE
-5: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
+895: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
+895: spawn v3 me AlliedAntiAirVehicleTech1 near cy -300 0
+896: all stance HOLD_FIRE
+890: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
 905: expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
 935: expect objects MagneticSatelliteEffectLvl1 = 1
 935: find b1 MagneticSatelliteEffectLvl1 near cy -300 0
-935: expect b1 distance at 5184.1 1276.6 < 1
-970: expect v3 gone
+935: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD expect b1 distance near cy -300 0 < 1
+935: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect b1 distance near cy 300 0 < 1
+970: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD expect v3 gone
+970: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect v1 gone
 1000: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
 1001: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
 1001: expect objects MagneticSatelliteEffectLvl1 = 1
@@ -53,7 +60,9 @@ faction: Allies Soviet
 1109: ifr4new GGC_RA3_AI_UPDATABLE_BEAT_OLD expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
 1160: expect objects MagneticSatelliteEffectLvl1 = 1
 1160: find b2 MagneticSatelliteEffectLvl1 near cy 300 0
-1160: expect b2 distance at 5784.1 1276.6 < 1
-1200: expect v1 gone
+1160: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD expect b2 distance near cy 300 0 < 1
+1160: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect b2 distance at 5190 1290 < 1
+1200: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD expect v1 gone
+1200: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect v3 gone
 every 15: within 900 1210 report v1 v3
 1210: quit

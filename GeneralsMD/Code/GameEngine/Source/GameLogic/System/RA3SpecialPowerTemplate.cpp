@@ -41,6 +41,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -182,7 +183,7 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	if (!t.isStructure())
 		return FALSE;
 
-	SageAssetManager *mgr = (game == Sage::Game::Uprising && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *mgr = SageAssetManager::forGame(game);
 
 	m_game = game;
 	m_instanceId = asset.instanceId;
@@ -213,7 +214,13 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	// (Command & Conquer 3's list has IS_TAINTABLE at 8: its 9..18 are our 8..17, and no NOT_IN_NANOSWARM; its code asks by its own
 	// numbers: 61A452 10 for the fog, 5D5272 9 for cliffs, 5D5509 12 for the target's statuses). GGC_CC3_SPFLAGS_OLD=1: as they are
 	const char *flagsOld = GGC_LOGIC_ENV("GGC_CC3_SPFLAGS_OLD");
-	if (Sage::currentGame() == Sage::Game::TiberiumWars && Sage::cc3Sage2() && !(flagsOld != nullptr && flagsOld[0] == '1'))
+	const Bool ownFlags = Sage::tiberiumGame() && !(flagsOld != nullptr && flagsOld[0] == '1');
+	// (Kane's Wrath: Command & Conquer 3's to 23, 677EE2 asks for 10, 19 and 20 alike; then USE_CASTER_RANGE, CAN_PATH_TO,
+	// RECHARGE_ALL_OBJECT_POWERS_ON_USE, SCALE_AOI_RADIUS, SPECIAL_TRAVEL_POWER, which Red Alert 3 has not, and
+	// USE_CHAINED_COMMAND_MONEY at 29, our 24)
+	if (ownFlags && Sage::currentGame() == Sage::Game::KanesWrath)
+		m_flags = (m_flags & 0xFFFFFFu) | ((m_flags >> 5) & (1u << 24));
+	if (ownFlags)
 		m_flags = (m_flags & 0xFFu) | ((m_flags >> 1) & 0x3FF00u) | (m_flags & ~0x7FFFFu);
 
 	m_reloadSeconds = t.getFloat("ReloadTime", 0.0f);
@@ -235,19 +242,15 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 		{
 			if (!testBitInWords(badMc, e->value))
 				continue;
-			const char *mcName = (strcmp(e->name, "STRUCTURE_UNPACKING") == 0) ? "UNPACKING" : e->name;
-			if (ModelConditionFlags::getSingleBitFromName(mcName) >= 0)
-				m_disallowedTargetModelStates.push_back(AsciiString(mcName));
+			// (STRUCTURE_UNPACKING, 12, is a state of its own: 758F70. No data has it here)
+			if (ModelConditionFlags::getSingleBitFromName(e->name) >= 0)
+				m_disallowedTargetModelStates.push_back(AsciiString(e->name));
 		}
 	}
 
-	m_requiredTargetStatus.clear();
-	m_disallowedTargetStatus.clear();
-	if (targetNeedsObjectStatus())
-	{
-		collectStatusNamesFromToken(t, "RequiredTargetObjectStatus", m_requiredTargetStatus);
-		collectStatusNamesFromToken(t, "DisallowedTargetObjectStatus", m_disallowedTargetStatus);
-	}
+	// (6EC6D0 asks its flag TARGET_NEEDS_OBJECT_STATUS, 795680 does not)
+	collectStatusNamesFromToken(t, "RequiredTargetObjectStatus", m_requiredTargetStatus);
+	collectStatusNamesFromToken(t, "DisallowedTargetObjectStatus", m_disallowedTargetStatus);
 
 	m_maxCastRange = t.getFloat("MaxCastRange", 1000000.0f);
 	m_minCastRange = t.getFloat("MinCastRange", 0.0f);
@@ -292,8 +295,8 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	}
 
 	// Inline value ObjectFilter & ForbiddenObjectFilter (eliminates heap leak and string round-trip)
+	// (its flag NEEDS_OBJECT_FILTER is asked where the filter is, getRA3ObjectFilter: the Chronosphere's and the rift's powers have the one without the other)
 	m_objectFilter.clear();
-	if (needsObjectFilter())
 	{
 		const Sage::TokenObject ofTok = t.object("ObjectFilter");
 		if (ofTok.valid())
@@ -335,6 +338,7 @@ UnsignedInt RA3SpecialPowerTemplate::getReloadFrames() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (Flags bit 12: 720300, 70A580, 6EBBF0 ask it) one clock for all the objects of a player's
 Bool RA3SpecialPowerTemplate::ra3SharedSync() const
 {
 	if (!hasFlag(RA3_SPFLAG_SHARED_SYNC) || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
@@ -363,6 +367,7 @@ Bool RA3SpecialPowerTemplate::playerTechAllows(const Player *player) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (70A610) its GameDependency (+536)
 Bool RA3SpecialPowerTemplate::ra3DepAllows(const Object *user) const
 {
 	if (user == nullptr || m_dependency.isEmpty())
@@ -388,10 +393,11 @@ Bool RA3SpecialPowerTemplate::ra3ScrambleAbilityOld()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6FB480) status 6 NO_SPECIAL_ABILITY; status 215 SCRAMBLED, unless its flag 28 says it cannot be
 Bool RA3SpecialPowerTemplate::ra3ScrambleBlocks(const Object *user) const
 {
-	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() ||
-	    !RA3Pathfinder::ra3Rules4Game() || ra3ScrambleAbilityOld())
+	if (user == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  ||
+	    !RA3Pathfinder::ra3Rules4Game()  || ra3ScrambleAbilityOld())
 		return FALSE;
 	if (RA3WeaponStatuses::isOn(user, "NO_SPECIAL_ABILITY"))
 		return TRUE;
@@ -399,11 +405,12 @@ Bool RA3SpecialPowerTemplate::ra3ScrambleBlocks(const Object *user) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (83FA00) none of the PreventConditions (+56), one of the RequiredConditions (+84) if there are any
 Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 {
 	if (ra3ScrambleBlocks(user))
 		return FALSE;
-	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() || ra3ConditionsOld())
+	if (user == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  || ra3ConditionsOld())
 		return TRUE;
 	for (size_t i = 0; i < m_preventConditions.size(); ++i)
 		if (RA3WeaponStatuses::isOn(user, m_preventConditions[i].str()))
@@ -417,10 +424,16 @@ Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6EC6D0, with flag 11) all of the RequiredTargetObjectStatus (+172, 6DEE80), none of the DisallowedTargetObjectStatus (+200)
 Bool RA3SpecialPowerTemplate::ra3TargetAllows(const Object *target) const
 {
-	if (target == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() ||
-	    ra3ConditionsOld() || !targetNeedsObjectStatus())
+	return !targetNeedsObjectStatus() || ra3StatusesAllow(target);
+}
+
+/// (6DEE80, and 795680 with C20728) the same without the flag
+Bool RA3SpecialPowerTemplate::ra3StatusesAllow(const Object *target) const
+{
+	if (target == nullptr || !TheGlobalData  || !TheGlobalData->m_ra3Only  || ra3ConditionsOld())
 		return TRUE;
 	for (size_t i = 0; i < m_requiredTargetStatus.size(); ++i)
 		if (!RA3WeaponStatuses::isOn(target, m_requiredTargetStatus[i].str()))
@@ -428,6 +441,25 @@ Bool RA3SpecialPowerTemplate::ra3TargetAllows(const Object *target) const
 	for (size_t i = 0; i < m_disallowedTargetStatus.size(); ++i)
 		if (RA3WeaponStatuses::isOn(target, m_disallowedTargetStatus[i].str()))
 			return FALSE;
+	return TRUE;
+}
+
+/// (795680, E1) its filter (+312), its statuses (+172, +200), its model states (+112), none of its flags. GGC_RA3_AFFECTS_FILTER_OLD=1: a filter without the
+/// flag NEEDS_OBJECT_FILTER and statuses without TARGET_NEEDS_OBJECT_STATUS were left out: the Chronosphere and the rift took everything in their circle
+Bool RA3SpecialPowerTemplate::ra3Affects(const Object *target, const Object *user) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_FILTER_OLD");
+	const Bool whatever = !(old != nullptr && old[0] == '1');
+	if (!(whatever ? ra3StatusesAllow(target) : ra3TargetAllows(target)) ||
+		((whatever || needsObjectFilter()) && m_objectFilter.isSet() && !m_objectFilter.matches(target, user)))
+		return FALSE;
+	if (const Drawable *look = target->getDrawable())
+		for (const AsciiString &state : m_disallowedTargetModelStates)
+		{
+			const Int bit = ModelConditionFlags::getSingleBitFromName(state.str());
+			if (bit >= 0 && look->getModelConditionFlags().test((ModelConditionFlagType)bit))
+				return FALSE;
+		}
 	return TRUE;
 }
 
@@ -550,7 +582,7 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplateByA
 	auto it = m_byGameAndAssetId.find(makeInstKey(game, instanceId));
 	if (it != m_byGameAndAssetId.end())
 		return it->second;
-	const Sage::Game alt = (game == Sage::Game::Uprising) ? Sage::Game::RedAlert3 : Sage::Game::Uprising;
+	const Sage::Game alt = (game == Sage::dualGame()) ? Sage::Game::RedAlert3 : Sage::dualGame();
 	it = m_byGameAndAssetId.find(makeInstKey(alt, instanceId));
 	return it != m_byGameAndAssetId.end() ? it->second : nullptr;
 }
@@ -560,8 +592,8 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplate(co
 {
 	if (!name || !*name)
 		return nullptr;
-	if (Sage::isDualRauEngineName(name))
-		preferredGame = Sage::Game::Uprising;
+	if (Sage::isDualEngineName(name))
+		preferredGame = Sage::dualGame();
 
 	const std::string low = toLowerStr(name);
 	auto it = m_byLowerName.find(low);
@@ -572,9 +604,9 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplate(co
 	}
 
 	const std::string stripped = Sage::stripDefinitionPrefix(name);
-	if (preferredGame == Sage::Game::Uprising && Sage::isDualRauMode())
+	if (Sage::isDualMode() && preferredGame == Sage::dualGame())
 	{
-		auto itRau = m_byLowerName.find(toLowerStr(("RAU_" + stripped).c_str()));
+		auto itRau = m_byLowerName.find(toLowerStr((std::string(Sage::dualTag()) + "_" + stripped).c_str()));
 		if (itRau != m_byLowerName.end())
 			return itRau->second;
 	}
@@ -588,7 +620,7 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplate(co
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerStore::canUseSpecialPower(Object *obj, const RA3SpecialPowerTemplate *specialPowerTemplate) const
 {
-	// Retail IDA 0x0070A610
+	// (a part of 70A610 and of 83FA00: neither the clock, the money, the flag, the bridge nor the disabling is asked; ra3CanUse has those)
 	if (!obj || !specialPowerTemplate)
 		return FALSE;
 	const RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule(obj, specialPowerTemplate);

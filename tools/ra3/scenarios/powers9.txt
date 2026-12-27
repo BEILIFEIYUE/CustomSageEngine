@@ -6,7 +6,8 @@
 #   loses as much health as the other had (Telefrag HEALTH_SUBTRACTION): the Guardian (480) dies, the Hammer (550) keeps
 #   what is left.
 # - Vacuum Imploder (GatherEjectUpdate): what is within LiftOffGroundDistance (75) of its middle is lifted into the
-#   group (each in its own cell, UnitSpacing apart, the group turning: RotationSpeed); what is further but within 200
+#   group (each in its own cell, UnitSpacing apart, the group turning: RotationSpeed; since 96_2 all within 200 are, and crushed
+#   from half the time on; the rest of this is GGC_RA3_GATHER_STEPS_OLD=1); what is further but within 200
 #   is first dragged along the ground (held, not lifted); when its 8 s are up the group is crushed (what is in it
 #   dies); what is further than 200 is untouched.
 # (E219 12-08, 10'-d PP_RIFT_TELEPORT: R47A-12 / OCP2-11 plan A, E1 + E2) the rift used by its teleport (its own module, the original's
@@ -66,19 +67,24 @@ faction: Allies Soviet
 230: ifr4new GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 dead
 # the vacuum: lifted and dragged
 280: expect objects VacuumBombEffect = 1
-290: expect v3 disabled HELD
-290: expect v3 nostatus LIFTED_INTO_AIR
-290: expect v3 height < 1
+290: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v3 disabled HELD
+290: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v3 nostatus LIFTED_INTO_AIR
+290: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v3 height < 1
+# (96_2: 7D5680, 70DFB0, 7B8C30, E1) all three rise at once, nothing is dragged; crushed from half its time on, one by one
+230: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v1 height > 10
+230: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v2 height > 10
+230: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v3 height > 10
+230: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v3 alive
 290: expect v4 enabled
 # (2026-11-02: since 10-31 the Vacuum Imploder does not wait 3 s to turn, as the original's: everything here is 90
 # frames earlier than before; the third one goes up at logic frame 192, all are crushed at about 198)
-360: expect v1 status LIFTED_INTO_AIR
-360: expect v1 height > 40
-360: expect v2 status LIFTED_INTO_AIR
-360: expect v2 height > 30
+360: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 status LIFTED_INTO_AIR
+360: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 height > 40
+360: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v2 status LIFTED_INTO_AIR
+360: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v2 height > 30
 # (R11.5 (6): the third one up at 480 at 15 frames a second, crushed soon after; now at 390)
-390: expect v3 status LIFTED_INTO_AIR
-360: expect v1 alive
+390: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v3 status LIFTED_INTO_AIR
+360: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 alive
 # crushed when its time is up
 560: expect objects VacuumBombEffect = 0
 560: expect v1 dead

@@ -24,6 +24,7 @@
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3EffectData.h"
 
+#include "Common/SageTextCase.h"
 #include "Common/Debug.h"
 #include "Common/GameCommon.h"
 #include "Common/SageAssetManager.h"
@@ -73,6 +74,45 @@ Mat Mat::operator*(const Mat &o) const
 			for (int k = 0; k < 4; ++k)
 				r.m[i][j] += m[i][k] * o.m[k][j];
 	return r;
+}
+
+/// (Gauss-Jordan)
+Mat Mat::inverse() const
+{
+	float a[4][8];
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+		{
+			a[i][j] = m[i][j];
+			a[i][4 + j] = i == j ? 1.0f : 0.0f;
+		}
+	for (int c = 0; c < 4; ++c)
+	{
+		int pivot = c;
+		for (int r = c + 1; r < 4; ++r)
+			if (fabsf(a[r][c]) > fabsf(a[pivot][c]))
+				pivot = r;
+		if (fabsf(a[pivot][c]) < 1e-12f)
+			return identity();
+		if (pivot != c)
+			for (int j = 0; j < 8; ++j)
+				std::swap(a[c][j], a[pivot][j]);
+		const float inv = 1.0f / a[c][c];
+		for (int j = 0; j < 8; ++j)
+			a[c][j] *= inv;
+		for (int r = 0; r < 4; ++r)
+			if (r != c)
+			{
+				const float f = a[r][c];
+				for (int j = 0; j < 8; ++j)
+					a[r][j] -= f * a[c][j];
+			}
+	}
+	Mat out;
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+			out.m[i][j] = a[i][4 + j];
+	return out;
 }
 
 namespace
@@ -1222,13 +1262,6 @@ std::map<uint32_t, std::unique_ptr<Model>> g_models[2];       // by manager slot
 std::map<std::string, std::unique_ptr<Model>> g_gltfModels;
 std::map<uint32_t, std::unique_ptr<Sage::W3DAnimationData>> g_animations[2];
 
-std::string upper(std::string s)
-{
-	for (char &c : s)
-		c = (char)toupper((unsigned char)c);
-	return s;
-}
-
 /// Selects an FXShader technique matching MaterialFactory (0x009C1830):
 /// 1. Non-empty TechniqueName (unless it names an internal '_*' low-LOD fallback): find by name.
 /// 2. Empty TechniqueName: pick the TechniqueIndex-th public technique (skipping internal techniques starting with '_'),
@@ -1314,7 +1347,7 @@ Model *loadModel(const Sage::Asset &c)
 			{
 				Model::CollisionBox cb;
 				cb.bone = s.bone;
-				cb.subObject = upper(s.id);
+				cb.subObject = Sage::upperCase(s.id);
 				for (int j = 0; j < 3; ++j)
 				{
 					cb.center[j] = cbData.center[j];
@@ -1338,7 +1371,7 @@ Model *loadModel(const Sage::Asset &c)
 		part.hidden = part.mesh.hidden;
 		part.bone = s.bone;
 		// muzzle flashes are shown by the game only while firing
-		const std::string id = upper(s.id);
+		const std::string id = Sage::upperCase(s.id);
 		part.subObject = id;
 		part.flash = id.find("MUZZLE") != std::string::npos ||
 		             (id.find("WEAPON") != std::string::npos && id.find("FX") != std::string::npos);
@@ -1349,7 +1382,7 @@ Model *loadModel(const Sage::Asset &c)
 		std::string partsLog;
 		{
 			static const char *partsOf = getenv("GGC_RA3_PARTS");
-			if (partsOf && *partsOf && upper(c.name).find(upper(partsOf)) != std::string::npos)
+			if (partsOf && *partsOf && Sage::upperCase(c.name).find(Sage::upperCase(partsOf)) != std::string::npos)
 			{
 				std::string constants;
 				for (const Sage::ShaderConstant &k : part.mesh.constants)
@@ -2817,7 +2850,7 @@ int Model::pivotIndex(const std::string &nameOrHash) const
 		hashes.push_back((uint32_t)strtoul(nameOrHash.c_str() + 1, nullptr, 16));
 	else
 	{
-		std::string lower = nameOrHash, up = upper(nameOrHash);
+		std::string lower = nameOrHash, up = Sage::upperCase(nameOrHash);
 		for (char &c : lower)
 			c = (char)tolower((unsigned char)c);
 		hashes.push_back(Sage::hash(nameOrHash.c_str()));
@@ -2855,7 +2888,7 @@ bool Model::partIs(size_t i, const char *subObject) const
 		const size_t dot = id.find('.');
 		return dot != std::string::npos && Sage::instanceHash(id.c_str() + dot + 1) == wantH;
 	}
-	const std::string want = upper(subObject);
+	const std::string want = Sage::upperCase(subObject);
 	if (id == want)
 		return true;
 	const size_t dot = id.find('.');
@@ -3017,7 +3050,7 @@ const Model *model(const char *name)
 			{
 				Part part;
 				part.bone = node + 1;
-				part.subObject = upper(scene->nodes[node].name);
+				part.subObject = Sage::upperCase(scene->nodes[node].name);
 				part.blended = primitive.material >= 0 && scene->materials[primitive.material].alpha == Gltf::Material::ALPHA_BLEND;
 				im.parts.push_back(std::move(part));
 			}

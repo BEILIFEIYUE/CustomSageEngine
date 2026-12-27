@@ -45,6 +45,9 @@ public:
 	void activateScatterLaser( ObjectID targetID, const Coord3D &to );
 	void scheduleDestroyAfterLifetime();
 
+	static Bool ownNodes();		///< Red Alert 3's nodes live and die as 1.12's do
+	static UnsignedInt lifetimeFrames(UnsignedInt ms);	///< LaserLifetime in frames
+
 	virtual UpdateSleepTime update() override;
 
 private:

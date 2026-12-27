@@ -42,26 +42,16 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "Common/StateMachine.h"
 
 #include <stdio.h>
 
 namespace
 {
 
-enum
-{
-	RA3_DEFAULT_APPROACH_VECTOR_SIZE = 10,
-	RA3_DYNAMIC_APPROACH_VECTOR_FLAG = -1,
-	RA3_MAX_QUEUE_BONES = 28
-};
-
-Bool queueDockBonesOn()
-{
-	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
-		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_QUEUEDOCK_BONES_OLD");
-	return !( v != nullptr && v[0] == '1' );
-}
+enum { RA3_MAX_QUEUE_BONES = 28 };		///< (7047A0) no line has more places
 
 void queueDockLog( const Object *dock, const char *what, const Object *docker )
 {
@@ -73,6 +63,19 @@ void queueDockLog( const Object *dock, const char *what, const Object *docker )
 }
 
 } // namespace
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3QueueDockBehavior::isOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_QUEUE_DOCK_OLD");
+	return !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' );
+}
+
+Bool RA3QueueDockBehavior::ra3RefineLog()
+{
+	static const Bool log = getenv( "GGC_RA3_REFINE_LOG" ) != nullptr && getenv( "GGC_RA3_REFINE_LOG" )[0] == '1';
+	return log;
+}
 
 //-------------------------------------------------------------------------------------------------
 RA3QueueDockBehaviorModuleData::RA3QueueDockBehaviorModuleData()
@@ -104,122 +107,320 @@ void RA3QueueDockBehaviorModuleData::buildFieldParse( MultiIniFieldParse &p )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (704600) nobody anywhere, no table; its object keeps it (79D530) */
 RA3QueueDockBehavior::RA3QueueDockBehavior( Thing *thing, const ModuleData *moduleData )
 	: UpdateModule( thing, moduleData )
 {
-	const RA3QueueDockBehaviorModuleData *md = getRA3QueueDockBehaviorModuleData();
+	RA3ObjectExtension::make( getObject() ).m_queueDock = this;
+
 	m_enterPosition.zero();
 	m_dockPosition.zero();
 	m_exitPosition.zero();
 	m_turnFromPos.zero();
-	m_numberApproachPositions = md->m_numberApproachPositionsData;
-	const Int initSize = ( m_numberApproachPositions != RA3_DYNAMIC_APPROACH_VECTOR_FLAG )
-		? m_numberApproachPositions : RA3_DEFAULT_APPROACH_VECTOR_SIZE;
-	m_approachPositions.resize( initSize );
-	m_approachPositionOwners.resize( initSize, INVALID_ID );
-	m_approachPositionReached.resize( initSize, FALSE );
-	for ( size_t i = 0; i < m_approachPositions.size(); ++i )
-		m_approachPositions[i].zero();
+	initApproachOld();
 }
 
 //-------------------------------------------------------------------------------------------------
 RA3QueueDockBehavior::~RA3QueueDockBehavior()
 {
+	if ( RA3ObjectExtension *x = RA3ObjectExtension::get( getObject() ) )
+		if ( x->m_queueDock == this )
+			x->m_queueDock = nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
 RA3QueueDockBehavior *RA3QueueDockBehavior::of( Object *obj )
 {
-	if ( obj == nullptr )
-		return nullptr;
-	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-		if ( RA3QueueDockBehavior *b = dynamic_cast<RA3QueueDockBehavior *>( *m ) )
-			return b;
-	return nullptr;
+	const RA3ObjectExtension *x = RA3ObjectExtension::get( obj );
+	return x != nullptr ? x->m_queueDock : nullptr;
 }
 
-//-------------------------------------------------------------------------------------------------
 const RA3QueueDockBehavior *RA3QueueDockBehavior::of( const Object *obj )
 {
-	return of( const_cast<Object *>( obj ) );
+	const RA3ObjectExtension *x = RA3ObjectExtension::get( obj );
+	return x != nullptr ? x->m_queueDock : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3QueueDockBehavior::onObjectCreated()
 {
-	if ( !m_positionsLoaded && queueDockBonesOn() )
-		loadDockPositions();
+	if ( isOld() )
+		onObjectCreatedOld();
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (C22620's first: 5FF8A0) nothing */
 void RA3QueueDockBehavior::onCreate()
 {
-	if ( RA3OreNodeBehavior::of( getObject() ) == nullptr || ThePlayerList == nullptr )
-		return;
-	for ( Int playerIndex = ThePlayerList->getPlayerCount() - 1; playerIndex >= 0; --playerIndex )
-	{
-		Player *currentPlayer = ThePlayerList->getNthPlayer( playerIndex );
-		if ( currentPlayer == nullptr )
-			continue;
-		if ( ResourceGatheringManager *manager = currentPlayer->getResourceGatheringManager() )
-			manager->addSupplyWarehouse( getObject() );
-	}
+	if ( isOld() )
+		onCreateOld();
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7047A0, E1) the building done: its places from its bones. (Its +188, a time of its own from its BuildTime, is only saved: none
+	* of the dock's twelve readers in the program reads it) */
 void RA3QueueDockBehavior::onBuildComplete()
 {
-	if ( !m_needToRunOnBuildComplete )
-		return;
-	m_needToRunOnBuildComplete = FALSE;
-	if ( RA3OreNodeBehavior::of( getObject() ) != nullptr || ThePlayerList == nullptr )
-		return;
-	for ( Int playerIndex = ThePlayerList->getPlayerCount() - 1; playerIndex >= 0; --playerIndex )
+	if ( isOld() )
 	{
-		Player *currentPlayer = ThePlayerList->getNthPlayer( playerIndex );
-		if ( currentPlayer == nullptr )
-			continue;
-		if ( ResourceGatheringManager *manager = currentPlayer->getResourceGatheringManager() )
-			manager->addSupplyCenter( getObject() );
+		onBuildCompleteOld();
+		return;
 	}
+	m_needToRunOnBuildComplete = FALSE;
+	loadPlaces();
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::claimDock( Object const *docker )
+/** (7047A0) the line: every place QueueBonePrefix has, from its 01 on; then the three bones. One without a bone is at the
+	* building's own place (704600: the identity) */
+void RA3QueueDockBehavior::loadPlaces()
 {
-	if ( m_activeDocker == INVALID_ID && !m_dockCrippled )
-		m_activeDocker = docker->getID();
-	return m_activeDocker == docker->getID();
+	const Drawable *draw = getObject()->getDrawable();
+	if ( draw == nullptr )
+		return;
+	m_placesFound = TRUE;
+
+	const RA3QueueDockBehaviorModuleData *data = getRA3QueueDockBehaviorModuleData();
+	Matrix3D found[RA3_MAX_QUEUE_BONES];
+	Int count = 0;
+	if ( !data->m_queueBonePrefix.isEmpty() )
+		count = draw->getPristineBonePositions( data->m_queueBonePrefix.str(), 1, nullptr, found, RA3_MAX_QUEUE_BONES );
+	if ( count > 0 )
+	{
+		m_line.assign( count, Place() );
+		for ( Int i = 0; i < count; ++i )
+			m_line[i].bone = found[i];
+	}
+
+	const AsciiString *names[BONES] = { &data->m_dockStartBone, &data->m_dockActionBone, &data->m_dockEndBone };
+	for ( Int i = 0; i < BONES; ++i )
+		if ( !names[i]->isEmpty() && draw->getPristineBonePositions( names[i]->str(), 0, nullptr, found, 1 ) == 1 )
+			m_bones[i].bone = found[0];
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::lineHeadFree( const Object *docker ) const
+RA3QueueDockBehavior::Place *RA3QueueDockBehavior::place( UnsignedInt which )
 {
-	const ObjectID id = docker->getID();
-	const size_t n = m_approachPositionOwners.size();
-	if ( n == 0 )
+	if ( which < BONES )
+		return &m_bones[which];
+	return which >= PLACE_LINE && which < PLACE_LINE + m_line.size() ? &m_line[which - PLACE_LINE] : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D4D90, E1) the three bones first, then the line */
+UnsignedInt RA3QueueDockBehavior::placeOf( ObjectID id ) const
+{
+	for ( UnsignedInt i = 0; i < BONES; ++i )
+		if ( m_bones[i].user == id )
+			return i;
+	for ( UnsignedInt i = 0; i < m_line.size(); ++i )
+		if ( m_line[i].user == id )
+			return PLACE_LINE + i;
+	return PLACE_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D5080, E1) */
+ObjectID RA3QueueDockBehavior::userOf( UnsignedInt which ) const
+{
+	return which < BONES ? m_bones[which].user : INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D4EA0, E1) a place there is not is not free */
+Bool RA3QueueDockBehavior::isFreeFor( UnsignedInt which, ObjectID id ) const
+{
+	const Place *p = place( which );
+	return p != nullptr && ( p->user == INVALID_ID || p->user == id );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D50A0, E1) */
+Bool RA3QueueDockBehavior::isInUseByOther( ObjectID id ) const
+{
+	for ( const Place &p : m_bones )
+		if ( p.user != INVALID_ID && p.user != id )
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D4DE0, E1) nothing if it is there already; else out of wherever it is, and there without a look at who has it (the original's:
+	* the one that had it is in nobody's books from then on). PLACE_NONE: only out */
+void RA3QueueDockBehavior::take( UnsignedInt which, ObjectID id )
+{
+	if ( placeOf( id ) == which )
+		return;
+	for ( Place &p : m_bones )
+		if ( p.user == id )
+			p.user = INVALID_ID;
+	for ( Place &p : m_line )
+		if ( p.user == id )
+			p.user = INVALID_ID;
+	if ( Place *p = which < PLACE_NONE ? place( which ) : nullptr )
+		p->user = id;
+	if ( hasTurnTable() )
+		if ( const Object *who = TheGameLogic->findObjectByID( id ) )
+			queueDockLog( getObject(), which == PLACE_NONE ? "leaves" : which >= PLACE_LINE ? "waits" : which == PLACE_ENTER ? "is at the entry"
+				: which == PLACE_DOCK ? "is at the dock" : "is at the exit", who );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D4EF0, E1) the first place of the line that is free or its own and has the same behind it (or is the last, or is where it is);
+	* none: the last. For the first one the entry itself, when the dock and the entry are free or its own. One that waits further back
+	* than that moves up by one place, or stays while the one ahead is taken */
+UnsignedInt RA3QueueDockBehavior::bestPlace( ObjectID id )
+{
+	findPlaces();
+	const UnsignedInt count = (UnsignedInt)m_line.size();
+	const UnsignedInt mine = placeOf( id );
+	UnsignedInt best = PLACE_LINE + count - 1;
+	for ( UnsignedInt i = 0; i < count; ++i )
+	{
+		if ( !isFreeFor( PLACE_LINE + i, id ) )
+			continue;
+		if ( i + 1 == count || mine == PLACE_LINE + i || isFreeFor( PLACE_LINE + i + 1, id ) )
+		{
+			best = PLACE_LINE + i;
+			break;
+		}
+	}
+	if ( best == PLACE_LINE && isFreeFor( PLACE_DOCK, id ) && isFreeFor( PLACE_ENTER, id ) )
+		best = PLACE_ENTER;
+
+	if ( mine == PLACE_NONE || best == mine || mine <= PLACE_LINE || best >= mine )
+		return best;
+	return isFreeFor( mine - 1, id ) ? mine - 1 : mine;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D4D40, E1) */
+void RA3QueueDockBehavior::getPlace( UnsignedInt which, Coord3D &at )
+{
+	findPlaces();
+	const Place *p = place( which );
+	if ( p == nullptr )
+	{
+		at = *getObject()->getPosition();
+		return;
+	}
+	Matrix3D there;
+	getObject()->convertBonePosToWorldPos( nullptr, &p->bone, nullptr, &there );
+	at.set( there.Get_X_Translation(), there.Get_Y_Translation(), there.Get_Z_Translation() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E4590, E1) in space, not on the ground */
+Bool RA3QueueDockBehavior::serves( const Object *miner )
+{
+	Coord3D at;
+	getPlace( PLACE_DOCK, at );
+	const Coord3D *m = miner->getPosition();
+	const Real dx = m->x - at.x, dy = m->y - at.y, dz = m->z - at.z;
+	return sqrtf( dz * dz + dy * dy + dx * dx ) <= 20.0f && m_bones[PLACE_DOCK].user == miner->getID();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (74CA20, E1; its frame, +188, nobody reads) */
+void RA3QueueDockBehavior::showDocking( UnsignedInt frames )
+{
+	const ModelConditionFlagType look = getRA3QueueDockBehaviorModuleData()->m_dockingCondition;
+	if ( look != MODELCONDITION_INVALID && frames > 0 )
+		RA3WeaponStatuses::setTimedCondition( getObject(), look, TheGameLogic->getFrame() + frames );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (71D0B0, E1) no miner or no name: as it was. The turntable's bone in the world and how far off it the miner stands, in the
+	* world's directions. Without the bone: the building's own place, and what there was goes on */
+void RA3QueueDockBehavior::putOnTable( const Object *miner )
+{
+	const AsciiString &name = getRA3QueueDockBehaviorModuleData()->m_turnTableBone;
+	if ( miner == nullptr || name.isEmpty() )
+		return;
+	const Object *obj = getObject();
+	const Drawable *draw = obj->getDrawable();
+	Matrix3D bone;
+	if ( draw != nullptr && draw->getPristineBonePositions( name.str(), 0, nullptr, &bone, 1 ) == 1 )
+	{
+		obj->convertBonePosToWorldPos( nullptr, &bone, nullptr, &m_tableAt );
+		const Coord3D *at = miner->getPosition();
+		m_minerOffset.x = at->x - m_tableAt.Get_X_Translation();
+		m_minerOffset.y = at->y - m_tableAt.Get_Y_Translation();
+		m_minerOffset.z = at->z - m_tableAt.Get_Z_Translation();
+		m_onTable = TRUE;
+	}
+	else
+		m_tableAt = *obj->getTransformMatrix();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D50E0, E1) half a turn in the frames, from 0 or from the other side */
+Real RA3QueueDockBehavior::tableAngle( UnsignedInt frames, UnsignedInt end ) const
+{
+	const Real from = m_tableFlipped ? PI : 0.0f;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ( end <= now )
+		return from + PI;
+	return (Real)( (double)( frames + now - end ) / (double)frames * PI + from );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B1790, E1 + E2) not one that nobody got on, nor a dead building's, nor a sold one's. The miner stands where the table takes it:
+	* the table's place, turned half a turn more than the table, less its offset; at the height it has. Its own heading as it got on is
+	* made into a matrix there and left (7B1966): it always turns from the table's heading's back to its front. The original's: the offset is
+	* the world's and is turned with the building once more */
+void RA3QueueDockBehavior::turnTable( Object *miner, UnsignedInt frames, UnsignedInt end )
+{
+	Object *obj = getObject();
+	if ( !m_onTable || obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_SOLD ) )
+		return;
+	const Real angle = tableAngle( frames, end );
+	m_tableDrawn = angle;
+	m_tableFrame = TheGameLogic->getFrame();
+	m_tableFrames = frames;
+	if ( miner == nullptr )
+		return;
+	Matrix3D at = m_tableAt;
+	at.Rotate_Z( angle - ( m_tableFlipped ? 0.0f : PI ) );
+	at.Translate( -m_minerOffset.x, -m_minerOffset.y, -m_minerOffset.z );
+	at.Set_Z_Translation( miner->getPosition()->z );
+	miner->setTransformMatrix( &at );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B1790: 99F610 sets the bone's turn outright, each frame, and nobody sets it back) between the last two frames as it is drawn */
+Bool RA3QueueDockBehavior::getTurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const
+{
+	if ( isOld() )
+		return getTurnTableOld( bone, logicFrame, angle );
+	if ( !hasTurnTable() )
 		return FALSE;
-	for ( size_t k = 1; k < n; ++k )
-		if ( m_approachPositionOwners[k] == id )
-			return FALSE;
-	if ( m_approachPositionOwners[0] == id )
-		return TRUE;
-	if ( m_approachPositionOwners[0] != INVALID_ID )
-		return FALSE;
-	return n == 1 || m_approachPositionOwners[1] == INVALID_ID;
+	bone = getRA3QueueDockBehaviorModuleData()->m_turnTableBone;
+	angle = m_tableDrawn;
+	if ( m_tableFrames > 0 && TheGameLogic->getFrame() <= m_tableFrame + 1 )
+	{
+		const Real behind = min( 1.0f, max( 0.0f, (Real)m_tableFrame - logicFrame ) );
+		angle -= behind * PI / (Real)m_tableFrames;
+	}
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::dockFreeFor( const Object *docker ) const
+/** (7B16D0, E1) a refinery that is taken over takes the miner that unloads at it with it */
+void RA3QueueDockBehavior::onCapture( Player *oldOwner, Player *newOwner )
 {
-	return !m_dockCrippled && ( m_activeDocker == INVALID_ID || m_activeDocker == docker->getID() );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::takeDock( const Object *docker )
-{
-	if ( !m_dockCrippled )
-		m_activeDocker = docker->getID();
+	UpdateModule::onCapture( oldOwner, newOwner );
+	if ( isOld() || newOwner == nullptr || !RA3GameObjectTemplate::isNamedKindOf( getObject()->getTemplate(), "REFINERY" ) )
+		return;
+	const ObjectID id = m_bones[PLACE_DOCK].user;
+	Object *miner = id != INVALID_ID ? TheGameLogic->findObjectByID( id ) : nullptr;
+	const Drawable *look = miner != nullptr ? miner->getDrawable() : nullptr;
+	if ( look == nullptr || miner->isEffectivelyDead() || !look->getModelConditionFlags().test( MODELCONDITION_DOCKING_ACTIVE ) )
+		return;
+	RA3ObjectExtension::defectWith( miner, RA3Player::givenTeam( newOwner ), 0, FALSE, FALSE );
+	if ( AIUpdateInterface *ai = miner->getAI() )
+		if ( StateMachine *machine = ai->getRootStateMachine() )
+			machine->resetToDefaultState();		// (6D9A80)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -240,655 +441,10 @@ Bool RA3QueueDockBehavior::hasAssistedPlacement() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::isClearToApproach( Object const *docker ) const
-{
-	if ( !m_positionsLoaded && queueDockBonesOn() )
-		const_cast<RA3QueueDockBehavior *>( this )->loadDockPositions();
-	if ( m_numberApproachPositions == RA3_DYNAMIC_APPROACH_VECTOR_FLAG )
-		return TRUE;
-	const ObjectID dockerID = docker->getID();
-	for ( size_t i = 0; i < m_approachPositionOwners.size(); ++i )
-		if ( m_approachPositionOwners[i] == INVALID_ID || m_approachPositionOwners[i] == dockerID )
-			return TRUE;
-	return FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::reserveApproachPosition( Object *docker, Coord3D *position, Int *index )
-{
-	if ( !m_positionsLoaded )
-		loadDockPositions();
-	if ( position == nullptr )
-		return FALSE;
-	const ObjectID dockerID = docker->getID();
-	Int positionIndex = 0;
-	for ( ; positionIndex < (Int)m_approachPositionOwners.size(); ++positionIndex )
-	{
-		if ( m_approachPositionOwners[positionIndex] == dockerID )
-		{
-			*position = computeApproachPosition( positionIndex, docker );
-			*index = positionIndex;
-			approachStraightIn( docker, positionIndex, position );
-			return TRUE;
-		}
-		if ( m_approachPositionOwners[positionIndex] == INVALID_ID )
-		{
-			m_approachPositionOwners[positionIndex] = dockerID;
-			*position = computeApproachPosition( positionIndex, docker );
-			*index = positionIndex;
-			approachStraightIn( docker, positionIndex, position );
-			return TRUE;
-		}
-	}
-	if ( m_numberApproachPositions == RA3_DYNAMIC_APPROACH_VECTOR_FLAG )
-	{
-		Coord3D zero;
-		zero.zero();
-		m_approachPositions.push_back( zero );
-		m_approachPositionOwners.push_back( INVALID_ID );
-		m_approachPositionReached.push_back( FALSE );
-		loadDockPositions();
-		positionIndex = (Int)m_approachPositionOwners.size() - 1;
-		m_approachPositionOwners[positionIndex] = dockerID;
-		*position = computeApproachPosition( positionIndex, docker );
-		*index = positionIndex;
-		return TRUE;
-	}
-	return FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::advanceApproachPosition( Object *docker, Coord3D *position, Int *index )
-{
-	if ( !m_positionsLoaded )
-		loadDockPositions();
-	if ( position == nullptr || *index <= 0 || m_approachPositionOwners[( *index ) - 1] != INVALID_ID )
-		return FALSE;
-	const Int hisIndex = *index;
-	const Int previousIndex = hisIndex - 1;
-	m_approachPositionOwners[previousIndex] = docker->getID();
-	m_approachPositionReached[previousIndex] = FALSE;
-	m_approachPositionOwners[hisIndex] = INVALID_ID;
-	m_approachPositionReached[hisIndex] = FALSE;
-	*position = computeApproachPosition( previousIndex, docker );
-	*index = previousIndex;
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::isClearToEnter( Object const *docker ) const
-{
-	return docker->getID() == m_activeDocker;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::isClearToAdvance( Object const *docker, Int dockerIndex ) const
-{
-	if ( dockerIndex <= 0 || dockerIndex >= (Int)m_approachPositionOwners.size() )
-		return FALSE;
-	return docker->getID() == m_approachPositionOwners[dockerIndex]
-		&& m_approachPositionReached[dockerIndex]
-		&& m_approachPositionOwners[dockerIndex - 1] == INVALID_ID;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::getEnterPosition( Object *docker, Coord3D *position )
-{
-	if ( !m_positionsLoaded )
-		loadDockPositions();
-	if ( position == nullptr )
-		return;
-	Coord3D zero;
-	zero.zero();
-	if ( m_enterPosition == zero )
-	{
-		*position = docker->isUsingAirborneLocomotor() ? *getObject()->getPosition() : *docker->getPosition();
-		return;
-	}
-	getObject()->convertBonePosToWorldPos( &m_enterPosition, nullptr, position, nullptr );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::getDockPosition( Object *docker, Coord3D *position )
-{
-	if ( !m_positionsLoaded )
-		loadDockPositions();
-	if ( position == nullptr )
-		return;
-	Coord3D zero;
-	zero.zero();
-	if ( ( queueDockBonesOn() ? m_dockPosition : m_enterPosition ) == zero )
-	{
-		*position = *docker->getPosition();
-		return;
-	}
-	getObject()->convertBonePosToWorldPos( &m_dockPosition, nullptr, position, nullptr );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::getExitPosition( Object *docker, Coord3D *position )
-{
-	if ( !m_positionsLoaded )
-		loadDockPositions();
-	if ( position == nullptr )
-		return;
-	Coord3D zero;
-	zero.zero();
-	if ( ( queueDockBonesOn() ? m_exitPosition : m_enterPosition ) == zero )
-	{
-		*position = *docker->getPosition();
-		return;
-	}
-	getObject()->convertBonePosToWorldPos( &m_exitPosition, nullptr, position, nullptr );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::onApproachReached( Object *docker )
-{
-	if ( hasTurnTable() )
-		queueDockLog( getObject(), "reached its waiting place", docker );
-	const ObjectID dockerID = docker->getID();
-	for ( size_t i = 0; i < m_approachPositionOwners.size(); ++i )
-	{
-		if ( m_approachPositionOwners[i] == dockerID )
-		{
-			m_approachPositionReached[i] = TRUE;
-			return;
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::onEnterReached( Object *docker )
-{
-	if ( hasTurnTable() )
-		queueDockLog( getObject(), "reached the entry", docker );
-	if ( !queueDockBonesOn() )
-	{
-		Object *me = getObject();
-		me->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK( MODELCONDITION_DOCKING_ENDING ),
-			MAKE_MODELCONDITION_MASK2( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING ) );
-		docker->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK( MODELCONDITION_DOCKING_ENDING ),
-			MAKE_MODELCONDITION_MASK2( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING ) );
-	}
-	m_dockerInside = TRUE;
-	const ObjectID dockerID = docker->getID();
-	for ( size_t i = 0; i < m_approachPositionOwners.size(); ++i )
-	{
-		if ( m_approachPositionOwners[i] == dockerID )
-		{
-			m_approachPositionOwners[i] = INVALID_ID;
-			m_approachPositionReached[i] = FALSE;
-			return;
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::onDockReached( Object *docker )
-{
-	if ( hasTurnTable() )
-		queueDockLog( getObject(), "reached the dock", docker );
-	if ( !queueDockBonesOn() )
-	{
-		Object *me = getObject();
-		me->clearAndSetModelConditionState( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING_ACTIVE );
-		docker->clearAndSetModelConditionState( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING_ACTIVE );
-	}
-	if ( RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getObject() ) )
-	{
-		node->onDockReached( docker );
-		return;
-	}
-	const UnsignedInt delay = ( docker && docker->getAI() && docker->getAI()->getSupplyTruckAIInterface() )
-		? docker->getAI()->getSupplyTruckAIInterface()->getActionDelayForDock( getObject() ) : 0;
-	if ( hasTurnTable() && docker && delay > 0 )
-		startTurn( docker, delay );
-	const RA3QueueDockBehaviorModuleData *md = getRA3QueueDockBehaviorModuleData();
-	if ( queueDockBonesOn() && md->m_dockingCondition != MODELCONDITION_INVALID && delay > 0 )
-		RA3WeaponStatuses::setTimedCondition( getObject(), md->m_dockingCondition, TheGameLogic->getFrame() + delay );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::onExitReached( Object *docker )
-{
-	if ( hasTurnTable() )
-		queueDockLog( getObject(), "reached the exit", docker );
-	if ( !queueDockBonesOn() )
-	{
-		Object *me = getObject();
-		me->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_DOCKING_ACTIVE, MODELCONDITION_DOCKING ),
-			MAKE_MODELCONDITION_MASK( MODELCONDITION_DOCKING_ENDING ) );
-		docker->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_DOCKING_ACTIVE, MODELCONDITION_DOCKING ),
-			MAKE_MODELCONDITION_MASK( MODELCONDITION_DOCKING_ENDING ) );
-	}
-	m_dockerInside = FALSE;
-	if ( docker->getID() == m_activeDocker )
-		m_activeDocker = INVALID_ID;
-	else if ( isDockOpen() )
-		DEBUG_CRASH(( "Fiddle. Someone said goodbye to a dock when the dock didn't think it was talking to that someone." ));
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::cancelDock( Object *docker )
-{
-	if ( RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getObject() ) )
-		node->cancelDock( docker );
-	const ObjectID dockerID = docker->getID();
-	for ( size_t i = 0; i < m_approachPositionOwners.size(); ++i )
-	{
-		if ( m_approachPositionOwners[i] == dockerID )
-		{
-			m_approachPositionOwners[i] = INVALID_ID;
-			m_approachPositionReached[i] = FALSE;
-		}
-	}
-	if ( m_turnDocker == dockerID )
-		finishTurn();
-	if ( m_activeDocker == dockerID )
-	{
-		Object *dockingObject = TheGameLogic->findObjectByID( m_activeDocker );
-		m_activeDocker = INVALID_ID;
-		m_dockerInside = FALSE;
-		ModelConditionFlags clear;
-		clear.set( MODELCONDITION_DOCKING_ENDING );
-		clear.set( MODELCONDITION_DOCKING_BEGINNING );
-		clear.set( MODELCONDITION_DOCKING_ACTIVE );
-		clear.set( MODELCONDITION_DOCKING );
-		getObject()->clearModelConditionFlags( clear );
-		if ( dockingObject )
-			dockingObject->clearModelConditionFlags( clear );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::setDockCrippled( Bool setting )
-{
-	if ( RA3OreNodeBehavior::of( getObject() ) != nullptr )
-	{
-		if ( setting && m_activeDocker != INVALID_ID )
-		{
-			if ( Object *victim = TheGameLogic->findObjectByID( m_activeDocker ) )
-			{
-				if ( m_dockerInside )
-					victim->kill();
-				else
-				{
-					cancelDock( victim );
-					if ( victim->getAIUpdateInterface() )
-						victim->getAIUpdateInterface()->aiIdle( CMD_FROM_AI );
-				}
-			}
-		}
-	}
-	m_dockCrippled = setting;
-}
-
-//-------------------------------------------------------------------------------------------------
+/** it has no update */
 UpdateSleepTime RA3QueueDockBehavior::update()
 {
-	if ( m_turnDocker != INVALID_ID )
-		updateTurn();
-	if ( m_activeDocker == INVALID_ID && !m_dockCrippled )
-	{
-		for ( size_t i = 0; i < m_approachPositionReached.size(); ++i )
-		{
-			if ( m_approachPositionReached[i] )
-			{
-				m_activeDocker = m_approachPositionOwners[i];
-				break;
-			}
-		}
-	}
-	if ( RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getObject() ) )
-		node->tickLegacyCrane();
-	return UPDATE_SLEEP_NONE;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::approachStraightIn( Object *docker, Int positionIndex, Coord3D *position )
-{
-	if ( positionIndex == 0 && hasTurnTable() && m_activeDocker == INVALID_ID && !m_dockCrippled )
-		getEnterPosition( docker, position );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::startTurn( Object *docker, UnsignedInt frames )
-{
-	if ( !docker || !hasTurnTable() )
-		return;
-	if ( m_turnDocker != INVALID_ID )
-		finishTurn();
-	m_turnDocker = docker->getID();
-	m_turnStart = TheGameLogic->getFrame();
-	m_turnEnd = m_turnStart + frames;
-	m_turnFrom = docker->getOrientation();
-	m_turnFromPos = *docker->getPosition();
-	Real by = normalizeAngle( getObject()->getOrientation() - m_turnFrom );
-	if ( by < -0.5f * PI )
-		by += 2.0f * PI;
-	m_turnBy = by;
-	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
-	if ( log )
-		fprintf( stderr, "ra3dock: frame %u %s turns %s %u from facing %.1f by %.1f (dock facing %.1f) at %.0f,%.0f\n",
-			m_turnStart, getObject()->getTemplate()->getName().str(), docker->getTemplate()->getName().str(), frames,
-			m_turnFrom * 180.0f / PI, by * 180.0f / PI, getObject()->getOrientation() * 180.0f / PI,
-			m_turnFromPos.x, m_turnFromPos.y );
-	if ( frames == 0 )
-		finishTurn();
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::updateTurn()
-{
-	Object *docker = TheGameLogic->findObjectByID( m_turnDocker );
-	if ( !docker || docker->isEffectivelyDead() || TheGameLogic->getFrame() >= m_turnEnd )
-	{
-		finishTurn();
-		return;
-	}
-	const Real p = (Real)( TheGameLogic->getFrame() - m_turnStart ) / (Real)( m_turnEnd - m_turnStart );
-	Coord3D middle;
-	getDockPosition( docker, &middle );
-	Coord3D pos = m_turnFromPos;
-	pos.x += ( middle.x - pos.x ) * p;
-	pos.y += ( middle.y - pos.y ) * p;
-	docker->setPosition( &pos );
-	docker->setOrientation( normalizeAngle( m_turnFrom + m_turnBy * p ) );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::finishTurn()
-{
-	if ( m_turnDocker == INVALID_ID )
-		return;
-	const UnsignedInt now = TheGameLogic->getFrame();
-	Real p = 1.0f;
-	if ( now < m_turnEnd && m_turnEnd > m_turnStart )
-		p = (Real)( now - m_turnStart ) / (Real)( m_turnEnd - m_turnStart );
-	Object *docker = TheGameLogic->findObjectByID( m_turnDocker );
-	if ( docker && !docker->isEffectivelyDead() && p >= 1.0f )
-	{
-		Coord3D middle;
-		getDockPosition( docker, &middle );
-		middle.z = docker->getPosition()->z;
-		docker->setPosition( &middle );
-		docker->setOrientation( normalizeAngle( m_turnFrom + m_turnBy ) );
-	}
-	const Bool tableReset = RA3Pathfinder::ra3Rules4Game() &&
-		!( GGC_LOGIC_ENV("GGC_RA3_TABLE_RESET_OLD") && GGC_LOGIC_ENV("GGC_RA3_TABLE_RESET_OLD")[0] == '1' );
-	if ( tableReset && p < 1.0f )
-		m_tableShown = normalizeAngle( m_tableAngle + tableTurn() * p );
-	else
-	{
-		m_tableAngle = normalizeAngle( m_tableAngle + tableTurn() * p );
-		m_tableShown = m_tableAngle;
-	}
-	m_turnDocker = INVALID_ID;
-	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
-	if ( log )
-		fprintf( stderr, "ra3dock: frame %u %s's table now at %.1f (the miner turned %.1f), shown at %.1f\n", now,
-			getObject()->getTemplate()->getName().str(),
-			m_tableAngle * 180.0f / PI, m_turnBy * p * 180.0f / PI, m_tableShown * 180.0f / PI );
-}
-
-//-------------------------------------------------------------------------------------------------
-Real RA3QueueDockBehavior::tableTurn() const
-{
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TABLE_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TABLE_TURN_OLD")[0] == '1';
-	if ( old )
-		return m_turnBy;
-	const Real halves = floorf( m_turnBy / PI + 0.5f );
-	return halves * PI;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::getTurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const
-{
-	if ( !hasTurnTable() )
-		return FALSE;
-	bone = getRA3QueueDockBehaviorModuleData()->m_turnTableBone;
-	angle = ( m_turnDocker == INVALID_ID ) ? m_tableShown : m_tableAngle;
-	if ( m_turnDocker != INVALID_ID && m_turnEnd > m_turnStart )
-	{
-		Real p = ( logicFrame - (Real)m_turnStart ) / (Real)( m_turnEnd - m_turnStart );
-		p = p < 0.0f ? 0.0f : p > 1.0f ? 1.0f : p;
-		angle += tableTurn() * p;
-	}
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Coord3D RA3QueueDockBehavior::computeApproachPosition( Int positionIndex, Object *forWhom )
-{
-	if ( !m_positionsLoaded )
-		loadDockPositions();
-	Coord3D bestPosition;
-	Coord3D workingPosition;
-	Object *us = getObject();
-	us->convertBonePosToWorldPos( &m_approachPositions[positionIndex], nullptr, &workingPosition, nullptr );
-	if ( m_numberApproachPositionBones == 0 )
-	{
-		Coord3D ourPosition = *us->getPosition();
-		Coord3D theirPosition = *forWhom->getPosition();
-		Vector3 offset( theirPosition.x - ourPosition.x, theirPosition.y - ourPosition.y, theirPosition.z - ourPosition.z );
-		offset.Normalize();
-		offset = offset * ( us->getGeometryInfo().getMajorRadius() / 2 );
-		workingPosition.x += offset.X;
-		workingPosition.y += offset.Y;
-		workingPosition.z += offset.Z;
-	}
-	PerfStats::count( PerfStats::CNT_DOCK_LINE );
-	const char *lineBonesOld = GGC_LOGIC_ENV("GGC_RA3_DOCK_LINE_BONES_OLD");
-	if ( RA3Pathfinder::ra3Rules4Game() && !( lineBonesOld && lineBonesOld[0] == '1' ) )
-		return workingPosition;
-	PerfStats::count( PerfStats::CNT_DOCK_LINE_FIND );
-	FindPositionOptions fpOptions;
-	fpOptions.minRadius = 0.0f;
-	fpOptions.maxRadius = 100.0f;
-	fpOptions.sourceToPathToDest = forWhom;
-	if ( forWhom->isUsingAirborneLocomotor() )
-		fpOptions.ignoreObject = us;
-	if ( ThePartitionManager->findPositionAround( &workingPosition, &fpOptions, &bestPosition ) )
-		return bestPosition;
-	return workingPosition;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::loadDockPositions()
-{
-	Object *obj = getObject();
-	Drawable *myDrawable = obj->getDrawable();
-	if ( !myDrawable )
-		return;
-	if ( !obj->isKindOf( KINDOF_IGNORE_DOCKING_BONES ) )
-	{
-		const RA3QueueDockBehaviorModuleData *md = getRA3QueueDockBehaviorModuleData();
-		if ( queueDockBonesOn() )
-		{
-			if ( md->m_dockStartBone.isNotEmpty() )
-				myDrawable->getPristineBonePositions( md->m_dockStartBone.str(), 0, &m_enterPosition, nullptr, 1 );
-			if ( md->m_dockActionBone.isNotEmpty() )
-				myDrawable->getPristineBonePositions( md->m_dockActionBone.str(), 0, &m_dockPosition, nullptr, 1 );
-			if ( md->m_dockEndBone.isNotEmpty() )
-				myDrawable->getPristineBonePositions( md->m_dockEndBone.str(), 0, &m_exitPosition, nullptr, 1 );
-			Coord3D approachBones[RA3_MAX_QUEUE_BONES] = {0};
-			const Int found = md->m_queueBonePrefix.isEmpty() ? 0
-				: myDrawable->getPristineBonePositions( md->m_queueBonePrefix.str(), 1, approachBones, nullptr, RA3_MAX_QUEUE_BONES );
-			m_numberApproachPositionBones = found;
-			m_numberApproachPositions = found;
-			m_approachPositions.assign( approachBones, approachBones + found );
-			m_approachPositionOwners.resize( found, INVALID_ID );
-			m_approachPositionReached.resize( found, FALSE );
-			m_positionsLoaded = TRUE;
-			return;
-		}
-		myDrawable->getPristineBonePositions( "DockStart", 0, &m_enterPosition, nullptr, 1 );
-		myDrawable->getPristineBonePositions( "DockAction", 0, &m_dockPosition, nullptr, 1 );
-		myDrawable->getPristineBonePositions( "DockEnd", 0, &m_exitPosition, nullptr, 1 );
-		if ( m_numberApproachPositions != RA3_DYNAMIC_APPROACH_VECTOR_FLAG )
-		{
-			Coord3D approachBones[RA3_DEFAULT_APPROACH_VECTOR_SIZE] = {0};
-			m_numberApproachPositionBones = myDrawable->getPristineBonePositions( md->m_queueBonePrefix.str(), 1, approachBones, nullptr, m_numberApproachPositions );
-			if ( m_numberApproachPositions == (Int)m_approachPositions.size() )
-				for ( Int i = 0; i < m_numberApproachPositions; ++i )
-					m_approachPositions[i] = approachBones[i];
-		}
-		else
-		{
-			m_numberApproachPositionBones = 0;
-		}
-		m_positionsLoaded = TRUE;
-	}
-	else
-	{
-		m_numberApproachPositionBones = 0;
-		m_positionsLoaded = TRUE;
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-static Int ra3QueueDockIncomeScaled( const Object *refinery, Int load )
-{
-	if ( RA3QueueDockBehavior::ra3RefineNoFoldOn() )
-		return load;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_INCOME_OLD");
-	if ( load <= 0 || !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
-		return load;
-	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( refinery );
-	if ( pool == nullptr || !pool->has( SageAttributeModifierPool::PRODUCTION ) )
-		return load;
-	const double scaled = (double)load * (double)pool->multiplier( SageAttributeModifierPool::PRODUCTION );
-	return (Int)(Real)( 1.0 * scaled );
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::ra3RefineStepOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_STEP_OLD");
-	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
-}
-
-Bool RA3QueueDockBehavior::ra3RefineNoFoldOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_NOFOLD_OLD");
-	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
-}
-
-Bool RA3QueueDockBehavior::ra3RefineLog()
-{
-	static const Bool log = getenv( "GGC_RA3_REFINE_LOG" ) != nullptr && getenv( "GGC_RA3_REFINE_LOG" )[0] == '1';
-	return log;
-}
-
-static Bool ra3QueueDockRefineCarryingOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_CARRYING_OLD");
-	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::ra3FoldLoad( Object *docker )
-{
-	AIUpdateInterface *ai = docker ? docker->getAI() : nullptr;
-	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
-	if ( truck == nullptr )
-		return;
-	const Int load = truck->getCargoValue();
-	const Int folded = ra3QueueDockIncomeScaled( getObject(), load );
-	if ( folded != load )
-	{
-		truck->takeCargoValue();
-		truck->addCargoValue( folded );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3QueueDockBehavior::ra3PayStep( Object *docker, Int units )
-{
-	RA3OreMinerBehavior *miner = docker ? RA3OreMinerBehavior::of( docker ) : nullptr;
-	Player *owner = getObject()->getControllingPlayer();
-	if ( miner == nullptr || owner == nullptr || owner->getMoney() == nullptr )
-		return;
-	const Bool rest = units < 0;
-	const Int taken = miner->takeCargoUpTo( rest ? miner->getCargoValue() : units );
-	if ( rest )
-		while ( miner->loseOneBox() )
-			;
-	if ( !rest && miner->getCargoValue() == 0 && ra3QueueDockRefineCarryingOn() )
-	{
-		Int dropped = 0;
-		while ( miner->loseOneBox() )
-			++dropped;
-		if ( dropped > 0 && ra3RefineLog() )
-			fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: load 0, %d boxes dropped (CARRYING off)\n", TheGameLogic->getFrame(),
-				(unsigned)docker->getID(), (unsigned)getObject()->getID(), dropped );
-	}
-	UnsignedInt paid = 0;
-	if ( taken > 0 )
-	{
-		const Real bonus = RA3Player::of(owner)->getRA3ProductionBonus( 2 );
-		const Real cheat = RA3Player::of(owner)->getRA3IncomeMultiplier();
-		paid = RA3Player::of(owner)->ra3Whole( (Real)taken * ( 1.0f + bonus ) * cheat );
-		if ( paid > 0 )
-		{
-			const RA3Player::NoCheatScope ra3NoCheat;
-			RA3Player::of(owner)->depositRA3Category( paid, 2 );
-			owner->getScoreKeeper()->addMoneyEarned( paid );
-		}
-	}
-	if ( ra3RefineLog() )
-		fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: paid %u for %d%s, load left %d, money %u\n", TheGameLogic->getFrame(),
-			(unsigned)docker->getID(), (unsigned)getObject()->getID(), paid, taken, rest ? " (the rest)" : "", miner->getCargoValue(),
-			owner->getMoney()->countMoney() );
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3QueueDockBehavior::action( Object *docker, Object * /*drone*/ )
-{
-	if ( RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getObject() ) )
-		return node->action( docker, this );
-
-	if ( docker == nullptr || docker->getAIUpdateInterface() == nullptr )
-		return FALSE;
-
-	if ( hasTurnTable() )
-	{
-		finishTurn();
-		getObject()->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
-		docker->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
-	}
-
-	SupplyTruckAIInterface *supplyTruckAI = docker->getAIUpdateInterface()->getSupplyTruckAIInterface();
-	if ( supplyTruckAI == nullptr )
-		return FALSE;
-
-	UnsignedInt value = 0;
-	Player *ownerPlayer = getObject()->getControllingPlayer();
-	const Int ra3Cargo = supplyTruckAI->takeCargoValue();
-	if ( ra3Cargo > 0 )
-	{
-		while ( supplyTruckAI->loseOneBox() )
-			;
-		const Real bonus = RA3Player::of(ownerPlayer)->getRA3ProductionBonus( 2 );
-		const Real cheat = RA3Player::of(ownerPlayer)->getRA3IncomeMultiplier();
-		const Int ra3Load = ra3QueueDockIncomeScaled( getObject(), ra3Cargo );
-		value += bonus != 0.0f || cheat != 1.0f ? (UnsignedInt)floorf( ra3Load * ( 1.0f + bonus ) * cheat ) : (UnsignedInt)ra3Load;
-		if ( ra3RefineLog() )
-			fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: the whole load %d (worth %d) paid at once, money before %u\n",
-				TheGameLogic->getFrame(), (unsigned)docker->getID(), (unsigned)getObject()->getID(), ra3Cargo, ra3Load,
-				ownerPlayer->getMoney()->countMoney() );
-	}
-	while ( supplyTruckAI->loseOneBox() )
-		value += ownerPlayer->getSupplyBoxValue();
-
-	if ( value > 0 )
-	{
-		const RA3Player::NoCheatScope ra3NoCheat;
-		RA3Player::of(ownerPlayer)->depositRA3Category( value, 2 );
-		ownerPlayer->getScoreKeeper()->addMoneyEarned( value );
-	}
-	return FALSE;
+	return isOld() ? updateOld() : UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -898,45 +454,59 @@ void RA3QueueDockBehavior::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6E46A0) who has which place, how many are in the line, the turntable.
+	* 1: Zero Hour's dock (RA3QueueDockBehaviorOld.inl)
+	* 2: this one's. (6E46A0 leaves out who waits in the line; here it is saved) */
 void RA3QueueDockBehavior::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
+	if ( isOld() )
+		currentVersion = 1;
 	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	xfer->xferVersion( &version, 2 );
 	UpdateModule::xfer( xfer );
-	xfer->xferCoord3D( &m_enterPosition );
-	xfer->xferCoord3D( &m_dockPosition );
-	xfer->xferCoord3D( &m_exitPosition );
-	xfer->xferInt( &m_numberApproachPositions );
-	xfer->xferBool( &m_positionsLoaded );
-	Int vectorSize = (Int)m_approachPositions.size();
-	xfer->xferInt( &vectorSize );
-	m_approachPositions.resize( vectorSize );
-	for ( Int i = 0; i < vectorSize; ++i )
-		xfer->xferCoord3D( &m_approachPositions[i] );
-	vectorSize = (Int)m_approachPositionOwners.size();
-	xfer->xferInt( &vectorSize );
-	m_approachPositionOwners.resize( vectorSize );
-	for ( Int i = 0; i < vectorSize; ++i )
-		xfer->xferObjectID( &m_approachPositionOwners[i] );
-	vectorSize = (Int)m_approachPositionReached.size();
-	xfer->xferInt( &vectorSize );
-	m_approachPositionReached.resize( vectorSize );
-	for ( Int i = 0; i < vectorSize; ++i )
+	if ( version < 2 )
 	{
-		Bool b = m_approachPositionReached[i];
-		xfer->xferBool( &b );
-		m_approachPositionReached[i] = b;
+		xferOld( xfer );
+		return;
 	}
-	xfer->xferObjectID( &m_activeDocker );
-	xfer->xferBool( &m_dockerInside );
-	xfer->xferBool( &m_dockOpen );
-	xfer->xferBool( &m_dockCrippled );
+
+	UnsignedShort count = (UnsignedShort)m_line.size();
+	xfer->xferUnsignedShort( &count );
+	xfer->xferBool( &m_placesFound );
+	if ( xfer->getXferMode() == XFER_LOAD )
+		m_line.assign( count, Place() );
+	for ( Place &p : m_bones )
+	{
+		xfer->xferObjectID( &p.user );
+		xfer->xferMatrix3D( &p.bone );
+	}
+	for ( Place &p : m_line )
+	{
+		xfer->xferObjectID( &p.user );
+		xfer->xferMatrix3D( &p.bone );
+	}
+	xfer->xferMatrix3D( &m_tableAt );
+	xfer->xferCoord3D( &m_minerOffset );
+	xfer->xferBool( &m_onTable );
+	xfer->xferBool( &m_tableFlipped );
+	xfer->xferReal( &m_tableDrawn );
 	xfer->xferBool( &m_needToRunOnBuildComplete );
 }
 
 //-------------------------------------------------------------------------------------------------
+/** one saved with Zero Hour's dock: who was in it and who waited keep their places */
 void RA3QueueDockBehavior::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	if ( isOld() || m_placesFound )
+		return;
+	loadPlaces();
+	if ( m_activeDocker != INVALID_ID )
+		m_bones[m_dockerInside ? PLACE_DOCK : PLACE_ENTER].user = m_activeDocker;
+	for ( size_t i = 0; i < m_approachPositionOwners.size() && i < m_line.size(); ++i )
+		m_line[i].user = m_approachPositionOwners[i];
+	m_activeDocker = INVALID_ID;
 }
+
+#include "RA3QueueDockBehaviorOld.inl"

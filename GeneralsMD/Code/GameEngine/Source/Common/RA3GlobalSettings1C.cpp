@@ -29,6 +29,8 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
+#include "Common/Recorder.h"
+#include "Common/SageGame.h"
 #include "Common/RA3Game.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
@@ -42,6 +44,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/WeaponEffect.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -639,6 +642,18 @@ const AsciiString &randomCrateSpawnerTemplateName()
 	return s_randomCrateSpawner;
 }
 
+/// (79DCC0, 7DF870: +328 of the GameLogic is 1, 4 or 2; 4DBCF0 names them: MLAN, MONL and SKRM, its CMPN are 5 to 8; E1 + E2) a handicap counts in a
+/// skirmish, on a LAN and online, not in a campaign or a tutorial. A replay has the mode of the game it is of (61C4C0).
+/// GGC_RA3_HANDICAP_MODES_OLD=1: in any game
+static Bool handicapCounts()
+{
+	if (!Sage::isRedAlert3Family() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HANDICAP_MODES_OLD")))
+		return TRUE;
+	const GameMode now = TheGameLogic->getGameMode();
+	const GameMode mode = now == GAME_REPLAY && TheRecorder != nullptr ? TheRecorder->getGameMode() : now;
+	return mode == GAME_SKIRMISH || mode == GAME_LAN || mode == GAME_INTERNET;
+}
+
 Int handicapBuildSpeedCount()
 {
 	return (Int)s_handicapBuildSpeeds.size();
@@ -650,7 +665,7 @@ Int handicapBuildSpeedCount()
 // idx 1..19 (-10%..-100%) scales buildTime by HandicapBuildSpeed[idx] (1.10..2.00).
 Int applyHandicapBuildSpeed(Int buildTime, const Player *player)
 {
-	if (!player || !globalSettings1COn())
+	if (!player || !globalSettings1COn() || !handicapCounts())
 		return buildTime;
 	const Int h = -RA3Player::of(player)->getRA3HandicapPercent();
 	if ((UnsignedInt)(h - 1) <= 99u && (h % 5) == 0)
@@ -667,7 +682,7 @@ Int applyHandicapBuildSpeed(Int buildTime, const Player *player)
 // on object creation when controlling player has negative handicapPercent (-5..-100 step 5).
 void applyObjectHandicapModifier(Object *obj)
 {
-	if (!obj || !globalSettings1COn())
+	if (!obj || !globalSettings1COn() || !handicapCounts())
 		return;
 	const Player *controller = obj->getControllingPlayer();
 	if (!controller)
@@ -699,16 +714,8 @@ Object *spawnRandomCrateSpawner()
 		return nullptr;
 	Player *neutral = ThePlayerList->getNeutralPlayer();
 	Team *team = neutral ? neutral->getDefaultTeam() : nullptr;
-	Object *spawner = TheThingFactory->newObject(tmpl, team);
-	if (spawner)
-	{
-		Coord3D pos;
-		pos.x = 10.0f;
-		pos.y = 10.0f;
-		pos.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
-		spawner->setPosition(&pos);
-	}
-	return spawner;
+	// (616D60, E1) the original gives it neither a team nor a place; ours needs a team, and the neutral player's is nobody's too
+	return TheThingFactory->newObject(tmpl, team);
 }
 
 Bool matchesCamouflageDetector(const Object *detector, const Object *stealthedSelf)
@@ -740,7 +747,7 @@ Int giftObjects(Player *src, Player *dst, const std::vector<ObjectID> &ids)
 		return 0;
 	if (!s_giftAllowTransferToSkirmish && dst->getPlayerType() == PLAYER_COMPUTER)
 		return 0;
-	Team *dstTeam = dst->getDefaultTeam();
+	Team *dstTeam = RA3Player::givenTeam(dst);		// (4E9DE1)
 	if (!dstTeam)
 		return 0;
 	Int count = 0;
@@ -749,7 +756,10 @@ Int giftObjects(Player *src, Player *dst, const std::vector<ObjectID> &ids)
 		Object *obj = TheGameLogic->findObjectByID(id);
 		if (!canGiftObject(obj, src, dst))
 			continue;
-		obj->setTeam(dstTeam);
+		if (RA3ObjectExtension::keepsItsOrders())
+			RA3ObjectExtension::defectWith(obj, dstTeam, 1, TRUE, TRUE);
+		else
+			obj->setTeam(dstTeam);
 		++count;
 	}
 	return count;

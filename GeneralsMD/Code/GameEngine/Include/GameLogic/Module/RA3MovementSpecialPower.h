@@ -75,6 +75,7 @@ public:
 	const RA3SpecialPowerTemplate *getSpecialPowerTemplate() const { return m_spHelper->getSpecialPowerTemplate(); }
 	const RA3PlayerTech *getRequiredPlayerTech() const { return m_spHelper->getRequiredPlayerTech(); }
 	void onSpecialPowerCreation() { m_spHelper->onSpecialPowerCreation(); }
+	virtual void onObjectCreated() override { m_spHelper->onObjectCreated(); }
 	void setReadyFrame( UnsignedInt frame ) { m_spHelper->setReadyFrame(frame); }
 	void pauseCountdown( Bool pause ) { m_spHelper->pauseCountdown(pause); }
 	void doSpecialPower( UnsignedInt commandOptions ) { m_spHelper->doSpecialPower(commandOptions); }
@@ -108,13 +109,27 @@ public:
 	static Bool ra3RamBounceOn();
 	static Bool ra3RamContactPairOn();
 	static void ra3SweepRams();
+	/// (7C8B60, by 6DD630 from 7AE860) obj is disabled by something new, whatever it is: a dash under way ends there and then
+	static void ra3NoteDisabled(Object *obj);
 
 private:
 	enum State { STATE_IDLE, STATE_MOVING, STATE_BUSY };
 
 	void apply( Bool on );
+	static Bool moves112On();
+	void startMoving( const Object *targetObj, const Coord3D *targetPos );
+	UpdateSleepTime moveTick();
+	void stopMoving();
+	Int m_ticks = 0;									///< (+132) how often it is still looked after; 0: not under way, or the old way
+	UnsignedInt m_tickFrames = 0;			///< (+136)
+	Int m_oldLocomotorSet = -1;				///< (+116)
+	Bool m_hasTarget = FALSE;					///< (+125)
 	void endMovement();
 	void ra3Contact(Object *other);
+	/// (7C8940) before its target is asked for: a frozen one it runs into is crushed, and one that is SHRUNK dies at a building. TRUE: that was all
+	Bool ra3Shatters(Object *other);
+	void ra3Listen(Bool on);			///< (7C8380's end) what it touches counts from its start on, whatever it goes to, until its end (7B58F0)
+	Bool m_ra3Listens = FALSE;			///< as its state says; not saved
 	void ra3Arm(Bool on);
 	static Int s_ra3Rams;
 

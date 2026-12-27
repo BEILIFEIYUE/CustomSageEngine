@@ -44,6 +44,7 @@ public:
 	RA3InvisibilityBehaviorModule( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	static RA3InvisibilityBehaviorModule *of( const Object *obj );
+	virtual void onObjectCreated() override;
+
 	const AsciiString &getInvisibilityTemplateName() const { return getRA3InvisibilityBehaviorModuleData()->m_invisibilityTemplateName; }
 };

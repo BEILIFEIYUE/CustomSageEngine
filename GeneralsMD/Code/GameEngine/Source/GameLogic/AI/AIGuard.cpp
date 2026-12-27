@@ -45,7 +45,6 @@
 #include "Common/Team.h"
 #include "Common/Xfer.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AIGuard.h"
@@ -665,10 +664,7 @@ StateReturnType AIGuardReturnState::onEnter()
 		TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getPathfindLocoProps(), &m_goalPosition);
 	}
 	setAdjustsDestination(true);
-	GameLogicExtension::current().beginGuardReturn( ai );
-	const StateReturnType r = AIInternalMoveToState::onEnter();
-	GameLogicExtension::current().endGuardReturn( ai );
-	return r;
+	return AIInternalMoveToState::onEnter();
 }
 
 //--------------------------------------------------------------------------------------

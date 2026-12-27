@@ -26,20 +26,22 @@
 //
 // The layout: the template's rows in order, each repeated while it takes units (a cell takes the first unit left that
 // passes one of its definitions); units no row takes, in rows as wide as the template. A cell is int(2r + 1) across
-// and deep (r: the unit's bounding circle; the original's cached radius, our guess). Each row is centred across; the
+// and deep (r: the unit's bounding circle, Object+288: 546890, E1). Each row is centred across; the
 // first row is at depth 0 and each next one deeper by the row before's deepest cell plus RowPadding (cells apart by
 // ColumnPadding). Turned by angle + pi/2 and put at the place: the front row's centre is the place, the others behind
 // it. Then within each definition two units swap places when that makes the sum of their squared distances to go
-// strictly smaller, at most n^2 times (so the start positions decide who goes where).
+// strictly smaller, at most n^2 times (so the start positions decide who goes where). Each place is as high as the place clicked (832680, E2).
 //
-// Not as the original (yet): the template KindOf whose cells use the geometry's two extents (int(2 x extent + 8));
-// the status bit 195 that also splits the swap groups; flagA (the attack move); FormationPriority.
+// That is layout, for GGC_RA3_DRAGFORM_OLD=1. layoutDragged is 1.12's all the way: a unit no row takes gets no place (553FD0), a
+// LARGE_RECTANGLE_PATHFIND's cell by its two extents (546890), TRANSFORMATION_TOGGLE_STATE splits who changes places (54E640), each has its row's
+// priority (550C00); the attack move is RA3GroupOrders::drag's.
 
 #pragma once
 
 #include "Lib/BaseType.h"
 #include "Common/GameType.h"
 
+#include <cfloat>
 #include <vector>
 
 class Object;
@@ -58,6 +60,10 @@ Bool on();
 Bool layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex, std::vector<Coord3D> &out,
 	std::vector<Int> *slotPriority = nullptr);
 
+/// (54EB60, E1) the selection template of a line dragged so far: the first whose MaxDragLength reaches it, else the last; -1: no data.
+/// A line shorter than ActivateDragDistance (0 in the data): the one for so many units
+Int draggedTemplate(Real length, size_t units);
+
 /// (IDA round 14, 14.6.1) where each object goes for a plain move of several (the original's 532: 82B410 calls 832C20
 /// when the order has more than one participant). The selection template that takes this many (549DF0: the smallest
 /// MaxUnitsSelected that is at least n, else the largest); its rows filled in the objects' order, each row from its
@@ -68,9 +74,22 @@ Bool layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, In
 /// pi for a reverse move) by angle + pi/2 (54CDE0); then units swap places when that makes the two's squared
 /// distances strictly smaller, up to 4 passes of at most n^2 swaps (553990, 54E810). An object no cell takes (more of
 /// them than the largest template holds) goes to the place itself (8272B0). FALSE: fewer than two, no data, or
-/// GGC_RA3_AUTOFORM_OLD=1 (the group move as before). slotPriority (if given): as layout's (an object no cell takes: 0)
+/// GGC_RA3_AUTOFORM_OLD=1 (the group move as before). slotPriority (if given): as layout's (an object no cell takes: 0). facing (if
+/// given): the way the formation faces
 Bool layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out,
-	std::vector<Int> *slotPriority = nullptr);
+	std::vector<Int> *slotPriority = nullptr, Real *facing = nullptr);
+
+/// a unit's place in a formation
+struct Slot
+{
+	Object *unit = nullptr;
+	Coord3D place;
+	Int priority = 0;	///< (AI+324) as layout's slotPriority
+};
+
+/// the move dragged to face as 554A40, 553FD0, 553A90, 550C00, 54CDE0 and 554D40 lay it out (E1); layout is ours of before. A unit no
+/// row takes gets none. FALSE: nobody has a place
+Bool layoutDragged(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex, std::vector<Slot> &out);
 
 /// GameLogic::reset: the data is read again next time (another game's)
 void reset();

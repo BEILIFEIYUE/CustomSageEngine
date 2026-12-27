@@ -48,4 +48,18 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+
+	/// (6E1700, E1) a building breaks its first piece: its lights go out; all its pieces are whole again: they are back. Only at night
+	static void setLightsOut( Object *building, Bool out );
+
+private:
+	Bool burnsInside() const;		///< it has windows for a fire
+	void showAll( Bool lit );
+	void flicker();
+
+	UnsignedInt m_flickers = 0;		///< frames till its lights are out for good
+	Bool m_aflame = FALSE;		///< as its windows are now
+	Bool m_fresh = TRUE;		///< its windows are to be set from the start
+	Bool m_out = FALSE;		///< its lights are out
+	Bool m_lit = FALSE;		///< while they flicker
 };

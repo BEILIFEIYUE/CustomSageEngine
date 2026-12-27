@@ -50,5 +50,7 @@ public:
 	virtual void onCollide(Object *other, const Coord3D *loc, const Coord3D *normal) override;
 
 private:
+	void hitWith(const RA3DamageDynamicsCollideModuleData &nugget, Object *other);
+
 	UnsignedInt m_lastImpactFrame = 0;
 };

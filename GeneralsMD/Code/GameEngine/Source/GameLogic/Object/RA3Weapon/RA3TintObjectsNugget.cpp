@@ -59,6 +59,38 @@ void RA3TintObjectsNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_tintColor.blue = SageBinaryBinder::iniQuantizeNum(spec.tintB);
 }
 
+/// 714890, 6DCAE0 (E1): it and all that is in it, whatever the filter says of those; not the dead
+void RA3TintObjectsNugget::tint(Object *victim) const
+{
+	auto one = [this](Object *o)
+	{
+		if (o != nullptr && !o->isEffectivelyDead() && o->getDrawable() != nullptr)
+			RA3DrawableExtension::playCustomTint(o->getDrawable(), &m_tintColor, m_preColorSec, m_postColorSec, m_sustainedColorSec, m_frequency, m_amplitude);
+	};
+	one(victim);
+	const ContainModuleInterface *contain = victim->getContain();
+	if (const ContainedItemsList *inside = contain != nullptr ? contain->getContainedItemsList() : nullptr)
+		for (Object *rider : *inside)
+			one(rider);
+}
+
+/// 726B30 (E1): the object alone, whatever the Radius
+void RA3TintObjectsNugget::strikeObject(const RA3WeaponHitContext &, Object *victim) const
+{
+	tint(victim);
+}
+
+/// 726B50 (E1): all within the Radius that it takes, but the shooter and what is INERT
+void RA3TintObjectsNugget::strikePlace(const RA3WeaponHitContext &hit) const
+{
+	if (hit.impactPos == nullptr)
+		return;
+	const Object *shooter = attackerOf(hit);
+	for (Object *o : ra3AllWithin(*hit.impactPos, m_radius, m_partitionFilterTestType))
+		if (o != shooter && !o->isKindOf(KINDOF_INERT) && takes(hit, o))
+			tint(o);
+}
+
 void RA3TintObjectsNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");

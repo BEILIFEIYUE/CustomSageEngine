@@ -103,7 +103,7 @@ Bool RA3PlayerTech::initFromAsset(const Sage::Asset &asset, Sage::Game game, con
 		m_grantFXId = resolveRefSlotId(asset, tok.offset("GrantFX"), "FXList");
 		if (m_grantFXId != 0)
 		{
-			SageAssetManager *mgr = (game == Sage::Game::Uprising && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+			SageAssetManager *mgr = SageAssetManager::forGame(game);
 			if (mgr)
 			{
 				if (const Sage::Asset *fx = mgr->find(Sage::hash("FXList"), m_grantFXId))
@@ -216,7 +216,7 @@ const RA3PlayerTech *RA3PlayerTechStore::findPlayerTechById(UnsignedInt instance
 	auto it = m_byGameAndId.find(makeInstKey(game, instanceId));
 	if (it != m_byGameAndId.end())
 		return it->second;
-	const Sage::Game alt = (game == Sage::Game::Uprising) ? Sage::Game::RedAlert3 : Sage::Game::Uprising;
+	const Sage::Game alt = (game == Sage::dualGame()) ? Sage::Game::RedAlert3 : Sage::dualGame();
 	it = m_byGameAndId.find(makeInstKey(alt, instanceId));
 	return it != m_byGameAndId.end() ? it->second : nullptr;
 }
@@ -247,8 +247,8 @@ const RA3PlayerTech *RA3PlayerTechStore::findPlayerTech(const char *name, Sage::
 {
 	if (!name || !*name)
 		return nullptr;
-	if (Sage::isDualRauEngineName(name))
-		preferredGame = Sage::Game::Uprising;
+	if (Sage::isDualEngineName(name))
+		preferredGame = Sage::dualGame();
 
 	const std::string low = toLowerStr(name);
 	auto it = m_byLowerName.find(low);
@@ -259,9 +259,9 @@ const RA3PlayerTech *RA3PlayerTechStore::findPlayerTech(const char *name, Sage::
 	}
 
 	const std::string stripped = Sage::stripDefinitionPrefix(name);
-	if (preferredGame == Sage::Game::Uprising && Sage::isDualRauMode())
+	if (Sage::isDualMode() && preferredGame == Sage::dualGame())
 	{
-		auto itRau = m_byLowerName.find(toLowerStr(("RAU_" + stripped).c_str()));
+		auto itRau = m_byLowerName.find(toLowerStr((std::string(Sage::dualTag()) + "_" + stripped).c_str()));
 		if (itRau != m_byLowerName.end())
 			return itRau->second;
 	}

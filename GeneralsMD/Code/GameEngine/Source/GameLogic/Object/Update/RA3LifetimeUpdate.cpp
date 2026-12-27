@@ -21,11 +21,13 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
+#include "GameClient/Drawable.h"
 
 #define DEFINE_DEATH_NAMES
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
@@ -34,6 +36,25 @@
 #include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Object.h"
+
+namespace
+{
+/// (6F31B0, 7AAFB0 E1) the warning sounds counted back from the closing one. GGC_RA3_LIFETIME_COUNTDOWN_OLD=1: the closing one is
+/// among the data's number, as before
+Bool ra3CountdownBackOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_COUNTDOWN_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// (6F3370, 6F33A0, 7AAFB0, 723840, E1 + E2) what is disabled does not grow older. GGC_RA3_LIFETIME_PAUSE_OLD=1: its time runs on, and it
+/// dies as soon as it is well again
+Bool pausesDisabled()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_PAUSE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+} // namespace
 
 //-------------------------------------------------------------------------------------------------
 void RA3LifetimeUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -93,7 +114,13 @@ RA3LifetimeUpdate::RA3LifetimeUpdate(Thing *thing, const ModuleData *moduleData)
 	}
 
 	m_countdownRemaining = d->m_countdownPlays;
-	if (m_countdownRemaining > 0 && (!d->m_countdownSound.isEmpty() || !d->m_countdownCompleteSound.isEmpty()))
+	if (ra3CountdownBackOn())
+	{
+		if (m_countdownRemaining > 0)
+			planCountdown();
+		setWakeFrame(getObject(), UPDATE_SLEEP(framesToNextEvent()));
+	}
+	else if (m_countdownRemaining > 0 && (!d->m_countdownSound.isEmpty() || !d->m_countdownCompleteSound.isEmpty()))
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
 		const UnsignedInt wake = scheduleNextCountdown(now);
@@ -119,7 +146,13 @@ void RA3LifetimeUpdate::setLifetimeRange(UnsignedInt minFrames, UnsignedInt maxF
 		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1');
 	m_countdownRemaining = countdownOn ? d->m_countdownPlays : 0;
 	m_nextCountdownFrame = 0;
-	if (m_countdownRemaining > 0 && (!d->m_countdownSound.isEmpty() || !d->m_countdownCompleteSound.isEmpty()))
+	if (ra3CountdownBackOn())
+	{
+		if (m_countdownRemaining > 0)
+			planCountdown();
+		setWakeFrame(getObject(), UPDATE_SLEEP(framesToNextEvent()));
+	}
+	else if (m_countdownRemaining > 0 && (!d->m_countdownSound.isEmpty() || !d->m_countdownCompleteSound.isEmpty()))
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
 		const UnsignedInt wake = scheduleNextCountdown(now);
@@ -134,12 +167,50 @@ void RA3LifetimeUpdate::setLifetimeRange(UnsignedInt minFrames, UnsignedInt maxF
 //-------------------------------------------------------------------------------------------------
 UnsignedInt RA3LifetimeUpdate::calcSleepDelay(UnsignedInt minFrames, UnsignedInt maxFrames)
 {
-	UnsignedInt delay = GameLogicRandomValue(minFrames, maxFrames);
-	if (delay < 1)
-		delay = 1;
+	// (6F3300 E1) one draw between the two, a zero counts as one frame; the birth and the death frame are kept
+	const UnsignedInt drawn = GameLogicRandomValue(minFrames, maxFrames);
+	const UnsignedInt life = drawn != 0 ? drawn : 1;
 	m_startFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
-	m_dieFrame = m_startFrame + delay;
-	return delay;
+	m_dieFrame = m_startFrame + life;
+	return life;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6F31B0 E1) the closing sound is due the lead before the death; ahead of it, one interval apart, as many warnings as still fit, at
+	most the data's number. The next of them that is later than this frame, or none (0): also when the lead is longer than what is left */
+void RA3LifetimeUpdate::planCountdown()
+{
+	const RA3LifetimeUpdateModuleData *d = getRA3LifetimeUpdateModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt lead = d->m_countdownCompleteLeadFrames;
+	m_nextCountdownFrame = 0;
+	if (d->m_countdownSound.isEmpty() && d->m_countdownCompleteSound.isEmpty())
+		return;
+	if (m_dieFrame < now || m_dieFrame - now < lead)
+		return;
+
+	const UnsignedInt closing = m_dieFrame - lead;
+	const UnsignedInt interval = d->m_countdownIntervalFrames > 0 ? d->m_countdownIntervalFrames : 1;
+	UnsignedInt warnings = (closing - now) / interval;
+	if (d->m_countdownPlays > 0 && warnings > (UnsignedInt)d->m_countdownPlays)
+		warnings = d->m_countdownPlays;
+	if (closing - warnings * interval == now)
+	{
+		if (warnings == 0)
+			return;		// (this frame's is the closing one)
+		--warnings;
+	}
+	m_nextCountdownFrame = closing - warnings * interval;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6DA410 E1) the frames to the next sound or to the death, whichever is sooner
+UnsignedInt RA3LifetimeUpdate::framesToNextEvent() const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt toDeath = m_dieFrame - now;
+	const UnsignedInt toSound = m_nextCountdownFrame != 0 ? m_nextCountdownFrame - now : toDeath;
+	return toSound < toDeath ? toSound : toDeath;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -175,11 +246,54 @@ UnsignedInt RA3LifetimeUpdate::scheduleNextCountdown(UnsignedInt now)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6DD630 -> 6F3370, 6DD670 -> 6F33A0, E2) any kind that comes on stops its time, any that goes lets it run on, though another may
+	* still be there */
+void RA3LifetimeUpdate::ra3NoteDisabled(Object *obj, DisabledType, Bool on)
+{
+	RA3LifetimeUpdate *its = pausesDisabled() ? of(obj) : nullptr;
+	if (its == nullptr)
+		return;
+	its->m_paused = on;
+	its->setWakeFrame(obj, on ? UPDATE_SLEEP(1) : its->m_dieFrame > TheGameLogic->getFrame() ? UPDATE_SLEEP(its->framesToNextEvent()) : UPDATE_SLEEP(1));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (723840, E2: 1 to 4 of its kinds) it is looked at while paralyzed, held or without power by an EMP; of the others its time stands still
+/// all the same, for want of an update, but what was to happen meanwhile happens when they end
+DisabledMaskType RA3LifetimeUpdate::getDisabledTypesToProcess() const
+{
+	return pausesDisabled() ? MAKE_DISABLED_MASK4(DISABLED_SUBDUED, DISABLED_EMP, DISABLED_HELD, DISABLED_PARALYZED) :
+		UpdateModule::getDisabledTypesToProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3LifetimeUpdate::update()
 {
 	const RA3LifetimeUpdateModuleData *ld = getRA3LifetimeUpdateModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (m_nextCountdownFrame != 0 && now >= m_nextCountdownFrame)
+	if (m_paused)		// (7AAFB0) a frame later, both
+	{
+		++m_dieFrame;
+		if (m_nextCountdownFrame != 0)
+			++m_nextCountdownFrame;
+		return UPDATE_SLEEP(1);
+	}
+	if (ra3CountdownBackOn() && m_nextCountdownFrame != 0 && now >= m_nextCountdownFrame)
+	{
+		// (7AAFB0 E1) a warning while more than the lead is left, else the closing sound; then the next is planned
+		const Bool warning = now + ld->m_countdownCompleteLeadFrames < m_dieFrame;
+		const AsciiString &name = warning ? ld->m_countdownSound : ld->m_countdownCompleteSound;
+		if (!name.isEmpty() && TheAudio)
+		{
+			AudioEventRTS ev(name, getObject()->getID());
+			ev.setPosition(getObject()->getPosition());
+			TheAudio->addAudioEvent(&ev);
+		}
+		planCountdown();
+		if (m_dieFrame > now)
+			return UPDATE_SLEEP(framesToNextEvent());
+	}
+	else if (m_nextCountdownFrame != 0 && now >= m_nextCountdownFrame)
 	{
 		const Bool isFinal = (now + ld->m_countdownCompleteLeadFrames >= m_dieFrame) || (m_countdownRemaining <= 1);
 		const AsciiString &sndName = isFinal && !ld->m_countdownCompleteSound.isEmpty()
@@ -213,9 +327,13 @@ UpdateSleepTime RA3LifetimeUpdate::update()
 	if (!ld->m_ignoreProjectileState && RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 	{
-		if (const RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(getObject()))
-			if (phys->ra3InFlight())
-				return UPDATE_SLEEP(1);
+		// (7AAFB0, E1: the model condition THROWN_PROJECTILE, nothing else in the air.) GGC_RA3_LIFETIME_THROWN_OLD=1: whatever flies
+		const char *thrownOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_THROWN_OLD");
+		const Bool byLook = !Sage::tiberiumGame() && !(thrownOld != nullptr && thrownOld[0] == '1');
+		const Drawable *look = getObject()->getDrawable();
+		const RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(getObject());
+		if (byLook ? look != nullptr && look->getModelConditionFlags().test(MODELCONDITION_THROWN_PROJECTILE) : phys != nullptr && phys->ra3InFlight())
+			return UPDATE_SLEEP(1);
 	}
 
 	DeathType ra3Death = ld->m_deathType;
@@ -238,9 +356,9 @@ void RA3LifetimeUpdate::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3LifetimeUpdate::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
-	if (xfer->getXferMode() == XFER_LOAD)
-		currentVersion = 2;
+	XferVersion currentVersion = 1;		// 2: the sounds to come; 3: when it was made, and whether its time stands still
+	if (xfer->getXferMode() == XFER_LOAD || (xfer->getXferMode() == XFER_SAVE && pausesDisabled()))
+		currentVersion = 3;
 	else if (xfer->getXferMode() == XFER_SAVE && (m_countdownRemaining != 0 || m_nextCountdownFrame != 0))
 		currentVersion = 2;
 	XferVersion version = currentVersion;
@@ -252,6 +370,11 @@ void RA3LifetimeUpdate::xfer(Xfer *xfer)
 	{
 		xfer->xferInt(&m_countdownRemaining);
 		xfer->xferUnsignedInt(&m_nextCountdownFrame);
+	}
+	if (version >= 3)
+	{
+		xfer->xferUnsignedInt(&m_startFrame);
+		xfer->xferBool(&m_paused);
 	}
 }
 

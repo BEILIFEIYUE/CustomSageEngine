@@ -21,10 +21,13 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/ThingTemplate.h"
+#include "Common/SageAssetManager.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -32,6 +35,9 @@
 #include "GameLogic/RA3ArmorTemplateSet.h"
 #include "Common/GlobalData.h"	// (rules 4, E187 12-07, NBM-7: the entering effects)
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
@@ -60,9 +66,10 @@ bool ra3SdtEnterOn()
 
 // (rules 4, E187 12-07, NBM-7; 727AC0 -> 6F6040, E1 + E2: every module of the SpecialAbilityUpdate family shares them) the object's abilities
 // in their unpacking .. packing up (the ability machine's 99 .. 102) called off: ours RA3SpecialAbilityUpdate (its STATE_UNPACK / STATE_PACK)
-// and RA3ToggleAbilityUpdate (its unpacking / packing up), one packing up whose power has no reload going on. STAND-IN: the family's
-// others of ours (RA3EjectPassengersUpdate, RA3TimeBeltUpdate ...) not (their stages not mapped, E0); the abilities before the toggles,
-// not in the object's module order
+// and RA3ToggleAbilityUpdate (its unpacking / packing up), one packing up whose power has no reload going on. The family's
+// others are RA3SpecialAbilityUpdate's children, the toggle and RA3EjectPassengersUpdate among them (RA3SpecialAbilityUpdate::of): the first pass is
+// over them all, in the object's module order, as 727AC0's. The second finds nothing: only GGC_RA3_ABILITY_KINDS_OLD=1's (or ABILITY_MACHINE's) toggles
+// have the sequence it calls off, and those the first leaves out
 void ra3CancelAbilities(Object *obj)
 {
 	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(obj);
@@ -102,6 +109,16 @@ void RA3SecondaryDamageTrackerModuleData::parseEffect(INI *ini, void *, void *st
 }
 
 //-------------------------------------------------------------------------------------------------
+/// "TintColor = <red> <green> <blue>": parts of one, more than one too
+static void parseColor(INI *ini, void *, void *store, const void *)
+{
+	RGBColor *color = static_cast<RGBColor *>(store);
+	color->red = INI::scanReal(ini->getNextToken());
+	color->green = INI::scanReal(ini->getNextToken());
+	color->blue = INI::scanReal(ini->getNextToken());
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SecondaryDamageTrackerModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -112,6 +129,7 @@ void RA3SecondaryDamageTrackerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "MaxDamageClamp", INI::parsePercentToReal, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_maxClamp) },
 		{ "Effect", parseEffect, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_effects) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_forbiddenStatus) },
+		{ "TintColor", parseColor, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_color) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -129,6 +147,14 @@ RA3SecondaryDamageTracker::~RA3SecondaryDamageTracker()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (C2BCF8: 70FD00 = 0Ah, E2) USER_PARALYZED, the freeze, and HELD: under EMP or without power the cold stays. GGC_RA3_SHOT_MASKS_OLD=1: under all
+DisabledMaskType RA3SecondaryDamageTracker::getDisabledTypesToProcess() const
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK2(DISABLED_HELD, RA3ObjectExtension::userParalyzed()) :
+		DISABLEDMASK_ALL;
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3SecondaryDamageTracker *RA3SecondaryDamageTracker::of(const Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("RA3SecondaryDamageTracker");
@@ -136,17 +162,83 @@ RA3SecondaryDamageTracker *RA3SecondaryDamageTracker::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_COLD_TRACKER_OLD=1 (and Command & Conquer 3, Kane's Wrath): as before 7D69F0, 7D69A0 and 7CEB90 were read: the cold goes down from
+/// the first of it on, stays under a ForbiddenStatus, is measured by the health it can have now, and tints nothing
+static Bool trackerAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_TRACKER_OLD");
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The health its cold is measured by: its body's MaxHealth as the data has it (Body vt+76, 6D5BF0, E1), whatever modifiers it has */
+Real RA3SecondaryDamageTracker::fullHealth() const
+{
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	if (body == nullptr)
+		return 0.0f;
+	const RA3ActiveBody *active = trackerAsOriginal() ? dynamic_cast<const RA3ActiveBody *>(body) : nullptr;
+	return active != nullptr ? active->getDataMaxHealth() : body->getMaxHealth();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 6DADC0, 7CEB90 (E1): of the effects whose part of the health (all of it at most) is reached the one with the largest; of the same the first */
 Int RA3SecondaryDamageTracker::levelFor(Real amount) const
 {
+	const std::vector<RA3SecondaryDamageTrackerModuleData::Effect> &effects = getRA3SecondaryDamageTrackerModuleData()->m_effects;
+	const Real full = fullHealth();
+	Real part = full > 0.0f ? amount / full : 0.0f;
+	if (part > 1.0f && trackerAsOriginal())
+		part = 1.0f;
+	Int best = -1;
+	for (size_t i = 0; i < effects.size() && full > 0.0f; ++i)
+		if (effects[i].fraction <= part && (best == -1 || effects[i].fraction > effects[best].fraction))
+			best = (Int)i;
+	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7CEB90 (E1): it has that much cold now, at most MaxDamageClampScaler of its health: whole points. Its HAS_SECONDARY_DAMAGE status with the
+	* first and the last of it; its tint toward Color by the part of its health it is, over half a second; its effect */
+void RA3SecondaryDamageTracker::setAmount(Int amount)
+{
 	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();
-	const BodyModuleInterface *body = getObject()->getBodyModule();
-	const Real full = body ? body->getMaxHealth() : 0.0f;
-	Int level = -1;
-	if (full > 0.0f)
-		for (size_t i = 0; i < d->m_effects.size(); ++i)
-			if (amount >= d->m_effects[i].fraction * full)
-				level = (Int)i;
-	return level;
+	Object *obj = getObject();
+	const Real full = std::max(0.0f, fullHealth());
+	const Real most = std::max(0.0f, d->m_maxClamp * full);
+	if ((Real)amount > most)
+		amount = (Int)most;
+	if ((Real)amount == m_amount)
+		return;
+	Drawable *draw = obj->getDrawable();
+	if (m_amount == 0.0f)
+		RA3WeaponStatuses::setByEngine(obj, "HAS_SECONDARY_DAMAGE", TRUE);
+	else if (amount == 0)
+	{
+		RA3WeaponStatuses::setByEngine(obj, "HAS_SECONDARY_DAMAGE", FALSE);
+		if (draw != nullptr)
+			RA3DrawableExtension::clearCustomTint(draw);
+	}
+	m_amount = (Real)amount;
+	const Real part = full > 0.0f ? std::min(1.0f, m_amount / full) : 0.0f;
+	if (draw != nullptr && part > 0.0f)
+	{
+		RGBColor color;
+		color.red = (d->m_color.red - 1.0f) * part + 1.0f;
+		color.green = (d->m_color.green - 1.0f) * part + 1.0f;
+		color.blue = (d->m_color.blue - 1.0f) * part + 1.0f;
+		RA3DrawableExtension::keepTint(draw, color, 15);
+	}
+	setLevel(levelFor(m_amount));
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SecondaryDamageTracker::mayBeCold() const
+{
+	for (const AsciiString &status : getRA3SecondaryDamageTrackerModuleData()->m_forbiddenStatus)
+		if (RA3WeaponStatuses::isOn(getObject(), status.str()))
+			return FALSE;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -162,7 +254,9 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		const RA3SecondaryDamageTrackerModuleData::Effect &old = d->m_effects[m_level];
 		if (pool && old.modifier.isNotEmpty())
 			pool->remove(old.modifier);
-		if (old.disable)
+		// (7CEAB0: still disabled when the next one disables too)
+		const Bool goesOn = trackerAsOriginal() && level >= 0 && level < (Int)d->m_effects.size() && d->m_effects[level].disable;
+		if (old.disable && !goesOn)
 		{
 			obj->clearDisabled(DISABLED_SUBDUED);
 			if (m_frozen)	// (S-11) its frozen frames (frozenFrames)
@@ -192,19 +286,10 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		// the disabling, as there: its abilities unpacking .. packing up called off (ra3CancelAbilities). GGC_RA3_SDT_ENTER_OLD=1: not
 		if (e.cancel && ra3SdtEnterOn())
 			ra3CancelAbilities(obj);
-		// (round 26 D 26.6.5) the original's data has the full freeze level OnEnterDisable (BaseVehicle.xml 93-124); which
-		// disabled type the SecondaryDamageTracker sets is in code not exported (round 27); Red Alert 3 has no SUBDUED:
-		// DISABLED_SUBDUED is a stand-in (another type would move rules 3: the user's decision); UNDER_FROZEN does not
-		// become a disabled type itself. OnEnterCancelSpecialAbilities: not done. (Round 27 D 27.5.1, E1 + E2) 74F200 and
-		// 7B2580 do not set disabled (a module's own update: its +620 is an object id it turns to, not Object+620);
-		// OnEnterDisable is a bool (SecondaryDamageTracker.xsd 18), so the type is fixed in the code: still to come from the
-		// original (the tracker's update)
-		// (rules 4, E187 12-07; r28 B 28.6.1, R44C-11, E1 + E2) the original's own: 7CEAB0 sets 7AE860(1 = USER_PARALYZED, 0x3FFFFFFF)
-		// entering a level with OnEnterDisable and 745A50(1) leaving it (74F200 above is not it, R44C-11); ours stays DISABLED_SUBDUED
-		// (STAND-IN, r28 8.5 not done); OnEnterCancelSpecialAbilities and DIE_ON_ENTER: above (NBM-7)
-		// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) still the SUBDUED slot, read as type 1 USER_PARALYZED
-		// (ours PARALYZED) by the readers that tell them apart (RA3ObjectExtension::freezeTypeOn: status 145, no tint, a tech source, a prerequisite,
-		// the unpack / magnet masks; not SUBDUED's own tests); GGC_RA3_FREEZE_TYPE_OLD=1: SUBDUED's ways, as before
+		// (7CEAB0 E1) disabled as type 1, USER_PARALYZED, for as long as the level lasts. DISABLED_SUBDUED is the slot that type has here
+		// (RA3ObjectExtension::userParalyzed; the importer puts USER_PARALYZED of the data there too): no stand-in. Who asks for it: the containers
+		// that take nobody in then (6E84E0, 6E8CC0, 71F570, 6E87D0, 7673A0: RA3OpenContain::isParalyzed). GGC_RA3_FREEZE_TYPE_OLD=1: Zero Hour's
+		// SUBDUED in all it does
 		if (e.disable)
 		{
 			obj->setDisabled(DISABLED_SUBDUED);
@@ -243,11 +328,10 @@ void RA3SecondaryDamageTracker::ra3SetLeechDrone(Object *parent, ObjectID drone)
 
 /// (E238, COLD_LEECH) 7D69F0's walk: at each object its own ObjectStatusValidation first (6EA2A0 with its ForbiddenStatus: one on, no cold
 /// at all: nullptr); then its +0x34: a drone there, not dying (+0x471 bit 0), with a tracker of its own: on to it (its +0x34 next); else
-/// the cold is this one's. STAND-IN: the walk stops after 8 drones (the original's loop has no bound; no drone in the data leeches from
-/// a drone)
+/// the cold is this one's. However many there are, as there
 Object *RA3SecondaryDamageTracker::ra3ColdInto(Object *obj)
 {
-	for (Int step = 0; obj != nullptr; ++step)
+	while (obj != nullptr)
 	{
 		const RA3SecondaryDamageTracker *t = of(obj);
 		if (t == nullptr)
@@ -256,7 +340,7 @@ Object *RA3SecondaryDamageTracker::ra3ColdInto(Object *obj)
 			if (RA3WeaponStatuses::isOn(obj, st.str()))
 				return nullptr;
 		Object *drone = t->m_ra3LeechDrone != INVALID_ID ? TheGameLogic->findObjectByID(t->m_ra3LeechDrone) : nullptr;
-		if (drone == nullptr || drone == obj || drone->isEffectivelyDead() || of(drone) == nullptr || step >= 8)
+		if (drone == nullptr || drone == obj || drone->isEffectivelyDead() || of(drone) == nullptr)
 			return obj;
 		obj = drone;
 	}
@@ -268,6 +352,25 @@ Object *RA3SecondaryDamageTracker::ra3ColdInto(Object *obj)
 void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
 {
 	RA3SecondaryDamageTracker *t = of(obj);
+	if (trackerAsOriginal())
+	{
+		// 7D69F0 (E1): whole points, less than none too; each time more comes in it is a second again until it goes down (6DB500 with CAF9D0
+		// frames, not UpdateDuration)
+		const Int more = (Int)amount;
+		if (t == nullptr || more == 0)
+			return;
+		if (ra3ColdLeechOn())
+			obj = ra3ColdInto(obj);
+		else if (!t->mayBeCold())
+			return;
+		if (obj == nullptr)
+			return;
+		t = of(obj);
+		t->setAmount(std::max(0, (Int)t->m_amount + more));
+		if (more > 0 && t->getRA3SecondaryDamageTrackerModuleData()->m_dissipate > 0.0f)
+			t->setWakeFrame(obj, UPDATE_SLEEP(LOGICFRAMES_PER_SECOND));
+		return;
+	}
 	if (!t || amount <= 0.0f || obj->isEffectivelyDead())
 		return;
 	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 7D69F0, E2) the cold goes to the LEECH drone the object was picked by last (on
@@ -304,6 +407,13 @@ void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3SecondaryDamageTracker::isFrozen(const Object *obj)
+{
+	const RA3SecondaryDamageTracker *t = of(obj);
+	return t != nullptr && t->m_frozen;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt RA3SecondaryDamageTracker::frozenFrames(const Object *obj)
 {
 	const RA3SecondaryDamageTracker *t = of(obj);
@@ -315,9 +425,30 @@ UnsignedInt RA3SecondaryDamageTracker::frozenFrames(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 /** Every UpdateDuration while it has any: down by DissipateAmount */
 //-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTracker::takeOver(const Object *was, Object *now)
+{
+	const RA3SecondaryDamageTracker *from = of(was);
+	RA3SecondaryDamageTracker *to = of(now);
+	if (from == nullptr || to == nullptr)
+		return;
+	const Real most = from->getRA3SecondaryDamageTrackerModuleData()->m_maxClamp * std::max(0.0f, from->fullHealth());
+	const Real part = most > 0.0f ? from->m_amount / most : 0.0f;
+	const Real its = std::max(0.0f, to->getRA3SecondaryDamageTrackerModuleData()->m_maxClamp * std::max(0.0f, to->fullHealth())) * part;
+	if (its > 0.0f)
+		to->setAmount((Int)its);
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SecondaryDamageTracker::update()
 {
 	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();
+	if (trackerAsOriginal())
+	{
+		// 7D69A0 (E2): with a ForbiddenStatus all of it goes; else DissipateAmount, and again after UpdateDuration
+		const Int down = (Int)d->m_dissipate, now = (Int)m_amount;
+		setAmount(mayBeCold() && down < now ? now - down : 0);
+		return m_amount == 0.0f ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(std::max(1u, d->m_updateFrames));
+	}
 	if (m_amount <= 0.0f)
 		return UPDATE_SLEEP_FOREVER;
 	m_amount = std::max(0.0f, m_amount - d->m_dissipate);

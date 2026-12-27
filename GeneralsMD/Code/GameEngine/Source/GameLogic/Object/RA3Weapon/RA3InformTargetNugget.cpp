@@ -20,6 +20,9 @@
 // RA3InformTargetNugget.cpp -- see RA3InformTargetNugget.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/RA3Weapon/RA3InformTargetNugget.h"
@@ -74,10 +77,66 @@ static Bool ra3InformTargetExactOn()
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+/// INFORM_PLACE. GGC_RA3_INFORM_PLACE_OLD=1: the target's place when its weapon has no point on it, or will miss
+static Bool informsByWeaponsPlace()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INFORM_PLACE_OLD"));
+}
+
+/// 742B60, 75BC70 (E1): those round the point within the radius, by PartitionFilterTestType, alive and not INERT, that the weapon may be fired at
+/// (75DE40 -> 747260 with no force: its AntiMask, whom it affects, one of its nuggets), but the target
+void RA3InformTargetNugget::tellAround(const RA3WeaponTemplate &w, const Object *source, const Object *target, const Coord3D &point, Real radius,
+	UnsignedInt earliest, UnsignedInt latest, const WeaponBonus &bonus) const
+{
+	for (Object *o : ra3AllWithin(point, radius, m_partitionFilterTestType))
+		if (o != target && !o->isEffectivelyDead() && !o->isKindOf(KINDOF_INERT) && (RA3DrawnShot::isOf(&w) || antiMaskTakes(&w, o)) &&
+				weaponTakes(w, source, o, FALSE) && allowTarget(w.getNuggets(), o, source, 0, FALSE))
+			RA3AI::informTarget(o, source->getID(), &w, w.estimateWeaponTemplateDamage(source, o, nullptr, bonus), earliest, latest);
+}
+
 void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Object *source, Object *victim, const Coord3D *pos, const WeaponBonus &bonus) const
 {
 	if (!RA3AI::informTargetNew())
 		return;
+	// 75BD90 at an object, 75BE70 at a place (E1). GGC_RA3_INFORM_AROUND_OLD=1: at an object alone, and round it everybody
+	if (ra3InformTargetExactOn() && source != nullptr && landsOwn() && !Sage::isUprisingData() &&
+			RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INFORM_AROUND_OLD")))
+	{
+		RA3WeaponHitContext hit;
+		hit.weapon = w;
+		hit.sourceID = source->getID();
+		hit.primaryVictimID = victim != nullptr ? victim->getID() : INVALID_ID;
+		hit.impactPos = pos;
+		hit.bonus = &bonus;
+		if (victim != nullptr ? !takes(hit, victim) : pos == nullptr || !takesPlace(hit))
+			return;
+		// (6FEDD0) its point on the target the weapon keeps, or where it will miss. Without one 75BDB1 takes the weapon's +64, the last place that weapon was told to
+		// shoot at, -1 -1 -1 when never at any (6FE7D0, 6E0280; E1): the original's oddity, kept. So what goes to one without contact points is counted
+		// for later than it comes, and nobody round it is told
+		Coord3D at = victim != nullptr ? *victim->getPosition() : *pos, local;
+		Bool fixed = FALSE;
+		const RA3Weapon *firing = RA3Weapon::ra3FiringNow();
+		if (victim != nullptr && firing != nullptr && firing->getTemplate() == w)
+		{
+			Bool missed = FALSE;
+			Coord3D lands;
+			if (firing->ra3TakeAim(victim, local, fixed))
+				ra3ContactLocalToWorld(victim, local, at);
+			else if (informsByWeaponsPlace())
+				at = firing->ra3KeptMiss(victim, missed, lands) && missed ? lands : firing->ra3LastPlace();
+		}
+		Coord3D way = at;
+		way.sub(*source->getPosition());
+		const Real speed = w->getRA3SpeedAsWritten(), t = speed >= 1.0e-4f ? way.length() / speed : 0.0f;
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const UnsignedInt earliest = now + (UnsignedInt)(Int)(m_minFudge * t), latest = now + (UnsignedInt)(Int)(t * m_maxFudge + 0.99f);
+		const Real radius = ra3BlastRadius(hit, m_radius);
+		if (victim != nullptr)
+			RA3AI::informTarget(victim, source->getID(), w, w->estimateWeaponTemplateDamage(source, victim, nullptr, bonus), earliest, latest);
+		if (victim == nullptr || radius > 1.0e-4f)
+			tellAround(*w, source, victim, at, victim == nullptr && radius < 1.0f ? 1.0f : radius, earliest, latest, bonus);
+		return;
+	}
 	const Bool exact = ra3InformTargetExactOn();
 	if (exact)
 	{
@@ -87,7 +146,10 @@ void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Obje
 	else if (victim == nullptr && pos == nullptr)
 		return;
 	const Coord3D point = victim != nullptr ? *victim->getPosition() : *pos;
-	const Real speed = w->getWeaponSpeed();
+	// (742B60, E1) WeaponSpeed as written, whatever its projectile does. GGC_RA3_INFORM_SPEED_OLD=1: the projectile's
+	const char *speedOld = GGC_LOGIC_ENV("GGC_RA3_INFORM_SPEED_OLD");
+	const Bool written = Sage::isRedAlert3Family() && !(speedOld != nullptr && speedOld[0] == '1');
+	const Real speed = written ? w->getRA3SpeedAsWritten() : w->getWeaponSpeed();
 	Real t = 0.0f;
 	if (speed >= 1.0e-4f)
 	{

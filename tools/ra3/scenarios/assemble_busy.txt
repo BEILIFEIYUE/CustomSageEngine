@@ -18,10 +18,11 @@ messages: on
 faction: Soviet Allies
 0: anchor at 1520 1980
 0: money 10000
-0: spawn en me SovietEngineer near start -150 0 facing 90
+0: spawn en me SovietEngineer near start -150 -11.3 facing 90
 every 10: report en
-5: en ability RA3_SpecialPower_ConstructSovietBunker near start -150 200
-72: find bn SovietBunker near start -150 200
+# (196_3, 12-26) the place as a player's order has it: on the placement grid for its facing (544E40, E2), where the original puts it whatever the order says
+5: en ability RA3_SpecialPower_ConstructSovietBunker near start -144 186.7 facing 225
+72: find bn SovietBunker near start -144 186.7
 72: expect bn status UNDER_CONSTRUCTION
 72: measure en
 72: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en enabled

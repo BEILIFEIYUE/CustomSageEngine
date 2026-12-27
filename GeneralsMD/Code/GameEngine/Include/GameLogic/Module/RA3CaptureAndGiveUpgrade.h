@@ -61,5 +61,6 @@ public:
 
 private:
 	/// every player's upgrades from the buildings of this kind (`gone`: one that no longer counts)
-	void recount(const Object *gone) const;
+	void recount(const Object *gone) const;	// RA3CaptureAndGiveUpgradeOld.inl
+	void unify(Player *player, const Object *gone) const;
 };

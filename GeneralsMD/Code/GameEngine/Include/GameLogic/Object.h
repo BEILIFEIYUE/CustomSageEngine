@@ -663,6 +663,7 @@ public:
 protected:
 
 	friend class ObjectExtension;
+	friend class RA3ObjectExtension;
 
 	void setOrRestoreTeam( Team* team, Bool restoring );
 
@@ -694,6 +695,8 @@ protected:
 
 	void updateTriggerAreaFlags();
 	void setTriggerAreaFlagsForChangeInPosition();
+	/// the engine's helpers, into the list of modules from `next` on; its end. Without the general ones, without the two for weapons
+	BehaviorModule **makeHelpers(const ThingTemplate *tt, BehaviorModule **next, Bool general, Bool weapons);
 
 	/// Look and unlook are protected.  They should be called from Object::reasonToLook.  Like Capture, or death.
 	void look();
@@ -821,7 +824,7 @@ private:
 	///////////////////////////////////
 
 	// Entered & exited housekeeping.
-	enum { MAX_TRIGGER_AREA_INFOS = 5 };
+	enum { MAX_TRIGGER_AREA_INFOS = 7, MOST_TRIGGER_AREAS = 5 };	///< the room; how many it is in at most without an extension
 	TTriggerInfo									m_triggerInfo[MAX_TRIGGER_AREA_INFOS];
 	UnsignedInt										m_enteredOrExitedFrame;
 	ICoord3D											m_iPos;

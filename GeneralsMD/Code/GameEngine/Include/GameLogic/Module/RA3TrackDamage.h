@@ -48,12 +48,17 @@ public:
 		ObjectID attackerID = INVALID_ID;
 		Real amount = 0.0f;
 		UnsignedInt frame = 0;
+		Bool instant = TRUE;		///< (+8) its weapon hit by itself, not what the weapon threw
 	};
+	/** 752050 (E1): the damage of the last so many frames, all of it or the instant one's alone. The skirmish AI asks it in 1.12 (8999C0);
+		ours does not yet */
+	Real damageOf( UnsignedInt frames, Bool all );
 
 	RA3TrackDamage( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
 	static RA3TrackDamage *of( const Object *obj );
+	static Bool knowsShots();		///< by the weapon that was fired and the one that did it. GGC_RA3_TRACK_INSTANT_OLD=1: not
 
 	virtual void onDamage( DamageInfo *damageInfo ) override;
 	virtual void onHealing( DamageInfo *damageInfo ) override { (void)damageInfo; }
@@ -62,5 +67,6 @@ public:
 	const std::vector<DamageRecord> &getRecords() const { return m_records; }
 
 private:
+	void dropOld();
 	std::vector<DamageRecord> m_records;
 };

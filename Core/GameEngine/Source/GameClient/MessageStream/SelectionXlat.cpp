@@ -148,7 +148,7 @@ Bool CanSelectDrawable( const Drawable *draw, Bool dragSelecting )
 
 	// ignore objects obscured by the GUI
 	GameWindow *window = nullptr;
-	if (TheWindowManager)
+	if (TheWindowManager && CommandXlatExtension::get().windowsHideSelectable())
 	{
 		const Coord3D *c = draw->getPosition();
 		ICoord2D c2;
@@ -201,7 +201,7 @@ Bool CanSelectDrawable( const Drawable *draw, Bool dragSelecting )
 	}
 
 	//Now we can select anything that is selectable.
-	return TRUE;
+	return !CommandXlatExtension::get().refusesSelection( draw );
 
 }
 
@@ -601,6 +601,14 @@ GameMessageDisposition SelectionTranslator::onRawMousePosition(MAYBE_UNUSED cons
 
 GameMessageDisposition SelectionTranslator::onMouseLeftDoubleClick(MAYBE_UNUSED const GameMessage *msg)
 {
+	const IRegion2D &where = msg->getArgument(0)->pixelRegion;
+	const CommandXlatExtension::SelectAnswer alike = where.height() == 0 && where.width() == 0
+		? CommandXlatExtension::get().selectsAlike( where.lo ) : CommandXlatExtension::SELECT_NOT_SAID;
+	if (alike == CommandXlatExtension::SELECT_DONE)
+		return DESTROY_MESSAGE;
+	if (alike == CommandXlatExtension::SELECT_NOTHING)
+		return onMouseLeftClick( msg );
+
 	Int modifiers = msg->getArgument(1)->integer;
 
 	// Pressing ctrl is disallowed for double clicking
@@ -749,6 +757,20 @@ GameMessageDisposition SelectionTranslator::onMouseLeftClick(MAYBE_UNUSED const 
 	pds.drawableListToFill = &drawablesThatWillSelect;
 	pds.isPointSelection = isPoint;
 	TheTacticalView->iterateDrawablesInRegion(&selectionRegion, addDrawableToList, &pds);
+
+	const CommandXlatExtension::SelectAnswer answer = currentlyLookingForSelection()
+		? CommandXlatExtension::get().selects( drawablesThatWillSelect, isPoint ) : CommandXlatExtension::SELECT_NOT_SAID;
+	if (answer == CommandXlatExtension::SELECT_NOTHING)
+	{
+		return KEEP_MESSAGE;
+	}
+	if (answer == CommandXlatExtension::SELECT_DONE)
+	{
+		m_lastGroupSelGroup = -1;
+		TheInGameUI->clearAttackMoveToMode();
+		CommandXlatExtension::get().onSelectionChanged();
+		return DESTROY_MESSAGE;
+	}
 
 	if (drawablesThatWillSelect.empty())
 	{
@@ -1148,6 +1170,8 @@ GameMessageDisposition SelectionTranslator::onRawMouseRightButtonUp(MAYBE_UNUSED
 GameMessageDisposition SelectionTranslator::onMetaCreateTeam(MAYBE_UNUSED const GameMessage *msg)
 {
 	Int group = msg->getType() - GameMessage::MSG_META_CREATE_TEAM0;
+	if (CommandXlatExtension::get().takesGroupKey( CommandXlatExtension::GROUP_MAKE, group ))
+		return DESTROY_MESSAGE;
 	if ( group >= 0 && group < 10 )
 	{
 		DEBUG_LOG(("META: create team %d",group));
@@ -1170,6 +1194,8 @@ GameMessageDisposition SelectionTranslator::onMetaCreateTeam(MAYBE_UNUSED const 
 GameMessageDisposition SelectionTranslator::onMetaSelectTeam(MAYBE_UNUSED const GameMessage *msg)
 {
 	Int group = msg->getType() - GameMessage::MSG_META_SELECT_TEAM0;
+	if (CommandXlatExtension::get().takesGroupKey( CommandXlatExtension::GROUP_SELECT, group ))
+		return DESTROY_MESSAGE;
 	if ( group >= 0 && group < 10 )
 	{
 		DEBUG_LOG(("META: select team %d",group));
@@ -1242,6 +1268,8 @@ GameMessageDisposition SelectionTranslator::onMetaSelectTeam(MAYBE_UNUSED const 
 GameMessageDisposition SelectionTranslator::onMetaAddTeam(MAYBE_UNUSED const GameMessage *msg)
 {
 	Int group = msg->getType() - GameMessage::MSG_META_ADD_TEAM0;
+	if (CommandXlatExtension::get().takesGroupKey( CommandXlatExtension::GROUP_ADD, group ))
+		return DESTROY_MESSAGE;
 	if ( group >= 0 && group < 10 )
 	{
 		DEBUG_LOG(("META: select team %d",group));
@@ -1320,6 +1348,8 @@ GameMessageDisposition SelectionTranslator::onMetaAddTeam(MAYBE_UNUSED const Gam
 GameMessageDisposition SelectionTranslator::onMetaViewTeam(MAYBE_UNUSED const GameMessage *msg)
 {
 	Int group = msg->getType() - GameMessage::MSG_META_VIEW_TEAM0;
+	if (CommandXlatExtension::get().takesGroupKey( CommandXlatExtension::GROUP_VIEW, group ))
+		return DESTROY_MESSAGE;
 	// TheSuperHackers @bugfix Fix the group index range so control group 0 can be viewed.
 	if ( group >= 0 && group < 10 )
 	{

@@ -30,7 +30,7 @@
 
 #include "Common/GameType.h"
 #include "Common/GlobalData.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 #include "GameLogic/WeaponBonusConditionFlags.h"
 #include "Common/INI.h"
 #include "WWMath/matrix3d.h"
@@ -68,7 +68,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class MissileAIUpdate : public AIUpdateInterface, public ProjectileUpdateInterface
+class MissileAIUpdate : public ZHAIUpdateInterface, public ProjectileUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( MissileAIUpdate, "MissileAIUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( MissileAIUpdate, MissileAIUpdateModuleData );

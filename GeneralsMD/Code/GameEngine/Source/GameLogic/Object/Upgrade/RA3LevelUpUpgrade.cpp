@@ -33,6 +33,7 @@
 #include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29, GD-5: RA3Pathfinder::ra3Rules4Game)
 #include "Common/LogicSwitch.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -60,22 +61,31 @@ RA3LevelUpUpgrade::~RA3LevelUpUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (775AD0, E1) and only below LevelCap: one at the cap keeps it for later
+Bool RA3LevelUpUpgrade::wouldUpgrade(const RA3UpgradeMaskType &keyMask) const
+{
+	if (RA3UpgradeMuxData::ownSteps())
+	{
+		const RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(getObject());
+		if (tracker == nullptr || tracker->getCurrentRank() >= getRA3LevelUpUpgradeModuleData()->m_levelCap)
+			return FALSE;
+	}
+	return RA3UpgradeModule::wouldUpgrade(keyMask);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (775A90 -> 75C200, E1) LevelsToGain, no further than LevelCap. Done before they come: our level change runs the upgrade modules
+/// again (Object::onVeterancyLevelChanged), and this one would gain its levels once more
 void RA3LevelUpUpgrade::upgradeImplementation()
 {
-	// done before the levels come: a level change runs the upgrade modules again (Object::onVeterancyLevelChanged),
-	// and this one would gain its levels once more
-	setUpgradeExecuted(true);
+	setUpgradeExecuted(TRUE);
 	const RA3LevelUpUpgradeModuleData *d = getRA3LevelUpUpgradeModuleData();
-	RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(getObject());
-	if (!xp || !xp->isTrainable())
+	RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(getObject());
+	if (tracker == nullptr || !tracker->isTrainable())
 		return;
-	// Red Alert 3's rank is 1-based (tracker->getCurrentRank())
-	const Int rank = xp->getCurrentRank();
-	Int levels = d->m_levelsToGain;
-	if (rank + levels > d->m_levelCap)
-		levels = d->m_levelCap - rank;
-	if (levels > 0)
-		xp->gainExpForLevel(levels, FALSE);
+	const Int levels = std::min<Int>(d->m_levelsToGain, d->m_levelCap - tracker->getCurrentRank());
+	if (levels >= 1)
+		tracker->gainExpForLevel(levels, FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -85,13 +95,8 @@ void RA3LevelUpUpgrade::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LevelUpUpgrade::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3UpgradeModule::xfer( xfer );
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3LevelUpUpgrade::xfer( Xfer *xfer ) { xferPlain(xfer); }
 
 //-------------------------------------------------------------------------------------------------
 void RA3LevelUpUpgrade::loadPostProcess()

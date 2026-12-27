@@ -17,6 +17,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states.
 
+# (162_8, 12-26) Its attack comes sooner with 1.12's tactics (8CC130: from the first frame on, E1): the yard is dead by t 3300, where it was only hit by t 3450.
 players: 2
 observe: on
 # (E145 12-05, RY4: a fixed personality, the coordinator 12-04: the random package had moved the drawn one to AirMarshall)
@@ -169,7 +170,8 @@ every 600: report h1 h8 h16 yd
 6900: ifr4old GGC_RA3_AI_MICRO_TARGET_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd healthpct < 81   # (E259: e259ak2 d 80.12)
 # (12-23, 8886D0 / 86E5F0, E1: a team's target is one its members do damage to, asked as for a player's order; the Hammers come to
 # the yard later: 100 % at t 3200, 92.8 % at t 3450, still gone by t 4730; a pace measured, not the original's)
-6900: ifr4new GGC_RA3_AI_MICRO_TARGET_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd healthpct < 100
+6900: ifr4old GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_TARGET_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd healthpct < 100
+6900: ifr4new GGC_RA3_AI_TACTICS_OLD ifr4new GGC_RA3_AI_MICRO_TARGET_OLD ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd dead
 9460: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4new GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd dead   # (E259: e259ak2 d: gone 9454)
 7100: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4old GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd healthpct < 50
 7800: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD ifr4new GGC_RA3_UNIT_LOS_OLD ifr4old GGC_RA3_UNIT_LOS_TERRAIN_OLD expect yd dead

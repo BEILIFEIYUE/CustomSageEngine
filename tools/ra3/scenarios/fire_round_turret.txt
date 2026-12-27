@@ -24,7 +24,10 @@ timebase: 15
 every 1: within 10 40 report h1 e1
 12: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 24
 14: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 72
-16: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 90
+# (172, 12-26: 831410 -> 6FEDD0, E1) at the point chosen on the tank, 120 off: up to 14 degrees beside its middle
+16: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_TURRET_AIMPOINT_OLD expect h1 turret > 76
+16: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_TURRET_AIMPOINT_OLD expect h1 turret < 104
+16: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4old GGC_RA3_TURRET_AIMPOINT_OLD expect h1 turret = 90
 12: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 24
 14: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 72
 16: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 90

@@ -1,0 +1,24 @@
+# 95_1 (STUN_KEEPS_FRAMES; 757950, 778D00, 7CE130, E1): one that lies and is thrown again goes on counting from where it was: it gets up in the air if
+# its time comes there, and does not lie down anew where it lands. Thrown at 17 as in knock_nodisable, again some 18 frames later (cal).
+# GGC_RA3_STUN_KEEPS_FRAMES_OLD=1: it lies its whole time again.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn p1 me AlliedAntiInfantryInfantry near start -420 -250 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near p1 0 12 facing 0
+0: spawn e enemy SovietAntiInfantryInfantry near p1 20 6 facing 0
+0: everyone stance HOLD_FIRE
+2: e stop
+5: p1 attack e
+18: p1 stop
+23: p2 attack e
+36: p2 stop
+every 5: e heal
+every 1: within 12 100 report e
+28: expect e condition STUNNED
+74: ifr4new GGC_RA3_STUN_KEEPS_FRAMES_OLD expect e nocondition STUNNED|STUNNED_FLAILING|STUNNED_STANDING_UP   # (cal)
+74: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect e condition STUNNED|STUNNED_STANDING_UP   # (cal)
+110: expect e nocondition STUNNED|STUNNED_FLAILING|STUNNED_STANDING_UP
+110: expect e alive
+112: quit

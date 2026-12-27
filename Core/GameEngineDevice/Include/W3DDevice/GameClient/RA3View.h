@@ -26,11 +26,18 @@ class RA3View : public W3DView
 {
 public:
 	virtual Bool isUserScrollLocked() const override;
+	virtual Bool isUserCameraLocked() const override;
+	virtual void scrollBy(const Coord2D *delta) override;
+	virtual void getScrollStops(Bool &inX, Bool &inY) const override { inX = m_stopsInX; inY = m_stopsInY; }
+	virtual void getLocation(ViewLocation *location) override;
+	virtual void setAngle(Real radians) override;
+	virtual void setHeightAboveGround(Real z) override;
 	virtual void setBloomIntensity(Real intensity) override;
 	virtual void setLookupTexture(const AsciiString &name) override;
 	virtual void setCameraLock(ObjectID id) override;
 	virtual void followAtHeight(Real height) override;
 	virtual void setFarClipScale(Real scale) override { m_farClipScale = scale; }
+	virtual Bool pickRemembered(const ICoord2D *screen, ObjectID &object, GhostClientInfo &seen) override;
 
 protected:
 	virtual Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const override;
@@ -56,6 +63,8 @@ private:
 	Real m_followHeight = 0.0f;		///< (+108) over the object it follows, where the scripts say so
 	Real m_followHeightNow = 0.0f;	///< (+112) on its way there
 	Real m_farClipScale = 1.0f;
+	Bool m_stopsInX = FALSE;		///< (getScrollStops)
+	Bool m_stopsInY = FALSE;
 	Bool m_retailArea = FALSE;		///< (measureCameraArea) the original's constraint, with m_retailMargin
 	Real m_retailMargin = 0.0f;
 	Bool m_areaOnMapKnown = FALSE;	///< (measureCameraArea) else m_areaOnMap, if known

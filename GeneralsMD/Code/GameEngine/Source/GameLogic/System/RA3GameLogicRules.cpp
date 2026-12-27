@@ -48,6 +48,7 @@
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3GameLogic.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -55,7 +56,113 @@
 #include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/RA3WeaponSounds.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameClient/TerrainVisual.h"
+#include "Common/MapObject.h"
+#include "Common/SageGame.h"
 #include "GameLogic/TerrainLogic.h"
+
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+/// (85AFE0, 85B280) the points of the height map's grid that a building's ground plan holds, column by column
+class GroundPlan
+{
+public:
+	explicit GroundPlan( const Object *building );
+	const std::vector<ICoord2D> &points() const { return m_points; }
+
+private:
+	static Bool isLeftOf( const Coord2D &a, const Coord2D &b, Real x, Real y ) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) >= 0.0f; }
+
+	std::vector<ICoord2D> m_points;
+};
+
+GroundPlan::GroundPlan( const Object *building )
+{
+	const GeometryInfo &geometry = building->getGeometryInfo();
+	const Coord3D &at = *building->getPosition();
+	GeometryType type = geometry.getGeomType();
+	Real major = geometry.getMajorRadius(), minor = geometry.getMinorRadius();
+	RA3GeometryInfo::asOneShape( geometry, type, major, minor );
+
+	const Real c = (Real)Cos( building->getOrientation() ), s = (Real)Sin( building->getOrientation() );
+	// (against the clock: each side has the inside on its left)
+	const Coord2D corners[4] =
+	{
+		{ at.x - c * major + s * minor, at.y - s * major - c * minor }, { at.x + c * major + s * minor, at.y + s * major - c * minor },
+		{ at.x + c * major - s * minor, at.y + s * major + c * minor }, { at.x - c * major - s * minor, at.y - s * major + c * minor },
+	};
+	Coord2D lo, hi;
+	if (type == GEOMETRY_BOX)
+	{
+		lo = hi = corners[0];
+		for (const Coord2D &corner : corners)
+		{
+			lo.x = std::min<Real>( lo.x, corner.x );
+			lo.y = std::min<Real>( lo.y, corner.y );
+			hi.x = std::max<Real>( hi.x, corner.x );
+			hi.y = std::max<Real>( hi.y, corner.y );
+		}
+	}
+	else
+	{
+		const Real reach = geometry.getBoundingCircleRadius();
+		lo.x = at.x - reach;
+		lo.y = at.y - reach;
+		hi.x = at.x + reach;
+		hi.y = at.y + reach;
+	}
+	const Real perUnit = 1.0f / MAP_XY_FACTOR;
+	const Int lastX = (Int)(hi.x * perUnit), lastY = (Int)(hi.y * perUnit);
+	for (Int i = (Int)(lo.x * perUnit); i <= lastX; ++i)
+		for (Int j = (Int)(lo.y * perUnit); j <= lastY; ++j)
+		{
+			const Real x = i * MAP_XY_FACTOR, y = j * MAP_XY_FACTOR;
+			Bool inside = TRUE;
+			if (type == GEOMETRY_BOX)
+			{
+				for (Int side = 0; side < 4 && inside; ++side)
+					inside = isLeftOf( corners[side], corners[(side + 1) & 3], x, y );
+			}
+			else
+				inside = (x - at.x) * (x - at.x) + (y - at.y) * (y - at.y) < major * major;
+			if (inside)
+				m_points.push_back( { i, j } );
+		}
+}
+}
+
+/** (85C020, E1) not under a small one, nor where the water stands over the ground. The ground goes down to the average of every other point of the
+	* plan, no higher than the ground at its middle; each point takes its eight neighbours along. (A height is only ever lowered: setRawMapHeight) */
+Bool RA3GameLogic::flattenGround( const Object *building )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FLATTEN_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	if (building->getGeometryInfo().getIsSmall())
+		return TRUE;
+	const Coord3D &at = *building->getPosition();
+	const Real middle = TheTerrainLogic->getGroundHeight( at.x, at.y );
+	Real water;
+	if (TheTerrainLogic->isUnderwater( at.x, at.y, &water ) && water > middle)
+		return TRUE;
+	const GroundPlan plan( building );
+	Real sum = 0.0f;
+	Int count = 0;
+	for (size_t i = 0; i < plan.points().size(); i += 2, ++count)
+		sum += TheTerrainLogic->getGroundHeight( plan.points()[i].x * MAP_XY_FACTOR, plan.points()[i].y * MAP_XY_FACTOR );
+	if (count == 0)
+		return TRUE;
+	const Int height = std::min<Int>( (Int)(sum / (Real)count / MAP_HEIGHT_SCALE + 0.5f), (Int)(middle / MAP_HEIGHT_SCALE) );
+	for (const ICoord2D &point : plan.points())
+		for (Int dy = -1; dy <= 1; ++dy)
+			for (Int dx = -1; dx <= 1; ++dx)
+			{
+				ICoord2D beside = { point.x + dx, point.y + dy };
+				TheTerrainVisual->setRawMapHeight( &beside, height );
+			}
+	return TRUE;
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3GameLogic::onScriptsReset()
@@ -84,6 +191,7 @@ Bool RA3GameLogic::runSequentialScripts()
 	return TRUE;
 }
 
+/// (6BAEC0, E2) the data's BreezeInfo, as the original takes it in; there nothing reads it (CB1330). OpenCNC: our own drawing of the trees sways by it
 void RA3GameLogic::setBreeze( BreezeInfo &breeze ) const
 {
 	if (RA3VisualSettings6::visualSettingsOn() && RA3VisualSettings6::breezeInfo().valid)
@@ -170,9 +278,11 @@ Real RA3GameLogic::getScatterDistance( Real distance ) const
 	return SageUnitAISettings::get().m_scatterDistance;
 }
 
+/// (4F3C7E, 805290, E1 + E2) it only looks so: SPECIAL_CHEERING, by the caller
 Bool RA3GameLogic::cheers( Object *obj )
 {
-	if (!RA3GlobalSettings1C::emotionTrackerOn())
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHEER_EMOTION_OLD");
+	if (!(old != nullptr && old[0] == '1') || !RA3GlobalSettings1C::emotionTrackerOn())
 		return FALSE;
 	RA3EmotionTrackerUpdate::ra3TriggerEmotion( obj, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
 	return TRUE;
@@ -205,11 +315,17 @@ void RA3GameLogic::endGuardReturn( AIUpdateInterface *ai )
 	* inside a dock, C58450 / C584A8 / C58500) Red Alert 3's moves to the entry, the dock and the exit ignore the dock in
 	* their path whatever its passthrough (Generals': a passthrough dock only; its "do not adjust" stays so); its approach
 	* (C58390) sets none (ours clears it, as Generals: a stand-in, the original's C583F8 whose enter clears it is not
-	* placed). Not mapped: the two cleanups that clear it (814D80 / 814E90). GGC_RA3_DOCK_IGNORE_OLD=1: as before */
+	* placed). The exits of the last two clear it: dockBlocksAgain. GGC_RA3_DOCK_IGNORE_OLD=1: as before */
 Bool RA3GameLogic::ignoresDockItself() const
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD")[0] == '1';
 	return !old && ( OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) );
+}
+
+/// (814D80, 814E90, E1: the exits of the moves to the dock and out of it) GGC_RA3_DOCK_IGNORE_END_OLD=1: it goes on ignoring it
+Bool RA3GameLogic::dockBlocksAgain() const
+{
+	return ignoresDockItself() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_END_OLD"));
 }
 
 /// OpenCNC (Red Alert 3, the miner module): a turntable dock's miner drives on from its entry at once (its path to the

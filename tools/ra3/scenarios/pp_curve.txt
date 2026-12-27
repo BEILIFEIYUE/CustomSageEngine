@@ -7,6 +7,8 @@
 # start of its curve till T + 23, gone off the map later.
 # Expectations: ours by the rule (E1 + E2); the ability as a scenario command (no messages): T = 20.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (164, 12-26) An angle given with the order is dropped (6D74D0), and with no secondary object S is where the spell book is (7C8BB0, 746C60, 73D8E0; E1): the
+# bomber comes from the player's side of the map, not along the "facing 0" of the order. A step in, it is 500 - 22.2 from the target.
 timebase: 15
 faction: Allies Soviet
 0: anchor at 1520 1980
@@ -22,7 +24,9 @@ faction: Allies Soviet
 21: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 nostatus MASKED
 21: ifr4old GGC_RA3_PP_CURVE_OLD expect b1 status MASKED
 41: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 distance at -200 -200 < 1
-42: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 distance near start 122 -400 < 2
+42: ifr4new GGC_RA3_PP_CURVE_OLD ifr4old GGC_RA3_OCL_POWER_OLD expect b1 distance near start 122 -400 < 2
+42: ifr4new GGC_RA3_PP_CURVE_OLD ifr4new GGC_RA3_OCL_POWER_OLD expect b1 distance near start 600 -400 > 475
+42: ifr4new GGC_RA3_PP_CURVE_OLD ifr4new GGC_RA3_OCL_POWER_OLD expect b1 distance near start 600 -400 < 480
 42: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 height > 450
 64: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 distance near start 600 -400 < 15
 64: ifr4new GGC_RA3_PP_CURVE_OLD expect b1 height < 150

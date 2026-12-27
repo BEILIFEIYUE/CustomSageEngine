@@ -100,6 +100,9 @@ public:
 	virtual UpdateSleepTime update() override;
 
 protected:
+	// RA3AutoDepositUpdateOld.inl
+	void awardInitialCaptureBonusOld(Player *player);
+	UpdateSleepTime updateOld();
 	Int getUpgradedSupplyBoost() const;
 
 	UnsignedInt m_depositOnFrame;

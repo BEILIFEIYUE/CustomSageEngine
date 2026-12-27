@@ -19,7 +19,6 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3FlingStoredSpecialPower.h"
-#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
@@ -178,8 +177,47 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 	}
 }
 
+/// (7F3F60 without a place, E2) each one that lives let go, as it is; a FLINGABLE_PROP too, thrown with no speed (922B00)
+void RA3FlingStoredSpecialPower::dropAll()
+{
+	RA3AddToLiftSpecialPower *store = storePower();
+	if (store == nullptr)
+		return;
+	std::vector<ObjectID> ids;
+	store->takeStored(ids);
+	RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::ofLink(getObject(), getRA3FlingStoredSpecialPowerModuleData()->m_liftLinkId);
+	const Int flingable = RA3GameObjectTemplate::kindOfBit("FLINGABLE_PROP");
+	for (const ObjectID id : ids)
+	{
+		Object *held = TheGameLogic->findObjectByID(id);
+		if (held == nullptr || held->isEffectivelyDead())
+			continue;
+		RA3DynamicsUpdate *body = flingable >= 0 && RA3GameObjectTemplate::of(held->getTemplate()).hasKindOfBit(flingable) ? RA3DynamicsUpdate::of(held) : nullptr;
+		if (lift != nullptr)
+			lift->takeLifted(id, body == nullptr);
+		if (body != nullptr)
+		{
+			Coord3D still;
+			still.zero();
+			body->launch(still, 240.0f, getObject()->getID());		// (the gravity flingAllTo has: 0xCC6A44 x 1.5)
+		}
+	}
+}
+
+void RA3FlingStoredSpecialPower::letFall()
+{
+	RA3SpecialPowerModule::doSpecialPower(0);
+	dropAll();
+}
+
 void RA3FlingStoredSpecialPower::doSpecialPowerAtObject(Object *obj, UnsignedInt commandOptions)
 {
+	if (RA3AddToLiftSpecialPower::ownSteps() && obj != nullptr)		// (7F89E0)
+	{
+		RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
+		flingAllTo(*obj->getPosition());
+		return;
+	}
 	if (getObject()->isDisabled())
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
@@ -188,6 +226,18 @@ void RA3FlingStoredSpecialPower::doSpecialPowerAtObject(Object *obj, UnsignedInt
 
 void RA3FlingStoredSpecialPower::doSpecialPowerAtLocation(const Coord3D *loc, Real angle, UnsignedInt commandOptions)
 {
+	if (RA3AddToLiftSpecialPower::ownSteps())		// (7F89B0, 7F8980)
+	{
+		if (loc == nullptr)
+		{
+			letFall();
+			return;
+		}
+		const Coord3D at = *loc;
+		RA3SpecialPowerModule::doSpecialPowerAtLocation(&at, angle, commandOptions);
+		flingAllTo(at);
+		return;
+	}
 	if (getObject()->isDisabled())
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);

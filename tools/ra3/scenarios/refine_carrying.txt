@@ -16,6 +16,7 @@ faction: Soviet Allies
 30: find m1 SovietMiner near rf 0 0
 every 1: report m1
 180: expect m1 cargo > 0   # (e259ak1: 4 left; logic 182 the seventh step)
-181: expect m1 cargo = 0   # (logic 183: the eighth step takes the last 4; d drops the box then, BOXES 0; =1 at 203)
+# (the way there is another, a frame longer: the frames of the unload go with it, its steps are the same)
+182: expect m1 cargo = 0   # (logic 183: the eighth step takes the last 4; d drops the box then, BOXES 0; =1 at 203)
 210: expect money = 60
 220: quit

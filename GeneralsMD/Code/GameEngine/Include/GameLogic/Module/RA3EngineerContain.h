@@ -51,11 +51,23 @@ public:
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
 	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
+	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
+	virtual void addToContain( Object *engineer ) override;
 	virtual Bool isEngineerContain() const override { return TRUE; }
 	virtual Bool isKickOutOnCapture() override { return FALSE; }
 
 	static Bool ra3EngineerContainExactOn();
 
 private:
+	enum Work { NOTHING, REPAIR, CAPTURE };
+
 	Bool isFriendly( const Object *engineer ) const;
+	Work workFor( const Object *engineer ) const;
+	void repair( Object *engineer );
+	void tellOfCapture( const Player *now, const Player *was );
+	static Bool atOnceOn();
+
+	// as before GGC_RA3_ENGINEER_OLD
+	Bool isValidContainerForOld( const Object *obj, Bool checkCapacity ) const;
+	void updateOld();
 };

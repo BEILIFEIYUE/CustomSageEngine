@@ -93,6 +93,8 @@ public:
 
 	// --- TechProductionBonuses (0: BuildCost, 1: BuildTime, 2: Harvester) ---
 	Real getProductionBonus(Int which) const;
+	/// (8529B0) from a power: three numbers for himself, three for his allies; 0 changes nothing. (Not saved here: the power gives them again)
+	void giveProductionBonus(const Real mine[3], const Real allies[3]);
 
 	// --- Standalone RA3 Player Upgrades ---
 	const RA3UpgradeMaskType &getCompletedUpgradeMask() const { return m_completedUpgrades; }
@@ -123,7 +125,11 @@ public:
 	virtual void loadPostProcess() override {}
 
 private:
+	Real givesBonus(Bool toHimself, Int which) const;
+	Real m_powerBonus[2][3] = {};		///< to his allies, to himself
 	void applyInitialFactionUpgrades();
+	SharedPowerTimer *findSharedPowerTimer(const RA3SpecialPowerTemplate *sp) const;
+	Bool gainRankPoints();				///< (859690) a frame's. FALSE: once a second, as before
 	void notifyObjectsOfTechGranted(const RA3PlayerTech *tech, Bool playEffects);
 
 	Player *m_owner;
@@ -136,7 +142,7 @@ private:
 	Int m_techPoints;
 	Int m_maxTechPoints;
 	Int m_rankTechPointsGiven;
-	Real m_rankPointCarry;
+	Real m_rankPointCarry;				///< (+44's fraction)
 
 	std::vector<const RA3PlayerTech *> m_acquiredTechs;
 	std::vector<const RA3PlayerTech *> m_disabledTechs;

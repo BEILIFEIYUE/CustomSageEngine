@@ -32,6 +32,7 @@ faction: Japan Allies
 10: spawn a4 enemy AlliedAntiInfantryInfantry near start 640 360 facing 180
 10: spawn b1 enemy AlliedAntiVehicleVehicleTech1 near start 300 900 facing 180
 10: spawn b2 enemy AlliedAntiInfantryInfantry near start 330 900 facing 180
+10: spawn b3 enemy AlliedAntiInfantryInfantry near start 430 900 facing 180
 10: everyone stance HOLD_FIRE
 20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
 20: spellbook ability RA3_SpecialPowerJapanBalloonAttack_L1 near start 310 900
@@ -66,13 +67,14 @@ faction: Japan Allies
 90: expect bb height > 200
 90: expect b2 alive
 300: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect b2 health < 150
-440: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b2 health < 150
+# (174) where each bomb comes down and when is drawn (76FAF0, 7AA030; E1 + E2), a bomb reaches 50, and only the first two or three are down by 460: whether one
+# is near b2 (20 off the middle) is the draw's. b1 (10 off) is looked at
 300: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect b1 health < 480
 440: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b1 health < 480
 420: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect b2 dead
-460: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b2 dead
-460: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b2 alive
-460: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b2 health < 150
+# (whether it is dead by then is the draw's too, both ways; when the offsets are drawn: bombard_offsets.txt)
+# (174) one that stands farther off than a bomb can fall and reach (50 and 50 each way) is never hurt
+460: expect b3 health = 150
 # (R11.5 (6): gone by 440 at 15 frames a second)
 450: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect b1 gone
 500: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD expect b1 health < 200

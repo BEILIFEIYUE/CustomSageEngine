@@ -70,23 +70,34 @@ every 1: within 18 64 report at sb
 200: expect tb shots > 2
 # at: the Athena at the ground, the original's frames (R50TA-18: c + 1, + 30, every 77), d = o
 20: expect at nostatus IS_FIRING_WEAPON
-21: expect at status IS_FIRING_WEAPON   # (its PreFire from c + 1: 22747 -> 22748)
+# (172, 12-26: 833AA0, 759DF0, 7AD200, E1) an order on line 20 is carried out in frame 21, and the turret only aims: the weapon asks for its shot in one update and
+# begins it in the next: each a frame later than when the turret's own state fired
+21: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD expect at status IS_FIRING_WEAPON   # (its PreFire from c + 1: 22747 -> 22748)
+22: ifr4new GGC_RA3_TURRET_FIRE_STATE_OLD expect at status IS_FIRING_WEAPON
 51: expect at shots = 0
-52: expect at shots = 1   # (c + 31: 22778)
-52: expect at shotframe = 51
+52: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD expect at shots = 1   # (c + 31: 22778)
+52: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD expect at shotframe = 51
+52: ifr4new GGC_RA3_TURRET_FIRE_STATE_OLD expect at shots = 0
+53: ifr4new GGC_RA3_TURRET_FIRE_STATE_OLD expect at shots = 1
+53: ifr4new GGC_RA3_TURRET_FIRE_STATE_OLD expect at shotframe = 52
 131: expect at shots = 2   # (every 77, as the original's)
-131: expect at shotframe = 128
+131: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD expect at shotframe = 128
+131: ifr4new GGC_RA3_TURRET_FIRE_STATE_OLD expect at shotframe = 129
 # sb: the Stingray at the ground (d = o): its first PreFire c + 1 as the original's; the original fires both shots of a clip in one frame
 # after one PreFire; ours fires one (29; 30 with POINT_PREFIRE: the draws), then PreFires again for the second (41 / 42), d = o (E221-PT-CLIP, the turret's FIRE leaves after
 # a shot and comes back the next frame: "later than it could" -> PER_CLIP's PreFire)
 20: expect sb nostatus IS_FIRING_WEAPON
-21: expect sb status IS_FIRING_WEAPON
-31: expect sb shots = 1
-31: ifr4old GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 29
-31: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 30   # (e221fk4: its PreFire's draw (8..11) is one more: the logic random stream moved by the others' point PreFires)
-43: expect sb shots = 2
-43: ifr4old GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 41
-43: ifr4new GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 42
+21: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD expect sb status IS_FIRING_WEAPON
+31: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD expect sb shots = 1
+31: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD ifr4old GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 29
+31: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD ifr4new GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 30   # (e221fk4: its PreFire's draw (8..11) is one more: the logic random stream moved by the others' point PreFires)
+43: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD expect sb shots = 2
+43: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD ifr4old GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 41
+43: ifr4old GGC_RA3_TURRET_FIRE_STATE_OLD ifr4new GGC_RA3_POINT_PREFIRE_OLD expect sb shotframe = 42
+# (172) both shots of a clip in one frame, as the original's, and counted as one; its PreFire 8 to 11 frames, drawn
+22: ifr4new GGC_RA3_TURRET_FIRE_STATE_OLD expect sb status IS_FIRING_WEAPON
+29: ifr4new GGC_RA3_TURRET_FIRE_STATE_OLD expect sb shots = 0
+34: ifr4new GGC_RA3_TURRET_FIRE_STATE_OLD expect sb shots = 1
 100: expect sb shots >= 2
 200: expect sb shots >= 4
 200: expect k1 shots > 0

@@ -60,10 +60,17 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
+
+	/// (7D7400) the Module list of the ability's state: in it, scanned at once; out of it
+	static void ra3ListWake( Object *obj, Bool on );
 
 private:
+	void scan();
+	void out();
+
 	Bool m_inHole = FALSE;
 	UnsignedInt m_nextScan = 0;			///< (IDA round 16) the frame of the next scan
 	Bool m_paralyzed = FALSE;				///< (IDA round 16) paralyzed by its scan
+	UnsignedInt m_lastRun = 0;			///< the frame it last ran (saved from version 3 on)
 };

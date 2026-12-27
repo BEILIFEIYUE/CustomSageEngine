@@ -1076,6 +1076,15 @@ void W3DTerrainVisual::removeTreesAndPropsForConstruction(const Coord3D* pos,
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+void W3DTerrainVisual::addLeaningProp(const ThingTemplate *tTemplate, const Matrix3D &at, Real scale)
+{
+	Drawable *draw = TheThingFactory->newDrawable(tTemplate);
+	if (draw == nullptr)
+		return;
+	draw->setTransformMatrix(&at);
+	draw->setInstanceScale(draw->getInstanceScale() * scale);
+}
+
 void W3DTerrainVisual::addProp(const ThingTemplate *tTemplate, const Coord3D *pos, Real angle)
 {
 	ModelConditionFlags state;

@@ -18,6 +18,8 @@
 
 #include "PreRTS.h"
 
+#include "Common/GameUtility.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/RA3SelectiveVisibilityBehavior.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
@@ -75,32 +77,28 @@ RA3SelectiveVisibilityBehavior::RA3SelectiveVisibilityBehavior(Thing *thing, con
 
 RA3SelectiveVisibilityBehavior::~RA3SelectiveVisibilityBehavior() {}
 
+#include "RA3SelectiveVisibilityBehaviorOld.inl"
+
+/// (704F60, E1) drawn only for a viewer (the watched player, or the local one) whose relationship to it AllowedPlayers names, in the
+/// XSD's order: enemies, neutrals, allies (its owner is one). No AllowedPlayers: its owner alone. When 1.12 looks again was not found:
+/// every UpdateRate, as before
 UpdateSleepTime RA3SelectiveVisibilityBehavior::update()
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELECTIVE_VIEW_OLD");
+	if (!RA3ObjectExtension::isNew(old))
+		return updateOld();
+
 	const RA3SelectiveVisibilityBehaviorModuleData *d = getRA3SelectiveVisibilityBehaviorModuleData();
-	Object *obj = getObject();
-	Drawable *draw = obj ? obj->getDrawable() : nullptr;
-	if (draw && ThePlayerList)
+	const UnsignedInt ANYBODY = 0xFFFFFFFFu;	// the importer's for no AllowedPlayers
+	const Object *obj = getObject();
+	const Player *viewer = rts::getObservedOrLocalPlayer_Safe();
+	Drawable *draw = obj->getDrawable();
+	if (draw != nullptr && viewer != nullptr)
 	{
-		const Player *localPlayer = ThePlayerList->getLocalPlayer();
-		const Player *ownerPlayer = obj->getControllingPlayer();
-		if (localPlayer && ownerPlayer)
-		{
-			UnsignedInt bit = 0;
-			if (localPlayer == ownerPlayer)
-				bit = (1u << 0) | (1u << 3); // ALLIES | SAME_PLAYER
-			else
-			{
-				const Relationship rel = ownerPlayer->getRelationship(localPlayer->getDefaultTeam());
-				if (rel == ALLIES)
-					bit = (1u << 0);
-				else if (rel == ENEMIES)
-					bit = (1u << 1);
-				else
-					bit = (1u << 2);
-			}
-			draw->setDrawableHidden((d->m_allowedMask & bit) == 0);
-		}
+		const Bool mine = obj->getControllingPlayer() == viewer;
+		const Relationship relation = mine ? ALLIES : viewer->getRelationship(obj->getTeam());
+		const Bool shown = d->m_allowedMask == ANYBODY ? mine : (d->m_allowedMask & (1u << relation)) != 0;
+		draw->setDrawableHidden(!shown);
 	}
 	return UPDATE_SLEEP(std::max<UnsignedInt>(1, d->m_updateRate));
 }

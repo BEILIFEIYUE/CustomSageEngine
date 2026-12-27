@@ -37,10 +37,11 @@ RA3ImmortalBody::~RA3ImmortalBody()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (765860, E1) no change leaves it with less than 1 */
 void RA3ImmortalBody::internalChangeHealth(Real delta)
 {
-	delta = max(delta, -RA3ActiveBody::getHealth() + 1.0f);
-	RA3ActiveBody::internalChangeHealth(delta);
+	const Real most = 1.0f - RA3ActiveBody::getHealth();
+	RA3ActiveBody::internalChangeHealth(delta > most ? delta : most);
 	DEBUG_ASSERTCRASH((getHealth() > 0.0f && !getObject()->isEffectivelyDead()), ("RA3ImmortalBody objects should never get marked as dead!"));
 }
 

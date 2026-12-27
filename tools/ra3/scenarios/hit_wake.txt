@@ -12,6 +12,9 @@
 # hituntil is a logic frame (the scenario's + 2). Prints: GGC_RA3_HIT_LOG=1 ([ra3hit] each reaction).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay); without graphics:
 # -headless -noFPSLimit.
+# (193, 12-26) What was "new" above was a stand-in: the end a frame later. The original's module ends it in its last frame, in phase 2, after the AIs
+# (phase 0) have shot (703F20, C21DC8's +4 = 880710, E2). The hits here are given by hand after all updates, where it is over: they are answered, as
+# the lines below ask by default and with every switch at 1. With GGC_RA3_HITREACT_PHASE_OLD=1 alone: the stand-in, red at 90, 91, 151, 182, 300.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn pk me AlliedAntiInfantryInfantry near start -400 -100 facing 0
@@ -35,10 +38,8 @@ every 10: within 120 300 report pq
 60: expect pk hituntil = 92
 89: expect pk hituntil = 92
 90: pk damage 1 GUN by sw
-90: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pk hituntil = 92
-90: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pk hituntil = 122
-91: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pk hituntil = 0
-91: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pk hituntil = 122
+90: expect pk hituntil = 122
+91: expect pk hituntil = 122
 # pr: the frame after the until: both ways a reaction
 60: pr damage 1 GUN by sr
 60: expect pr hituntil = 92
@@ -47,12 +48,8 @@ every 10: within 120 300 report pq
 # pq: every frame
 every 1: within 120 300 pq damage 0.2 GUN by sq
 120: expect pq hituntil = 152
-150: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 152
-150: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 182
-151: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 183
-151: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 182
-182: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 214
-182: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 212
-300: ifr4new GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 307
-300: ifr4old GGC_RA3_HITREACT_WAKE_OLD expect pq hituntil = 332
+150: expect pq hituntil = 182
+151: expect pq hituntil = 182
+182: expect pq hituntil = 212
+300: expect pq hituntil = 332
 320: quit

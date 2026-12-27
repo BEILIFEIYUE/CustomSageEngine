@@ -51,25 +51,25 @@ RA3ModelConditionUpgrade::~RA3ModelConditionUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7598F0, E1) its RemoveConditionFlags off, then its AddConditionFlags on. (TempConditionFlag and its time: nothing in the data has them)
 void RA3ModelConditionUpgrade::upgradeImplementation()
 {
 	const RA3ModelConditionUpgradeModuleData *d = getRA3ModelConditionUpgradeModuleData();
-	Object *me = getObject();
 	if (d->m_removeFlags.any())
-		me->clearModelConditionFlags(d->m_removeFlags);
+		getObject()->clearModelConditionFlags(d->m_removeFlags);
 	if (d->m_addFlags.any())
-		me->setModelConditionFlags(d->m_addFlags);
+		getObject()->setModelConditionFlags(d->m_addFlags);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (712310, E1) the ones it took on, then the ones it gave off
 void RA3ModelConditionUpgrade::undoUpgrade()
 {
 	const RA3ModelConditionUpgradeModuleData *d = getRA3ModelConditionUpgradeModuleData();
-	Object *me = getObject();
 	if (d->m_removeFlags.any())
-		me->setModelConditionFlags(d->m_removeFlags);
+		getObject()->setModelConditionFlags(d->m_removeFlags);
 	if (d->m_addFlags.any())
-		me->clearModelConditionFlags(d->m_addFlags);
+		getObject()->clearModelConditionFlags(d->m_addFlags);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -79,13 +79,8 @@ void RA3ModelConditionUpgrade::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ModelConditionUpgrade::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3UpgradeModule::xfer( xfer );
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3ModelConditionUpgrade::xfer( Xfer *xfer ) { xferPlain(xfer); }
 
 //-------------------------------------------------------------------------------------------------
 void RA3ModelConditionUpgrade::loadPostProcess()

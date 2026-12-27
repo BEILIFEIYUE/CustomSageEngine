@@ -68,7 +68,7 @@ void RA3AttributeModifierUpgrade::upgradeImplementation()
 void RA3AttributeModifierUpgrade::undoUpgrade()
 {
 	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: 79AAF0, E1: run -> its model condition cleared, the modifier (data +0x24)
-	// taken off by name (Obj_slot472OrFallback; STAND-IN our pool's remove: one layer under GGC_RA3_ATTRMOD_FOLD_OLD's new
+	// taken off by name (718300 -> 4E5C10 E1: one layer, as our pool's remove under GGC_RA3_ATTRMOD_FOLD_OLD's new
 	// way), not run). Object::removeUpgrade calls it only after a true resetUpgrade (it was run)
 	if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject()))
 		pool->remove(getRA3AttributeModifierUpgradeModuleData()->m_attributeModifier);
@@ -81,13 +81,8 @@ void RA3AttributeModifierUpgrade::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AttributeModifierUpgrade::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3UpgradeModule::xfer( xfer );
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3AttributeModifierUpgrade::xfer( Xfer *xfer ) { xferPlain(xfer); }
 
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierUpgrade::loadPostProcess()

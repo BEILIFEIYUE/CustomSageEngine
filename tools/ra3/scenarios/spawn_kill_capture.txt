@@ -17,12 +17,13 @@ faction: Allies Allies
 61: expect ce#1 owner enemy
 70: en enter wfe
 every 5: report wfe en
-184: expect wfe owner enemy
-184: expect ce#1 alive
-185: expect wfe owner me
-185: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#1 dead
-185: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#2 dead
-185: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#3 dead
+# (the frame he is in at is his way's, 184 or 185: looked at before and after)
+180: expect wfe owner enemy
+180: expect ce#1 alive
+186: expect wfe owner me
+186: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#1 dead
+186: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#2 dead
+186: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#3 dead
 400: expect wfe owner me
 400: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#1 dead
 400: ifr4new GGC_RA3_SPAWN_KILL_OLD expect ce#3 dead

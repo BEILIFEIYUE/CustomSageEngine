@@ -122,6 +122,7 @@ private:
 	};
 	void setUp();
 	void breakPiece( Int index );
+	void playPieceFx( const Piece &piece, const Matrix3D &at ) const;		///< its Item's FX where it is
 
 	std::vector<Piece> m_pieces;
 	Real m_pieceHealth;				///< each piece's full health

@@ -17,27 +17,8 @@
 */
 
 // ---------------------------------------------------------------------------
-// CC3TransportPowers.h -- OpenCNC (Command & Conquer 3, Kane's Wrath: multi-game 1.3.16): the transport powers.
-//
-// CC3CreateAndEnterSpecialPower (the games' CreateAndEnterObjectSpecialPower): an OCLSpecialPower whose user, once the
-// object is made, gets into it: GDI infantry digging in (the foxhole made at the target, CREATE_AT_LOCATION), a unit
-// calling for a transport (an Ox made 300 above itself, CREATE_ABOVE_LOCATION: it comes down for it). A squad gets in with
-// its members (CC3Horde.h).
-//
-//   Behavior = CC3CreateAndEnterSpecialPower ModuleTag_CC3CreateAndEnter1
-//     SpecialPowerTemplate = CC3_SpecialPowerInfantryDigIn
-//     OCL = CC3OCL_OCL_GDIInfantryDigIn
-//     CreateLocation = CREATE_AT_LOCATION
-//     StartsReady = Yes
-//   End
-//
-// CC3MoveAndEvacuateSpecialPower (MoveToPositionAndEvacuateSpecialPower): to the target, then everyone out (the engine's
-// move and evacuate; a transport helicopter lands first: JetAIUpdate's RA3TransportHelicopter).
-//
-//   Behavior = CC3MoveAndEvacuateSpecialPower ModuleTag_CC3MoveAndEvacuate
-//     SpecialPowerTemplate = CC3_SpecialPowerMoveToPositionAndEvacuate
-//     StartsReady = Yes
-//   End
+// CC3TransportPowers.h -- OpenCNC (Command & Conquer 3, Kane's Wrath: multi-game 1.3.16): a called transport leaving (the powers:
+// CC3CreateAndEnterObjectSpecialPower.h, CC3MoveToPositionAndEvacuateSpecialPower.h).
 //
 // CC3FlyOffAfterUnloadUpdate (a TransportHelicopterAIUpdate's FlyOffMapOnUnload: the Ox called for): once it has carried
 // someone and is empty again, it flies to the nearest edge of the map and is gone.
@@ -49,41 +30,7 @@
 #pragma once
 
 #include "Common/Geometry.h"
-#include "GameLogic/Module/OCLSpecialPower.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-
-//-------------------------------------------------------------------------------------------------
-class CC3CreateAndEnterSpecialPower : public OCLSpecialPower
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3CreateAndEnterSpecialPower, "CC3CreateAndEnterSpecialPower" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3CreateAndEnterSpecialPower, OCLSpecialPowerModuleData )
-
-public:
-	CC3CreateAndEnterSpecialPower( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
-
-	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
-
-private:
-	void createAndEnter( const Coord3D &target, Real angle, UnsignedInt commandOptions );
-};
-
-//-------------------------------------------------------------------------------------------------
-class CC3MoveAndEvacuateSpecialPower : public SpecialPowerModule
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3MoveAndEvacuateSpecialPower, "CC3MoveAndEvacuateSpecialPower" )
-	MAKE_STANDARD_MODULE_MACRO( CC3MoveAndEvacuateSpecialPower )
-
-public:
-	CC3MoveAndEvacuateSpecialPower( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
-
-	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
-};
 
 //-------------------------------------------------------------------------------------------------
 class CC3FlyOffAfterUnloadUpdate : public UpdateModule

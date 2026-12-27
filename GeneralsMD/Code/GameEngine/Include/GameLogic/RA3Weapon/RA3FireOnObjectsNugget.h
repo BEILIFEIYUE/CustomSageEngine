@@ -32,6 +32,7 @@ public:
 	virtual Bool recordsWhole() const override { return FALSE; }
 	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const override { return byFilter(m_filter, victim, source); }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override;
 	
 	RA3ObjectFilter m_filter;			///< Filter: whom it fires at
 	AsciiString m_weaponName;			///< Weapon

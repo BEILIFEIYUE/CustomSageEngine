@@ -102,11 +102,24 @@ public:
 	static Bool ra3AbsorbOn();	///< rules 4 and GGC_RA3_SHIELD_ABSORB_OLD not 1 (R44C-7 / NBM-12)
 	/// each frame after the commands, before the modules' updates (GameLogic::update): every object's pose (78E560's 6E0030; also with
 	/// GGC_RA3_MAGNET_PULL_OLD not 1), then TheShieldSphereManager's sweep (773080: 772840 / 772EB0 / 772A30)
-	static void ra3FrameStart(UnsignedInt now);
+	static void ra3SavePoses(UnsignedInt now);	///< (segment 1's end)
+	static void ra3SavePose(Object *obj, UnsignedInt now);	///< one's, unless it has this frame's
+	static void ra3SweepShots();								///< (segment 2, after the contacts)
 	/// 776A20's table: a projectile a weapon launched (DumbProjectileBehavior), up to 400; FALSE when not taken
 	static Bool ra3RegisterShot(const Object *projectile);
 	/// 7D2310's protector list: the shields (73EAE0) and black hole armors (770CC0) protecting the victim; TRUE: the damage is not done
 	static Bool ra3Protect(Object *victim, DamageInfo *damage);
+	/// (75B330, for 73EAE0's last question) while one lives, the damage dealt is that of a blast this wide, measured this way
+	/// (PartitionFilterTestType); 0: none
+	class Blast
+	{
+	public:
+		Blast( Real radius, Int testType ) : m_outerRadius( s_blastRadius ), m_outerType( s_blastType ) { s_blastRadius = radius; s_blastType = testType; }
+		~Blast() { s_blastRadius = m_outerRadius; s_blastType = m_outerType; }
+	private:
+		Real m_outerRadius;
+		Int m_outerType;
+	};
 
 	// RA3SpecialPowerUpdateInterface
 	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
@@ -125,6 +138,8 @@ public:
 	static const RA3ShieldSphereUpdate *of(const Object *obj);
 	Real getRadius() const;
 	Real getAbsorbed() const { return m_absorbed; }
+	/// (7730A0, E1; read only) where the way from -> to at one a shield protects ends: on the first shield it got that is a sphere now
+	static Bool ra3EndsOnShield(const Object *target, const Coord3D &from, const Coord3D &to, Coord3D &hit);
 	/// Retail 1.12 0x005285A0 / 0x00523F80: remaining shield fraction (0..1] while shield dome is active
 	static Bool activeShieldRatioOf(const Object *obj, Real &outRatio);
 	/// (R10.18) how big its dome is drawn now: ShieldSize at RadiusMax, as the radius grows (0: down); for the eye
@@ -155,6 +170,10 @@ private:
 	void ra3Scan();				///< 7731D0: the ones it protects now
 	void ra3DropProtected();	///< 73E9F0: all of them let go
 	Bool ra3Absorb(const Object *victim, DamageInfo *damage, ObjectID shot, Bool shotHitShield);	///< 73EAE0
+	static Bool ra3StopsShortOfOwner( const Object *shot );		///< the blast of a shot a shield caught does not reach that shield's owner
+	static ObjectID s_caughtFor;		///< whose shield has caught the shot that goes off now
+	static Real s_blastRadius;
+	static Int s_blastType;
 	static void ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj, RA3BezierProjectileUpdate *bezier);	///< 772C40
 
 	UnsignedInt m_started;

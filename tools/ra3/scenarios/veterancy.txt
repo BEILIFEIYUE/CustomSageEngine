@@ -11,6 +11,8 @@
 
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
 # the flat grass north of the bay: "start" is this point)
+# (61BA1B: a faction not given is drawn, and the draw is the original's now)
+faction: Soviet Soviet
 0: anchor at 1520 1980
 0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
 0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -420 -340 facing 0

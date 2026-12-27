@@ -80,6 +80,8 @@ public:
 	Bool hasOwnFile(const std::string &path) const;
 
 	static bool activeIsRau();
+	/// the assets of one of the loaded games (the first game's when it is not the second one of a dual load)
+	static SageAssetManager *forGame(Sage::Game game);
 	static SageAssetManager *active();
 	static SageAssetManager *forEngineName(const char *name);
 	static Sage::Game gameForEngineName(const char *name);
@@ -167,4 +169,4 @@ private:
 };
 
 extern SageAssetManager *TheSageAssetManager;
-extern SageAssetManager *TheRauAssetManager;
+extern SageAssetManager *TheRauAssetManager;	///< the second game of a dual load: Uprising (-raugame) or Tiberian Twilight (-cc4game)

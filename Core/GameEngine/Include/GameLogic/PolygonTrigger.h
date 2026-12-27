@@ -102,6 +102,7 @@ protected:
 
 	static PolygonTrigger* ThePolygonTriggerListPtr;
 	static Int s_currentID; ///< Current id for new triggers.
+	static Int s_waterLevel;	///< (861E80) the map's water level: its first standing water area's height, 0 without one
 
 protected:
 	void reallocate();
@@ -118,6 +119,7 @@ public:
 
 public:
 	static PolygonTrigger *getFirstPolygonTrigger() {return ThePolygonTriggerListPtr;}
+	static Int waterLevel() { return s_waterLevel; }
 	static PolygonTrigger *getPolygonTriggerByID(Int triggerID);
 	static PolygonTrigger *getPolygonTriggerByName(const AsciiString &triggerName);
 	static Bool ParsePolygonTriggersDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);

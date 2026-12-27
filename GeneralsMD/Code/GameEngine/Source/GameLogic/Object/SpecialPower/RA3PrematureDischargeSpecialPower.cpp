@@ -19,6 +19,10 @@
 // RA3PrematureDischargeSpecialPower.cpp -- see RA3PrematureDischargeSpecialPower.h.
 
 #include "PreRTS.h"
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #include "GameLogic/Module/RA3PrematureDischargeSpecialPower.h"
 
@@ -89,31 +93,45 @@ Bool RA3PrematureDischargeSpecialPower::executeDischarge()
 	return TRUE;
 }
 
-//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_DISCHARGE_POWER_OLD=1, and Command & Conquer 3's games: the bodies ...Old
+Bool RA3PrematureDischargeSpecialPower::ownSteps()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_DISCHARGE_POWER_OLD" );
+	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+#include "RA3PrematureDischargeSpecialPowerOld.inl"
+
+/// (7C97D0) the power goes off, and its object has PREEMPT_PRE_ATTACK: what its weapon charges now it lets go (6F9100: RA3Weapon), or its next one
 void RA3PrematureDischargeSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (ra3GateBlocks() || !isReady() || !ra3CanAfford() || !ra3ConditionsAllow(nullptr))
+	if( !ownSteps() )
+	{
+		doSpecialPowerOld( commandOptions );
 		return;
-	executeDischarge();
-	RA3SpecialPowerModule::doSpecialPower(commandOptions);
+	}
+	RA3SpecialPowerModule::doSpecialPower( commandOptions );
+	RA3WeaponStatuses::set( getObject(), "PREEMPT_PRE_ATTACK", TRUE );
+	for( Int slot = 0; slot < RA3_WEAPONSLOT_COUNT; ++slot )
+		if( RA3Weapon *weapon = RA3Weapon::of( getObject()->getWeaponInWeaponSlot( (WeaponSlotType)slot ) ) )
+			weapon->ra3LetGo();
 }
 
-//-------------------------------------------------------------------------------------------------
+/// (6D7510, 6D7470) with a target or a place: the same, that is dropped
 void RA3PrematureDischargeSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (ra3GateBlocks() || !isReady() || !ra3CanAfford() || !ra3ConditionsAllow(obj))
-		return;
-	executeDischarge();
-	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
+	if( ownSteps() )
+		doSpecialPower( commandOptions );
+	else
+		doSpecialPowerAtObjectOld( obj, commandOptions );
 }
 
-//-------------------------------------------------------------------------------------------------
 void RA3PrematureDischargeSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	if (ra3GateBlocks() || !isReady() || !ra3CanAfford() || !ra3ConditionsAllow(nullptr))
-		return;
-	executeDischarge();
-	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
+	if( ownSteps() )
+		doSpecialPower( commandOptions );
+	else
+		doSpecialPowerAtLocationOld( loc, angle, commandOptions );
 }
 
 //-------------------------------------------------------------------------------------------------

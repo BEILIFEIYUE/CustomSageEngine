@@ -22,7 +22,9 @@ faction: Soviet Allies
 0: spawn cy2 me SovietConstructionYard at 1515 2080 facing 0
 0: spawn m2 enemy AlliedAntiVehicleVehicleTech3 at 2300 1980 facing 180
 0: spawn c2 enemy AlliedAntiInfantryInfantry at 2240 1980 facing 180
-0: spawn v1 me SovietAntiInfantryInfantry at 2150 1980 facing 0
+# (174) one with a weapon is ENGAGED here (the Mirage tank is in its sight), and one on his guard is not ambushed (538C50, E1): an MCV has none; killed when it has been heard
+0: ifr4new GGC_RA3_HURT_SAYS_OLD spawn v1 me SovietMCV at 2150 1980 facing 0
+0: ifr4old GGC_RA3_HURT_SAYS_OLD spawn v1 me SovietAntiInfantryInfantry at 2150 1980 facing 0
 0: everyone stance HOLD_FIRE
 5: all stop
 every 30: report c2 v1
@@ -32,8 +34,11 @@ every 30: report c2 v1
 30: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect c2 nostatus STEALTHED   # (E233: its birth reload, RELOADING_A on)
 40: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect c2 status STEALTHED   # (E233: stealthed from logic 18, t 36)
 40: c2 stance GUARD
+# (174) a hidden one looks for no target by itself (7FE520, 6FB820; E1): it is told
+41: ifr4new GGC_RA3_INVIS_NOSCAN_OLD c2 attack v1
 120: expect evaasked UnitAmbushed = 1
 120: expect evaasked GenericEnemyUnitSighted = 0
+125: ifr4new GGC_RA3_HURT_SAYS_OLD v1 kill
 # a war bear finds it
 130: spawn wb me SovietScoutInfantry at 2150 2050 facing 0
 130: wb stance HOLD_FIRE
@@ -50,7 +55,9 @@ every 30: report c2 v1
 240: spawn eb enemy AlliedPowerPlant at 1215 2384 facing 0
 240: spawn v2 me SovietAntiInfantryInfantry at 1215 2250 facing 0
 240: v2 stance HOLD_FIRE
-300: expect evaasked GenericEnemyUnitSighted = 1
+# (174) not while another of his that would say the same is in sight already (538540, 535D50; E1): c2 is, firing at the bear. Once it is gone: below
+300: ifr4new GGC_RA3_EVA_LOOKS_OLD expect evaasked GenericEnemyUnitSighted = 0
+300: ifr4old GGC_RA3_EVA_LOOKS_OLD expect evaasked GenericEnemyUnitSighted = 1
 300: expect evaasked EnemyCampSighted = 1
 # the construction yard: its queue busy, not there
 310: cy2 build SovietPowerPlant
@@ -75,13 +82,22 @@ every 30: report c2 v1
 600: expect bk queue = 2
 600: bk resume SovietAntiInfantryInfantry
 900: expect bk queue <= 1
-910: quit
+880: c2 kill
+880: m2 kill
+880: ea kill
+960: spawn ec enemy AlliedAntiInfantryInfantry at 1620 2250 facing 180
+990: ifr4new GGC_RA3_EVA_LOOKS_OLD expect evaasked GenericEnemyUnitSighted = 1
+995: quit
 # (rules 4, GD-1, E72 11-29; IDA 83B740, E2; the user 11-28 20:23 from the original) GGC_RA3_DEP_HASOBJ_OLD's new way: a
 # building whose template has ACTIVATE_AFTER_UNPACK (the Soviet power plant: BaseSovietStructure) does not count while it
 # unpacks (put down at t 158, up at t 308), so its new construction options come once it is up (t 314, scenario frame
 # 628); the barracks' at once (as before). The lines at 400 / 440 above hold for GGC_RA3_DEP_HASOBJ_OLD=1; the original's
 # test2 (an Allied power plant: no ACTIVATE_AFTER_UNPACK, counted while it unpacks) holds either way (E72 cal 4, aqc4)
 400: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 0
-440: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 1
-612: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 1
-640: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 2
+# (174) 6C9880 asks 536060 once for each template that has become available (E1), not once a look
+440: ifr4new GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 4
+440: ifr4old GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 1
+612: ifr4new GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 4
+612: ifr4old GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 1
+640: ifr4new GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 7
+640: ifr4old GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEP_HASOBJ_OLD expect evaasked NewConstructionOptions = 2

@@ -23,8 +23,12 @@
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #define DEFINE_DEATH_NAMES
+#include "GameLogic/Module/RA3PropBody.h"
 #include "GameLogic/Damage.h"
+#include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
@@ -186,6 +190,8 @@ RA3WeaponEffectNugget *RA3WeaponEffectNugget::create(const Sage::BinaryRA3Nugget
 	n->m_requiresUpgrade = spec.requiresUpgrade ? TRUE : FALSE;
 	for (const std::string &name : spec.requiredUpgrades)
 		n->m_requiredUpgradeNames.push_back(AsciiString(name.c_str()));
+	for (const std::string &name : spec.requiredStatuses)
+		n->m_requiredStatuses.push_back(AsciiString(name.c_str()));
 	for (const std::string &name : spec.forbiddenUpgrades)
 		n->m_forbiddenUpgradeNames.push_back(AsciiString(name.c_str()));
 	n->m_forbiddenLeechHeld = spec.forbiddenLeechHeld ? TRUE : FALSE;
@@ -203,6 +209,7 @@ RA3WeaponEffectNugget *RA3WeaponEffectNugget::create(const Sage::BinaryRA3Nugget
 			n->m_delay = 1;
 		n->m_delayFrames = spec.delayFrames;
 	}
+	n->m_damageSpeed = spec.damageSpeed;
 	n->bind(spec.effect);
 	return n;
 }
@@ -271,6 +278,11 @@ static Bool holdsOne(const std::vector<const RA3UpgradeTemplate *> &upgrades, co
 
 Bool RA3WeaponEffectNugget::requiredUpgradeHeld(const Object *source) const
 {
+	// (Kane's Wrath 1.2: 637503, +116, 4B9B3C) the shooter, if there is one, has every status of RequiredObjectStatus
+	if (source != nullptr)
+		for (const AsciiString &status : m_requiredStatuses)
+			if (!RA3WeaponStatuses::isOn(source, status.str()))
+				return FALSE;
 	if (!m_requiresUpgrade)
 		return TRUE;
 	resolveUpgrades();
@@ -301,22 +313,192 @@ RA3WeaponEffectNugget::Say RA3WeaponEffectNugget::byFilter(const RA3ObjectFilter
 	return filter.isSet() && !filter.matches(victim, source) ? SAY_REFUSES : SAY_ACCEPTS;
 }
 
+//-------------------------------------------------------------------------------------------------
+// Red Alert 3's landing
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponEffectNugget::landsOwn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NUGGET_LAND_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3WeaponEffectNugget::givesWordBack()
+{
+	return Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_VICTIM_WORD_OLD"));
+}
+
+Bool RA3WeaponEffectNugget::keepsWord()
+{
+	return landsOwn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REQUEST_VICTIM_OLD")) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_WORD_OLD"));
+}
+
+/// 75BA40, 725BA0 (E1): the request's word for how it is asked: 1 a forced attack, 3 an estimate. Both pass over the weapon's RadiusDamageAffects
+/// (6F9410, bit 0), only 1 over the relationships of a nugget's filter (78CDE0). GGC_RA3_ESTIMATE_SIDES_OLD=1: an estimate as a forced attack
+static Bool s_estimates = FALSE;
+struct EstimateScope
+{
+	const Bool before;
+	EstimateScope() : before(s_estimates) { s_estimates = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ESTIMATE_SIDES_OLD")); }
+	~EstimateScope() { s_estimates = before; }
+};
+
+const Object *RA3WeaponEffectNugget::attackerOf(const RA3WeaponHitContext &hit)
+{
+	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	const Object *shooter = TheGameLogic->findObjectByID(RA3WeaponVictims::creditOf(source, hit.sourceID));
+	return shooter != nullptr ? shooter : source;
+}
+
+/** 777200, 71A110 (E1): of its upgrades and its player's none is forbidden and every one of RequiredUpgrade is there; with either list no
+	* one's shot has them */
+Bool RA3WeaponEffectNugget::upgradesHeld(const Object *source) const
+{
+	if (forbiddenUpgradeHeld(source) || !requiredUpgradeHeld(source))
+		return FALSE;
+	for (const RA3UpgradeTemplate *u : m_requiredUpgrades)
+		if (!holdsOne(std::vector<const RA3UpgradeTemplate *>(1, u), source))
+			return FALSE;
+	return TRUE;
+}
+
+/** 713950 (E1): not itself without SELF; none like it on its side with NOT_SIMILAR; a projectile only with PROJECTILES (0x80; no weapon of
+	* the data has it: no blast hurts a shot); nothing in the air with NOT_AIRBORNE. Then a mine that stands there, a TARGETABLE thing and,
+	* for a weapon with IGNORE_WALL_RELATIONSHIP, a wall; any other by its side, unless it is a forced attack. (Not here: 0x100
+	* SAME_HEIGHT_ONLY, not in the data.) SCRIPT_TARGETABLE: what a map's script made targetable too (the object's +1136, 75CC80: bit 0x10; E1 +
+	* E2). GGC_RA3_SCRIPT_TARGETABLE_OLD=1: not */
+Bool RA3WeaponEffectNugget::weaponTakes(const RA3WeaponTemplate &weapon, const Object *source, const Object *victim, Bool forced)
+{
+	const Int affects = weapon.getAffectsMask();
+	if (source == victim && !(affects & WEAPON_AFFECTS_SELF))
+		return FALSE;
+	const Relationship side = source->getRelationship(victim);
+	if ((affects & WEAPON_DOESNT_AFFECT_SIMILAR) && side == ALLIES && source->getTemplate()->isEquivalentTo(victim->getTemplate()))
+		return FALSE;
+	const Int PROJECTILES = 0x80;
+	if (victim->isKindOf(KINDOF_PROJECTILE) && !(affects & PROJECTILES))
+		return FALSE;
+	if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isAirborneTarget())
+		return FALSE;
+	if (forced || (victim->isKindOf(KINDOF_MINE) && victim->isKindOf(KINDOF_IMMOBILE)))
+		return TRUE;
+	const char *scriptOld = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TARGETABLE_OLD");
+	if (victim->testScriptStatusBit(OBJECT_STATUS_SCRIPT_TARGETABLE) && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() &&
+			!(scriptOld != nullptr && scriptOld[0] == '1'))
+		return TRUE;
+	static const Int s_targetable = RA3GameObjectTemplate::kindOfBit("TARGETABLE");
+	const RA3GameObjectTemplate &its = RA3GameObjectTemplate::of(victim->getTemplate());
+	if (its.hasKindOfBit(s_targetable) || (weapon.isRA3IgnoreWallRelationship() &&
+			(its.hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_WALL_PIECE) || its.hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_WALL_HUB))))
+		return TRUE;
+	return (affects & (side == ALLIES ? WEAPON_AFFECTS_ALLIES : side == ENEMIES ? WEAPON_AFFECTS_ENEMIES : WEAPON_AFFECTS_NEUTRALS)) != 0;
+}
+
+/// (6E6BE0, E1 + E2: C24238's +208) a prop's body has no dome's number but 999999 of its own. GGC_RA3_PROP_DOME_OLD=1, and the other games: it is as
+/// any other
+static Bool standsApart(const Object *obj)
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_DOME_OLD")) && dynamic_cast<const RA3PropBody *>(obj->getBodyModule()) != nullptr;
+}
+
+/// 6E24C0 (E1): a dome is between them. Never for a prop that does the harm; and whoever else does it, always for a prop that is hit, its number being
+/// nobody's, dome or not. GGC_RA3_PROP_NEVER_HIT_OLD=1: that one as any other
+static Bool domeBetween(const Object *shooter, const Object *victim)
+{
+	if (!standsApart(shooter) && standsApart(victim) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_NEVER_HIT_OLD")))
+		return TRUE;
+	return !standsApart(shooter) && RA3EncloseUpdate::zonesOn() && RA3EncloseUpdate::zoneOf(shooter) != RA3EncloseUpdate::zoneOf(victim);
+}
+
+/** 78CDE0 (E1), then the kind's own: its upgrades; no shooter: anyone; its SpecialObjectFilter, ForbiddenTargetObjectStatus and
+	* ForbiddenTargetModelCondition (one filter here); not one in another dome's zone than the shooter (6E24C0); what the weapon can target
+	* (7138F0) and whom it affects */
+Bool RA3WeaponEffectNugget::takes(const RA3WeaponHitContext &hit, const Object *victim) const
+{
+	const Object *shooter = attackerOf(hit);
+	if (victim == nullptr || !upgradesHeld(shooter))
+		return FALSE;
+	if (shooter == nullptr)
+		return TRUE;
+	const Bool ignoreRel = hit.isForcedAttack && !s_estimates && RA3WeaponSet::ra3ForceAttackFriendOn() && m_specialObjectFilter.getRA3Relationships() != 0;
+	if (m_specialObjectFilter.isSet() && !m_specialObjectFilter.matches(victim, shooter, ignoreRel))
+		return FALSE;
+	if (domeBetween(shooter, victim))
+		return FALSE;
+	const char *antiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD");
+	if (hit.weapon != nullptr && ((!(antiOld != nullptr && antiOld[0] == '1') && !RA3DrawnShot::isOf(hit.weapon) && !antiMaskTakes(hit.weapon, victim)) ||
+			!weaponTakes(*hit.weapon, shooter, victim, hit.isForcedAttack)))
+		return FALSE;
+	const RA3DrawnShot::Asks asks(RA3DrawnShot::isOf(hit.weapon));
+	return legalAgainst(shooter, victim, hit.warheadDepth, hit.isForcedAttack);
+}
+
+/// 7D7B30, 7D1670 (E1): not a place in another dome's zone than the shooter, unless the weapon has IGNORE_ENCLOSURE_CHECK, or a prop does it; and its
+/// upgrades
+Bool RA3WeaponEffectNugget::takesPlace(const RA3WeaponHitContext &hit) const
+{
+	const Object *shooter = attackerOf(hit);
+	if (shooter == nullptr)
+		return TRUE;
+	if (hit.impactPos != nullptr && !(hit.weapon != nullptr && hit.weapon->isRA3IgnoreEnclosure()) && RA3EncloseUpdate::zonesOn() &&
+			!standsApart(shooter) && RA3EncloseUpdate::placeInOtherZone(shooter, *hit.impactPos))
+		return FALSE;
+	return upgradesHeld(shooter);
+}
+
+void RA3WeaponEffectNugget::land(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	if (m_delay != 0 || spreads())
+	{
+		queue(hit);
+		if (victim != nullptr)
+			afterStrike(hit, victim);
+		return;
+	}
+	if (s_ra3FixIn != nullptr)	// (a delayed nugget is handing on its victims: this one is another's)
+		s_ra3FixNugget = this;
+	if (victim != nullptr)
+	{
+		strikeObject(hit, victim);
+		afterStrike(hit, victim);
+	}
+	else
+		strikePlace(hit);
+}
+
+Real RA3WeaponEffectNugget::estimateAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets,
+	const Object *source, const Object *victim, const WeaponBonus &bonus)
+{
+	RA3WeaponHitContext hit;
+	hit.weapon = weapon;
+	hit.sourceID = source != nullptr ? source->getID() : INVALID_ID;
+	hit.primaryVictimID = victim != nullptr ? victim->getID() : INVALID_ID;
+	hit.isForcedAttack = TRUE;
+	hit.impactPos = victim != nullptr ? victim->getPosition() : nullptr;
+	hit.bonus = &bonus;
+	const EstimateScope estimates;
+	Real all = 0.0f;
+	if (victim != nullptr)
+		for (const RA3WeaponEffectNugget *n : nuggets)
+			all += n->estimate(hit, victim);
+	return all;
+}
+
 RA3NuggetTargetVerdict RA3WeaponEffectNugget::evaluateTarget(const Object *source, const Object *victim, Int depth, Bool isForced) const
 {
 	if (!countsAsAttack())
 		return RA3_NUGGET_NOT_ATTACK;
 	if (m_alwaysLegal)
 		return RA3_NUGGET_LEGAL;
-	// the shooter, or its player, has one of its upgrades (no shooter: not legal)
-	if (!requiredUpgradeHeld(source))
+	// the shooter, or its player, has its upgrades (no shooter: not legal), and (NUG-10: 777200) none it forbids
+	if (landsOwn() ? !upgradesHeld(source) : !requiredUpgradeHeld(source))
 		return RA3_NUGGET_ILLEGAL;
 	// no shooter: legal
 	if (source == nullptr)
 		return RA3_NUGGET_LEGAL;
-	const Bool ignoreRel = isForced && RA3WeaponSet::ra3ForceAttackFriendOn() && m_specialObjectFilter.getRA3Relationships() != 0;
+	const Bool ignoreRel = isForced && !s_estimates && RA3WeaponSet::ra3ForceAttackFriendOn() && m_specialObjectFilter.getRA3Relationships() != 0;
 	if (m_specialObjectFilter.isSet() && !m_specialObjectFilter.matches(victim, source, ignoreRel))
 		return RA3_NUGGET_ILLEGAL;
-	return legalAgainst(source, victim, depth, isForced) ? RA3_NUGGET_LEGAL : RA3_NUGGET_ILLEGAL;
+	return legalAgainst(source, victim, depth, isForced) && targetsFrom(source, victim) ? RA3_NUGGET_LEGAL : RA3_NUGGET_ILLEGAL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -331,6 +513,19 @@ Bool RA3WeaponEffectNugget::allowTarget(const std::vector<const RA3WeaponEffectN
 		if (n->evaluateTarget(source, victim, depth, isForced) == RA3_NUGGET_LEGAL)
 			return TRUE;
 	return FALSE;
+}
+
+Bool RA3WeaponEffectNugget::allowEstimated(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source)
+{
+	if (nuggets.empty())
+		return TRUE;
+	if (victim == nullptr || (source != nullptr && domeBetween(source, victim)))
+		return FALSE;
+	const Bool before = s_estimates;
+	s_estimates = TRUE;
+	const Bool allowed = allowTarget(nuggets, victim, source, 0, TRUE);
+	s_estimates = before;
+	return allowed;
 }
 
 Bool RA3WeaponEffectNugget::allRefuse(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source, Int depth)
@@ -350,7 +545,7 @@ Bool RA3WeaponEffectNugget::allRefuse(const std::vector<const RA3WeaponEffectNug
 
 /** (BITE_SPLIT) in the data (SDK XML, E2): the dog's AlliedScoutInfantryMaul (Paralyze, Damage 1.0 BITTEN, AttributeModifier + its
 	* warhead), the Terror Drone's SovietScoutVehicleAntiInfantryWeapon (Paralyze, a Damage of 0.5 s, AttributeModifier + its warhead:
-	* STAND-IN by the dog's way, its own frames E0, E248-D6); the other ProjectileSelf weapons have a warhead (and InformTarget) alone */
+	* the same way, 75A5D0 runs a weapon's nuggets as it is fired and asks nothing of which weapon it is, E1); the other ProjectileSelf weapons have a warhead (and InformTarget) alone */
 Bool RA3WeaponEffectNugget::splits(const std::vector<const RA3WeaponEffectNugget *> &nuggets)
 {
 	Bool warhead = FALSE, other = FALSE;
@@ -366,6 +561,20 @@ Bool RA3WeaponEffectNugget::splits(const std::vector<const RA3WeaponEffectNugget
 	return warhead && other;
 }
 
+Bool &RA3WeaponEffectNugget::largeBlastSeen()
+{
+	static Bool s_seen = FALSE;
+	return s_seen;
+}
+
+/// each shot has a request of its own
+struct LargeBlastScope
+{
+	const Bool before;
+	LargeBlastScope() : before(RA3WeaponEffectNugget::largeBlastSeen()) { RA3WeaponEffectNugget::largeBlastSeen() = FALSE; }
+	~LargeBlastScope() { RA3WeaponEffectNugget::largeBlastSeen() = before; }
+};
+
 Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::vector<const RA3WeaponEffectNugget *> &nuggets, const SageFXList *impactFX,
 	const RA3WeaponHitContext &hit)
 {
@@ -377,12 +586,65 @@ Bool RA3WeaponEffectNugget::runAll(const RA3WeaponTemplate *weapon, const std::v
 	// (BITE_SPLIT) a ProjectileSelf weapon's split flight: at the fire its nuggets but the ProjectileNuggets (1), at the landing
 	// those alone (2); this weapon's own run only (depth 0, taken once)
 	const Int split = hit.warheadDepth == 0 ? RA3BezierProjectileUpdate::ra3TakeSplitPhase(weapon) : 0;
+	// 75A5D0, 714170 (E1): on the object the weapon affects, each of its nuggets that takes it; what the weapon does not affect, or no
+	// object, is a shot at the place. (Its other steps, the FX, the scatter and the ones that lose their target, are the weapon's)
+	RA3WeaponHitContext at = hit;
+	Object *target = nullptr;
+	Coord3D where;
+	const LargeBlastScope blastScope;
+	const Bool own = landsOwn();
+	// 75AB30 to 75AB7A, 75AB94 to 75ABC9 (E2): the word is read anew for each nugget, so after a damage nugget with a Radius those behind it act on the
+	// last one its blast came to, not on the target; at a place the next blast passes that one over. The original's, kept. 714170 (a straight shot)
+	// names its target anew each time. GGC_RA3_REQUEST_VICTIM_OLD=1: each on the target
+	ObjectID mine = hit.primaryVictimID;
+	ObjectID &named = hit.victimWord != nullptr ? *hit.victimWord : mine;		// (SHOT_WORD: the shot's, when it hands its nuggets over one by one)
+	at.victimWord = own && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REQUEST_VICTIM_OLD")) ? &named : nullptr;
+	const Bool straight = hit.primaryVictimID != INVALID_ID && RA3StraightShot::target() == hit.primaryVictimID;
+	if (own)
+	{
+		const Object *shooter = attackerOf(hit);
+		if (shooter == nullptr)
+			return TRUE;
+		target = hit.primaryVictimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.primaryVictimID) : nullptr;
+		if (at.impactPos == nullptr && target != nullptr)
+		{
+			where = *target->getPosition();
+			at.impactPos = &where;
+		}
+		if (target != nullptr && !weaponTakes(*weapon, shooter, target, hit.isForcedAttack))
+			target = nullptr;
+		// RAM_REFUSED (714170, E1 + E2: 7141A9) a straight shot at one the weapon does not affect does nothing at all. (Red Alert 3's data: the Emperor's
+		// rush alone affects ENEMIES only.) GGC_RA3_RAM_REFUSED_OLD=1: it was a shot at the place
+		if (target == nullptr && straight && hit.warheadDepth == 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RAM_REFUSED_OLD")))
+			return TRUE;
+		if (target == nullptr)
+			at.primaryVictimID = INVALID_ID;
+	}
+	const Bool onObject = target != nullptr;
 	for (const RA3WeaponEffectNugget *n : nuggets)
 	{
 		if (!n->m_acts)
 			continue;
 		if (split != 0 && (split == 1) == (n->isProjectile() != FALSE))
 			continue;
+		if (own && !n->isProjectile())
+		{
+			if (onObject && straight)
+				named = hit.primaryVictimID;
+			else if (onObject && at.victimWord != nullptr && named != at.primaryVictimID)
+			{
+				target = TheGameLogic->findObjectByID(named);
+				at.primaryVictimID = named;
+			}
+			if (onObject && target == nullptr)
+				continue;
+			if (target != nullptr ? n->takes(at, target) : n->takesPlace(at))
+				n->land(at, target);
+			else if (logEffects())
+				fprintf(stderr, "[ra3effects] frame %u %s: its %s nugget does not take %s\n", TheGameLogic->getFrame(),
+					weapon->getName().str(), n->getTypeName(), target != nullptr ? target->getTemplate()->getName().str() : "the place");
+			continue;
+		}
 		const Object *source = TheGameLogic->findObjectByID(hit.sourceID);
 		if (n->forbiddenUpgradeHeld(source))
 		{
@@ -426,7 +688,7 @@ void RA3WeaponEffectNugget::fireAll(const RA3WeaponTemplate *weapon, const std::
 
 void RA3WeaponEffectNugget::run(const RA3WeaponHitContext &hit) const
 {
-	if (m_delay != 0)
+	if (m_delay != 0 || spreads())
 	{
 		queue(hit);
 		return;
@@ -444,10 +706,13 @@ static RA3WeaponHitContext delayedHit(const RA3WeaponHitContext &hit, const Coor
 {
 	RA3WeaponHitContext at;
 	at.weapon = hit.weapon;
+	at.firedWeapon = hit.firedWeapon;
 	at.sourceID = hit.sourceID;
 	at.primaryVictimID = hit.primaryVictimID;
 	at.impactPos = pos;
 	at.bonus = hit.bonus;
+	at.isForcedAttack = RA3WeaponEffectNugget::landsOwn() && hit.isForcedAttack;
+	at.victimWord = hit.victimWord;
 	return at;
 }
 
@@ -466,15 +731,37 @@ void RA3WeaponEffectNugget::queue(const RA3WeaponHitContext &hit) const
 	if (nuggetLog())
 		fprintf(stderr, "[nugget] frame %u delayed %s of %s: %u frames%s\n", TheGameLogic->getFrame(), getTypeName(), hit.weapon->getName().str(),
 			frames, frames == 0 ? " (at once)" : "");
-	if (frames == 0)
+	if (frames == 0 && !spreads())
 	{
 		if (hit.sourceID != INVALID_ID)
 			executeOnImpact(delayedHit(hit, &pos));
 		return;
 	}
 	TheWeaponStore->setDelayedDamage(hit.weapon, &pos, TheGameLogic->getFrame() + frames, hit.sourceID, hit.primaryVictimID, *hit.bonus);
-	TheRA3WeaponStore->ra3SetLastDelayedNugget(this);
+	TheRA3WeaponStore->ra3SetLastDelayedNugget(this, hit.firedWeapon);
 	fixVictims(hit, pos);
+	if (spreads())
+		TheRA3WeaponStore->ra3SpreadLastRecord([&](const RA3FixedVictim &victim) { return spreadOf(hit, victim, frames); });
+}
+
+/// GGC_RA3_DAMAGE_SPEED_OLD=1: all at once. (It is by the records of their bodies: with one of the DELAY_RECORD switches at 1 too, all at once)
+Bool RA3WeaponEffectNugget::spreads() const
+{
+	return m_damageSpeed > 0.0f && fixesVictims() && delayRecordPhaseOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DAMAGE_SPEED_OLD"));
+}
+
+/** 75B330 (75B81A to 75B87B, E1 + E2): how many whole frames after `frames` its record is due: its way from the shooter through DamageSpeed is added
+	* to the frames of its delay. The original's oddity, kept: every other speed is made one of a frame first, this one is not, so 800 a second is 800
+	* a frame there, and all within 800 have it in the frame after the hit (78E360 deals no record in its own) */
+UnsignedInt RA3WeaponEffectNugget::spreadOf(const RA3WeaponHitContext &hit, const RA3FixedVictim &victim, UnsignedInt frames) const
+{
+	const Object *shooter = attackerOf(hit), *its = TheGameLogic->findObjectByID(victim.id);
+	if (shooter == nullptr || its == nullptr)
+		return 0;
+	Coord3D way = *its->getPosition();
+	way.sub(*shooter->getPosition());
+	const Real due = static_cast<Real>(frames) + way.length() / m_damageSpeed;
+	return static_cast<UnsignedInt>(due) - frames;
 }
 
 /// (DELAY_VICTIMS, DELAY_RECORD) whom the record just queued reaches, fixed now
@@ -494,8 +781,8 @@ void RA3WeaponEffectNugget::fixVictims(const RA3WeaponHitContext &hit, const Coo
 		s_ra3FixNugget = wasNugget;
 	}
 	TheRA3WeaponStore->ra3FixLastDelayed(fixed);
-	// the records whole: delivered at F+T+1's segment 1 (RA3WeaponTemplateStore::ra3DeliverRecords); a KillObjectFilter's victims killed now (7ADC50;
-	// STAND-IN: after all are recorded)
+	// the records whole: delivered at F+T+1's segment 1 (RA3WeaponTemplateStore::ra3DeliverRecords); a KillObjectFilter's victims are killed as
+	// they are met (7ADC50, E1: RA3MetaImpactNugget::hitBy); here, after all are recorded, only with GGC_RA3_SHOCK_WAVE_OLD=1
 	if (delayRecordOn())
 	{
 		if (delayRecordPhaseOn())
@@ -523,6 +810,11 @@ void RA3WeaponEffectNugget::fixVictims(const RA3WeaponHitContext &hit, const Coo
 	}
 }
 
+Bool RA3WeaponEffectNugget::isDelivering()
+{
+	return s_ra3FixIn != nullptr;
+}
+
 void RA3WeaponEffectNugget::deliver(const RA3WeaponHitContext &hit, const std::vector<RA3FixedVictim> *fixed) const
 {
 	if (hit.sourceID == INVALID_ID)	// must have a source
@@ -540,19 +832,26 @@ void RA3WeaponEffectNugget::deliver(const RA3WeaponHitContext &hit, const std::v
 namespace RA3WeaponVictims
 {
 
-/// damage done by a projectile counts as done by its launcher (as for the engine's weapons)
+/** whose damage it is that a projectile does where it goes off (the request's second word, E1): of one on a curve (7B0420) its producer's,
+	* else whose it was at the launch; of a bomb or a shell (7ABC50) the latter's; with him gone the projectile's own.
+	* GGC_RA3_PROJECTILE_CREDIT_OLD=1, Command & Conquer 3: who launched it, gone or not */
 ObjectID creditOf(Object *source, ObjectID sourceID)
 {
-	if (source && source->isKindOf(KINDOF_PROJECTILE))
-	{
-		for (BehaviorModule **u = source->getBehaviorModules(); *u; ++u)
-		{
-			ProjectileUpdateInterface *pui = (*u)->getProjectileUpdateInterface();
-			if (pui)
-				return pui->projectileGetLauncherID();
-		}
-	}
-	return sourceID;
+	if (source == nullptr || !source->isKindOf(KINDOF_PROJECTILE))
+		return sourceID;
+	ProjectileUpdateInterface *flight = nullptr;
+	for (BehaviorModule **module = source->getBehaviorModules(); *module != nullptr && flight == nullptr; ++module)
+		flight = (*module)->getProjectileUpdateInterface();
+	if (flight == nullptr)
+		return sourceID;
+	const ObjectID shooter = flight->projectileGetLauncherID();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_CREDIT_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return shooter;
+	const ObjectID maker = source->getProducerID();
+	if (RA3BezierProjectileUpdate::of(source) != nullptr && TheGameLogic->findObjectByID(maker) != nullptr)
+		return maker;
+	return TheGameLogic->findObjectByID(shooter) != nullptr ? shooter : sourceID;
 }
 
 /// whether the victim is within `arc` degrees about the shooter's facing (Red Alert 3's DamageArc, ShockWaveArc, EffectArc)
@@ -611,8 +910,9 @@ Real ra3ShapeDistSqr( const Object *victim, const Coord3D *pos, Real distSqr )
 	// IMMOBILE, or one with points: ra3PickContactPoint) is also measured to its shapes themselves (a box's or a
 	// cylinder's nearest point, a sphere's surface) and the nearer of that and the spheres about their middles counts: a
 	// shot that ends 1 inside its roof is within its own blast (antimask: the bombing run's 5 on the power plant's
-	// cylinder top was 5.1 out); elsewhere the spheres as before (mirv's barracks). STAND-IN: the original's measure for
-	// such victims is not exported (r27 ask). GGC_RA3_CONTACT_POINT_OLD=1: the spheres only, as before
+	// cylinder top was 5.1 out); elsewhere the spheres as before (mirv's barracks). Red Alert 3 takes no victim and no amount by
+	// this: whom it reaches is 9970F0's tests (ra3BlastReaches), the taper 6F9FC0's own measure (ra3TaperedDamage); it counts only with
+	// GGC_RA3_RADIUS_TEST_OLD=1 or GGC_RA3_TAPER_OLD=1. GGC_RA3_CONTACT_POINT_OLD=1: the spheres only, as before
 	const Bool contactOld = GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINT_OLD") && GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINT_OLD")[0] == '1';
 	if ( !contactOld && ( victim->isKindOf( KINDOF_STRUCTURE ) || victim->isKindOf( KINDOF_IMMOBILE ) ||
 		!RA3GeometryInfo::of(victim->getTemplate()).getContactPoints().empty() ) )
@@ -705,7 +1005,7 @@ static Real ra3ShapeExactDist( GeometryType type, Real height, Real major, Real 
 // 18.41 / 23.72 ms, game 777f4b7b); =1 the way before (until e17 the default, and =0 the original's)
 Bool ra3DamageRules4()
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	return OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
 }
@@ -733,8 +1033,8 @@ Bool ra3LineDamageNew()
 
 
 /// (e13_dmgc; IDA round 29 C 29.3.1 7146E0, round 30 C 7BE800, round 31 C 726090, E1) DamageMaxHeight / AboveTerrain: when
-/// not -1, the victim at most that far above the request's source (req[1]: the shooter firing straight, the projectile
-/// for a warhead) / at most that high above the ground
+/// not -1, the victim at most that far above the request's source (7BE8D0: its projectile, +12, when it is a warhead's; 7BE800, a target:
+/// its shooter all the same, +4) / at most that high above the ground
 Bool ra3HeightsAllow(Real maxHeight, Real maxAboveTerrain, const Object *source, const Object *victim)
 {
 	if (maxHeight != -1.0f && source != nullptr && victim->getPosition()->z - source->getPosition()->z > maxHeight)
@@ -789,9 +1089,9 @@ Real ra3TaperedDamage(Real damage, Real taperOff, Real minRadius, Real r, const 
 /// (IDA round 29 C 29.3.1 step 8, E1 dm29.c 551-792) 7BE8D0's DamageArc: a half angle (radians in the data, degrees here)
 /// about the way from the source to the point, its apex the point. A victim on the point (XY squared within 1e-4) always;
 /// else in when cos(its angle) >= cos(DamageArc), DamageArcInverted the other way round; 0.99 x 360 or more: no arc. The
-/// source and the point on one spot (a weapon with DamageDealtAtSelfPosition): the original's next way (req[11] less the
-/// source) is not mapped (STAND-IN), its last one, the source's facing, is taken. No source: in
-Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victim, Real arc, Bool inverted)
+/// source and the point on one spot (a weapon with DamageDealtAtSelfPosition): the way to what it aims at (req[11]), when that is known;
+/// else the source's facing. No source: in
+Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victim, Real arc, Bool inverted, const Coord3D *aim)
 {
 	if (arc >= 0.99f * 360.0f)
 		return TRUE;
@@ -801,15 +1101,32 @@ Bool ra3DamageInArc(const Object *source, const Coord3D *at, const Object *victi
 		return TRUE;
 	if (source == nullptr)
 		return TRUE;
-	Real rx = at->x - source->getPosition()->x, ry = at->y - source->getPosition()->y;
+	Real rx = at->x - source->getPosition()->x, ry = at->y - source->getPosition()->y, rz = 0.0f;
+	if (fabs(rx) <= 1.19e-7f && fabs(ry) <= 1.19e-7f && aim != nullptr)
+	{
+		rx = aim->x - source->getPosition()->x;
+		ry = aim->y - source->getPosition()->y;
+	}
 	if (fabs(rx) <= 1.19e-7f && fabs(ry) <= 1.19e-7f)
 	{
-		const Coord3D *dir = source->getUnitDirectionVector2D();
-		rx = dir->x;
-		ry = dir->y;
+		// (7BE8D0, E1) his nose, as it points up or down. GGC_RA3_ARC_FRONT_OLD=1: flat
+		const char *frontOld = GGC_LOGIC_ENV("GGC_RA3_ARC_FRONT_OLD");
+		if (Sage::isRedAlert3Family() && !(frontOld != nullptr && frontOld[0] == '1'))
+		{
+			const Vector3 front = source->getTransformMatrix()->Get_X_Vector();
+			rx = front.X;
+			ry = front.Y;
+			rz = front.Z;
+		}
+		else
+		{
+			const Coord3D *dir = source->getUnitDirectionVector2D();
+			rx = dir->x;
+			ry = dir->y;
+		}
 	}
 	const Real dot = rx * vx + ry * vy;
-	const Real lengths = (Real)sqrt((rx * rx + ry * ry) * (vx * vx + vy * vy));
+	const Real lengths = (Real)sqrt((rx * rx + ry * ry + rz * rz) * (vx * vx + vy * vy));
 	const Bool inside = dot >= lengths * DETMATH_cosf(arc * PI / 180.0f);
 	return inside != inverted;
 }
@@ -845,6 +1162,30 @@ RA3VictimQueryScope::~RA3VictimQueryScope()
 
 /// (IDA round 29 C 29.3.1, E1 dm29.c 297-550, the distance table CB85E0 = bridge20.c 21685-21823) 9970F0's five ways, by
 /// the nugget's PartitionFilterTestType (+4): whether a blast of radius r at `at` reaches the victim
+std::vector<Object *> ra3AllWithin(const Coord3D &at, Real r, Int testType)
+{
+	std::vector<Object *> all;
+	const Real SEARCH_MARGIN = 100.0f;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&at, r + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o != nullptr; o = iter->next())
+		if (ra3BlastReaches(testType, o, at, r))
+			all.push_back(o);
+	return all;
+}
+
+Bool ra3InFrontOf(const Object *source, const Object *victim, Real arc)
+{
+	if (arc >= 0.99f * 360.0f || source == nullptr)
+		return TRUE;
+	Vector3 front = source->getTransformMatrix()->Get_X_Vector();
+	const Coord3D &to = *victim->getPosition(), &from = *source->getPosition();
+	Vector3 way(to.x - from.x, to.y - from.y, to.z - from.z);
+	front.Normalize();
+	way.Normalize();
+	return DETMATH_cosf(arc * PI / 180.0f) <= way.Z * front.Z + way.Y * front.Y + way.X * front.X;
+}
+
 Bool ra3BlastReaches(Int testType, const Object *victim, const Coord3D &at, Real r)
 {
 	const Coord3D *v = victim->getPosition();
@@ -901,9 +1242,13 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 			d2 = ra3ShapeDistSqr(victim, pos, d2);
 		return sqrtf(d2);
 	};
+	// (7BE8D0: req[11], what a weapon that hurts round its shooter was fired at) GGC_RA3_ARC_AIM_OLD=1: the way he faces, as before
+	const char *aimOld = GGC_LOGIC_ENV("GGC_RA3_ARC_AIM_OLD");
+	const Bool aims = atSelf && intended != nullptr && RA3WeaponEffectNugget::landsOwn() && !(aimOld != nullptr && aimOld[0] == '1');
+	const Coord3D *aim = aims ? intended->getPosition() : nullptr;
 	auto inTheArc = [&](const Object *victim) -> Bool
 	{
-		return ways.arcNew ? ra3DamageInArc(source, pos, victim, arc, arcInverted) : inArc(source, victim, arc, arcInverted);
+		return ways.arcNew ? ra3DamageInArc(source, pos, victim, arc, arcInverted, aim) : inArc(source, victim, arc, arcInverted);
 	};
 	if (logVictims)
 		fprintf(stderr, "[ra3effects] %s: blast %.1f (test %d) at %.1f %.1f %.1f%s\n", hit.weapon ? hit.weapon->getName().str() : "?",
@@ -912,7 +1257,8 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 	if (primaryVictim)
 	{
 		const Bool matches = filter.matches(primaryVictim, source, ignoreRel);
-		const Bool heights = ra3HeightsAllow(ways.maxHeight, ways.maxHeightAboveTerrain, source, primaryVictim);
+		const Bool heights = ra3HeightsAllow(ways.maxHeight, ways.maxHeightAboveTerrain,
+			RA3WeaponEffectNugget::landsOwn() ? RA3WeaponEffectNugget::attackerOf(hit) : source, primaryVictim);
 		const Bool ok = matches && heights && inTheArc(primaryVictim);
 		if (logVictims)
 			fprintf(stderr, "[ra3effects]   %s %u, the target: %s\n", primaryVictim->getTemplate()->getName().str(),
@@ -924,12 +1270,28 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 	if (hit.primaryVictimID != INVALID_ID && ways.radius <= 0.0f)
 		return;
 	const Real r = ways.radius < 1.0f ? 1.0f : ways.radius;
+	if (ways.shieldOwner != nullptr)	// (742A60, E1) a shield caught the shot: its owner has it, whatever the nugget takes, and nobody round it
+	{
+		f(ways.shieldOwner, oldDist(ways.shieldOwner), source, creditID, pos);
+		return;
+	}
+	// (7BE8D0) its query passes over who the request names, and the shooter without SELF, and a bridge's part without RadiusAffectsBridges
+	const ObjectID passedOver = primaryVictim == nullptr && hit.victimWord != nullptr ? *hit.victimWord : INVALID_ID;
+	struct GivenBack
+	{
+		ObjectID *word;
+		const ObjectID was;
+		~GivenBack() { if (word != nullptr) *word = was; }
+	};
+	const GivenBack givenBack = { RA3WeaponEffectNugget::givesWordBack() ? hit.victimWord : nullptr, hit.victimWord != nullptr ? *hit.victimWord : INVALID_ID };
+	const Object *const shooter = RA3WeaponEffectNugget::attackerOf(hit);
+	const Bool self = hit.weapon != nullptr && (hit.weapon->getAffectsMask() & WEAPON_AFFECTS_SELF) != 0;
 	const Real SEARCH_MARGIN = 100.0f;
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(pos, r + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *victim = iter->first(); victim; victim = iter->next())
 	{
-		if (victim == primaryVictim)
+		if (victim == primaryVictim || (passedOver != INVALID_ID && victim->getID() == passedOver))
 			continue;
 		const char *why = nullptr;
 		if (victim->isKindOf(KINDOF_UNATTACKABLE) || victim->isKindOf(KINDOF_INERT))
@@ -938,7 +1300,11 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 			why = "InvalidTargetStatus";
 		else if (!ra3BlastReaches(ways.testType, victim, *pos, r))
 			why = "out of reach";
-		else if (ways.minRadius > 0.0f)
+		// (7BEDC6) whoever its query and its arc let through is named now, whether the nugget takes it after that or not
+		if (why == nullptr && hit.victimWord != nullptr && (victim != shooter || self) && inTheArc(victim) &&
+				(ways.bridgesToo || !RA3BridgeBuilderBehavior::splashSpares(victim, INVALID_ID, INVALID_ID, FALSE)))
+			*hit.victimWord = victim->getID();
+		if (why == nullptr && ways.minRadius > 0.0f)
 		{
 			const Real dx = victim->getPosition()->x - pos->x, dy = victim->getPosition()->y - pos->y;
 			if (dx * dx + dy * dy < ways.minRadius * ways.minRadius)
@@ -948,7 +1314,7 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 			why = "too high";
 		if (why == nullptr)
 		{
-			if (!weaponAffects(hit, source, victim, intended))
+			if (!RA3WeaponEffectNugget::landsOwn() && !weaponAffects(hit, source, victim, intended))	// (else takes, for each)
 				why = "not affected (RadiusDamageAffects)";
 			else if (!filter.matches(victim, source, ignoreRel))
 				why = "filtered out";
@@ -972,10 +1338,9 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 /// record whole into each victim's event queue at the hit, E1 + E2; 75B330 gives a DamageNugget's victims each a delay of its own, E1) a
 /// Delayed effect's weapon has its victims fixed at the hit: its effects that can (fixesVictims) run their forEachVictim then with a
 /// recorder (s_ra3FixOut: a mark for the effect, then who, the distance and the point handed on), and at the frame (WeaponStore::update,
-/// s_ra3FixIn) such a forEachVictim hands on the ones recorded that still are (gone: skipped) instead of looking again. STAND-INs: the
-/// amount, the taper, the push and the callbacks' own tests (the Shock arc, kill filter, resist draw) at the frame, not at the hit (the
-/// original's record is whole then); DamageSpeed's distance delay (the campaign's one) not added; not saved, as the WeaponStore's delayed
-/// damage is not; the other effects of the delayed weapon run at the frame as before
+/// s_ra3FixIn) such a forEachVictim hands on the ones recorded that still are (gone: skipped) instead of looking again. The record is whole at
+/// the hit, as the original's (75B330, 742E30, E1): the amount with its taper, the push, what the callbacks ask (the arc, the kill filter, the
+/// draw), DamageSpeed's delay; it is saved (RA3WeaponTemplateStore::ra3XferDelayed). GGC_RA3_DELAY_RECORD_OLD=1: only who, the rest at the frame
 
 
 
@@ -1020,14 +1385,10 @@ Bool ra3DelayRecordLog()
 	return on;
 }
 
-/** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from
-	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
-	* nearest object it touches, the launcher and the projectile excepted). Then by the weapon's RadiusDamageAffects (the
-	* targeted object always), the filter and the arc about the shooter's facing. (rules 4, e11_dmg) `ways`: the Damage
-	* effect's; with GGC_RA3_RADIUS_TEST_OLD=0 ra3BlastVictims instead (e13_dmgc: also without a radius, the direct hit and
-	* the point hit of 7BE800 / 7BE8D0), with GGC_RA3_DAMAGEARC_OLD=0 the arc ra3DamageInArc */
-void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
-	const RA3DamageWays *ways)
+static void reachAll(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
+	const RA3DamageWays *ways);
+
+void reachEach(const RA3WeaponHitContext &hit, const std::function<void(const Callback &)> &gather, const Callback &f)
 {
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) a delayed run's victims: recorded at the hit; handed on from
 	// the record at the frame (the effect marked: no new search)
@@ -1060,10 +1421,10 @@ void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectF
 					f(victim, dist, src, credit, at);
 					s_ra3RecSlot = nullptr;
 				};
-				forEachVictim(hit, radius, filter, arc, arcInverted, whole, ways);
+				gather(whole);
 			}
 			else
-				forEachVictim(hit, radius, filter, arc, arcInverted, rec, ways);
+				gather(rec);
 			s_ra3FixInner = FALSE;
 			return;
 		}
@@ -1089,6 +1450,24 @@ void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectF
 			}
 		}
 	}
+	gather(f);
+}
+
+/** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from
+	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
+	* nearest object it touches, the launcher and the projectile excepted). Then by the weapon's RadiusDamageAffects (the
+	* targeted object always), the filter and the arc about the shooter's facing. (rules 4, e11_dmg) `ways`: the Damage
+	* effect's; with GGC_RA3_RADIUS_TEST_OLD=0 ra3BlastVictims instead (e13_dmgc: also without a radius, the direct hit and
+	* the point hit of 7BE800 / 7BE8D0), with GGC_RA3_DAMAGEARC_OLD=0 the arc ra3DamageInArc */
+void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
+	const RA3DamageWays *ways)
+{
+	reachEach(hit, [&](const Callback &each) { reachAll(hit, radius, filter, arc, arcInverted, each, ways); }, f);
+}
+
+static void reachAll(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectFilter &filter, Real arc, Bool arcInverted, const Callback &f,
+	const RA3DamageWays *ways)
+{
 	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) the test type handed (RA3VictimTestScope), taken once
 	const Int ra3TestType = s_ra3VictimTestType;
 	s_ra3VictimTestType = -1;
@@ -1126,8 +1505,8 @@ void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectF
 	const Real SEARCH_MARGIN = 100.0f;
 	// OpenCNC (rules 4, E244 12-13, SHOCK_CENTRE: R50T-2, t50e K E3; 7BEF50 E1) a centre handed that is not where it hit (a weapon not centred
 	// on its shooter): the search about it, SEARCH_MARGIN further in 2D, each victim by its centre's 3-D distance from it (CENTER_3D, below);
-	// the place handed on to the callback is still where it hit. STAND-IN: the measure (7BEF50's query type 3, E0: f4923's 1038, 79.0 from
-	// the King Oni, not thrown, its blast's 80 reached by the DamageNugget's spheres)
+	// the place handed on to the callback is still where it hit. Only for GGC_RA3_SHOCK_WAVE_OLD=1 (RA3MetaImpactNuggetOld.inl): the wave asks
+	// by the bounding sphere and by the shooter's distance itself (7BEF50, 79C240, E1: RA3MetaImpactNugget::executeOnImpact, takes)
 	// (E258 12-14: R51-44 = R51D-9, CB85E0, E2: 7BEF50's kind 3 = the 3-D distance less the candidate's bounding sphere; R51-68 = R51C-68-3,
 	// 79C240, E2: the query is about the target, the shooter's circle its centre's 3-D distance: this centre is SHOCK_QUERY's =1 way only,
 	// its new way hands the SPHERE test about where it hit and the shooter's circle to the effect, ShockEffect::apply)
@@ -1241,3 +1620,23 @@ void forEachVictim(const RA3WeaponHitContext &hit, Real radius, const RA3ObjectF
 }
 
 } // namespace RA3WeaponVictims
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponEffectNugget::widthByOwner()
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WIDTH_OWNER_OLD"));
+}
+
+/// 6DCBF0 -> 6F9F60 (E1): its Radius times the owner's AREA_OF_EFFECT, nothing else
+Real RA3WeaponEffectNugget::reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const
+{
+	if (widthByOwner())
+	{
+		const SageAttributeModifierPool *pool = owner != nullptr ? SageAttributeModifierPool::of(owner) : nullptr;
+		return pool != nullptr ? m_radius * pool->multiplier(SageAttributeModifierPool::AREA_OF_EFFECT) : m_radius;
+	}
+	RA3WeaponHitContext hit;
+	hit.weapon = &weapon;
+	hit.sourceID = owner ? owner->getID() : INVALID_ID;
+	return RA3WeaponVictims::ra3BlastRadius(hit, m_radius);
+}

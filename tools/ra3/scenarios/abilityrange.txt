@@ -39,16 +39,17 @@ every 30: report dp mc sp e1 ec
 400: ifr4old GGC_RA3_ABILITY_RANGEBITS_OLD expect dp ready RA3_SpecialPower_TriggerJump
 # B. the MCV
 10: expect mc radius > 40
-20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2430
+# (196_3, 12-26) the place as a player's order has it: on the placement grid for its facing (544E40, E2), where the original puts it whatever the order says
+20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1376.0 2442.4 facing 135
 700: expect mc gone
-700: find ay AlliedConstructionYard at 1370 2430
+700: find ay AlliedConstructionYard at 1376.0 2442.4
 700: report ay
 700: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect ay distance at 1370 2430 > 30
 700: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect ay distance at 1370 2430 < 50
 700: ifr4old GGC_RA3_ABILITY_RANGEBITS_OLD expect ay distance at 1370 2430 < 20
 # (rules 4, E147 12-04, the RP11 package (a): claude_docs/rp11pkg_1204.md; 7D9670, E2) the MCV slides to the place once in range,
 # then unpacks there (GGC_RA3_REPLACE_SLIDE_OLD=1: where it got in range, the two lines above)
-700: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect ay distance at 1370 2430 < 2
+700: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect ay distance at 1376.0 2442.4 < 2
 # C. the spy
 10: sp ability RA3_SpecialPower_InfantryDisguise ec
 40: expect sp status DISGUISED

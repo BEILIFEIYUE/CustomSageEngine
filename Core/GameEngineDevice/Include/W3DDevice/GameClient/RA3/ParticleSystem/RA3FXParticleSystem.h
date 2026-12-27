@@ -119,7 +119,6 @@ public:
 	static float waveTime();
 	static float gpuParticleRate();
 	static bool onGpuClock(const RA3FXParticleSystemTemplate &t);
-	static RA3Render::Mat inverseMatrix(const RA3Render::Mat &m);
 
 	// Wave particle pool (WAVE_PARTICLE / FXParticleEmissionVelocityWavefront, retail 7.2)
 	void addLegacyWavefrontRing(const float center[2], float radius0, float speed, float amplitude, float created, float phase);

@@ -97,6 +97,8 @@ public:
 
 	Bool add(const AsciiString &name, Int frames = -1);
 	void remove(const AsciiString &name);
+	/// (4F1290, E1 + E2) what the other has, each once and for as long as it has left there, instead of what it had itself
+	void takeFrom(const SageAttributeModifierPool &other);
 	Real multiplier(Int attribute) const;
 	Real multiplier(Int attribute, const std::vector<Int> &excludedCategories) const;
 	Bool fold(Int attribute, Real &value) const;
@@ -111,6 +113,7 @@ public:
 	void holdCategories(UnsignedInt categoryMask, UnsignedInt untilFrame);
 
 	static Bool foldOn();
+	static Bool directOn();			///< (4ECC60, 4E5C10) one puts on, and takes off, what is its own, whoever else has it on
 	static Bool framesOn();
 	static Bool zeroOn();
 	static Bool armorStepOn();
@@ -120,7 +123,9 @@ public:
 	AsciiString describe() const;
 	const Sage::Asset *shaderOverride() const;
 	void onVeterancyLevelChanged(Int newLevel);
+	void disablingBegins(DisabledType type);	///< (4E8EA0) that kind was not on it before
 	void scaleDamageFor(Real scale, UnsignedInt frames);
+	static void forgetAll(Object *obj);						///< (779840) a building in ruins has none any more
 
 	virtual void onDisabledEdge(Bool becomingDisabled) override;
 	virtual UpdateSleepTime update() override;
@@ -136,12 +141,17 @@ private:
 	};
 
 	void apply();
+	void applyAll();
+	void applyValues();
 	void playFX(const Sage::Asset *fx) const;
 	UpdateSleepTime nextWake() const;
 	Bool addFold(const AsciiString &name, const RA3AttributeModifier *d, Int frames);
 	void healthLayer(const RA3AttributeModifier *d, Bool on);
 	void flatHealthLayer(const RA3AttributeModifier *d, Bool on);
+	void putOwn(const RA3AttributeModifier *d, Bool on);
+	Bool dropLayer(size_t i);					///< TRUE: that was its last, it is out of the list
 	void purgeDisabledModifiers();
+	void endThoseOf(UnsignedInt ra3DisMask);	///< those with one of these kinds in RemoveWhenDisabledByTypes, every layer
 	Real foldOf(Int attribute, const std::vector<Int> *excluded, Bool *any) const;
 	Bool liveAt(const Active &a, UnsignedInt now) const;
 

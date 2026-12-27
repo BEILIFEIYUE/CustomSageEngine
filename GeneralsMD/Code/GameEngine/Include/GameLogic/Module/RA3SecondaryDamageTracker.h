@@ -43,6 +43,7 @@
 #pragma once
 
 #include "Common/AsciiString.h"
+#include "Lib/BaseType.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
@@ -65,6 +66,7 @@ public:
 	Real m_maxClamp = 1.25f;
 	std::vector<Effect> m_effects;      ///< by fraction, low to high
 	std::vector<AsciiString> m_forbiddenStatus;
+	RGBColor m_color = {1.0f, 1.0f, 1.0f};	///< Color: what a full one is tinted, times its own
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseEffect(INI *ini, void *instance, void *store, const void *userData);
@@ -84,9 +86,12 @@ public:
 	static RA3SecondaryDamageTracker *of(const Object *obj);
 	/// that much secondary damage into the object (nothing without a tracker)
 	static void add(Object *obj, Real amount);
+	/// (6DAD40, 7D6B60, E1) now has as much of its clamp as was has of its own; its tracker is not woken for it
+	static void takeOver(const Object *was, Object *now);
 	/// (rules 4 in use, S-11; test16-2 B1, E3) the frames the object has been frozen (its DISABLE effect on) since it was
 	/// made, one going on counted up to this frame; 0 without a tracker (JetAIUpdate's reload on the pad leaves them out)
 	static UnsignedInt frozenFrames(const Object *obj);
+	static Bool isFrozen(const Object *obj);	///< a DISABLE effect of its own is on now
 	/// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21 = R50D-19, E2) rules 4 and GGC_RA3_COLD_LEECH_OLD not 1
 	static Bool ra3ColdLeechOn();
 	/// (E238, COLD_LEECH) the parent's leech drone (its tracker's +0x34): set as a LEECH drone picks it (7981CB), INVALID_ID as any LEECH
@@ -97,11 +102,14 @@ public:
 
 	virtual UpdateSleepTime update() override;
 	/// (the cold goes while it is frozen: shut down by it)
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 private:
 	void setLevel(Int level);           ///< from one effect to another (-1: none)
 	Int levelFor(Real amount) const;
+	Real fullHealth() const;
+	void setAmount(Int amount);
+	Bool mayBeCold() const;	///< (6EA2A0) none of its ForbiddenStatus is on
 	static Object *ra3ColdInto(Object *obj);	///< (E238, COLD_LEECH) 7D69F0's walk: whom the cold goes to (nullptr: no one)
 
 	Real m_amount = 0.0f;

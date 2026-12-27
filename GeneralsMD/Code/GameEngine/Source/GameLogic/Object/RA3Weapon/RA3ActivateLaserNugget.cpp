@@ -34,6 +34,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LaserStateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -55,11 +56,25 @@ void RA3ActivateLaserNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 {
 	m_laserId = spec.beamId;
 	m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+	m_seconds = (Real)spec.durationMs * 0.001f;
 	if (spec.overShoot != 0.0f)
 		m_overShoot = SageBinaryBinder::iniQuantizeNum(spec.overShoot);
 	m_onlyIfInactive = spec.onlyIfInactive ? TRUE : FALSE;
 	if (!spec.hitGroundFX.empty())
 		m_hitGroundFX = TheSageFXListStore ? TheSageFXListStore->findFXList(spec.hitGroundFX.c_str()) : nullptr;
+}
+
+/** 7CF5E0 (E1): Lifetime in whole frames, the rest cut off, shorter by the shooter's RATE_OF_FIRE; and the last of them counts (7C3A40, 7C3B30, E1: it is
+	* out once the frame is above the one it lasts to). GGC_RA3_LASER_TIME_OLD=1 (drawing only): rounded up, whatever his rate */
+UnsignedInt RA3ActivateLaserNugget::beamFrames(const Object *shooter) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LASER_TIME_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
+		return m_lifetime;
+	const Int frames = (Int)(LOGICFRAMES_PER_SECONDS_REAL * m_seconds);
+	Real rate = 1.0f;
+	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(shooter);
+	return 1 + (UnsignedInt)(pool != nullptr && pool->fold(SageAttributeModifierPool::RATE_OF_FIRE, rate) && rate > 0.0f ? (Int)((Real)frames / rate) : frames);
 }
 
 /// a weapon with a projectile: its beam as it fires (the shot itself lands elsewhere, later)
@@ -74,6 +89,8 @@ void RA3ActivateLaserNugget::onWeaponFired(const RA3WeaponTemplate *weapon, cons
 	hit.primaryVictimID = victim ? victim->getID() : INVALID_ID;
 	hit.impactPos = targetPos;
 	hit.bonus = &bonus;
+	if (landsOwn() && !(victim != nullptr ? takes(hit, victim) : takesPlace(hit)))	// (NUG-16: 75A5D0)
+		return;
 	executeOnImpact(hit);
 }
 
@@ -150,6 +167,6 @@ void RA3ActivateLaserNugget::executeOnImpact(const RA3WeaponHitContext &hit) con
 	const Real widthScalar = RA3Weapon::ra3ChargeScalarOn() ? RA3Weapon::ra3FireScalarNow() : 1.0f;
 	for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 		if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
-			li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot,
+			li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, beamFrames(source), m_overShoot,
 				m_onlyIfInactive, targetBone, hasLocalTarget ? &localTarget : nullptr, widthScalar);
 }

@@ -79,13 +79,6 @@ inline static Bool areAllies(const Player *p1, const Player *p2)
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-VictoryConditionsInterface * createVictoryConditions()
-{
-	// only one created, so no MemoryPool usage
-	return VictoryConditions::create();
-}
-
-//-------------------------------------------------------------------------------------------------
 VictoryConditions::VictoryConditions()
 {
 	reset();
@@ -111,8 +104,6 @@ void VictoryConditions::reset()
 	m_localPlayerDefeated = false;
 	m_singleAllianceRemaining = false;
 	m_isObserver = false;
-	m_alliancesCounted = false;
-	m_oneAllianceAtStart = false;
 	m_endFrame = 0;
 
 	m_victoryConditions = VICTORY_NOBUILDINGS | VICTORY_NOUNITS;
@@ -148,46 +139,13 @@ Bool VictoryConditions::multipleAlliancesExist()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC: whether the players are of more than one alliance, defeated or not (how the game began) */
-//-------------------------------------------------------------------------------------------------
-Bool VictoryConditions::multipleAlliancesAtAll()
-{
-	const Player* first = nullptr;
-	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
-	{
-		const Player* player = m_players[i];
-		if (!player)
-			continue;
-		if (!first)
-			first = player;
-		else if (!areAllies(first, player))
-			return true;
-	}
-	return false;
-}
-
-//-------------------------------------------------------------------------------------------------
 void VictoryConditions::update()
 {
-	if (areScriptsDeciding())
-		return;
 	if (!TheRecorder->isMultiplayer() || (m_localSlotNum < 0 && !m_isObserver))
 		return;
 
-	// OpenCNC (2026-10-28, a game that needs an opponent): a game begun with one alliance only -- the local player alone, or all the
-	// players on one team (Zero Hour's sandbox) -- has nobody to beat: no victory for being the last alliance left (it
-	// came at once, the game over before it began); the players can still be defeated. (Zero Hour's own rule unchanged:
-	// its sandbox goes on, its scripts do not end it.)
-	if (!m_alliancesCounted)
-	{
-		m_alliancesCounted = true;
-		m_oneAllianceAtStart = needsOpponent() && !multipleAlliancesAtAll();
-		if (m_oneAllianceAtStart)
-			DEBUG_LOG(("VictoryConditions: one alliance at the start: no victory by elimination"));
-	}
-
 	// Check for a single winning alliance
-	if (!m_singleAllianceRemaining && !m_oneAllianceAtStart)
+	if (!m_singleAllianceRemaining)
 	{
 		if (!multipleAlliancesExist())
 		{
@@ -199,7 +157,6 @@ void VictoryConditions::update()
 			if (victoriousPlayer)
 			{
 				markAllianceVictorious(victoriousPlayer);
-				announce(victoriousPlayer, TRUE);
 			}
 		}
 	}
@@ -216,14 +173,10 @@ void VictoryConditions::update()
 				ThePartitionManager->revealMapForPlayerPermanently( p->getPlayerIndex() );
 				TheGameClient->updateFakeDrawables();
 
-				if (showsDefeatMessage())
-				{
-					TheInGameUI->message("GUI:PlayerHasBeenDefeated", p->getPlayerDisplayName().str() );
-					// People are boneheads. Also play a sound
-					static AudioEventRTS leftGameSound("GUIMessageReceived");
-					TheAudio->addAudioEvent(&leftGameSound);
-				}
-				announce(p, FALSE);
+				TheInGameUI->message("GUI:PlayerHasBeenDefeated", p->getPlayerDisplayName().str() );
+				// People are boneheads. Also play a sound
+				static AudioEventRTS leftGameSound("GUIMessageReceived");
+				TheAudio->addAudioEvent(&leftGameSound);
 			}
 
 			if (TheGameInfo)

@@ -20,7 +20,10 @@
 
 #include "GameLogic/Module/RA3LureObjectsUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
@@ -113,11 +116,19 @@ Coord3D RA3LureObjectsUpdate::guardOffset(size_t slot) const
 	return none;
 }
 
+/// GGC_RAU_LURE_HOME_OLD=1: an ability goes on, and those in him stay
+static Bool lureHomeOld()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_LURE_HOME_OLD");
+	return old != nullptr && old[0] == '1';
+}
+
 /// 0x7F9150: let go: its own team again (0x7F7DF0), GuardStatus off, its own speed, no place, idle; its marker destroyed. The others
 /// then take the places in order (0x753430)
 void RA3LureObjectsUpdate::releaseEntry(size_t index)
 {
 	const LuredEntry e = m_lured[index];
+	std::vector<ObjectID> inside;	// (0x7F7DF0, its container's +244: 7D3B10 of 1.12) who is in him and was lured
 	const RA3LureObjectsUpdateModuleData *d = getRA3LureObjectsUpdateModuleData();
 	if (Object *v = TheGameLogic->findObjectByID(e.victimId))
 	{
@@ -126,6 +137,18 @@ void RA3LureObjectsUpdate::releaseEntry(size_t index)
 			RA3WeaponStatuses::set(v, "TEMPORARILY_DEFECTED", FALSE);
 			if (e.tookTeam)
 				v->restoreOriginalTeam();
+			if (!lureHomeOld())
+			{
+				if (v->getContain() != nullptr && v->getContain()->getContainedItemsList() != nullptr)
+					for (const Object *rider : *v->getContain()->getContainedItemsList())
+						inside.push_back(rider->getID());
+				// (0x73BE40 when status 73 is on)
+				if (v->getAI() != nullptr && RA3WeaponStatuses::isOn(v, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING"))
+				{
+					RA3SpecialAbilityUpdate::ra3CancelForFreeze(v);
+					RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze(v);
+				}
+			}
 		}
 		for (const AsciiString &st : d->m_guardStatus)
 			RA3WeaponStatuses::setByData(v, st.str(), FALSE);
@@ -149,6 +172,32 @@ void RA3LureObjectsUpdate::releaseEntry(size_t index)
 			if (AIUpdateInterface *ai = o->getAI())
 				if (i < d->m_guardOffsets.size())
 					RA3AIUpdateInterface::fromAI(ai)->setRAUGuardOffset(guardOffset(i));
+	for (const ObjectID id : inside)
+		if (Object *rider = TheGameLogic->findObjectByID(id))
+			sendHome(rider);
+}
+
+Bool RA3LureObjectsUpdate::isLured(const Object *unit)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEFECTOR_HOME_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && RA3WeaponStatuses::isOn(unit, "TEMPORARILY_DEFECTED");
+}
+
+void RA3LureObjectsUpdate::sendHome(Object *unit)
+{
+	if (!isLured(unit))
+		return;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+		for (BehaviorModule **m = obj->getBehaviorModules(); m != nullptr && *m != nullptr; ++m)
+			if (RA3LureObjectsUpdate *lure = dynamic_cast<RA3LureObjectsUpdate *>(*m))
+				for (size_t i = 0; i < lure->m_lured.size(); ++i)
+					if (lure->m_lured[i].victimId == unit->getID())
+					{
+						lure->releaseEntry(i);
+						return;
+					}
+	RA3WeaponStatuses::set(unit, "TEMPORARILY_DEFECTED", FALSE);
+	unit->restoreOriginalTeam();
 }
 
 void RA3LureObjectsUpdate::releaseAll()

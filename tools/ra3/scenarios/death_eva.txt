@@ -16,7 +16,10 @@ faction: Allies Japan
 0: everyone stance HOLD_FIRE
 1: rankpoints 3240
 2: protocol PlayerTech_Allied_HighTechnology
-3: protocol PlayerTech_Allied_PrecisionStrike
+# (174: PrecisionStrike depends on SatelliteSweep, that on ChronoSwap; not bought, the power is refused (8543B0, 70A610; E1))
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
 4: all stop
 5: sh stop
 6: tt stop
@@ -35,10 +38,14 @@ faction: Allies Japan
 340: tt attack mn
 400: expect mn dead
 400: tt stop
-405: expect evaasked HarvesterLost = 1
-405: ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
+# (174) of two announcements of one type the last in the EvaEventArray counts (5361B0, 840D40; E1): the miner says HarvesterLost and no UnitLost
+405: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked HarvesterLost = 1
+405: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 0
+405: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
 410: spawn bm2 me AlliedSupersonicBomber near start -200 100 facing 0
 415: bm2 kill
 420: expect bm2 dead
-425: ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 2
+425: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
+425: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD ifr4new GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 2
+425: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD ifr4old GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
 430: quit

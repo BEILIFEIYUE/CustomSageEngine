@@ -22,14 +22,19 @@
 #include "GameClient/RA3InGameUI.h"
 #include "GameClient/RA3UI.h"
 
+#include "Common/SageTextCase.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
 #include "Common/GameAudio.h"
+#include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/RA3Game.h"	// (E263 12-14) noteUiFrame, uiHold
+#include "Common/Player.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
+#include "Common/SageXmlView.h"
 #include "GameClient/Display.h"
 #include "GameClient/GameText.h"
 #include "GameClient/KeyDefs.h"
@@ -1011,14 +1016,6 @@ int aString(lua_State *L)
 
 std::map<std::string, AudioHandle> g_uiSoundHandles;
 
-std::string lowerSoundKey(const char *s)
-{
-	std::string out = s ? s : "";
-	for (char &c : out)
-		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-	return out;
-}
-
 int aSound(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 1);
@@ -1029,7 +1026,7 @@ int aSound(lua_State *L)
 		if (TheAudio->isValidAudioEvent(&ev))
 		{
 			const AudioHandle h = TheAudio->addAudioEvent(&ev);
-			g_uiSoundHandles[lowerSoundKey(name)] = h;
+			g_uiSoundHandles[Sage::lowerCase(name)] = h;
 			played = true;
 		}
 	}
@@ -1058,7 +1055,7 @@ int aStopSound(lua_State *L)
 		lua_pushboolean(L, 0);
 		return 1;
 	}
-	const auto it = g_uiSoundHandles.find(lowerSoundKey(name));
+	const auto it = g_uiSoundHandles.find(Sage::lowerCase(name));
 	if (it != g_uiSoundHandles.end())
 	{
 		TheAudio->removeAudioEvent(it->second);
@@ -1588,6 +1585,61 @@ Bool RA3UI::callUi(const char *function, Int nargs, Int nresults)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// an AudioEvent's name in the data's MiscAudio
+static AsciiString miscSound(const char *field)
+{
+	const Sage::XmlLayout *layout = Sage::structLayout();
+	if (!TheSageAssetManager || !layout)
+		return AsciiString::TheEmptyString;
+	for (const Sage::Asset *listed : TheSageAssetManager->database().all(Sage::hash("MiscAudio")))
+	{
+		const Sage::Asset *a = TheSageAssetManager->database().find(listed->typeId, listed->instanceId);
+		if (!a || !TheSageAssetManager->database().ensureData(a))
+			continue;
+		const Sage::XmlView v = Sage::XmlView::of(a, *layout);
+		if (const Sage::Asset *sound = v.valid() ? v.ref(field) : nullptr)
+			return sound->instanceName();
+	}
+	return AsciiString::TheEmptyString;
+}
+
+/// (B198A0, 57E1C0, E2) DISABLE_MOUSE_HUD_FIXED_ELEMENT with Radar. GGC_RA3_RADAR_PART_OLD=1: the panel does not mind it
+Bool RA3UI::isRadarDisabled()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_PART_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && RA3Tutorial::state().disabledElements.count("radar") != 0;
+}
+
+/** (B198A0, B15E50, E1) the radar panel of the player who is shown: a sound when it goes on and one when it goes off, but none in the first second of the game;
+	* it begins off. Off, too, while a map's script keeps the part Radar from use (B19D00's listener: the 5th of BE1B40)
+	* GGC_RA3_RADAR_SOUND_OLD=1, and the other games: none here */
+static void soundRadar()
+{
+	static Bool s_on = FALSE;
+	static UnsignedInt s_frame = 0;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_SOUND_OLD");
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
+	{
+		s_on = FALSE;
+		return;
+	}
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if (frame < s_frame)		// (another game)
+		s_on = FALSE;
+	s_frame = frame;
+	const Player *shown = rts::getObservedOrLocalPlayer_Safe();
+	const Bool on = shown != nullptr && shown->hasRadar() && !RA3UI::isRadarDisabled();
+	if (on == s_on)
+		return;
+	s_on = on;
+	const AsciiString name = frame > LOGICFRAMES_PER_SECOND && TheAudio ? miscSound(on ? "RadarNotifyOnlineSound" : "RadarNotifyOfflineSound") : AsciiString::TheEmptyString;
+	if (name.isEmpty())
+		return;
+	AudioEventRTS sound(name);
+	TheAudio->addAudioEvent(&sound);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3UI::update(UnsignedInt width, UnsignedInt height)
 {
 	// (R7.7) the music's next samples made ready, its volume
@@ -1595,6 +1647,7 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 	// (R11.3) the planning mode's plan carried out; the interface's movie (the unit profile)
 	RA3Plan::update();
 	RA3Movie::update();
+	soundRadar();
 	RA3Game::noteUiFrame();	// (E263 12-14) the hold after a load counts the drawn frames
 	m_player->setViewport(width, height);
 	const UnsignedInt now = timeGetTime();

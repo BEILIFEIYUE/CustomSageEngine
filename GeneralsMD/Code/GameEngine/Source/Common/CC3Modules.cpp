@@ -36,7 +36,7 @@ struct ClassPair
 
 bool cc3Game()
 {
-	return Sage::currentGame() == Sage::Game::TiberiumWars && Sage::cc3Sage2();
+	return Sage::tiberiumGame();
 }
 
 const ClassPair s_core[] =
@@ -57,12 +57,14 @@ const ClassPair s_core[] =
 	{ "RA3AIUpdateInterface", "CC3AIUpdateInterface" },
 	{ "RA3DeployStyleAIUpdate", "CC3DeployStyleAIUpdate" },
 	{ "RA3JetAIUpdate", "CC3JetAIUpdate" },
-	{ "UnpauseSpecialPowerUpgrade", "CC3UnpauseSpecialPowerUpgrade" },
+	{ "RA3SupplyCenterCreate", "CC3SupplyCenterCreate" },
+	{ "RA3MinefieldBehavior", "CC3MinefieldBehavior" },
+	{ "RA3HordeTransportContain", "CC3HordeTransportContain" },
+	{ "RA3HordeGarrisonContain", "CC3HordeGarrisonContain" },
+	{ "RA3TunnelContain", "CC3TunnelContain" },
 	// the names the importer writes, Zero Hour's special powers, to the ones over Red Alert 3's
 	{ "CC3DispatchSpecialPower", "CC3SpecialPowerDispatchSpecialPower" },
 	{ "CC3HordeDispatchSpecialPower", "CC3HordeDispatchSpecialPowerModule" },
-	{ "CC3MoveAndEvacuateSpecialPower", "CC3MoveToPositionAndEvacuateSpecialPower" },
-	{ "CC3CreateAndEnterSpecialPower", "CC3CreateAndEnterObjectSpecialPower" },
 	{ "RA3TeleportToCasterSpecialPower", "CC3TeleportToCasterSpecialPower" },
 	{ "RA3OCLSpecialPower", "CC3OCLSpecialPower" },
 	{ "RA3StrafeAreaUpdate", "CC3StrafeAreaUpdate" },

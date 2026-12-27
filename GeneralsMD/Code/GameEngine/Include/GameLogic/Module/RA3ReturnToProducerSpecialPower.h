@@ -42,6 +42,16 @@ public:
 	RA3ReturnToProducerSpecialPower( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
+	virtual Bool ra3CanUse( const Coord3D *at ) const override;
+
+	/// what it gives its own aircraft (its data's +16)
+	const AsciiString &getGivenModifier() const
+	{
+		const RA3ReturnToProducerSpecialPowerModuleData *d = getRA3ReturnToProducerSpecialPowerModuleData();
+		return d->m_selfAttributeModifier.isNotEmpty() ? d->m_selfAttributeModifier : d->m_areaModifier;
+	}
+
 protected:
 	virtual void onTriggerSpecialPower( const Coord3D *location ) override;
 };

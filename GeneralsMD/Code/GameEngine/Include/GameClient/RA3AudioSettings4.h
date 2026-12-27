@@ -46,6 +46,10 @@ namespace RA3AudioSettings4
 Bool pathMusicDynamicOn(); // GGC_RA3_PATH_MUSIC_DYNAMIC_OLD
 Bool audioSettingsOn();    // GGC_RA3_AUDIO_SETTINGS_P4_OLD
 
+/// whether a drawable is in the view (set by the view that draws; none: headless)
+typedef bool (*OnScreenQuery)(const Drawable *draw);
+void setOnScreenQuery(OnScreenQuery query);
+
 void ensureLoaded();
 void reset();
 void update();
@@ -60,6 +64,16 @@ struct EvaSettingsSpec
 	int minDistanceBetweenJumpToEvents = 400;
 	bool playEnemySightedEventsOnlyFromNearbyUnits = false;
 };
+
+/// AudioSettings' TimeSinceLastAttackForVoiceRetreatToCastle (seconds) and DistanceToLookForEnemiesForVoiceRetreatToCastle: a unit
+/// answers as one under attack when hurt within that time (7188A0) with an enemy that near (877870)
+float voiceAttackSeconds();
+float voiceEnemyRange();
+/// (87A8F0) how much of a base there may be where a unit comes from, and must be where it goes, for it to be going back to one
+int mostCampAtStart();
+int leastCampAtEnd();
+/// AudioSettings' MinVolumeBeforeFade (1: full volume; 0: not in the data)
+float quietestSoundBegun();
 
 // 2. AnimationSoundSettings (0x4D9B7C79, TheAnimationSound, 0x51DB70)
 struct AnimationSoundSettingsSpec

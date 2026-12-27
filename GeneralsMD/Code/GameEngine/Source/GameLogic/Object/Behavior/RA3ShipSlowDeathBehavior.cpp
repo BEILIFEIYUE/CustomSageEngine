@@ -28,8 +28,10 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3ShipSlowDeathBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
 
@@ -62,6 +64,7 @@ Bool ra3WreckFallOn()
 	return ra3WreckDetonateOn() && !(old != nullptr && old[0] == '1');
 }
 
+/// (709610, E1) how far it is above what its layer is: the ground (water over it: ours), or a bridge
 Real ra3WreckHeight(const Object *obj)
 {
 	const Coord3D *p = obj->getPosition();
@@ -114,41 +117,25 @@ Bool RA3ShipSlowDeathBehavior::ra3ShipOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7D1DE0, E1) a slow death that turns over: a quarter turn about two axes in its time (a second without one), each way by
+	* chance, the first axis first. Begun again: the two chances are taken again (GGC_RA3_WRECK_REDRAW_OLD=1: not) */
 void RA3ShipSlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 {
-	const RA3ShipSlowDeathBehaviorModuleData *d = getRA3ShipSlowDeathBehaviorModuleData();
-	if (!isSlowDeathActivated())
-	{
+	const Bool again = isSlowDeathActivated();
+	if (!again)
 		RA3SlowDeathBehavior::beginSlowDeath(damageInfo);
-		if (isSlowDeathActivated() && ra3ShipOn())
-		{
-			const Real secs = d->m_shipSeconds <= 0.0f ? 1.0f : d->m_shipSeconds;
-			const Real frames = (Real)(15.0 * (double)secs);
-			const Real rate = (Real)(3.1415927 / (double)frames) * 0.5f;
-			m_shipRate[0] = rate;
-			m_shipRate[1] = rate;
-			if (GameLogicRandomValue(0, 1) == 1)
-				m_shipRate[0] = -0.0f - m_shipRate[0];
-			if (GameLogicRandomValue(0, 1) == 1)
-				m_shipRate[1] = -0.0f - m_shipRate[1];
-			setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
-		}
-	}
-	else if (ra3ShipOn() && ra3WreckRedrawOn())
-	{
-		const Real secs = d->m_shipSeconds <= 0.0f ? 1.0f : d->m_shipSeconds;
-		const Real frames = (Real)(15.0 * (double)secs);
-		const Real rate = (Real)(3.1415927 / (double)frames) * 0.5f;
-		m_shipRate[0] = rate;
-		m_shipRate[1] = rate;
-		if (GameLogicRandomValue(0, 1) == 1)
-			m_shipRate[0] = -0.0f - m_shipRate[0];
-		if (GameLogicRandomValue(0, 1) == 1)
-			m_shipRate[1] = -0.0f - m_shipRate[1];
-		if (ra3WreckLog())
-			fprintf(stderr, "[ra3ability] frame %u %s %u: begun again: its two turn signs drawn again (WRECK_REDRAW)\n",
-				TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID());
-	}
+	if (!isSlowDeathActivated() || !ra3ShipOn() || (again && !ra3WreckRedrawOn()))
+		return;
+	const Real seconds = getRA3ShipSlowDeathBehaviorModuleData()->m_shipSeconds;
+	const Real frames = (Real)(15.0 * (double)(seconds > 0.0f ? seconds : 1.0f));
+	const Real rate = (Real)(3.1415927 / (double)frames) * 0.5f;
+	for (Real &axis : m_shipRate)
+		axis = GameLogicRandomValue(0, 1) == 1 ? -0.0f - rate : rate;
+	if (!again)
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	else if (ra3WreckLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: begun again: its two turn signs drawn again (WRECK_REDRAW)\n",
+			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -186,8 +173,15 @@ UpdateSleepTime RA3ShipSlowDeathBehavior::update()
 		wreckFallStep();
 	if (!isSlowDeathActivated())
 		return UPDATE_SLEEP_FOREVER;
+	// (7D1EB0, E1) the slow death's own step first. GGC_RA3_SHIP_TURN_LAST_OLD=1: after the turn
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIP_TURN_LAST_OLD")))
+	{
+		shipTurn();
+		return RA3SlowDeathBehavior::update();
+	}
+	const UpdateSleepTime next = RA3SlowDeathBehavior::update();
 	shipTurn();
-	return RA3SlowDeathBehavior::update();
+	return next;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -213,33 +207,41 @@ void RA3ShipSlowDeathBehavior::shipTurn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6EA600, E1: MoveToGroundMovement's step) faster by Acceleration up to TerminalVelocity; a frame of what it was thrown with,
+	* which then loses ForwardVelocityDamping and ends under 0.01; down by its speed */
 void RA3ShipSlowDeathBehavior::wreckFallStep()
 {
 	const RA3ShipSlowDeathBehaviorModuleData *d = getRA3ShipSlowDeathBehaviorModuleData();
 	if (d->m_wreckFallAccel < 0.0f || d->m_wreckFallTerminal < 0.0f)
 		return;
+	const Real least = 0.0001f;	// (squared)
+	const auto still = [this, least]() { return m_fallVelX * m_fallVelX + m_fallVelY * m_fallVelY < least; };
+	const Bool ends = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WRECK_STOP_OLD"));
 	Object *obj = getObject();
-	m_fallSpeed += d->m_wreckFallAccel;
-	if (m_fallSpeed > d->m_wreckFallTerminal)
-		m_fallSpeed = d->m_wreckFallTerminal;
-	Coord3D pos = *obj->getPosition();
-	pos.x += m_fallVelX;
-	pos.y += m_fallVelY;
-	pos.z -= m_fallSpeed;
-	if (d->m_wreckFallDamping > 0.0f)
+	Coord3D to = *obj->getPosition();
+	m_fallSpeed = min(m_fallSpeed + d->m_wreckFallAccel, d->m_wreckFallTerminal);
+	if (!ends || !still())
 	{
-		m_fallVelX *= 1.0f - d->m_wreckFallDamping;
-		m_fallVelY *= 1.0f - d->m_wreckFallDamping;
+		to.x += m_fallVelX;
+		to.y += m_fallVelY;
+		if (d->m_wreckFallDamping > 0.0f)
+		{
+			m_fallVelX *= 1.0f - d->m_wreckFallDamping;
+			m_fallVelY *= 1.0f - d->m_wreckFallDamping;
+		}
+		if (ends && still())
+			m_fallVelX = m_fallVelY = 0.0f;
 	}
-	obj->setPosition(&pos);
+	to.z -= m_fallSpeed;
+	obj->setPosition(&to);
 	if (ra3WreckLog())
 		fprintf(stderr, "[ra3ability] frame %u %s %u: falls %.3f to %.2f %.2f %.2f, sideways %.3f %.3f (WRECK_FALL)\n",
 			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(),
-			m_fallSpeed, pos.x, pos.y, pos.z, m_fallVelX, m_fallVelY);
+			m_fallSpeed, to.x, to.y, to.z, m_fallVelX, m_fallVelY);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ShipSlowDeathBehavior::ra3WreckInherit(Object *wreck, const Object *source)
+void RA3ShipSlowDeathBehavior::ra3WreckInherit(Object *wreck, const Object *source, Real velocityScale)
 {
 	if (wreck == nullptr || source == nullptr || !ra3WreckFallOn())
 		return;
@@ -250,12 +252,18 @@ void RA3ShipSlowDeathBehavior::ra3WreckInherit(Object *wreck, const Object *sour
 	const RA3ShipSlowDeathBehaviorModuleData *d = sd->getRA3ShipSlowDeathBehaviorModuleData();
 	if (d->m_wreckDetonate < 0.0f || d->m_wreckFallAccel < 0.0f)
 		return;
+	// (7BF320, 777400, 7BB7D0, E1) VelocityScale times the speed its maker goes at (its locomotor's +56), 0.1 when that is nothing, along its
+	// front. (Its part up or down is not kept: a Kirov flies level.) GGC_RA3_WRECK_SPEED_OLD=1: the speed its maker could go at
+	const Bool goesAt = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WRECK_SPEED_OLD"));
 	Real speed = 0.0f;
-	if (const AIUpdateInterface *ai = source->getAIUpdateInterface())
+	if (goesAt)
+		speed = velocityScale * RA3PhysicsBehavior::ra3CarrierSpeed(source);
+	else if (const AIUpdateInterface *ai = source->getAIUpdateInterface())
 		speed = ai->getCurLocomotorSpeed();
 	if (speed == 0.0f)
 		speed = 0.1f;
-	const Coord3D *dir = source->getUnitDirectionVector2D();
+	const Coord3D front = goesAt ? RA3PhysicsBehavior::ra3Facing(source) : *source->getUnitDirectionVector2D();
+	const Coord3D *dir = &front;
 	sd->m_fallArmed = TRUE;
 	sd->m_fallSpeed = 0.0f;
 	sd->m_fallVelX = dir->x * speed;

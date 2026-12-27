@@ -36,4 +36,13 @@ class RA3ReplaceSelfSpecialAbility : public RA3SpecialAbilityUpdate
 
 public:
 	RA3ReplaceSelfSpecialAbility( Thing *thing, const ModuleData *moduleData );
+
+	virtual void trigger() override;
+
+protected:
+	virtual Bool step() override;
+	virtual void end( Bool over, Bool aborted ) override;
+
+	void noRoom();
+	Bool replaceStep();
 };

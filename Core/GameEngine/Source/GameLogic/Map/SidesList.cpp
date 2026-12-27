@@ -754,6 +754,7 @@ void SidesList::removeTeam(Int i)
 	m_teamrec.removeTeam(i);
 }
 
+/// (85EBE0, E1: the same)
 Bool SidesList::validateAllyEnemyList(const AsciiString& tname, AsciiString& allies)
 {
 		// owners/allies/enemies must be players.
@@ -788,6 +789,7 @@ Bool SidesList::validateAllyEnemyList(const AsciiString& tname, AsciiString& all
 	return modified;
 }
 
+/// (865500, E1: the same)
 void SidesList::addPlayerByTemplate(AsciiString playerTemplateName)
 {
 	AsciiString playerName;
@@ -841,6 +843,7 @@ void SidesList::addPlayerByTemplate(AsciiString playerTemplateName)
 	addTeam(&d);
 }
 
+/// (865770, E1: the same)
 Bool SidesList::validateSides()
 {
 	Bool modified = false;

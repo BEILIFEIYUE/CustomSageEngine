@@ -26,6 +26,7 @@
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
@@ -34,6 +35,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3FireWeaponUpdate.h"
+#include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
+#include "GameLogic/RA3OCL/RA3CreateObjectNugget.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3WeaponScatterEffectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -70,22 +74,48 @@ void RA3WeaponOCLNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	if (!m_ra3Ocl && !m_ocl)
 	{
-		if (Sage::sage2Game() && TheRA3ObjectCreationListStore)
+		if (TheRA3ObjectCreationListStore)
 			m_ra3Ocl = TheRA3ObjectCreationListStore->findObjectCreationList(m_oclName.str());
 		if (!m_ra3Ocl && TheObjectCreationListStore)
 			m_ocl = TheObjectCreationListStore->findObjectCreationList(m_oclName.str());
 	}
+	// (714930, 714970, E1 + E2) whose shot it is, not the projectile, makes them (attackerOf)
+	const Bool own = landsOwn();
 	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	if (own && attackerOf(hit) != nullptr)
+		source = TheGameLogic->findObjectByID(attackerOf(hit)->getID());
 	if ((!m_ra3Ocl && !m_ocl) || !source)
 		return;
+	const ObjectID credit = own ? source->getID() : creditOf(source, hit.sourceID);
 	Object *victim = hit.primaryVictimID ? TheGameLogic->findObjectByID(hit.primaryVictimID) : nullptr;
 	const Bool reflectToSource = m_reflectToSource && victim != nullptr && RA3WeaponStatuses::isOn(victim, "REFLECTING");
 	// (R6.7) the victim as the primary object: the objects are made at it, for its player
-	Object *primary = (m_primaryIsVictim && !reflectToSource) ? victim : source;
+	Object *primary = (m_primaryIsVictim && !reflectToSource && !(own && victim == nullptr)) ? victim : source;
 	if (!primary)
 		return;
 	Coord3D pos;
-	if (m_primaryIsVictim && !reflectToSource)
+	Real angle = primary->getOrientation();
+	if (own && !reflectToSource)
+	{
+		// 7CFBB0 (E1), from the one object to the other: with CREATE_AT_TARGET at the middle of the other's height, turned as it is, else at
+		// the one as it is. 7CFE10, at a place: only with CREATE_AT_TARGET there, else at the shooter; not turned
+		const Object *other = primary == victim ? source : victim;
+		if (victim == nullptr && hit.impactPos == nullptr)
+			return;
+		if (victim == nullptr)
+		{
+			pos = m_atTarget ? *hit.impactPos : *source->getPosition();
+			angle = INVALID_ANGLE;
+		}
+		else if (m_atTarget)
+		{
+			other->getGeometryInfo().getCenterPosition(*other->getPosition(), pos);
+			angle = other->getOrientation();
+		}
+		else
+			pos = *primary->getPosition();
+	}
+	else if (m_primaryIsVictim && !reflectToSource)
 		pos = *victim->getPosition();
 	else if (!m_atTarget || reflectToSource)
 		pos = *source->getPosition();
@@ -98,25 +128,31 @@ void RA3WeaponOCLNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	// (R6.8) where the shot goes, for the nuggets that make things there wherever the list is made (FlingObject: the
 	// Proton Collider's beams thrown at its target from the sky)
 	Coord3D target = pos;
-	if (victim)
+	if (own && !reflectToSource)
+		target = victim == nullptr ? *hit.impactPos : primary == victim ? *source->getPosition() : *victim->getPosition();
+	else if (victim)
 		victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), target);
 	else if (hit.impactPos)
 		target = *hit.impactPos;
+	const Bool atPlace = victim == nullptr && hit.impactPos != nullptr;
 	Object *made = m_ra3Ocl
-		? RA3ObjectCreationList::create(m_ra3Ocl, primary, &pos, &target, primary->getOrientation())
+		? atPlace ? RA3ObjectCreationList::createForShotAt(m_ra3Ocl, primary, pos, target, angle) : RA3ObjectCreationList::create(m_ra3Ocl, primary, &pos, &target, angle)
 		: ObjectCreationList::create(m_ocl, primary, &pos, &target, primary->getOrientation());
 	if (!made)
 		return;
 	if (m_ownedBySecondary && primary != source && source->getControllingPlayer())
-		made->setTeam(source->getControllingPlayer()->getDefaultTeam());
+		made->setTeam(RA3Player::madeTeam(source));
 	if (m_attachToPrimary)
 		if (RA3AttachUpdate *attach = RA3AttachUpdate::of(made))
 			attach->attachTo(primary);
-	// what it makes earns its maker experience (Red Alert 3's PASS_EXPERIENCE_TO_PRODUCER)
-	if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(made))
-		ra3Xp->setExperienceSink(creditOf(source, hit.sourceID));
+	// (714930, 7C0650, E1: nothing here. A tracker's sink, its +60, is set for a launched projectile alone, 7AF7F0 and 7BB870; whose kill it is follows
+	// PASS_EXPERIENCE_TO_PRODUCER, 75D230: RA3ObjectExtension::whoScores.) GGC_RA3_OCL_SINK_OLD=1: whatever is made earns its maker the experience
+	if (!Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_SINK_OLD")))
+		;
+	else if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(made))
+		ra3Xp->setExperienceSink(credit);
 	else if (ExperienceTracker *xp = made->getExperienceTracker())
-		xp->setExperienceSink(creditOf(source, hit.sourceID));
+		xp->setExperienceSink(credit);
 	// (R6.6) told to attack the victim (or where the shot went), then to come back (the Aircraft carrier's drones:
 	// aircraft, which take the attack at their first update, when their weapons are there)
 	if (AIUpdateInterface *ai = made->getAI())
@@ -138,8 +174,11 @@ void RA3WeaponOCLNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			}
 		}
 	}
-	// a Prism node does not fire again at what the shot hit
-	if (victim)
-		if (RA3WeaponScatterEffectUpdate *scatter = RA3WeaponScatterEffectUpdate::of(made))
-			scatter->setExcluded(victim->getID());
+	if (m_atTarget && victim != nullptr && primary != victim && !reflectToSource && RA3CreateObjectNugget::isShotAt(victim))
+	{
+		RA3FireWeaponUpdate::aimAt(made, victim->getID());
+		RA3FireWeaponWhenDeadBehavior::aimAt(made, victim->getID());
+	}
+	if (RA3WeaponScatterEffectUpdate *scatter = RA3WeaponScatterEffectUpdate::of(made))
+		scatter->ra3Made(victim);
 }

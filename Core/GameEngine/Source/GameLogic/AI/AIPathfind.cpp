@@ -28,7 +28,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
 
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/ZHPathfinder.h"
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
 #include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
@@ -105,7 +105,7 @@ Int frameToShowObstacles;
 
 #if RETAIL_COMPATIBLE_PATHFINDING
 
-void Pathfinder::forceCleanCells()
+void ZHPathfinder::forceCleanCells()
 {
 	UnicodeString pathfinderFailoverMessage = TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PathfindingCrashPrevented", L"A pathfinding crash was prevented at frame %u, now switching to the crash fixed pathfinding.", TheGameLogic->getFrame());
 	TheInGameUI->message(pathfinderFailoverMessage);
@@ -139,19 +139,27 @@ void Pathfinder::forceCleanCells()
 
 //----------------------- Pathfinder ---------------------------------------
 
-Pathfinder::Pathfinder() :m_map(nullptr)
+Pathfinder::Pathfinder()
 {
 	debugPath = nullptr;
-	PathfindCellInfo::allocateCellInfos();
-	reset();
 }
 
 Pathfinder::~Pathfinder()
 {
+}
+
+ZHPathfinder::ZHPathfinder() : m_blockOfMapCells(nullptr), m_map(nullptr)
+{
+	PathfindCellInfo::allocateCellInfos();
+	reset();
+}
+
+ZHPathfinder::~ZHPathfinder()
+{
 	PathfindCellInfo::releaseCellInfos();
 }
 
-void Pathfinder::reset()
+void ZHPathfinder::reset()
 {
 	if (TheSteering)
 		TheSteering->reset();
@@ -276,7 +284,7 @@ void Pathfinder::removeWallPiece(Object *wallPiece)
 /**
  * Checks if a point is on the wall.
  */
-Bool Pathfinder::isPointOnWall(const Coord3D *pos)
+Bool ZHPathfinder::isPointOnWall(const Coord3D *pos)
 {
 	if (m_numWallPieces==0) return false;
 	if (m_layers[LAYER_WALL].isUnused()) return false;
@@ -294,7 +302,7 @@ Bool Pathfinder::isPointOnWall(const Coord3D *pos)
 /**
  * Adds a bridge & returns the layer.
  */
-PathfindLayerEnum Pathfinder::addBridge(Bridge *theBridge)
+PathfindLayerEnum ZHPathfinder::addBridge(Bridge *theBridge)
 {
 	Int layer = LAYER_GROUND+1;
 	while (layer<=LAYER_WALL) {
@@ -314,7 +322,7 @@ PathfindLayerEnum Pathfinder::addBridge(Bridge *theBridge)
 /**
  * Updates an object's layer, making sure the object is actually on the bridge first.
  */
-void Pathfinder::updateLayer(Object *obj, PathfindLayerEnum layer)
+void ZHPathfinder::updateLayer(Object *obj, PathfindLayerEnum layer)
 {
 	if (layer != LAYER_GROUND) {
 		if (!TheTerrainLogic->objectInteractsWithBridgeLayer(obj, layer)) {
@@ -330,7 +338,7 @@ void Pathfinder::updateLayer(Object *obj, PathfindLayerEnum layer)
  * If 'insert' is true, object is being added
  * If 'insert' is false, object is being removed
  */
-void Pathfinder::classifyFence( Object *obj, Bool insert )
+void ZHPathfinder::classifyFence( Object *obj, Bool insert )
 {
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 	m_zoneManager.markZonesDirty();
@@ -436,7 +444,7 @@ void Pathfinder::classifyFence( Object *obj, Bool insert )
 #endif
 }
 
-void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
+void ZHPathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 {
 	// Audit A5: the steering/navmesh/flow-field hooks sit AFTER the junk
 	// filters: a mine or a projectile never changes walkability, so it must not
@@ -556,7 +564,7 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 // tiles under it are rebuilt, the cached flow fields cleared (a new wall would still be routed through; they rebuild
 // lazily on the next update() of a group that needs one)
 //-------------------------------------------------------------------------------------------------
-void Pathfinder::noteWalkabilityChange( Object *obj, Bool insert )
+void ZHPathfinder::noteWalkabilityChange( Object *obj, Bool insert )
 {
 	if (TheNavMesh)
 	{
@@ -577,7 +585,7 @@ void Pathfinder::noteWalkabilityChange( Object *obj, Bool insert )
 		TheFlowField->reset();
 }
 
-void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )
+void ZHPathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )
 {
 	const Coord3D *pos = obj->getPosition();
 
@@ -847,7 +855,7 @@ void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )
  * OBSTACLE cells are classified only via objects.
  * @todo optimize this - lots of redundant computation
  */
-void Pathfinder::classifyMapCell( Int i, Int j , PathfindCell *cell)
+void ZHPathfinder::classifyMapCell( Int i, Int j , PathfindCell *cell)
 {
 	Coord3D topLeftCorner, bottomRightCorner;
 
@@ -886,7 +894,7 @@ void Pathfinder::classifyMapCell( Int i, Int j , PathfindCell *cell)
 /**
  * Set up for a new map.
  */
-void Pathfinder::newMap()
+void ZHPathfinder::newMap()
 {
 	SteeringBaseline::reset(); // P1-S1 baseline instrumentation
 	if (TheSteering)
@@ -948,7 +956,7 @@ void Pathfinder::newMap()
 /**
  * Classify all cells in grid as obstacles, etc.
  */
-void Pathfinder::classifyMap()
+void ZHPathfinder::classifyMap()
 {
 
 	Int i, j;
@@ -1029,7 +1037,7 @@ void Pathfinder::classifyMap()
 /**
  * Force pathfind map recomputation.
  */
-void Pathfinder::forceMapRecalculation()
+void ZHPathfinder::forceMapRecalculation()
 {
 	classifyMap();
 	if (TheNavMesh)
@@ -1041,7 +1049,7 @@ void Pathfinder::forceMapRecalculation()
 /**
  * Show all cells touched in the last search
  */
-void Pathfinder::debugShowSearch(  Bool pathFound  )
+void ZHPathfinder::debugShowSearch(  Bool pathFound  )
 {
 	if (!TheGlobalData->m_debugAI) {
 		return;
@@ -1092,7 +1100,12 @@ void Pathfinder::debugShowSearch(  Bool pathFound  )
 #endif
 }
 
-Locomotor* Pathfinder::chooseBestLocomotorForPosition(PathfindLayerEnum layer, LocomotorSet* locomotorSet, const Coord3D* pos )
+ZHPathfinder *ZHPathfinder::get()
+{
+	return static_cast<ZHPathfinder *>( TheAI->pathfinder() );
+}
+
+Locomotor* ZHPathfinder::chooseBestLocomotorForPosition(PathfindLayerEnum layer, LocomotorSet* locomotorSet, const Coord3D* pos )
 {
 	Int x = REAL_TO_INT_FLOOR(pos->x/PATHFIND_CELL_SIZE);
 	Int y = REAL_TO_INT_FLOOR(pos->y/PATHFIND_CELL_SIZE);
@@ -1104,7 +1117,7 @@ Locomotor* Pathfinder::chooseBestLocomotorForPosition(PathfindLayerEnum layer, L
 	return locomotorSet->findLocomotor(acceptableSurfaces);
 }
 
-/*static*/ LocomotorSurfaceTypeMask Pathfinder::validLocomotorSurfacesForCellType(PathfindCell::CellType t)
+/*static*/ LocomotorSurfaceTypeMask ZHPathfinder::validLocomotorSurfacesForCellType(PathfindCell::CellType t)
 {
 	switch (t)
 	{
@@ -1133,7 +1146,7 @@ Locomotor* Pathfinder::chooseBestLocomotorForPosition(PathfindLayerEnum layer, L
 //
 // Return true if we can move onto this position
 //
-Bool Pathfinder::validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos)
+Bool ZHPathfinder::validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos)
 {
 	Int x = REAL_TO_INT_FLOOR(pos->x/PATHFIND_CELL_SIZE);
 	Int y = REAL_TO_INT_FLOOR(pos->y/PATHFIND_CELL_SIZE);
@@ -1164,7 +1177,7 @@ Bool Pathfinder::validMovementTerrain( PathfindLayerEnum layer, const Locomotor*
 //
 // Releases the cells on the open & closed lists.
 //
-void Pathfinder::cleanOpenAndClosedLists() {
+void ZHPathfinder::cleanOpenAndClosedLists() {
 	PerfStats::PathScope perfScope(PerfStats::PP_CLEAN);	// -perfReport (R9.5): reads only
 	Int count = 0;
 	if (!m_openList.empty()) {
@@ -1203,7 +1216,7 @@ void Pathfinder::cleanOpenAndClosedLists() {
 //
 // Return true if we can move onto this position
 //
-Bool Pathfinder::validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces,
+Bool ZHPathfinder::validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces,
 																			 PathfindCell *toCell, PathfindCell *fromCell )
 {
 	if (toCell == nullptr)
@@ -1233,7 +1246,7 @@ static ObjectID getSlaverID(const Object* o);
  * Returns false if there is another unit's goal already there.
  * Assumes your locomotor already said you can go there.
  */
-Bool Pathfinder::checkDestination(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell)
+Bool ZHPathfinder::checkDestination(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell)
 {
 	// If obj==nullptr, means we are checking for any ground units present.  jba.
 	Int numCellsAbove = iRadius;
@@ -1322,7 +1335,7 @@ Bool Pathfinder::checkDestination(const Object *obj, Int cellX, Int cellY, Pathf
  * Returns false if there are other units already there.
  * Assumes your locomotor already said you can go there.
  */
-Bool Pathfinder::checkForMovement(const Object *obj, TCheckMovementInfo &info)
+Bool ZHPathfinder::checkForMovement(const Object *obj, TCheckMovementInfo &info)
 {
 	info.allyFixedCount = 0;
 	info.allyMoving = false;
@@ -1441,7 +1454,7 @@ Bool Pathfinder::checkForMovement(const Object *obj, TCheckMovementInfo &info)
  * Adjusts a coordinate to the center of it's cell.
  */
 // Snaps the current position to it's grid location.
-void Pathfinder::snapPosition(Object *obj, Coord3D *pos)
+void ZHPathfinder::snapPosition(Object *obj, Coord3D *pos)
 {
 	Int iRadius;
 	Bool center;
@@ -1460,7 +1473,7 @@ void Pathfinder::snapPosition(Object *obj, Coord3D *pos)
  * Adjusts a goal position to the center of it's cell.
  */
 // Snaps the current position to it's grid location.
-void Pathfinder::snapClosestGoalPosition(Object *obj, Coord3D *pos)
+void ZHPathfinder::snapClosestGoalPosition(Object *obj, Coord3D *pos)
 {
 	Int iRadius;
 	Bool center;
@@ -1524,7 +1537,7 @@ void Pathfinder::snapClosestGoalPosition(Object *obj, Coord3D *pos)
  * Returns coordinates of goal.
  *
  */
-Bool Pathfinder::goalPosition(Object *obj, Coord3D *pos)
+Bool ZHPathfinder::goalPosition(Object *obj, Coord3D *pos)
 {
 	Int iRadius;
 	Bool center;
@@ -1539,7 +1552,7 @@ Bool Pathfinder::goalPosition(Object *obj, Coord3D *pos)
 }
 
 
-Bool Pathfinder::checkForAdjust(Object *obj, const PathfindLocoProps& locomotorSet, Bool isHuman,
+Bool ZHPathfinder::checkForAdjust(Object *obj, const PathfindLocoProps& locomotorSet, Bool isHuman,
 																Int cellX, Int cellY, PathfindLayerEnum layer,
 																Int iRadius, Bool center, Coord3D *dest, const Coord3D *groupDest)
 {
@@ -1588,7 +1601,7 @@ Bool Pathfinder::checkForAdjust(Object *obj, const PathfindLocoProps& locomotorS
 	return false;
 }
 
-Bool Pathfinder::checkForLanding(Int cellX, Int cellY, PathfindLayerEnum layer,
+Bool ZHPathfinder::checkForLanding(Int cellX, Int cellY, PathfindLayerEnum layer,
 																Int iRadius, Bool center, Coord3D *dest)
 {
 	Coord3D adjustDest;
@@ -1613,7 +1626,7 @@ Bool Pathfinder::checkForLanding(Int cellX, Int cellY, PathfindLayerEnum layer,
  * Find an unoccupied spot for a unit to land at.
  * Returns false if there are no spots available within a reasonable radius.
  */
-Bool Pathfinder::adjustToLandingDestination(Object *obj, Coord3D *dest)
+Bool ZHPathfinder::adjustToLandingDestination(Object *obj, Coord3D *dest)
 {
 	Int iRadius;
 	Bool center;
@@ -1688,7 +1701,7 @@ Bool Pathfinder::adjustToLandingDestination(Object *obj, Coord3D *dest)
  * Find an unoccupied spot for a unit to move to.
  * Returns false if there are no spots available within a reasonable radius.
  */
-Bool Pathfinder::adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest)
+Bool ZHPathfinder::adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest)
 {
 	GZTag gzTag( GZT_ADJUSTDEST );	// (GZ5 gzreads)
 	PerfStats::PathScope perfScope(PerfStats::PP_ADJUST);	// -perfReport (R9.5): reads only
@@ -1777,7 +1790,7 @@ Bool Pathfinder::adjustDestination(Object *obj, const PathfindLocoProps& locomot
 	return false;
 }
 
-Bool Pathfinder::checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon,
+Bool ZHPathfinder::checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon,
 																const Object *victim, const Coord3D *victimPos,
 																Int iRadius, Bool center,Coord3D *dest)
 {
@@ -1796,7 +1809,7 @@ Bool Pathfinder::checkForTarget(const Object *obj, 	Int cellX, Int cellY, const 
  * Find an unoccupied spot for a unit to move to that can fire at victim.
  * Returns false if there are no spots available within a reasonable radius.
  */
-Bool Pathfinder::adjustTargetDestination(const Object *obj, const Object *target, const Coord3D *targetPos,
+Bool ZHPathfinder::adjustTargetDestination(const Object *obj, const Object *target, const Coord3D *targetPos,
 																				 const Weapon *weapon, Coord3D *dest)
 {
 	Int iRadius;
@@ -1857,7 +1870,7 @@ Bool Pathfinder::adjustTargetDestination(const Object *obj, const Object *target
 	return false;
 }
 
-Bool Pathfinder::checkForPossible(const Object *obj, Bool isCrusher, Int fromZone,  Bool center, const PathfindLocoProps& locomotorSet,
+Bool ZHPathfinder::checkForPossible(const Object *obj, Bool isCrusher, Int fromZone,  Bool center, const PathfindLocoProps& locomotorSet,
 																	Int cellX, Int cellY, PathfindLayerEnum layer, Coord3D *dest, Bool startingInObstacle)
 {
 	GZTag gzTag( GZT_CHECKPOSSIBLE );	// (GZ5 gzreads)
@@ -1883,7 +1896,7 @@ Bool Pathfinder::checkForPossible(const Object *obj, Bool isCrusher, Int fromZon
  * Find a pathable spot near the destination.
  * Returns false if there are no spots available within a reasonable radius.
  */
-Bool Pathfinder::adjustToPossibleDestination(Object *obj, const PathfindLocoProps& locomotorSet,
+Bool ZHPathfinder::adjustToPossibleDestination(Object *obj, const PathfindLocoProps& locomotorSet,
 																						 Coord3D *dest)
 {
 	GZTag gzTag( GZT_ADJUSTPOSSIBLE );	// (GZ5 gzreads)
@@ -1996,7 +2009,7 @@ Bool Pathfinder::adjustToPossibleDestination(Object *obj, const PathfindLocoProp
  * Queues an object to do a pathfind.
  * It will call the object's ai update->doPathfind() during processPathfindQueue().
  */
-Bool Pathfinder::queueForPath(ObjectID id)
+Bool ZHPathfinder::queueForPath(ObjectID id)
 {
 	PerfStats::count(PerfStats::CNT_PATH_QUEUED);	// (e12_ai) -perfReport (reads only)
 #ifdef DEBUG_LOGGING
@@ -2041,7 +2054,7 @@ Bool Pathfinder::queueForPath(ObjectID id)
 }
 
 #if defined(RTS_DEBUG)
-void Pathfinder::doDebugIcons() {
+void ZHPathfinder::doDebugIcons() {
 	const Int FRAMES_TO_SHOW_OBSTACLES = 100;
 	extern void addIcon(const Coord3D *pos, Real width, Int numFramesDuration, RGBColor color);
 	// render AI debug information
@@ -2156,7 +2169,7 @@ void Pathfinder::doDebugIcons() {
 /**
  * Create an aircraft path.  Just jogs around tall buildings marked with KINDOF_AIRCRAFT_PATH_AROUND.
  */
-Path *Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
+Path *ZHPathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 {
 	// for now, quick path objects don't pathfind, generally airborne units
 	// build a trivial one-node path containing destination, then avoid buildings.
@@ -2292,7 +2305,7 @@ Bool Pathfinder::gzNotedQuick( const char *what, const PathfindLocoProps &set, c
 	return clientSafeQuickDoesPathExist( set, a, b );
 }
 
-void Pathfinder::processPathfindQueue()
+void ZHPathfinder::processPathfindQueue()
 {
 	//USE_PERF_TIMER(processPathfindQueue)
 	if (!m_isMapReady) {
@@ -2411,7 +2424,7 @@ void Pathfinder::processPathfindQueue()
 }
 
 
-void Pathfinder::checkChangeLayers(PathfindCell *parentCell)
+void ZHPathfinder::checkChangeLayers(PathfindCell *parentCell)
 {
 	if (parentCell->getConnectLayer() == LAYER_INVALID)
 		return;
@@ -2443,17 +2456,18 @@ void Pathfinder::checkChangeLayers(PathfindCell *parentCell)
 	newCell->putOnSortedOpenList( m_openList );
 }
 
-bool Pathfinder::checkCellOutsideExtents(ICoord2D& cell) {
+bool ZHPathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 	return 	cell.x < m_logicalExtent.lo.x ||
 					cell.x > m_logicalExtent.hi.x ||
 					cell.y < m_logicalExtent.lo.y ||
 					cell.y > m_logicalExtent.hi.y;
 }
 
-/*static*/ Int Pathfinder::examineCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+/*static*/ Int ZHPathfinder::examineCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
 	ExamineCellsStruct* d = (ExamineCellsStruct*)userData;
-	if (d->thePathfinder->m_isTunneling) return 1; // abort.
+	ZHPathfinder *pf = static_cast<ZHPathfinder *>(d->thePathfinder);
+	if (pf->m_isTunneling) return 1; // abort.
 	if (from && to) {
 		// OpenCNC (R9.5): the lines from the cells examined to the goal cross the same cells again and again (on Red Alert
 		// 3's big maps a search of 29000 cells walked 2.3 million line cells, 140 ms); the checks up to the cliff below
@@ -2462,10 +2476,10 @@ bool Pathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 		const Bool lineMemo = from->getLayer() == LAYER_GROUND && to->getLayer() == LAYER_GROUND;
 		if (!lineMemo || !to->isLineChecked())
 		{
-			if (!d->thePathfinder->validMovementPosition( d->isCrusher, d->theLoco->getValidSurfaces(), to, from )) {
+			if (!pf->validMovementPosition( d->isCrusher, d->theLoco->getValidSurfaces(), to, from )) {
 				return 1;
 			}
-			if ( (to->getLayer() == LAYER_GROUND) && !d->thePathfinder->m_zoneManager.isPassable(to_x, to_y) ) {
+			if ( (to->getLayer() == LAYER_GROUND) && !pf->m_zoneManager.isPassable(to_x, to_y) ) {
 				return 1;
 			}
 
@@ -2474,10 +2488,10 @@ bool Pathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 			}
 			if (d->isHuman) {
 				// check if new cell is in logical map.	(computer can move off logical map)
-				if (to_x < d->thePathfinder->m_logicalExtent.lo.x) return 1; // abort
-				if (to_y < d->thePathfinder->m_logicalExtent.lo.y) return 1; // abort
-				if (to_x > d->thePathfinder->m_logicalExtent.hi.x) return 1; // abort
-				if (to_y > d->thePathfinder->m_logicalExtent.hi.y) return 1; // abort
+				if (to_x < pf->m_logicalExtent.lo.x) return 1; // abort
+				if (to_y < pf->m_logicalExtent.lo.y) return 1; // abort
+				if (to_x > pf->m_logicalExtent.hi.x) return 1; // abort
+				if (to_y > pf->m_logicalExtent.hi.y) return 1; // abort
 			}
 			TCheckMovementInfo info;
 			info.cell.x = to_x;
@@ -2487,7 +2501,7 @@ bool Pathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 			info.radius = d->radius;
 			info.considerTransient = false;
 			info.acceptableSurfaces = d->theLoco->getValidSurfaces();
-			if (!d->thePathfinder->checkForMovement(d->obj, info)) {
+			if (!pf->checkForMovement(d->obj, info)) {
 				return 1; //abort.
 			}
 
@@ -2542,21 +2556,21 @@ bool Pathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 
 			// if to was on closed list, remove it from the list
 			if (to->getClosed())
-				to->removeFromClosedList( d->thePathfinder->m_closedList );
+				to->removeFromClosedList( pf->m_closedList );
 
 			// if the to was already on the open list, remove it so it can be re-inserted in order
 			if (to->getOpen())
-				to->removeFromOpenList( d->thePathfinder->m_openList );
+				to->removeFromOpenList( pf->m_openList );
 
 			// insert to in open list such that open list is sorted, smallest total path cost first
-			to->putOnSortedOpenList( d->thePathfinder->m_openList );
+			to->putOnSortedOpenList( pf->m_openList );
 	}
 
 	return 0;	// keep going
 }
 
 
-Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *goalCell, const PathfindLocoProps& locomotorSet,
+Int ZHPathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *goalCell, const PathfindLocoProps& locomotorSet,
 																				 Bool isHuman, Bool centerInCell, Int radius, const ICoord2D &startCellNdx,
 																				 const Object *obj, Int attackDistance)
 {
@@ -2833,7 +2847,7 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-Path *Pathfinder::findPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
+Path *ZHPathfinder::findPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 													 const Coord3D *rawTo)
 {
 	if (!clientSafeQuickDoesPathExist(locomotorSet, from, rawTo)) {
@@ -2863,7 +2877,7 @@ Path *Pathfinder::findPath( Object *obj, const PathfindLocoProps& locomotorSet, 
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-Path *Pathfinder::internalFindPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
+Path *ZHPathfinder::internalFindPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 													 const Coord3D *rawTo)
 {
 	GZTag gzTag( GZT_INTERNALFIND );	// (GZ5 gzreads)
@@ -3161,7 +3175,7 @@ Path *Pathfinder::internalFindPath( Object *obj, const PathfindLocoProps& locomo
  * Checks to see if there is enough path width at this cell for ground
  * movement.  Returns the width available.
  */
-Int Pathfinder::clearCellForDiameter(Bool crusher, Int cellX, Int cellY, PathfindLayerEnum layer, Int pathDiameter)
+Int ZHPathfinder::clearCellForDiameter(Bool crusher, Int cellX, Int cellY, PathfindLayerEnum layer, Int pathDiameter)
 {
 	Int radius = pathDiameter/2;
 	Int numCellsAbove = radius;
@@ -3226,7 +3240,7 @@ Int Pathfinder::clearCellForDiameter(Bool crusher, Int cellX, Int cellY, Pathfin
 /**
  * Work backwards from goal cell to construct final path.
  */
-Path *Pathfinder::buildGroundPath(Bool isCrusher, const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Int pathDiameter )
+Path *ZHPathfinder::buildGroundPath(Bool isCrusher, const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Int pathDiameter )
 {
 	DEBUG_ASSERTCRASH( goalCell, ("Pathfinder::buildActualPath: goalCell == nullptr") );
 
@@ -3275,7 +3289,7 @@ Path *Pathfinder::buildGroundPath(Bool isCrusher, const Coord3D *fromPos, Pathfi
 /**
  * Work backwards from goal cell to construct final path.
  */
-Path *Pathfinder::buildHierarchicalPath( const Coord3D *fromPos, PathfindCell *goalCell )
+Path *ZHPathfinder::buildHierarchicalPath( const Coord3D *fromPos, PathfindCell *goalCell )
 {
 	DEBUG_ASSERTCRASH( goalCell, ("Pathfinder::buildHierarchicalPath: goalCell == nullptr") );
 
@@ -3336,12 +3350,12 @@ Path *Pathfinder::buildHierarchicalPath( const Coord3D *fromPos, PathfindCell *g
 
 struct MADStruct
 {
-	Pathfinder					*thePathfinder;
+	ZHPathfinder				*thePathfinder;
 	Object							*obj;
 	ObjectID						ignoreID;
 };
 
-/*static*/ Int Pathfinder::moveAlliesDestinationCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+/*static*/ Int ZHPathfinder::moveAlliesDestinationCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
 	MADStruct* d = (MADStruct*)userData;
 	if (to) {
@@ -3376,7 +3390,7 @@ struct MADStruct
 	return 0;	// keep going
 }
 
-void Pathfinder::moveAlliesAwayFromDestination(Object *obj,const Coord3D& destination)
+void ZHPathfinder::moveAlliesAwayFromDestination(Object *obj,const Coord3D& destination)
 {
 	MADStruct info;
 	info.obj = obj;
@@ -3393,14 +3407,14 @@ void Pathfinder::moveAlliesAwayFromDestination(Object *obj,const Coord3D& destin
 
 struct GroundCellsStruct
 {
-	Pathfinder					*thePathfinder;
+	ZHPathfinder				*thePathfinder;
 	Bool								centerInCell;
 	Int									pathDiameter;
 	PathfindCell				*goalCell;
 	Bool								crusher;
 };
 
-/*static*/ Int Pathfinder::groundCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+/*static*/ Int ZHPathfinder::groundCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
 	GroundCellsStruct* d = (GroundCellsStruct*)userData;
 	if (from && to) {
@@ -3445,7 +3459,7 @@ struct GroundCellsStruct
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-Path *Pathfinder::findGroundPath( const Coord3D *from,
+Path *ZHPathfinder::findGroundPath( const Coord3D *from,
 													 const Coord3D *rawTo, Int pathDiameter, Bool crusher)
 {
 	GZTag gzTag( GZT_FINDGROUND );	// (GZ5 gzreads)
@@ -3844,7 +3858,7 @@ Path *Pathfinder::findGroundPath( const Coord3D *from,
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-void Pathfinder::processHierarchicalCell( const ICoord2D &scanCell, const ICoord2D &delta, PathfindCell *parentCell,
+void ZHPathfinder::processHierarchicalCell( const ICoord2D &scanCell, const ICoord2D &delta, PathfindCell *parentCell,
 																				 PathfindCell *goalCell, zoneStorageType parentZone,
 																				 zoneStorageType *examinedZones, Int &numExZones,
 																				 Bool crusher, Int &cellCount)
@@ -3942,7 +3956,7 @@ void Pathfinder::processHierarchicalCell( const ICoord2D &scanCell, const ICoord
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-Path *Pathfinder::findHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from,
+Path *ZHPathfinder::findHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 													 const Coord3D *to, Bool crusher)
 {
 	GZTag gzTag( GZT_HIER );	// (GZ5 gzreads)
@@ -3954,7 +3968,7 @@ Path *Pathfinder::findHierarchicalPath( Bool isHuman, const PathfindLocoProps& l
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-Path *Pathfinder::findClosestHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from,
+Path *ZHPathfinder::findClosestHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 													 const Coord3D *to, Bool crusher)
 {
 	return internal_findHierarchicalPath(isHuman, locomotorSet.getValidSurfaces(), from, to, crusher, TRUE);
@@ -3966,7 +3980,7 @@ Path *Pathfinder::findClosestHierarchicalPath( Bool isHuman, const PathfindLocoP
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSurfaceTypeMask locomotorSurface, const Coord3D *from,
+Path *ZHPathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSurfaceTypeMask locomotorSurface, const Coord3D *from,
 													 const Coord3D *rawTo, Bool crusher, Bool closestOK)
 {
 	PerfStats::PathScope perfScope(PerfStats::PP_HIER);	// -perfReport (R9.5): reads only
@@ -4546,7 +4560,7 @@ Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSu
  * Does any broken bridge join from and to?
  * True means that if bridge BridgeID is repaired, there is a land path from to to..
  */
-Bool Pathfinder::findBrokenBridge(const PathfindLocoProps& locoSet,
+Bool ZHPathfinder::findBrokenBridge(const PathfindLocoProps& locoSet,
 																	const Coord3D *from, const Coord3D *to, ObjectID *bridgeID)
 {
 	GZTag gzTag( GZT_BROKENBRIDGE );	// (GZ5 gzreads)
@@ -4593,7 +4607,7 @@ Bool Pathfinder::findBrokenBridge(const PathfindLocoProps& locoSet,
  * False means it is impossible to path.
  * True means it is possible given the terrain, but there may be units in the way.
  */
-Bool Pathfinder::clientSafeQuickDoesPathExist( const PathfindLocoProps& locomotorSet,
+Bool ZHPathfinder::clientSafeQuickDoesPathExist( const PathfindLocoProps& locomotorSet,
 																const Coord3D *from,
 																const Coord3D *to )
 {
@@ -4656,7 +4670,7 @@ Bool Pathfinder::clientSafeQuickDoesPathExist( const PathfindLocoProps& locomoto
  * False means it is impossible to path.
  * True means it is possible given the terrain, but there may be units in the way.
  */
-Bool Pathfinder::clientSafeQuickDoesPathExistForUI( const PathfindLocoProps& locomotorSet,
+Bool ZHPathfinder::clientSafeQuickDoesPathExistForUI( const PathfindLocoProps& locomotorSet,
 																const Coord3D *from,
 																const Coord3D *to )
 {
@@ -4715,7 +4729,7 @@ Bool Pathfinder::clientSafeQuickDoesPathExistForUI( const PathfindLocoProps& loc
  * False means it is impossible to path.
  * True means it is possible to path.
  */
-Bool Pathfinder::slowDoesPathExist( Object *obj,
+Bool ZHPathfinder::slowDoesPathExist( Object *obj,
 																const Coord3D *from,
 																const Coord3D *to,
 																ObjectID ignoreObject)
@@ -4770,7 +4784,7 @@ struct TightenPathStruct
 };
 
 
-/*static*/ Int Pathfinder::tightenPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+/*static*/ Int ZHPathfinder::tightenPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
 	TightenPathStruct* d = (TightenPathStruct*)userData;
 	if (from == nullptr || to==nullptr) return 0; // failure
@@ -4787,7 +4801,7 @@ struct TightenPathStruct
 	Coord3D pos = d->orgDestPos;
 #endif
 
-	if (!TheAI->pathfinder()->checkForAdjust(d->obj, *d->locomotorSet, true, to_x, to_y, to->getLayer(), d->radius, d->center, &pos, nullptr))
+	if (!static_cast<ZHPathfinder *>(pathfinder)->checkForAdjust(d->obj, *d->locomotorSet, true, to_x, to_y, to->getLayer(), d->radius, d->center, &pos, nullptr))
 	{
 		return 0; // failure
 	}
@@ -4798,7 +4812,7 @@ struct TightenPathStruct
 }
 
 /* Returns the cost, which is in the same units as coord3d distance. */
-void Pathfinder::tightenPath(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *from,
+void ZHPathfinder::tightenPath(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *from,
 		const Coord3D *to)
 {
 	TightenPathStruct info;
@@ -4820,7 +4834,7 @@ void Pathfinder::tightenPath(Object *obj, const PathfindLocoProps& locomotorSet,
 
 
 /* Returns the cost, which is in the same units as coord3d distance. */
-Int Pathfinder::checkPathCost(Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
+Int ZHPathfinder::checkPathCost(Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		const Coord3D *rawTo)
 {
 	//CRCDEBUG_LOG(("Pathfinder::checkPathCost()"));
@@ -5079,7 +5093,7 @@ Int Pathfinder::checkPathCost(Object *obj, const PathfindLocoProps& locomotorSet
  * Find a short, valid path between the FROM location and a location NEAR the to location.
  * Uses A* algorithm.
  */
-Path *Pathfinder::findClosestPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
+Path *ZHPathfinder::findClosestPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 																	Coord3D *rawTo, Bool blocked, Real pathCostMultiplier, Bool moveAllies)
 {
 	PerfStats::PathScope perfScope(PerfStats::PP_CLOSEST);	// -perfReport (R9.5): reads only
@@ -5445,7 +5459,7 @@ void Pathfinder::adjustCoordToCell(Int cellX, Int cellY, Bool centerInCell, Coor
 /**
  * Work backwards from goal cell to construct final path.
  */
-Path *Pathfinder::buildActualPath( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, const Coord3D *fromPos,
+Path *ZHPathfinder::buildActualPath( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, const Coord3D *fromPos,
 																	PathfindCell *goalCell, Bool center, Bool blocked )
 {
 	PerfStats::PathScope perfScope(PerfStats::PP_BUILD);	// -perfReport (R9.5): reads only
@@ -5499,7 +5513,7 @@ Path *Pathfinder::buildActualPath( const Object *obj, LocomotorSurfaceTypeMask a
 /**
  * Work backwards from goal cell to construct final path.
  */
-void Pathfinder::prependCells( Path *path, const Coord3D *fromPos,
+void ZHPathfinder::prependCells( Path *path, const Coord3D *fromPos,
 																	PathfindCell *goalCell, Bool center )
 {
 	// traverse path cells in REVERSE order, creating path in desired order
@@ -5603,7 +5617,7 @@ void Pathfinder::setDebugPath(Path *newDebugpath)
  * Given two world-space points, call callback for each cell.
  * Uses Bresenham line algorithm from www.gamedev.net.
  */
-Int Pathfinder::iterateCellsAlongLine( const Coord3D& startWorld, const Coord3D& endWorld,
+Int ZHPathfinder::iterateCellsAlongLine( const Coord3D& startWorld, const Coord3D& endWorld,
 																			PathfindLayerEnum layer, CellAlongLineProc proc, void* userData )
 {
 	ICoord2D start, end;
@@ -5615,7 +5629,7 @@ Int Pathfinder::iterateCellsAlongLine( const Coord3D& startWorld, const Coord3D&
  * Given two world-space points, call callback for each cell.
  * Uses Bresenham line algorithm from www.gamedev.net.
  */
-Int Pathfinder::iterateCellsAlongLine( const ICoord2D &start, const ICoord2D &end,
+Int ZHPathfinder::iterateCellsAlongLine( const ICoord2D &start, const ICoord2D &end,
 																			PathfindLayerEnum layer, CellAlongLineProc proc, void* userData )
 {
 	Int delta_x = abs(end.x - start.x);			// The difference between the x's
@@ -5713,7 +5727,7 @@ struct segmentIntersectsStruct
 	ObjectID ignoreBuilding;
 };
 
-/*static*/ Int Pathfinder::segmentIntersectsBuildingCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+/*static*/ Int ZHPathfinder::segmentIntersectsBuildingCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
 	segmentIntersectsStruct* d = (segmentIntersectsStruct*)userData;
 
@@ -5734,52 +5748,6 @@ struct segmentIntersectsStruct
 
 
 
-struct ViewBlockedStruct
-{
-	const Object *obj;
-	const Object *objOther;
-};
-
-
-/*static*/ Int Pathfinder::lineBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
-{
-	const ViewBlockedStruct* d = (const ViewBlockedStruct*)userData;
-
-	if (to != nullptr && (to->getType() == PathfindCell::CELL_OBSTACLE))
-	{
-
-		// we never block our own view!
-		if (to->isObstaclePresent(d->obj->getID()))
-			return 0;
-
-		// nor does the object we're trying to see!
-		if (to->isObstaclePresent(d->objOther->getID()))
-			return 0;
-
-		// if the obstacle is our container, ignore it as an obstacle.
-		if (to->isObstaclePresent(getContainerID(d->obj)))
-			return 0;
-
-		// @todo: if the obstacle is objOther's container, AND it's a "visible" container, ignore it.
-
-		// if the obstacle is the item to which we are slaved, ignore it as an obstacle.
-		if (to->isObstaclePresent(getSlaverID(d->obj)))
-			return 0;
-
-		// if the obstacle is the item to which objOther is slaved, ignore it as an obstacle.
-		if (to->isObstaclePresent(getSlaverID(d->objOther)))
-			return 0;
-
-		// if the obstacle is transparent, ignore it, since this callback is only used for line-of-sight. (srj)
-		if (to->isObstacleTransparent())
-			return 0;
-
-		return 1;	// bail early
-	}
-
-	return 0;	// keep going
-}
-
 struct ViewAttackBlockedStruct
 {
 	const Object *obj;
@@ -5788,7 +5756,7 @@ struct ViewAttackBlockedStruct
 	Int		skipCount;
 };
 
-/*static*/ Int Pathfinder::attackBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+/*static*/ Int ZHPathfinder::attackBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
 	ViewAttackBlockedStruct* d = (ViewAttackBlockedStruct*)userData;
 
@@ -5841,28 +5809,15 @@ struct ViewAttackBlockedStruct
 //-----------------------------------------------------------------------------
 Bool Pathfinder::isViewBlockedByObstacle(const Object* obj, const Object* objOther)
 {
-	ViewBlockedStruct info;
-	info.obj = obj;
-	info.objOther = objOther;
 	if (objOther && objOther->isSignificantlyAboveTerrain()) {
 		return false; // We don't check los to flying objects.  jba.
 	}
-#if 1
 	return isAttackViewBlockedByObstacle(obj, *obj->getPosition(), objOther, *objOther->getPosition());
-#else
-	PathfindLayerEnum layer = objOther->getLayer();
-	if (layer==LAYER_GROUND) {
-		layer = obj->getLayer();
-	}
-	Int ret = iterateCellsAlongLine(*obj->getPosition(), *objOther->getPosition(),
-		layer, lineBlockedByObstacleCallback, &info);
-	return ret != 0;
-#endif
 }
 
 
 //-----------------------------------------------------------------------------
-Bool Pathfinder::isAttackViewBlockedByObstacle(const Object* attacker, const Coord3D& attackerPos, const Object* victim, const Coord3D& victimPos)
+Bool ZHPathfinder::isAttackViewBlockedByObstacle(const Object* attacker, const Coord3D& attackerPos, const Object* victim, const Coord3D& victimPos)
 {
 	//CRCDEBUG_LOG(("Pathfinder::isAttackViewBlockedByObstacle() - attackerPos is (%g,%g,%g) (%X,%X,%X)",
 	//	attackerPos.x, attackerPos.y, attackerPos.z,
@@ -5973,7 +5928,7 @@ static void computeNormalRadialOffset(const Coord3D& from,	Coord3D& insert, cons
 }
 
 //-----------------------------------------------------------------------------
-Bool Pathfinder::segmentIntersectsTallBuilding(const PathNode *curNode,
+Bool ZHPathfinder::segmentIntersectsTallBuilding(const PathNode *curNode,
 										PathNode *nextNode,  ObjectID ignoreBuilding, Coord3D *insertPos1,  Coord3D *insertPos2,  Coord3D *insertPos3 )
 {
 	segmentIntersectsStruct info;
@@ -6031,7 +5986,7 @@ Bool Pathfinder::segmentIntersectsTallBuilding(const PathNode *curNode,
 }
 
 //-----------------------------------------------------------------------------
-Bool Pathfinder::circleClipsTallBuilding(	const Coord3D *from, const Coord3D *to, Real circleRadius, ObjectID ignoreBuilding, Coord3D *adjustTo)
+Bool ZHPathfinder::circleClipsTallBuilding(	const Coord3D *from, const Coord3D *to, Real circleRadius, ObjectID ignoreBuilding, Coord3D *adjustTo)
 {
 	PartitionFilterAcceptByKindOf filterKindof(MAKE_KINDOF_MASK(KINDOF_AIRCRAFT_PATH_AROUND), KINDOFMASK_NONE);
 	PartitionFilter *filters[] = {
@@ -6065,7 +6020,7 @@ struct LinePassableStruct
 	Bool allowPinched;
 };
 
-/*static*/ Int Pathfinder::linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+/*static*/ Int ZHPathfinder::linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
 	const LinePassableStruct* d = (const LinePassableStruct*)userData;
 
@@ -6078,7 +6033,7 @@ struct LinePassableStruct
 	info.radius = d->radius;
 	info.considerTransient = d->blocked;
 	info.acceptableSurfaces = d->acceptableSurfaces;
-	if (!pathfinder->checkForMovement(d->obj, info))
+	if (!static_cast<ZHPathfinder *>(pathfinder)->checkForMovement(d->obj, info))
 	{
 		return 1;	// bail out
 	}
@@ -6114,11 +6069,11 @@ struct GroundPathPassableStruct
 	Bool	crusher;
 };
 
-/*static*/ Int Pathfinder::groundPathPassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+/*static*/ Int ZHPathfinder::groundPathPassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
 	const GroundPathPassableStruct* d = (const GroundPathPassableStruct*)userData;
 
-	Int curDiameter = pathfinder->clearCellForDiameter(d->crusher, to_x, to_y, to->getLayer(), d->diameter);
+	Int curDiameter = static_cast<ZHPathfinder *>(pathfinder)->clearCellForDiameter(d->crusher, to_x, to_y, to->getLayer(), d->diameter);
 	if (curDiameter==d->diameter) return 0;	//  good to go.
 	if (from && to->getLayer() != LAYER_GROUND && from->getLayer() == to->getLayer()) {
 		return 0;
@@ -6133,7 +6088,7 @@ struct GroundPathPassableStruct
  * Given two world-space points, check the line of sight between them for any impassible cells.
  * Uses Bresenham line algorithm from www.gamedev.net.
  */
-Bool Pathfinder::isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces,
+Bool ZHPathfinder::isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces,
 																PathfindLayerEnum layer, const Coord3D& startWorld,
 																const Coord3D& endWorld, Bool blocked,
 																Bool allowPinched)
@@ -6157,7 +6112,7 @@ Bool Pathfinder::isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acc
  * Given two world-space points, check the line of sight between them for any impassible cells.
  * Uses Bresenham line algorithm from www.gamedev.net.
  */
-Bool Pathfinder::isGroundPathPassable( Bool isCrusher, const Coord3D& startWorld, PathfindLayerEnum startLayer,
+Bool ZHPathfinder::isGroundPathPassable( Bool isCrusher, const Coord3D& startWorld, PathfindLayerEnum startLayer,
 		const Coord3D& endWorld, Int pathDiameter)
 {
 	GroundPathPassableStruct info;
@@ -6174,7 +6129,7 @@ Bool Pathfinder::isGroundPathPassable( Bool isCrusher, const Coord3D& startWorld
  * If 'repaired' is true, bridge is repaired
  * If 'repaired' is false, bridge has been damaged to be impassable
  */
-void Pathfinder::changeBridgeState( PathfindLayerEnum layer, Bool repaired)
+void ZHPathfinder::changeBridgeState( PathfindLayerEnum layer, Bool repaired)
 {
 	if (m_layers[layer].isUnused()) return;
 	if (m_layers[layer].setDestroyed(!repaired)) {
@@ -6182,7 +6137,7 @@ void Pathfinder::changeBridgeState( PathfindLayerEnum layer, Bool repaired)
 	}
 }
 
-void Pathfinder::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center)
+void ZHPathfinder::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center)
 {
 	enum {MAX_RADIUS = 2};
 	if (!obj)
@@ -6213,7 +6168,7 @@ void Pathfinder::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &cente
 /**
  * Updates the goal cell for an ai unit.
  */
-void Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer)
+void ZHPathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer)
 {
 	// OpenCNC nav redesign P3-3: DISABLED (2026-10-30): retiring cell occupancy collapsed the choke scenario; revisit after P1-S5.
 	if (obj->isKindOf(KINDOF_IMMOBILE)) {
@@ -6312,7 +6267,7 @@ void Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLay
 /**
  * Updates the goal cell for an ai unit.
  */
-void Pathfinder::updateAircraftGoal( Object *obj, const Coord3D *newGoalPos)
+void ZHPathfinder::updateAircraftGoal( Object *obj, const Coord3D *newGoalPos)
 {
 	if (obj->isKindOf(KINDOF_IMMOBILE)) {
 		// Only consider mobile.
@@ -6370,7 +6325,7 @@ void Pathfinder::updateAircraftGoal( Object *obj, const Coord3D *newGoalPos)
  * Used for a unit that is going to be moving several times, like following a waypoint path,
  * or intentionally collides with other units (like a car bomb). jba
  */
-void Pathfinder::removeGoal( Object *obj)
+void ZHPathfinder::removeGoal( Object *obj)
 {
 	if (obj->isKindOf(KINDOF_IMMOBILE)) {
 		// Only consider mobile.
@@ -6430,7 +6385,7 @@ void Pathfinder::removeGoal( Object *obj)
 /**
  * Updates the position cell for an ai unit.
  */
-void Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
+void ZHPathfinder::updatePos( Object *obj, const Coord3D *newPos)
 {
 	// OpenCNC nav redesign P3-3: DISABLED (2026-10-30): retiring cell occupancy collapsed the choke scenario; revisit after P1-S5.
 	if (obj->isKindOf(KINDOF_IMMOBILE))
@@ -6540,7 +6495,7 @@ void Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
 /**
  * Removes the position cell flags for an ai unit.
  */
-void Pathfinder::removePos( Object *obj)
+void ZHPathfinder::removePos( Object *obj)
 {
 	if (obj->isKindOf(KINDOF_IMMOBILE)) {
 		// Only consider mobile.
@@ -6598,7 +6553,7 @@ void Pathfinder::removeUnitFromPathfindMap(  Object *obj )
 	removeGoal(obj);
 }
 
-Bool Pathfinder::moveAllies(Object *obj, Path *path)
+Bool ZHPathfinder::moveAllies(Object *obj, Path *path)
 {
 
 #ifdef DO_UNIT_TIMINGS
@@ -6694,7 +6649,7 @@ if (g_UT_startTiming) return false;
 	return true;
 }
 
-Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
+Path *ZHPathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 											Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2)
 {
 	GZTag gzTag( GZT_MOVEAWAY );	// (GZ5 gzreads)
@@ -6885,7 +6840,7 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 
 /** Patch to the exiting path from the current position, either because we became blocked,
   or because we had to move off the path to avoid other units. */
-Path *Pathfinder::patchPath( const Object *obj, const PathfindLocoProps& locomotorSet,
+Path *ZHPathfinder::patchPath( const Object *obj, const PathfindLocoProps& locomotorSet,
 		Path *originalPath, Bool blocked )
 {
 	GZTag gzTag( GZT_PATCH );	// (GZ5 gzreads)
@@ -7124,7 +7079,7 @@ Path *Pathfinder::patchPath( const Object *obj, const PathfindLocoProps& locomot
 // cannot be reached, the navmesh's path as near as it goes (the caller moves the unit closer and tries again, as with
 // the grid's closest cell); else null, and the grid searches (the victim crowded round, or seen from nowhere on the
 // way). GGC_NAVMESH_ATTACK_OLD=1: always null (the grid, as before)
-Path *Pathfinder::findNavMeshAttackPath(const Object *obj, const Coord3D *from, const Object *victim,
+Path *ZHPathfinder::findNavMeshAttackPath(const Object *obj, const Coord3D *from, const Object *victim,
 	const Coord3D *victimPos, const Weapon *weapon, Int radius, Bool centerInCell)
 {
 	const Bool s_old = GGC_LOGIC_ENV("GGC_NAVMESH_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_ATTACK_OLD")[0] == '1';
@@ -7207,7 +7162,7 @@ Path *Pathfinder::findNavMeshAttackPath(const Object *obj, const Coord3D *from, 
 	return nullptr;
 }
 
-Path *Pathfinder::findAttackPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
+Path *ZHPathfinder::findAttackPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		const Object *victim, const Coord3D* victimPos, const Weapon *weapon )
 {
 	PerfStats::PathScope perfScope(PerfStats::PP_ATTACK);	// -perfReport (R9.5): reads only
@@ -7575,7 +7530,7 @@ Path *Pathfinder::findAttackPath( const Object *obj, const PathfindLocoProps& lo
 }
 
 /** Find a short, valid path to a location that is safe from the repulsors.  */
-Path *Pathfinder::findSafePath( const Object *obj, const PathfindLocoProps& locomotorSet,
+Path *ZHPathfinder::findSafePath( const Object *obj, const PathfindLocoProps& locomotorSet,
 		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius)
 {
 	GZTag gzTag( GZT_FINDSAFE );	// (GZ5 gzreads)

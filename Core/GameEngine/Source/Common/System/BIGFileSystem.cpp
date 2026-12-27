@@ -56,35 +56,13 @@ BIGFileSystem::~BIGFileSystem() {
 }
 
 #if RTS_ZEROHOUR
-/// OpenCNC (R11.5 (6)): Red Alert 3 and Uprising run their logic at 15 frames a second, as the original does (IDA round 5,
-/// 4.5); set before any INI file is read (their durations and speeds become per-frame values as they are read). The
-/// game: the newest .skudef of the -ra3game / -cncgame folder, or -ra3mod's (the command line is parsed for the engine
-/// only after GameData.ini). Command & Conquer 3 too (B7E748 = 15, SageGame.h);
-/// Kane's Wrath, Tiberian Twilight keep 30 for now.
-/// GGC_RA3_LOGIC_FPS=<n>: another rate for Red Alert 3 and Uprising (30: as before R11.5 (6)).
+/// OpenCNC (R11.5 (6)): the SAGE games run their logic at 15 frames a second, as the originals do (SageGame.h); set before any INI file is read (their durations and speeds become per-frame values as they are read).
+/// GGC_RA3_LOGIC_FPS=<n>: another rate (30: as before R11.5 (6)).
 static void setSageLogicRate()
 {
-	std::string dir, mod;
-	for (int i = 1; i + 1 < __argc; ++i)
-	{
-		if (_stricmp(__argv[i], "-ra3game") == 0 || _stricmp(__argv[i], "-raugame") == 0 || _stricmp(__argv[i], "-cncgame") == 0)
-			dir = __argv[i + 1];
-		else if (_stricmp(__argv[i], "-ra3mod") == 0)
-			mod = __argv[i + 1];
-	}
-	Sage::Game game = Sage::Game::RedAlert3;
-	if (!dir.empty())
-	{
-		const std::string skuDef = Sage::findGameSkuDef(dir, "", "");
-		if (!skuDef.empty())
-			game = Sage::gameOfSkuDef(skuDef);
-	}
-	else if (!mod.empty())
-		game = Sage::gameOfSkuDef(mod);
-	const bool ra3 = Sage::sage2Game(game);
-	Int fps = ra3 ? 15 : WWSyncPerSecond;
+	Int fps = 15;
 	if (const char *e = GGC_LOGIC_ENV("GGC_RA3_LOGIC_FPS"))
-		if (ra3 && atoi(e) > 0)
+		if (atoi(e) > 0)
 			fps = atoi(e);
 	SetLogicFramesPerSecond(fps);
 	fprintf(stderr, "[sage] the logic runs at %d frames a second\n", (int)fps);

@@ -11,10 +11,12 @@
 # The process: GGC_RA3_SHOCK_CENTRE_LOG=1's [shockcentre] "... from its shooter: in / out (SHOCK_QUERY)" lines in d (q1 not among them: not
 # found about t0; q3 out).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (164, 12-26) As the original's ram fires it ("straight": 790F30, 714170), and at a conscript where the Apocalypse stood: a nugget that does not take the
+# target it is fired at does nothing at all (714170, 75AB52, 78CDE0; t50e 7109, E3: a rush at an Apocalypse made no wave).
 timebase: 15
 faction: Allies Soviet
 0: spawn ko me JapanAntiVehicleVehicleTech3 at 1100 2280 facing 0
-0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1160 2280 facing 0
+0: spawn t0 enemy SovietAntiInfantryInfantry at 1160 2280 facing 0
 0: spawn q1 enemy SovietAntiInfantryInfantry at 1050 2280 facing 0
 0: spawn q2 enemy SovietAntiInfantryInfantry at 1120 2340 facing 0
 0: spawn q3 enemy SovietAntiInfantryInfantry at 1210 2280 facing 0
@@ -29,15 +31,15 @@ faction: Allies Soviet
 3: measure q3
 3: measure q4
 4: report ko t0 q1 q2 q3 q4
-5: ko fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t0
+5: ko fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t0 straight
 6: report q1 q2 q3 q4
 15: expect q2 moved > 1
 15: expect q4 moved > 1
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect q1 moved = 0
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect q1 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q1 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect q1 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q1 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved = 0
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved > 1
 15: expect q3 healthpct < 100
 15: expect q1 healthpct = 100
 40: expect q2 moved > 1

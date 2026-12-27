@@ -18,7 +18,7 @@
 
 // ---------------------------------------------------------------------------
 // RA3HealCrateCollide.cpp -- 1:1 Red Alert 3 module for HealCrateCollide.xsd
-// (retail RAU 0x00731AF0).
+// (1.12: vtable C40228).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
@@ -39,6 +39,15 @@ void parseHealCrateFilter(INI *ini, void *, void *store, const void *)
 {
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
 }
+
+const Real WHOLE_AGAIN = 999999.0f;		// (71E330)
+
+/// (6DE820) it has a body, and less than all its health
+Bool isHurt(const Object *obj)
+{
+	const BodyModuleInterface *body = obj->getBodyModule();
+	return body != nullptr && body->getHealth() < body->getMaxHealth();
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -54,6 +63,8 @@ void RA3HealCrateCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 	p.add(dataFieldParse);
 }
 
+#include "RA3HealCrateCollideOld.inl"
+
 //-------------------------------------------------------------------------------------------------
 RA3HealCrateCollide::RA3HealCrateCollide(Thing *thing, const ModuleData *moduleData)
 	: RA3CrateCollide(thing, moduleData)
@@ -66,37 +77,35 @@ RA3HealCrateCollide::~RA3HealCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (71E330, E1) the hurt ones of the collector's own player within Range of the collector that Filter lets by; without a Range the
+/// collector alone. Nobody is named as the healer
 Bool RA3HealCrateCollide::executeCrateBehavior(Object *other)
 {
+	if (!ownEffect())
+		return executeCrateBehaviorOld(other);
+	if (other == nullptr)
+		return TRUE;
+
 	const RA3HealCrateCollideModuleData *d = getRA3HealCrateCollideModuleData();
-	if (d->m_range <= 0.0f)
+	if (d->m_range > 0.0f)
 	{
-		if (BodyModuleInterface *body = other->getBodyModule())
-			other->attemptHealing(body->getMaxHealth(), getObject());
-	}
-	else
-	{
-		PartitionFilterAlive filterAlive;
-		PartitionFilterSameMapStatus filterMapStatus(other);
-		PartitionFilter *filters[] = { &filterAlive, &filterMapStatus, nullptr };
-		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(getObject()->getPosition(), d->m_range, FROM_CENTER_2D, filters);
+		PartitionFilterSamePlayer samePlayer(other->getControllingPlayer());
+		PartitionFilterSameMapStatus sameMap(other);
+		PartitionFilterAlive alive;
+		PartitionFilter *filters[] = { &samePlayer, &sameMap, &alive, nullptr };
+		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(other->getPosition(), d->m_range, FROM_CENTER_2D, filters);
 		MemoryPoolObjectHolder hold(iter);
-		for (Object *u = iter->first(); u; u = iter->next())
+		for (Object *one = iter->first(); one != nullptr; one = iter->next())
 		{
-			if (d->m_filter.isSet() ? !d->m_filter.matches(u, other) : (other->getRelationship(u) != ALLIES))
-				continue;
-			if (BodyModuleInterface *body = u->getBodyModule())
-				u->attemptHealing(body->getMaxHealth(), getObject());
+			if (isHurt(one) && (!d->m_filter.isSet() || d->m_filter.matches(one, other)))
+				one->attemptHealing(WHOLE_AGAIN, nullptr);
 		}
 	}
-
-	if (d->m_executeAudioEvent.isEmpty() && TheAudio != nullptr)
+	else if (isHurt(other))
 	{
-		AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateHeal;
-		soundToPlay.setPosition(other->getPosition());
-		TheAudio->addAudioEvent(&soundToPlay);
+		other->attemptHealing(WHOLE_AGAIN, nullptr);
 	}
-
+	soundFor(other);
 	return TRUE;
 }
 

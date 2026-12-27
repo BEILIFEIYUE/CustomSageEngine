@@ -52,7 +52,7 @@ public:
 	static RA3DynamicsUpdate *of( const Object *obj );
 
 	/// (Uprising 0x922B00) thrown: with that velocity (a second), falling by gravity (a second squared), till it touches the ground or
-	/// something; then its collide modules are told. thrower: what it does not touch
+	/// something; then its collide modules are told. thrower: what it does not touch. STAND-IN for a rigid body: see the .cpp's head
 	void launch( const Coord3D &velocity, Real gravity, ObjectID thrower );
 	Bool isFlying() const { return m_flying; }
 

@@ -68,4 +68,10 @@ protected:
 	virtual Bool isValidToExecute(const Object *other) const override;
 	virtual Bool executeCrateBehavior(Object *other) override;
 	Int getLevelsToGain() const;
+
+private:
+	void raise(Object *obj) const;		///< (75C200)
+	Int getLevelsToGainOld() const;
+	Bool isValidToExecuteOld(const Object *other) const;
+	Bool executeCrateBehaviorOld(Object *other);
 };

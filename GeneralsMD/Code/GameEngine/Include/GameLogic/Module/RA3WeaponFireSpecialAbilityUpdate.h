@@ -36,4 +36,21 @@ class RA3WeaponFireSpecialAbilityUpdate : public RA3SpecialAbilityUpdate
 
 public:
 	RA3WeaponFireSpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData );
+
+	virtual void startUnpacking() override;
+	virtual void startPacking() override;
+	virtual Bool stepAnimation() override;
+	virtual void trigger() override;
+
+protected:
+	virtual Bool step() override;
+	virtual void end( Bool over, Bool aborted ) override;
+	virtual Bool isHeldUp() const override { return isThrown( getObject() ); }		///< (6ED4E0)
+
+private:
+	Bool mayFire() const;
+	void load();
+	Int m_shots = -1;						///< (its weapon's +28) left in the clip; -1: it has not fired yet, or has no clip
+	Bool m_loads = FALSE;				///< (its weapon's state 5)
+	UnsignedInt m_loadedOn = 0;
 };

@@ -67,6 +67,9 @@ public:
 	Int getLinkId() const { return getRA3LureObjectsUpdateModuleData()->m_linkId; }
 
 	void addLuredVictim(Object *victim);
+	/// lured away: the status 65 TEMPORARILY_DEFECTED. GGC_RA3_DEFECTOR_HOME_OLD=1, and the other games: FALSE
+	static Bool isLured(const Object *unit);
+	static void sendHome(Object *unit);			///< (7D0A00) one lured away is let go, to his own team
 	void releaseAll();
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }

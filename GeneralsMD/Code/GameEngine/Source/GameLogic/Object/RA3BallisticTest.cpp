@@ -1,6 +1,6 @@
 // RA3BallisticTest.cpp -- OpenCNC (P2): ra3ballistic_test, the unit test of GameLogic/RA3Ballistic.h: the four CPU fixtures
 // of IDA round 11 batch 2 (evidence/cpu_results.json, PHYS_CURVE_*: 6F4210 and the sampler run by the original's code)
-// bit for bit, and the launch examples of claude/P2弹道运动规格.md §1.12. Exit code: the number of failures.
+// bit for bit, and the launch examples of claude/P2 ballistic motion spec sec. 1.12. Exit code: the number of failures.
 
 #include "GameLogic/RA3Ballistic.h"
 
@@ -77,7 +77,7 @@ int main()
 			checkF(what, (&pts[i / 3].x)[i % 3], fx[k].points[i]);
 		}
 	}
-	// §1.12's examples (15 frames a second, flat ground at 0, GravityMultiplier 1): nDown, up, T, H, speed, N
+	// sec. 1.12's examples (15 frames a second, flat ground at 0, GravityMultiplier 1): nDown, up, T, H, speed, N
 	const float g = gravity(1.0f / 15.0f);
 	checkF("gravity", g, -0.28444448);
 	struct L { const char *what; Vec v; float h0; int nDown, up, T; float H, speed; int N; };

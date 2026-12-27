@@ -28,7 +28,7 @@
 // go through RA3Orders. Not yet here: the Red Alert 3 patches inside AIStates.cpp / AIUpdate.cpp (S2, second half),
 // and the AI modules with machines of their own (JetAIUpdate, TransportAIUpdate ...: they keep theirs).
 //
-// S3-0 (now, claude/红警3状态机设计S1.md, section 2.1; the audit claude/S3-0状态号翻译审表.md): the states have Red
+// S3-0 (now, claude/RA3 state machine design S1, section 2.1; the audit claude/S3-0 state number translation audit): the states have Red
 // Alert 3's own numbers (its AIStateType: the IDA round 11 table, factory_effective_states.tsv, mode 0; the mode 7
 // UnitAIStateMachine uses the same numbers). They are still Generals' state classes, so the game is the same as before.
 // The engine's shared code keeps asking in Generals' numbers: AIStateMachine::setState / setTemporaryState take an
@@ -45,7 +45,7 @@
 
 #pragma once
 
-#include "GameLogic/AIStateMachine.h"
+#include "GameLogic/SageAIStates.h"
 
 /// Red Alert 3's state numbers (its AIStateType) and the translation to and from Generals' AIStateType
 namespace RA3States
@@ -56,6 +56,7 @@ namespace RA3States
 		FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT = 4, FOLLOW_WAYPOINT_PATH_EXACT = 5, FOLLOW_PATH = 6,
 		FOLLOW_EXITPRODUCTION_PATH = 7, WAIT = 8, ATTACK_POSITION = 9, ATTACK_OBJECT = 10, FORCE_ATTACK_OBJECT = 11,
 		ATTACK_AND_FOLLOW_OBJECT = 12, DEAD = 13, DOCK = 14, ENTER = 15, GUARD = 16, WANDER = 17, PANIC = 18,
+		MOVE_AWAY_PANIC = 19, FEAR = 20,
 		ATTACK_SQUAD = 22, GUARD_TUNNEL_NETWORK = 24, MOVE_OUT_OF_THE_WAY = 26, MOVE_AND_TIGHTEN = 27,
 		MOVE_AND_EVACUATE = 28, MOVE_AND_EVACUATE_AND_EXIT = 29, MOVE_AND_DELETE = 30, ATTACK_AREA = 31,
 		ATTACK_MOVE_TO = 33, ATTACKFOLLOW_WAYPOINT_PATH = 34, ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM = 35,
@@ -79,7 +80,7 @@ namespace RA3States
 	const char *name( StateID ra3State );
 }
 
-class RA3StateMachine : public AIStateMachine
+class RA3StateMachine : public SageAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StateMachine, "RA3StateMachine" );
 
@@ -100,6 +101,6 @@ Bool ra3WeaponPermit(const Object *obj);
 /// (S3-2) an aim's check passed this frame: FALSE while the weapon is between shots or reloading (it keeps aiming);
 /// fireOnEntry: whether it passed the frame before too (permitFrame: the last frame it passed)
 Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnEntry);
-/// (S3-2, IDA round 13 §13.6.1) Red Alert 3's attack turns the body towards the target while the turret aims;
+/// (S3-2, IDA round 13 sec. 13.6.1) Red Alert 3's attack turns the body towards the target while the turret aims;
 /// GGC_RA3_FSM_BODYAIM_OLD=1: not (Generals)
 Bool ra3BodyAims(const Object *obj);

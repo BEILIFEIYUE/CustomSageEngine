@@ -40,8 +40,11 @@ faction: Allies Soviet
 
 # At frame 65, start Upgrade_AlliedTech2 (30s = 450 frames): plays EVA "Upgrading" in d/ini
 65: ay research RA3_Upgrade_AlliedTech2
-90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked Upgrading = 1
-90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect eva Upgrading = 1
+# (12-26) nothing is said as an upgrade starts: the user heard it so in the original (12-26). BasePurchasableUpgrade's LocalPlayerProductionStartedEvaEvent is ""
+# (upgrade.xml 140), 7898A0 says what is there and nothing else, and the name "Upgrading" is nowhere in 1.12 (E2). That it says "Upgrading" was our own guess
+90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4old GGC_RA3_UPGRADE_EVA_DEFAULT_OLD expect evaasked Upgrading = 1
+90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4old GGC_RA3_UPGRADE_EVA_DEFAULT_OLD expect eva Upgrading = 1
+90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4new GGC_RA3_UPGRADE_EVA_DEFAULT_OLD expect evaasked Upgrading = 0
 90: ifr4old GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked Upgrading = 0
 
 # At frame 100, pause (put on hold) Upgrade_AlliedTech2: plays EVA "BuildOnHold" in d/ini

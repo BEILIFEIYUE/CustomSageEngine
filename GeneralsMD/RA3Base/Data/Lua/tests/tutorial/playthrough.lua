@@ -986,14 +986,19 @@ local function driveLesson5(tut, objs)
     end
   elseif hasSub(txt, "T05_TEXT17") then
     local ids = {}
+    local first = nil
     for _, nm in ipairs({ "Mirage", "GT1", "GT2", "GT3" }) do
       local u = findByScriptName(nm, objs)
-      if u and u.selectable ~= false then ids[#ids + 1] = u.id end
+      if u and u.selectable ~= false then
+        ids[#ids + 1] = u.id
+        first = first or u
+      end
     end
-    if #ids > 0 and canAct("l5_wpmode", 15) then
+    if first and canAct("l5_wpmode", 15) then
+      -- the event is an order given in waypoint mode, not the key (1.12: 0x4EC460); a step aside is enough
       game.select(ids)
       game.commandMode("waypoint", true)
-      game.triggerTutorialEvent("WAYPOINT_MODE_ENTERED")
+      game.move(first.x + 20, first.y)
       game.commandMode("waypoint", false)
     end
   elseif hasSub(txt, "T05_TEXT18") or objStatus(tut, "Suppression") == "active" then

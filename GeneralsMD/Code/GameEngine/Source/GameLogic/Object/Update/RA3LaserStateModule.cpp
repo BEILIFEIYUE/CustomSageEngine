@@ -17,6 +17,7 @@
 */
 
 #include "PreRTS.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include "GameLogic/Module/RA3LaserStateModule.h"
 #include "Common/LogicSwitch.h"
@@ -88,8 +89,30 @@ Bool RA3LaserStateModule::statusesFit() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3LaserStateModule::has(const Object *obj, Int laserId)
+{
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m != nullptr; ++m)
+		if (const RA3LaserStateModule *laser = dynamic_cast<const RA3LaserStateModule *>(*m))
+			if (laser->getLaserId() == laserId)
+				return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3LaserStateModule::activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime, Bool onlyIfInactive)
 {
+	// 7CF5E0, 6E35E0 (E1): the first one with that number is lit, whatever its statuses (it looks at them as it draws, 7C3B30) and whoever fires, dead or
+	// not; a sweeping one draws its side then (7C3E80), so it is a number of the logic's. GGC_RA3_LASER_FIRST_OLD=1: each whose statuses fit, of a live one
+	if (shooter != nullptr && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LASER_FIRST_OLD")))
+	{
+		for (BehaviorModule **m = shooter->getBehaviorModules(); *m != nullptr; ++m)
+			if (RA3LaserStateModule *laser = dynamic_cast<RA3LaserStateModule *>(*m); laser != nullptr && laser->getLaserId() == laserId)
+			{
+				laser->onActivateLaser(target, lifetime, onlyIfInactive);
+				return;
+			}
+		return;
+	}
 	if (!shooter || shooter->isEffectivelyDead())
 		return;
 	static const NameKeyType kBase = NAMEKEY("RA3LaserStateModule");

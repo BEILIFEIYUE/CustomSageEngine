@@ -31,6 +31,8 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3NameIndex.h"
+#include "GameLogic/GameLogic.h"
 
 RA3GameObjectStore *TheRA3GameObjectStore = nullptr;
 
@@ -50,7 +52,7 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"LIMITED_PRODUCTION_AIRCRAFT",	// (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
 	"PATH_THROUGH_ENEMY_VEHICLES",
 	"HARVESTABLE", "TIBERIUM_FIELD",	// Command & Conquer 3's 686B90: no obstacles where a harvester looks for a place
-	"AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED",	// (E266 12-16, GARRISON_PARKED; R52TA-9) 71F570's: no one in while not parked
+	"AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED", "CAN_SHOOT_OVER_WALLS", "LINE_OF_SIGHT_IGNORES_BUILDINGS", "WALL_SEGMENT",	// (E266 12-16, GARRISON_PARKED; R52TA-9) 71F570's: no one in while not parked
 	nullptr };
 
 /// an INI line's value to a member of the object's RA3GameObjectTemplate (the table's instance is the ThingTemplate)
@@ -69,6 +71,7 @@ const FieldParse RA3GameObjectTemplate::s_fieldParseTable[] =
 	RA3_ROW("RA3PathPriority", m_pathPriority, INI::parseInt),
 	RA3_ROW("RA3MaxSimultaneousOfType", m_maxSimultaneousOfType, INI::parseUnsignedInt),
 	RA3_ROW("RA3RefundValue", m_resourceInfo.m_refundValue, INI::parseUnsignedInt),
+	RA3_ROW("RA3ShroudClearingHeight", m_visionInfo.m_shroudClearingHeight, INI::parseReal),
 	RA3_ROW("RA3VisionScanMultiplier", m_visionInfo.m_scanMultiplier, INI::parseReal),
 	RA3_ROW("RA3UnitCategory", m_unitCategory, INI::parseInt),
 	RA3_ROW("RA3WeaponCategory", m_weaponCategory, INI::parseInt),
@@ -348,7 +351,8 @@ void RA3GameObjectTemplate::addWeaponSlot( const WeaponSlotSpec &spec, Int maxEn
 //-------------------------------------------------------------------------------------------------
 void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 {
-	m_hasKindOf = Sage::isRedAlert3Family();
+	// (CC4 package 1) beside Red Alert 3 the second game's objects get Red Alert 3's bits, by name (a KindOf it has not: none)
+	m_hasKindOf = Sage::isRedAlert3Family() || Sage::inDualGame();
 	m_kindOfExtra = 0;
 	for (UnsignedInt &word : m_kindOf)
 		word = 0;
@@ -375,11 +379,11 @@ void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 {
 	if (!name)
 		return -1;
-	if (Sage::isRedAlert3Family())
+	if (Sage::isRedAlert3Family() || Sage::inDualGame())
 	{
-		for (const Sage::EnumName *e = Sage::Enums::RedAlert3::KindOfNames; e->name; ++e)
-			if (strcmp(e->name, name) == 0)
-				return e->value;
+		static const RA3NameIndex s_names( Sage::Enums::RedAlert3::KindOfNames, false );
+		if (const Sage::EnumName *e = s_names.find( name ))
+			return e->value;
 		if (strcmp(name, "PRODUCED_FROM_ABOVE") == 0)
 			return 300;
 		if (strcmp(name, "PATH_THROUGH_ENEMY_VEHICLES") == 0)
@@ -427,4 +431,12 @@ Int RA3GameObjectStore::getTemplateCount() const
 		if (RA3GameObjectTemplate::has(tt))
 			++count;
 	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// what a script has set (559B70, E1: by the type, kept by the game's logic), else its own
+/*static*/ BuildableStatus RA3GameObjectTemplate::buildableOf(const ThingTemplate *tt)
+{
+	BuildableStatus scripted;
+	return TheGameLogic != nullptr && TheGameLogic->findBuildableStatusOverride( tt, scripted ) ? scripted : tt->getBuildableOfData();
 }

@@ -5,6 +5,8 @@
 # =1: off the map later, no dying one.
 # Expectations: ours by the rule (E1 + E2 data); T = 20 (a scenario command).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (164, 12-26) It comes from the spell book's side of the map (6D74D0, 7C8BB0; E1), so the 1250 are the length of a slanting way in single precision: 75 steps
+# may leave a last bit of it, and it dies at the 76th.
 timebase: 15
 faction: Soviet Allies
 0: anchor at 1520 1980
@@ -16,7 +18,8 @@ faction: Soviet Allies
 21: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 1
 198: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 1
 198: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
-199: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 0
+199: ifr4new GGC_RA3_PP_CURVE_OLD ifr4old GGC_RA3_OCL_POWER_OLD expect objects SovietSupportBomber = 0
+200: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 0
 199: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
 199: ifr4old GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
 210: quit

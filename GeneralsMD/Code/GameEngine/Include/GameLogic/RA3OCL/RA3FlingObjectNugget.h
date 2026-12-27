@@ -44,6 +44,8 @@ public:
 
 	virtual Object *create(const Object *primaryObj, const Coord3D *primary, const Coord3D *secondary, Real angle, UnsignedInt lifetimeFrames = 0) const override;
 
+	virtual Object *createForShotAt(const Object *shooter, const Coord3D &from, const Coord3D &place, Real angle) const override;
+
 	static void parse(INI *ini, void *instance, void *store, const void *userData);
 	void bindFromSageBinary(const Sage::BinaryOCLFlingNugget &fn);
 

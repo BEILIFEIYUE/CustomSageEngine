@@ -31,6 +31,7 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3MonitorConditionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -61,7 +62,9 @@ void RA3MonitorConditionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3MonitorConditionUpdate::RA3MonitorConditionUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_off(FALSE), m_triggered(FALSE)
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	// (6F3AC0, E1) no time set: in the frame it is made in. GGC_RA3_FIRST_UPDATE_OLD=1: the next
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FIRST_UPDATE_OLD")))
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 RA3MonitorConditionUpdate::~RA3MonitorConditionUpdate()

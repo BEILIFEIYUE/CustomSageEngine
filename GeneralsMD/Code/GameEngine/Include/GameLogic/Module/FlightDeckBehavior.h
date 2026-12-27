@@ -32,7 +32,7 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/DieModule.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 
 
 #define MAX_RUNWAYS			2 //***NOTE: If you change this, make sure you update the parsing section!
@@ -87,7 +87,7 @@ public:
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-class FlightDeckBehavior : public AIUpdateInterface,
+class FlightDeckBehavior : public ZHAIUpdateInterface,
 													 public ParkingPlaceBehaviorInterface,
 													 public DieModuleInterface,
 													 public ExitInterface

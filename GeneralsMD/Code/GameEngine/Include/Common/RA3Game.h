@@ -115,6 +115,8 @@ void noteUiFrame();
 bool uiHold();
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();
+/// -ra3skirmish has started a mission's map (camp_, tutorial_) as a skirmish, for a test: its scripts decide it, as in the campaign
+Bool isTestMission();
 /// (rules 4, E131 12-01, SD-3 of claude_docs/seed_1130.md 4.2 (6)) GameLogic, right after Red Alert 3's start draws: an
 /// original replay scenario's known start positions and colours ("starts:", "colors:"); one drawn otherwise is set to the
 /// known one and logged ("[ra3original] ... drawn ..., the original's ...": STAND-IN, the stream has parted already)
@@ -128,13 +130,15 @@ struct SkirmishSlot
 	int color = -1;					///< a multiplayer colour's index (-1 random)
 	int team = -1;					///< -1 none, 0..
 	int position = -1;				///< a start position (0..), -1 random
+	int handicap = 0;				///< 0, or -5 .. -100 by fives
 	char difficulty[16] = {};		///< an AI's: Red Alert 3's difficulty ("easy", "medium", "hard", "brutal"; R8)
 	char personality[64] = {};		///< an AI's: an AIPersonalityDefinition ("" the faction's own; R8)
 };
 /// starts a skirmish on a map (its map cache name, or its short name: "map_mp_2_feasel1") with these slots and starting
 /// money, as the skirmish screen does (MSG_NEW_GAME); false and why if it cannot. challenge: the Commander's Challenge of
 /// Uprising it is ("Scenario_08"; RA3Profile::scenarioCatalog), nullptr: none
-bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why, const char *challenge = nullptr);
+bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why, const char *challenge = nullptr,
+	bool randomCrates = false);
 /// the Commander's Challenge that is played (0x4F8BA0 +24); "": none
 const char *activeChallenge();
 /// (R8) the difficulty and personality the front end chose for a slot's AI ("": none)

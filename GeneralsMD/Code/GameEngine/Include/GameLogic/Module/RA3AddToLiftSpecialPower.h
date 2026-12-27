@@ -66,6 +66,11 @@ public:
 	virtual void doSpecialPowerAtObject(Object *obj, UnsignedInt commandOptions) override;
 	virtual void doSpecialPowerAtLocation(const Coord3D *loc, Real angle, UnsignedInt commandOptions) override;
 
+	/// GGC_RAU_YURIKO_STORE_OLD not 1: she stores as RA3StoreObjectsSpecialPower does
+	static Bool ownSteps();
+	/// (7F8880) not thrown after all: they fall, and it is ready again
+	void giveUp();
+
 	Int getStoreLinkId() const { return getRA3AddToLiftSpecialPowerModuleData()->m_storeLinkId; }
 	/// what it lifted and has not been thrown yet, in order (0x7ABCE0: +0x60); taken: the list is empty after
 	void takeStored(std::vector<ObjectID> &out) { out.swap(m_stored); m_stored.clear(); }
@@ -73,5 +78,6 @@ public:
 private:
 	std::vector<ObjectID> m_stored;
 	void executeAt(const Coord3D &center);
+	void take(Object *obj);
 };
 

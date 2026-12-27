@@ -20,6 +20,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameClient/Drawable.h"
+#include "Common/SageGame.h"
 #include "GameLogic/Object.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleBaseModule.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -38,6 +39,10 @@ void RA3AttachedModelFXNugget::initFromAsset(const Sage::Asset &a, uint32_t offs
 void RA3AttachedModelFXNugget::doFX(const RA3FXPlayContext &ctx) const
 {
 	if (!ctx.where || !m_modelId || m_expireSec <= 0.0f || !TheSageFXListStore)
+		return;
+	// (BEC910: at a place nothing; 521060: on an object's drawable). GGC_RA3_FX_PLACE_OLD=1: at a place too
+	static const bool old = getenv("GGC_RA3_FX_PLACE_OLD") != nullptr && getenv("GGC_RA3_FX_PLACE_OLD")[0] == '1';
+	if (!old && Sage::isRedAlert3Family() && (ctx.primary == nullptr || ctx.primary->getDrawable() == nullptr))
 		return;
 	const RA3Render::Model *mdl = RA3Render::model(m_modelId);
 	if (!mdl)

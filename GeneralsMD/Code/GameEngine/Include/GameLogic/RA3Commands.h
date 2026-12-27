@@ -57,6 +57,8 @@ namespace RA3Commands
 Bool execute(GameMessage *msg, Player *player);
 /// where refusals are told too (the scenarios' log); nullptr: the debug log only
 void setLog(void (*log)(const char *text));
+/// how many were refused so far (the order chain asks whether the one it just sent was)
+UnsignedInt refusals();
 /// (test9) the player the post* functions below speak for: his player index (-1, the default: the local player). Only
 /// the original replays (Common/RA3OriginalReplay.h) set it, for the other human of a two-player replay
 void setSender(Int playerIndex);
@@ -74,6 +76,7 @@ void postResearch(const Object *building, const RA3UpgradeTemplate *upgrade);
 void postCancelResearch(const Object *building, const RA3UpgradeTemplate *upgrade);
 void postSell(const Object *building);
 void postRepair(const Object *building);
+Bool repairsAllies();
 /// AIUpdateInterface::RA3Stance
 void postStance(const std::vector<const Object *> &objects, Int stance);
 
@@ -94,7 +97,9 @@ void postScenarioPower(const Object *source, const RA3SpecialPowerTemplate *powe
 /// OpenCNC (E121 11-30, BTN-2) a MSG_RA3_POWER's places after its first (postPower's `more`: after a 7th argument, their count, then
 /// the places); none for the messages before (6 or 7 arguments: the replays read as they were)
 void extraPoints(const GameMessage *msg, std::vector<Coord3D> &out);
-void postRallyPoint(const Object *building, const Coord3D &where);
+/// under: what is at the place, if anything (514's second argument): on the building itself it has no rally point any more
+/// all (its fourth): every building of the player's that can have one
+void postRallyPoint(const Object *building, const Coord3D &where, const Object *under = nullptr, Bool all = FALSE);
 
 // --- Generals' messages, as the control bar sends them ---
 /// what the following orders are for (a new selection)
@@ -102,6 +107,8 @@ void postSelect(const std::vector<const Object *> &objects);
 void postMoveTo(const Coord3D &where);
 void postAttackMoveTo(const Coord3D &where);
 void postAttack(const Object *target);
+/// (test scenarios) the attack, or with enters the going in, of one he only remembers in the fog, there or gone; at: where it stood
+void postSeenOrder(ObjectID target, const Coord3D &at, Bool enters);
 /// (R11.3) the orders of the selection panel's buttons and their keys: force attack (an object, the ground), force move,
 /// a waypoint (Generals' messages), reverse move (MSG_RA3_REVERSE_MOVE)
 void postForceAttack(const Object *target);
@@ -114,7 +121,8 @@ void postReverseMoveTo(const Coord3D &where);
 void startReverseMoves(const std::vector<ObjectID> &ids);
 void postStop();
 /// (S3) a move dragged to face: there, the units turn to the angle (radians; MSG_RA3_MOVE_FACING)
-void postMoveFacing(const Coord3D &where, Real angle, Bool reverse = FALSE, Int formation = -1);
+/// attack: they fight on the way (the original's 556, its fourth argument: dragged in the attack move mode, 0xA94520)
+void postMoveFacing(const Coord3D &where, Real angle, Bool reverse = FALSE, Int formation = -1, Bool attack = FALSE);
 /// (S3-1) the order mode: 0 normal, 1 queue, 2 planning (MSG_RA3_ORDER_MODE; GameLogic/RA3OrderChain.h)
 void postOrderMode(Int mode);
 void postEvacuate();

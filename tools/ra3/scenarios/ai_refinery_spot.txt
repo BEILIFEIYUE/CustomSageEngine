@@ -9,6 +9,10 @@
 # second at 1524 1573 facing -135. The Japanese computer's (a nanocore told the place; it unpacks facing its way: not looked at) only
 # reported. The numbers: E82's calibration (cal_airef, 11-29: RA3_AI_REPORT=10 "a refinery place by ore mine").
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_8, 12-26) The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it.
+# With the yard at 1322.9 1286.3 the mine ne (1662.3 1456.0) is the nearer one (143990 to 151640, squared), so the first is there (8A9780, 8915F0, E1).
+# Its place is the suggested one with its corner on the grid (8C2370 -> 544E40, E1): 1535.0 1583.3, 180.0 from its mine (it was 180.6; the
+# recordings: 180). The second is not down by 720: r2 finds the first again.
 players: 2
 observe: on
 ai: hard
@@ -27,16 +31,19 @@ timebase: 15
 361: ifr4new GGC_RA3_YARD_UNPACK_OLD report r1
 721: ifr4new GGC_RA3_YARD_UNPACK_OLD report r2
 361: expect r1 distance nw > 170
-361: expect r1 distance nw < 190
-361: expect r1 distance at 1121 1594 < 2
-361: ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r1 facing = -135
+361: ifr4old GGC_RA3_START_YARD_OLD expect r1 distance nw < 190
+361: ifr4old GGC_RA3_START_YARD_OLD expect r1 distance at 1121 1594 < 2
+361: ifr4old GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r1 facing = -135
+361: ifr4new GGC_RA3_START_YARD_OLD expect r1 distance at 1535 1583.3 < 2
+361: ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r1 facing = -45
 361: ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r1 facing = -45
 361: ifr4old GGC_RA3_YARD_UNPACK_OLD expect r2 distance ne > 170
 721: ifr4new GGC_RA3_YARD_UNPACK_OLD expect r2 distance ne > 170
 361: ifr4old GGC_RA3_YARD_UNPACK_OLD expect r2 distance ne < 190
 721: ifr4new GGC_RA3_YARD_UNPACK_OLD expect r2 distance ne < 190
 361: ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1546 1594 < 2
-721: ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1546 1594 < 2
+721: ifr4old GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1546 1594 < 2
+721: ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1535 1583.3 < 2
 361: ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 facing = -45
 721: ifr4new GGC_RA3_YARD_UNPACK_OLD ifr4new GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 facing = -45
 361: ifr4old GGC_RA3_YARD_UNPACK_OLD ifr4old GGC_RA3_AI_REFINERY_SPOT_OLD expect r2 distance at 1524 1573 < 2

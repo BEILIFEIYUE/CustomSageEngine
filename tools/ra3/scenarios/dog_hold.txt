@@ -16,8 +16,10 @@ timebase: 15
 0: anchor at 1520 1980
 0: spawn dg me AlliedScoutInfantry near start -420 -500 facing 0
 0: spawn v1 enemy SovietAntiInfantryInfantry near dg 120 0 facing 180
-0: spawn td enemy SovietScoutVehicle near start 200 -500 facing 0
-0: spawn w1 me AlliedAntiInfantryInfantry near td 120 0 facing 180
+# (174: at 200 -500 and 320 -500 the place where its leap ends is a pocket between a building of the map and cliffs, on the cells of 20 (E1; [g20] log):
+# no way leads out of it. Here it is open)
+0: spawn td enemy SovietScoutVehicle near start -420 -100 facing 0
+0: spawn w1 me AlliedAntiInfantryInfantry near td 180 0 facing 180
 0: everyone stance HOLD_FIRE
 2: all stop
 3: v1 stop
@@ -47,5 +49,6 @@ every 15: report dg v1 td w1
 44: expect td nostatus IS_RELOADING_WEAPON
 50: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td moved > 5
 150: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td displacement > 150
-150: ifr4old GGC_RA3_HOLD_RELOAD_OLD expect td displacement < 20
+# (174) (the move was not lost before HOLD_RELOAD either: the pocket kept it there)
+150: ifr4old GGC_RA3_HOLD_RELOAD_OLD expect td displacement > 150
 151: quit

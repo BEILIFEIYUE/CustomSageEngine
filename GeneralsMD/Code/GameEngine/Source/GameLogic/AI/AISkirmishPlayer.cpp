@@ -66,7 +66,7 @@
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-AISkirmishPlayer::AISkirmishPlayer( Player *p ) :	AIPlayer(p),
+AISkirmishPlayer::AISkirmishPlayer( Player *p ) :	ZHAIPlayer(p),
 m_curFlankBaseDefense(0),
 m_curFrontBaseDefense(0),
 m_curFrontLeftDefenseAngle(0),
@@ -314,7 +314,7 @@ void AISkirmishPlayer::processBaseBuilding()
  */
 void AISkirmishPlayer::onUnitProduced( Object *factory, Object *unit )
 {
-	AIPlayer::onUnitProduced(factory, unit);
+	ZHAIPlayer::onUnitProduced(factory, unit);
 }
 
 /**
@@ -394,7 +394,7 @@ Bool AISkirmishPlayer::isAGoodIdeaToBuildTeam( TeamPrototype *proto )
  */
 Bool AISkirmishPlayer::selectTeamToReinforce( Int minPriority )
 {
-	return AIPlayer::selectTeamToReinforce(minPriority);
+	return ZHAIPlayer::selectTeamToReinforce(minPriority);
 }
 
 /**
@@ -402,7 +402,7 @@ Bool AISkirmishPlayer::selectTeamToReinforce( Int minPriority )
  */
 Bool AISkirmishPlayer::selectTeamToBuild()
 {
-	return AIPlayer::selectTeamToBuild();
+	return ZHAIPlayer::selectTeamToBuild();
 }
 
 /**
@@ -741,7 +741,7 @@ Bool AISkirmishPlayer::checkBridges(Object *unit, Waypoint *way)
 	*/
 void AISkirmishPlayer::buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBuild)
 {
-	AIPlayer::buildSpecificAITeam(teamProto, priorityBuild);
+	ZHAIPlayer::buildSpecificAITeam(teamProto, priorityBuild);
 }
 
 
@@ -903,7 +903,7 @@ void AISkirmishPlayer::doBaseBuilding()
  */
 void AISkirmishPlayer::checkReadyTeams()
 {
-	AIPlayer::checkReadyTeams();
+	ZHAIPlayer::checkReadyTeams();
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -912,7 +912,7 @@ void AISkirmishPlayer::checkReadyTeams()
  */
 void AISkirmishPlayer::checkQueuedTeams()
 {
-	AIPlayer::checkQueuedTeams();
+	ZHAIPlayer::checkQueuedTeams();
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -955,7 +955,7 @@ void AISkirmishPlayer::doTeamBuilding()
  */
 void AISkirmishPlayer::update()
 {
-	AIPlayer::update();
+	ZHAIPlayer::update();
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1115,7 +1115,7 @@ void AISkirmishPlayer::newMap()
  */
 void AISkirmishPlayer::queueDozer()
 {
-	AIPlayer::queueDozer();
+	ZHAIPlayer::queueDozer();
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1124,7 +1124,7 @@ void AISkirmishPlayer::queueDozer()
  */
 Object * AISkirmishPlayer::findDozer( const Coord3D *pos )
 {
-	return AIPlayer::findDozer(pos);
+	return ZHAIPlayer::findDozer(pos);
 }
 
 
@@ -1174,7 +1174,7 @@ Bool AISkirmishPlayer::computeSuperweaponTarget(const SpecialPowerTemplate *powe
 		return TRUE;
 	}
 
-	return AIPlayer::computeSuperweaponTarget(power, retPos, playerNdx, weaponRadius);
+	return ZHAIPlayer::computeSuperweaponTarget(power, retPos, playerNdx, weaponRadius);
 
 }
 
@@ -1200,7 +1200,7 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 	xfer->xferVersion( &version, currentVersion );
 
 	// xfer base class info
-	AIPlayer::xfer( xfer );
+	ZHAIPlayer::xfer( xfer );
 
 	// front base defense
 	xfer->xferInt( &m_curFrontBaseDefense );

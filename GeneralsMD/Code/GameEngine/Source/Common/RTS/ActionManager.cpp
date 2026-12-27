@@ -35,7 +35,7 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
-#include "Common/ActionManager.h"
+#include "Common/ZHActionManager.h"
 #include "Common/BuildAssistant.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
@@ -112,7 +112,7 @@ static Bool isObjectShroudedForAction ( const Object *source, const Object *targ
 	{
 		if( source->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN &&
 			commandSource != CMD_FROM_SCRIPT &&
-			target->getShroudedStatus( source->getControllingPlayer()->getPlayerIndex() ) >= TheActionManager->getShroudOutOfReach()
+			target->getShroudedStatus( source->getControllingPlayer()->getPlayerIndex() ) >= OBJECTSHROUD_FOGGED
 			)
 		{
 			return TRUE;
@@ -140,7 +140,7 @@ ActionManager::~ActionManager()
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canGetRepairedAt( const Object *obj, const Object *repairDest, CommandSourceType commandSource )
+Bool ZHActionManager::canGetRepairedAt( const Object *obj, const Object *repairDest, CommandSourceType commandSource )
 {
 
 	// sanity
@@ -205,7 +205,7 @@ Bool ActionManager::canGetRepairedAt( const Object *obj, const Object *repairDes
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 // note that "dest" is typically a building...
-Bool ActionManager::canTransferSuppliesAt( const Object *obj, const Object *transferDest )
+Bool ZHActionManager::canTransferSuppliesAt( const Object *obj, const Object *transferDest )
 {
 
 	// sanity
@@ -250,13 +250,8 @@ Bool ActionManager::canTransferSuppliesAt( const Object *obj, const Object *tran
 		if( supplyTruck->getNumberBoxes() == 0  || transferDest->getControllingPlayer() != obj->getControllingPlayer() )
 			return FALSE;
 
-	Bool dockAllows = FALSE;
-	const Bool otherDock = isOtherSupplyDock( obj, transferDest, supplyTruck->getNumberBoxes(), dockAllows );
-	if( otherDock && !dockAllows )
-		return FALSE;
-
 	// if he is not a warehouse or a center, then shut the hell up
-	if( (warehouseModule == nullptr)  &&  (centerModule == nullptr) && !otherDock )
+	if( (warehouseModule == nullptr)  &&  (centerModule == nullptr) )
 		return FALSE;
 
 	// We do not check ClearToApproach, as it is a temporary failure that is handled
@@ -289,7 +284,7 @@ Bool ActionManager::canTransferSuppliesAt( const Object *obj, const Object *tran
 // ------------------------------------------------------------------------------------------------
 /** Can object 'obj' dock with object 'dockDest' for any reason */
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canDockAt( const Object *obj, const Object *dockDest, CommandSourceType commandSource )
+Bool ZHActionManager::canDockAt( const Object *obj, const Object *dockDest, CommandSourceType commandSource )
 {
 
 	// look for a dock interface
@@ -330,7 +325,7 @@ Bool ActionManager::canDockAt( const Object *obj, const Object *dockDest, Comman
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canGetHealedAt( const Object *obj, const Object *healDest, CommandSourceType commandSource )
+Bool ZHActionManager::canGetHealedAt( const Object *obj, const Object *healDest, CommandSourceType commandSource )
 {
 
 	// sanity
@@ -382,7 +377,7 @@ Bool ActionManager::canGetHealedAt( const Object *obj, const Object *healDest, C
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canRepairObject( const Object *obj, const Object *objectToRepair, CommandSourceType commandSource )
+Bool ZHActionManager::canRepairObject( const Object *obj, const Object *objectToRepair, CommandSourceType commandSource )
 {
 
 	// sanity
@@ -452,7 +447,7 @@ Bool ActionManager::canRepairObject( const Object *obj, const Object *objectToRe
 // ------------------------------------------------------------------------------------------------
 /** Can 'obj' resume the construction of 'objectBeingConstructed' */
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canResumeConstructionOf( const Object *obj,
+Bool ZHActionManager::canResumeConstructionOf( const Object *obj,
 																						 const Object *objectBeingConstructed,
 																						 CommandSourceType commandSource )
 {
@@ -536,7 +531,7 @@ Bool ActionManager::canResumeConstructionOf( const Object *obj,
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnter, CommandSourceType commandSource, CanEnterType mode )
+Bool ZHActionManager::canEnterObject( const Object *obj, const Object *objectToEnter, CommandSourceType commandSource, CanEnterType mode )
 {
 
 	// sanity
@@ -567,8 +562,8 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 	// Can't enter something being sold
 	if( objectToEnter->testStatus(OBJECT_STATUS_SOLD) )
 		return FALSE;
-	if ( ( ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||  //As in, Angry Mob Members, Cargo Planes
-		obj->isKindOf( KINDOF_MOB_NEXUS ) ) && !squadMayEnter( obj, objectToEnter ) ) ||
+	if ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||  //As in, Angry Mob Members, Cargo Planes
+		obj->isKindOf( KINDOF_MOB_NEXUS ) ||
 		objectToEnter->isKindOf( KINDOF_IGNORED_IN_GUI ) )  // As in Cargo Planes
 	{
 
@@ -576,7 +571,7 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 	}
 
 
-  if (objectToEnter->isDisabledByType( DISABLED_SUBDUED ) && subduedShutsDoors())
+  if (objectToEnter->isDisabledByType( DISABLED_SUBDUED ))
     return FALSE; // a microwave tank has soldered the doors shut
 
 
@@ -607,9 +602,6 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 		if (!obj->isAboveTerrain())
 			return FALSE;
 
-		Bool parks = FALSE;
-		if (judgesParking( obj, objectToEnter, parks ))
-			return parks;
 
 		if( obj->getControllingPlayer() == objectToEnter->getControllingPlayer() )
 		{
@@ -674,10 +666,6 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 		return FALSE;
 	}
 
-	// only the container's own rules
-	if( alwaysMayEnter( contain, obj ) )
-		return contain->isValidContainerFor( obj, FALSE );
-
 	if( contain->isHealContain() )
 	{
 		BodyModuleInterface *body = obj->getBodyModule();
@@ -711,7 +699,7 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 				return FALSE;
 
 			// faction structure... can't do it.
-			if (objectToEnter->isFactionStructure() && !entersFactionStructures(contain))
+			if (objectToEnter->isFactionStructure())
 				return FALSE;
 
 			// it's stealth-garrisoned... ignore check-cap and fall thru to
@@ -741,7 +729,7 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType )
+CanAttackResult ZHActionManager::getCanAttackObject( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType )
 {
 	// sanity
 	if( !obj || !objectToAttack || obj->isEffectivelyDead() || objectToAttack->isEffectivelyDead() || objectToAttack == obj )
@@ -753,10 +741,6 @@ CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Obje
 	{
 		return ATTACKRESULT_NOT_POSSIBLE;
 	}
-
-	CanAttackResult ownResult = ATTACKRESULT_NOT_POSSIBLE;
-	if( judgesAttack( obj, objectToAttack, commandSource, attackType, ownResult ) )
-		return ownResult;
 
 	//has any weapons that are capable of inflicting damage. Special damage types are rejected
 	//such as hack weapons... others can be added.
@@ -840,7 +824,7 @@ CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Obje
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canConvertObjectToCarBomb( const Object *obj, const Object *objectToConvert, CommandSourceType commandSource )
+Bool ZHActionManager::canConvertObjectToCarBomb( const Object *obj, const Object *objectToConvert, CommandSourceType commandSource )
 {
 
 	// sanity
@@ -875,7 +859,7 @@ Bool ActionManager::canConvertObjectToCarBomb( const Object *obj, const Object *
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canHijackVehicle( const Object *obj, const Object *objectToHijack, CommandSourceType commandSource ) //LORENZEN
+Bool ZHActionManager::canHijackVehicle( const Object *obj, const Object *objectToHijack, CommandSourceType commandSource ) //LORENZEN
 {
 	// sanity
 	if( obj == nullptr || objectToHijack == nullptr )
@@ -937,7 +921,7 @@ Bool ActionManager::canHijackVehicle( const Object *obj, const Object *objectToH
 }
 
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canSabotageBuilding( const Object *obj, const Object *objectToSabotage, CommandSourceType commandSource )
+Bool ZHActionManager::canSabotageBuilding( const Object *obj, const Object *objectToSabotage, CommandSourceType commandSource )
 {
 	// sanity
 	if( obj == nullptr || objectToSabotage == nullptr )
@@ -982,7 +966,7 @@ Bool ActionManager::canSabotageBuilding( const Object *obj, const Object *object
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canMakeObjectDefector( const Object *obj, const Object *objectToMakeDefector, CommandSourceType commandSource ) //LORENZEN
+Bool ZHActionManager::canMakeObjectDefector( const Object *obj, const Object *objectToMakeDefector, CommandSourceType commandSource ) //LORENZEN
 {
 	// sanity
 	if( obj == nullptr || objectToMakeDefector == nullptr )
@@ -1017,7 +1001,7 @@ Bool ActionManager::canMakeObjectDefector( const Object *obj, const Object *obje
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 
-Bool ActionManager::canCaptureBuilding( const Object *obj, const Object *objectToCapture, CommandSourceType commandSource )
+Bool ZHActionManager::canCaptureBuilding( const Object *obj, const Object *objectToCapture, CommandSourceType commandSource )
 {
 
 	// sanity
@@ -1122,7 +1106,7 @@ Bool ActionManager::canCaptureBuilding( const Object *obj, const Object *objectT
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canDisableVehicleViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource, Bool checkSourceRequirements)
+Bool ZHActionManager::canDisableVehicleViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource, Bool checkSourceRequirements)
 {
 	// sanity
 	if( obj == nullptr || objectToHack == nullptr )
@@ -1204,7 +1188,7 @@ Bool ActionManager::canDisableVehicleViaHacking( const Object *obj, const Object
 // ------------------------------------------------------------------------------------------------
 /** Can 'obj' pick up the prisoner 'prisoner' */
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canPickUpPrisoner( const Object *obj, const Object *prisoner, CommandSourceType commandSource )
+Bool ZHActionManager::canPickUpPrisoner( const Object *obj, const Object *prisoner, CommandSourceType commandSource )
 {
 
 	// sanity
@@ -1246,7 +1230,7 @@ Bool ActionManager::canPickUpPrisoner( const Object *obj, const Object *prisoner
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canStealCashViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource )
+Bool ZHActionManager::canStealCashViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource )
 {
 	// sanity
 	if( obj == nullptr || objectToHack == nullptr )
@@ -1332,7 +1316,7 @@ Bool ActionManager::canStealCashViaHacking( const Object *obj, const Object *obj
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canDisableBuildingViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource )
+Bool ZHActionManager::canDisableBuildingViaHacking( const Object *obj, const Object *objectToHack, CommandSourceType commandSource )
 {
 	// sanity
 	if( obj == nullptr || objectToHack == nullptr )
@@ -1402,20 +1386,20 @@ Bool ActionManager::canDisableBuildingViaHacking( const Object *obj, const Objec
 }
 
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canBribeUnit( const Object *obj, const Object *objectToBribe, CommandSourceType commandSource )
+Bool ZHActionManager::canBribeUnit( const Object *obj, const Object *objectToBribe, CommandSourceType commandSource )
 {
 	return FALSE;
 }
 
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canCutBuildingPower( const Object *obj, const Object *building, CommandSourceType commandSource )
+Bool ZHActionManager::canCutBuildingPower( const Object *obj, const Object *building, CommandSourceType commandSource )
 {
 	return FALSE;
 }
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canSnipeVehicle( const Object *obj, const Object *objectToSnipe, CommandSourceType commandSource )
+Bool ZHActionManager::canSnipeVehicle( const Object *obj, const Object *objectToSnipe, CommandSourceType commandSource )
 {
 	//Sanity check
 	if( obj == nullptr || objectToSnipe == nullptr )
@@ -1489,7 +1473,7 @@ inline Bool isPointOnMap( const Coord3D  *testPos )
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canDoSpecialPowerAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, const Object *objectInWay, UnsignedInt commandOptions, Bool checkSourceRequirements )
+Bool ZHActionManager::canDoSpecialPowerAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, const Object *objectInWay, UnsignedInt commandOptions, Bool checkSourceRequirements )
 {
 	if (checkSourceRequirements)
 	{
@@ -1638,7 +1622,7 @@ Bool ActionManager::canDoSpecialPowerAtLocation( const Object *obj, const Coord3
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canDoSpecialPowerAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, UnsignedInt commandOptions, Bool checkSourceRequirements )
+Bool ZHActionManager::canDoSpecialPowerAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const SpecialPowerTemplate *spTemplate, UnsignedInt commandOptions, Bool checkSourceRequirements )
 {
 	if (checkSourceRequirements)
 	{
@@ -1900,7 +1884,7 @@ Bool ActionManager::canDoSpecialPowerAtObject( const Object *obj, const Object *
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-Bool ActionManager::canDoSpecialPower( const Object *obj, const SpecialPowerTemplate *spTemplate, CommandSourceType commandSource, UnsignedInt commandOptions, Bool checkSourceRequirements )
+Bool ZHActionManager::canDoSpecialPower( const Object *obj, const SpecialPowerTemplate *spTemplate, CommandSourceType commandSource, UnsignedInt commandOptions, Bool checkSourceRequirements )
 {
 	if (checkSourceRequirements)
 	{
@@ -1990,7 +1974,7 @@ Bool ActionManager::canDoSpecialPower( const Object *obj, const SpecialPowerTemp
 }
 
 //------------------------------------------------------------------------------------------------
-Bool ActionManager::canFireWeaponAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const WeaponSlotType slot, const Object *objectInWay )
+Bool ZHActionManager::canFireWeaponAtLocation( const Object *obj, const Coord3D *loc, CommandSourceType commandSource, const WeaponSlotType slot, const Object *objectInWay )
 {
 	//Sanity check
 	if( obj == nullptr || loc == nullptr )
@@ -2009,7 +1993,7 @@ Bool ActionManager::canFireWeaponAtLocation( const Object *obj, const Coord3D *l
 }
 
 //------------------------------------------------------------------------------------------------
-Bool ActionManager::canFireWeaponAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const WeaponSlotType slot )
+Bool ZHActionManager::canFireWeaponAtObject( const Object *obj, const Object *target, CommandSourceType commandSource, const WeaponSlotType slot )
 {
 	//Sanity check
 	if( obj == nullptr || target == nullptr )
@@ -2048,7 +2032,7 @@ Bool ActionManager::canFireWeaponAtObject( const Object *obj, const Object *targ
 }
 
 //------------------------------------------------------------------------------------------------
-Bool ActionManager::canFireWeapon( const Object *obj, const WeaponSlotType slot, CommandSourceType commandSource )
+Bool ZHActionManager::canFireWeapon( const Object *obj, const WeaponSlotType slot, CommandSourceType commandSource )
 {
 	//Sanity check
 	if( obj == nullptr )
@@ -2068,7 +2052,7 @@ Bool ActionManager::canFireWeapon( const Object *obj, const WeaponSlotType slot,
 }
 
 //------------------------------------------------------------------------------------------------
-Bool ActionManager::canGarrison( const Object *obj, const Object *target, CommandSourceType commandSource )
+Bool ZHActionManager::canGarrison( const Object *obj, const Object *target, CommandSourceType commandSource )
 {
 	if (!(obj && target))
 		return false;
@@ -2106,7 +2090,7 @@ Bool ActionManager::canGarrison( const Object *obj, const Object *target, Comman
 }
 
 //------------------------------------------------------------------------------------------------
-Bool ActionManager::canPlayerGarrison( const Player *player, const Object *target, CommandSourceType commandSource )
+Bool ZHActionManager::canPlayerGarrison( const Player *player, const Object *target, CommandSourceType commandSource )
 {
 	if (!(player && target))
 		return false;
@@ -2140,7 +2124,7 @@ Bool ActionManager::canPlayerGarrison( const Player *player, const Object *targe
 }
 
 //------------------------------------------------------------------------------------------------
-Bool ActionManager::canOverrideSpecialPowerDestination( const Object *obj, const Coord3D *loc, SpecialPowerType spType, CommandSourceType commandSource )
+Bool ZHActionManager::canOverrideSpecialPowerDestination( const Object *obj, const Coord3D *loc, SpecialPowerType spType, CommandSourceType commandSource )
 {
 	SpecialPowerUpdateInterface* spuInterface = obj->findSpecialPowerWithOverridableDestinationActive( spType );
 	if( spuInterface )

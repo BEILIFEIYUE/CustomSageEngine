@@ -59,7 +59,8 @@ const unsigned GameCount = 5;
 namespace detail
 {
 inline Game currentGame = Game::RedAlert3;
-inline bool dualRauMode = false;
+/// the second game of a dual load (-ra3game with -raugame: Uprising, with -cc4game: Tiberian Twilight); Red Alert 3: none
+inline Game dualGame = Game::RedAlert3;
 }
 
 inline Game currentGame()
@@ -67,14 +68,34 @@ inline Game currentGame()
 	return detail::currentGame;
 }
 
-inline void setDualRauMode(bool on)
+/// the second game loaded beside Red Alert 3 (Game::RedAlert3: none). Its assets are TheRauAssetManager's, its engine
+/// names carry its tag (nameTag: "RAU_", "CC4_"; both tags have three letters)
+inline void setDualGame(Game g)
 {
-	detail::dualRauMode = on;
+	detail::dualGame = g;
 }
-
+inline Game dualGame()
+{
+	return detail::dualGame;
+}
+inline bool isDualMode()
+{
+	return detail::dualGame != Game::RedAlert3;
+}
+/// Uprising beside Red Alert 3 (its factions can be played)
 inline bool isDualRauMode()
 {
-	return detail::dualRauMode;
+	return detail::dualGame == Game::Uprising;
+}
+/// Tiberian Twilight beside Red Alert 3 (its objects only: no factions, no maps)
+inline bool isDualCC4Mode()
+{
+	return detail::dualGame == Game::TiberianTwilight;
+}
+/// whether the second game's data is being read
+inline bool inDualGame()
+{
+	return isDualMode() && detail::currentGame == detail::dualGame;
 }
 
 inline bool isRedAlert3Family(Game g)
@@ -85,24 +106,15 @@ inline bool isRedAlert3Family()
 {
 	return isRedAlert3Family(currentGame());
 }
-/// Command & Conquer 3 1.9 is a SAGE 2.0 game, as Red Alert 3: its logic runs at 15 frames a second (B7E748, read by the
-/// static initializer A1CA14; Red Alert 3's CAF9D0, BB3090), its locomotors have the same fields at the same offsets and
-/// turn 2 pi / ceil(15 x TurnTimeSeconds) a frame (5CA815, 46BD8F, the constructor 5E2AEA; Red Alert 3's 6FAA90).
-/// GGC_CC3_SAGE2_OLD=1: Zero Hour's rules and stores at 30 frames a second, as before
-inline bool cc3Sage2()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_SAGE2_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-/// whether the game's data goes to the SAGE 2.0 stores and modules
-inline bool sage2Game(Game g)
-{
-	return isRedAlert3Family(g) || (g == Game::TiberiumWars && cc3Sage2());
-}
-inline bool sage2Game()
-{
-	return sage2Game(currentGame());
-}
+// Every game read here is a SAGE 2.0 game: Red Alert 3's rules, stores and modules, 15 logic frames a second.
+//   Red Alert 3, Uprising: CAF9D0, read by the static initializer BB3090.
+//   Command & Conquer 3 1.9: B7E748, read by A1CA14; its locomotors have the same fields at the same offsets and turn 2 pi /
+//     ceil(15 x TurnTimeSeconds) a frame (5CA815, 46BD8F, the constructor 5E2AEA; Red Alert 3's 6FAA90).
+//   Kane's Wrath 1.2: B72ADC, read at the 88 places paired with Command & Conquer 3's of B7E748, written nowhere; the same
+//     turning, height and arrival (5F569C, 472FBB, 60E544, 5F5971, 5ABF4A), every module type of Command & Conquer 3's.
+//   Tiberian Twilight: E31168, read by CB1A80; all of Red Alert 3's 350 module types among its 434 (registered by 846F80, Red
+//     Alert 3's 7E2000-7EC000).
+
 inline bool isUprisingData(Game g)
 {
 	return g == Game::Uprising;
@@ -134,6 +146,11 @@ inline bool structuredGame(Game g)
 {
 	return g == Game::TiberiumWars || g == Game::KanesWrath;
 }
+/// Command & Conquer 3 or Kane's Wrath: the CC3* classes and Command & Conquer 3's own rules (the same two as structuredGame)
+inline bool tiberiumGame()
+{
+	return structuredGame(currentGame());
+}
 /// the game's string table in its archives: Command & Conquer 3's and Kane's Wrath's cnc3.csf (Kane's Wrath kept
 /// the name), the others' data\gamestrings.csf
 inline const char *stringFileName(Game g)
@@ -154,7 +171,7 @@ inline const char *nameTag(Game g)
 {
 	switch (g)
 	{
-	case Game::Uprising: return detail::dualRauMode ? "RAU" : "RA3";
+	case Game::Uprising: return isDualRauMode() ? "RAU" : "RA3";
 	case Game::TiberiumWars: return "CC3";
 	case Game::KanesWrath: return "KW";
 	case Game::TiberianTwilight: return "CC4";
@@ -173,14 +190,25 @@ inline std::string definitionPrefix()
 /// whether the current game's objects carry the prefix (all but Red Alert 3's and pure Uprising's)
 inline bool prefixedObjects()
 {
-	return (!isRedAlert3Family()) || (currentGame() == Game::Uprising && detail::dualRauMode);
+	return (!isRedAlert3Family()) || inDualGame();
 }
-/// whether an engine definition or template name belongs to the dual-mode Uprising namespace
-inline bool isDualRauEngineName(const char *name)
+/// the tag of the second game's names (of a dual load), "RAU" or "CC4"
+inline const char *dualTag()
 {
-	if (!detail::dualRauMode || !name)
+	return nameTag(detail::dualGame);
+}
+/// whether the name starts with the second game's tag
+inline bool hasDualTag(const char *name)
+{
+	if (!isDualMode() || !name)
 		return false;
-	if ((name[0] | 0x20) != 'r' || (name[1] | 0x20) != 'a' || (name[2] | 0x20) != 'u')
+	const char *tag = dualTag();
+	return (name[0] | 0x20) == (tag[0] | 0x20) && (name[1] | 0x20) == (tag[1] | 0x20) && (name[2] | 0x20) == (tag[2] | 0x20);
+}
+/// whether an engine definition or template name belongs to the second game of a dual load
+inline bool isDualEngineName(const char *name)
+{
+	if (!hasDualTag(name))
 		return false;
 	if (name[3] == '_' || name[3] == ':')
 		return true;
@@ -194,7 +222,7 @@ inline bool isDualRauEngineName(const char *name)
 }
 inline bool isDualRauSide(const char *side)
 {
-	return detail::dualRauMode && side &&
+	return isDualRauMode() && side &&
 	       (side[0] | 0x20) == 'r' && (side[1] | 0x20) == 'a' && (side[2] | 0x20) == 'u' && side[3] != 0;
 }
 inline const char *baseSideName(const char *side)
@@ -205,7 +233,7 @@ inline std::string modifierName(const std::string &raw)
 {
 	if (raw.empty() || raw == "-")
 		return raw;
-	return (detail::dualRauMode && currentGame() == Game::Uprising) ? ("RAU:" + raw) : raw;
+	return inDualGame() ? (std::string(dualTag()) + ":" + raw) : raw;
 }
 inline std::string modifierName(const char *raw)
 {
@@ -213,14 +241,23 @@ inline std::string modifierName(const char *raw)
 }
 inline std::string drawGameObjectTag(const std::string &raw)
 {
-	return (detail::dualRauMode && currentGame() == Game::Uprising) ? ("RAU:" + raw) : raw;
+	return inDualGame() ? (std::string(dualTag()) + ":" + raw) : raw;
+}
+/// whether a draw module's GameObject (drawGameObjectTag) is the second game's: "RAU:<name>", "CC4:<name>"
+inline bool isDualDrawTag(const char *tag)
+{
+	return hasDualTag(tag) && tag[3] == ':';
+}
+/// the GameObject's name in it
+inline const char *drawObjectName(const char *tag)
+{
+	return isDualDrawTag(tag) ? tag + 4 : (tag ? tag : "");
 }
 inline const char *stripDefinitionPrefix(const char *engineName)
 {
 	if (!engineName)
 		return "";
-	if (detail::dualRauMode && (engineName[0] | 0x20) == 'r' && (engineName[1] | 0x20) == 'a' &&
-	    (engineName[2] | 0x20) == 'u' && engineName[3] == '_')
+	if (hasDualTag(engineName) && engineName[3] == '_')
 		return engineName + 4;
 	const std::string p = definitionPrefix();
 	size_t i = 0;
@@ -243,8 +280,7 @@ inline std::string dataObjectName(const char *engineName)
 {
 	if (!engineName)
 		return std::string();
-	if (detail::dualRauMode && (engineName[0] | 0x20) == 'r' && (engineName[1] | 0x20) == 'a' &&
-	    (engineName[2] | 0x20) == 'u' && engineName[3] == '_')
+	if (hasDualTag(engineName) && engineName[3] == '_')
 		return std::string(engineName + 4);
 	if (prefixedObjects())
 	{

@@ -1,6 +1,10 @@
 -- tests/campaign/rau_yuriko_ui.lua -- Uprising's Yuriko missions played with the mouse: she is selected and stays so
 -- (TOGGLE_LOCK_CURRENT_SELECTION), the upper sidebar is gone (TOGGLE_RADAR_UI), her own interface is there (hud/yuriko.lua), her
 -- orders and powers work from it. The environment's CAMPAIGN_MISSION: 13 (default; she has all her powers), 11 or 12.
+-- Mission 12 begins with her frozen in her cell: its script puts Cryo Legionnaires into the four base defences round it (Allied01 - Setup
+-- IFBDs), their 75s (ABD_AlliedLegionnaireWeapon) come faster than her tracker's 100 a second goes, by the 350 of her data (6D5BF0; 6E5100
+-- in ra3ep1). Uprising's freeze is the disabled type 12, FROZEN (7F005F): she does not walk, but her powers ignore it
+-- (DisabledTypesToIgnore="FROZEN"). Her blast stops the defences for 4 seconds (its ParalyzeNugget): then she thaws and may go
 local ui = require("ui")
 require("main")
 local shell = require("shell.shell")
@@ -54,15 +58,25 @@ step(30, function()
   ui.input.gameDrag(bx, by, x2, y2)
   game.select({})
 end)
-step(10, function()
-  expect(selected() == yuriko, "a click, a box and an empty selection leave her selected")
+local function sendHer()
   from = game.object(yuriko)
   local x, y = point(0.47, 0.58)
   ui.input.gameClick(x, y, true)
+end
+local function gone()
+  local o = game.object(yuriko)
+  return (o.x - from.x) ^ 2 + (o.y - from.y) ^ 2
+end
+step(10, function()
+  expect(selected() == yuriko, "a click, a box and an empty selection leave her selected")
+  sendHer()
 end)
 step(25, function()
-  local o = game.object(yuriko)
-  expect((o.x - from.x) ^ 2 + (o.y - from.y) ^ 2 > 100, "a right click moves her")
+  if number == 12 then
+    expect(gone() < 1, "frozen in her cell she does not go")
+  else
+    expect(gone() > 100, "a right click moves her")
+  end
 end)
 
 local function clickAt(x, y)
@@ -142,8 +156,18 @@ step(5, function()
 end)
 step(15, function()
   expect(ready(yuriko, "RA3_SpecialPower_PsyonicBlast_EP1") == false, "her blast is used from its button")
-  clickOn(require("hud.experience").storeButton())
+  if number ~= 12 then
+    clickOn(require("hud.experience").storeButton())
+  end
 end)
+if number == 12 then
+  -- (40 frames after the blast she has thawed; the defences are back 60 after it)
+  step(25, sendHer)
+  step(20, function()
+    expect(gone() > 100, "thawed by her blast, a right click moves her")
+    clickOn(require("hud.experience").storeButton())
+  end)
+end
 step(10, function()
   expect(require("hud.techstore").isOpen(), "the button of her upgrades opens them")
   expect(selected() == yuriko, "she is still selected")

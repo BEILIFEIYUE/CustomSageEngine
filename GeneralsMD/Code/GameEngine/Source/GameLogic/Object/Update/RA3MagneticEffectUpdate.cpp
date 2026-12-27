@@ -33,6 +33,7 @@
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E178 12-06) the shields and black hole armors package
@@ -47,6 +48,11 @@
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
+#include "GameLogic/RA3TargetRecord.h"
+#include "GameLogic/RA3TurretAI.h"
+#include "Common/SageGame.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -217,6 +223,34 @@ void RA3MagneticEffectUpdate::onDelete()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7570F0 (E2; by 6DD630 from 7AE860, as a kind of disabling comes on): one of those it goes on under (73D490) while it is on: the ability that
+	* switches it goes to its first state (6FBC10, 7CBA40), or without one it is off itself (757010). GGC_RA3_DISABLED_TELLS_OLD=1: it stays on */
+//-------------------------------------------------------------------------------------------------
+void RA3MagneticEffectUpdate::ra3NoteDisabled(Object *obj, DisabledType type)
+{
+	static const NameKeyType key = NAMEKEY("RA3MagneticEffectUpdate"), toggleKey = NAMEKEY("RA3ToggleAbilityUpdate");
+	RA3MagneticEffectUpdate *m = static_cast<RA3MagneticEffectUpdate *>(obj->findUpdateModule(key));
+	if (m == nullptr || !m->m_ra3Active || !ra3PullOn() || !m->getDisabledTypesToProcess().test(type) ||
+			!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DISABLED_TELLS_OLD")))
+		return;
+	if (obj->findUpdateModule(toggleKey) != nullptr)
+	{
+		RA3ToggleAbilityUpdate::backToFirst(obj);
+		return;
+	}
+	m->m_ra3Active = FALSE;
+	m->ra3DropProtected();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3MagneticEffectUpdate::isOnAt(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3MagneticEffectUpdate");
+	const RA3MagneticEffectUpdate *m = obj != nullptr ? static_cast<const RA3MagneticEffectUpdate *>(obj->findUpdateModule(key)) : nullptr;
+	return m != nullptr && m->m_ra3Active;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and GGC_RA3_MAGNET_PULL_OLD not 1 */
 //-------------------------------------------------------------------------------------------------
 Bool RA3MagneticEffectUpdate::ra3PullOn()
@@ -243,7 +277,7 @@ Bool RA3MagneticEffectUpdate::ra3StickyOn()
 /** OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_MARK_WEAPON: R51-72 = R51C-72-1 / -2, E2; E242-D1) the mark read and written:
 	with Weapon::ra3MagnetMarkWeaponOn the unit's current weapon's own (+0x3C: 757060 writes the current one, 75A460 lets go the one entering
 	Ready, 75A5D0 reads the firing one; a weapon set change leaves each weapon's with it, WEAPON_CACHE); else the object's (RA3WeaponStatuses
-	turnedTo, the HEAD's STAND-IN) */
+	turnedTo) */
 //-------------------------------------------------------------------------------------------------
 static ObjectID ra3MarkGet(const Object *unit, UnsignedInt *frame)
 {
@@ -282,32 +316,39 @@ static Bool ra3StealthClearOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
-/** (E253, MAGNET_STEALTH_CLEAR: 747130 -> 7185B0, R51C-31-2, E1) the shooter has an AI, the target is not on its team, and it is stealthed
-	(STEALTHED, CAN_STEALTH_FROM_PRODUCER) and not detected (INVISIBLE_DETECTED, INVISIBLE_DETECTED_BY_FRIEND, DETECTED): RA3FsmTable.cpp's
-	hiddenFromUs. STAND-IN: 6FDA80 (the shooter's own test) not made */
+/// (747130 E1) the target record a unit's weapon goes by: its turret's, for a weapon without a turret its unit's. nullptr: none, and with
+/// GGC_RA3_MAGNET_TARGET_OLD=1
+static const RA3TargetRecord *weaponsRecord(const AIUpdateInterface *ai, const WhichTurretType turret)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_TARGET_OLD");
+	if (ai == nullptr || !Sage::isRedAlert3Family() || !RA3TargetRecord::on() || (old != nullptr && old[0] == '1'))
+		return nullptr;
+	const RA3AIUpdateInterface *mind = dynamic_cast<const RA3AIUpdateInterface *>(ai);
+	if (mind == nullptr)
+		return nullptr;
+	const RA3TurretAI *gun = turret != TURRET_INVALID ? mind->ra3TurretOf(turret) : nullptr;
+	return gun != nullptr ? gun->ra3TargetRecord() : mind->ra3TargetRecord();
+}
+
+/** (E253, MAGNET_STEALTH_CLEAR: 75A460 -> 747130 -> 829640 -> 7FE650, E1) what its record does not take (hidden, unless 6FDA80 says that is nothing to
+	it) is no target. Without a record: the shooter has an AI, the target is not on its team and is hidden from its player */
 static Bool ra3HiddenFromShooter(const Object *unit, const Object *target)
 {
-	if (unit == nullptr || target == nullptr || unit->getAI() == nullptr || unit->getTeam() == target->getTeam())
+	if (unit == nullptr || target == nullptr || unit->getAI() == nullptr)
 		return FALSE;
-	if (unit->getControllingPlayer() != nullptr && unit->getControllingPlayer()->seesStealthed(target))
+	if (const RA3TargetRecord *record = weaponsRecord(unit->getAI(), unit->getAI()->getWhichTurretForCurWeapon()))
+		return !record->takes(target);
+	if (unit->getTeam() == target->getTeam())
 		return FALSE;
-	static const Int invisibleDetected = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED");
-	static const Int detectedByFriend = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED_BY_FRIEND");
-	static const Int detected = RA3WeaponStatuses::statusIndex("DETECTED");
-	static const Int stealthed = RA3WeaponStatuses::statusIndex("STEALTHED");
-	static const Int fromProducer = RA3WeaponStatuses::statusIndex("CAN_STEALTH_FROM_PRODUCER");
-	const Int seen[] = {invisibleDetected, detectedByFriend, detected};
-	for (Int k = 0; k < 3; ++k)
-		if (seen[k] >= 0 && RA3WeaponStatuses::isOn(target, seen[k]))
-			return FALSE;
-	return (stealthed >= 0 && RA3WeaponStatuses::isOn(target, stealthed)) ||
-		   (fromProducer >= 0 && RA3WeaponStatuses::isOn(target, fromProducer));
+	return RA3Visibility::hiddenFrom(target, unit->getControllingPlayer());
 }
 
 DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
 {
 	// (E178 12-07, SHD-18: 73D490 = 0x26) the subset test (GameLogic's rules-4 update loop): run when every disabled type is one of these
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 0x26's USER_PARALYZED is the freeze too
+	if (ra3PullOn() && RA3ObjectExtension::userParalyzed() == DISABLED_SUBDUED)
+		return MAKE_DISABLED_MASK3(DISABLED_SUBDUED, DISABLED_EMP, DISABLED_UNMANNED);
 	if (ra3PullOn() && RA3ObjectExtension::freezeTypeOn())
 		return MAKE_DISABLED_MASK4(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNMANNED, DISABLED_SUBDUED);
 	return ra3PullOn() ? MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNMANNED) : UpdateModule::getDisabledTypesToProcess();
@@ -377,28 +418,55 @@ void RA3MagneticEffectUpdate::ra3SetDrawn(Object *o, Bool on)
 
 //-------------------------------------------------------------------------------------------------
 /** (NBM-11 / MCB1-5 / WPN-19: 757060, E1) the unit's current weapon without NOT_ATTRACTED_BY_MAGNETS whose target has IN_SHIELD_SPHERE
-	or the unit MAGNETIZED: its target made the armor's owner, TRUE; else that target none (+60 = 0). STAND-IN (+60 is the weapon slot's
-	target, which it fires at, 759DF0 / 7AD3C0): its target is the current weapon's turret's (else the AI's); the AI's and the turret's
+	or the unit MAGNETIZED: its target made the armor's owner, TRUE; else that target none (+60 = 0). Its target (747130, E1): what
+	its turret's target record holds, for a weapon without a turret its unit's (weaponsTarget); the AI's and the turret's
 	targets, the order, the range and aim tests stay; its shots go to the armor's owner (turnedToSet: Object::fireCurrentWeapon). E178
 	cal e178cal: a Kirov whose AI target was made the owner hovered over its order's target without bombing */
 // (E249 12-13, the third cycle's group 2 no. 20 L9: R50-35 = r50_result_B R50B-20, 75A5D0 (75A5EB-75A679), E2: the mark's only reader,
 // at the shot: the shot's target object and point made the owner's, the range not looked at, a shot at the ground not turned) the shots
-// turned, the AI's and the turret's targets left: the original's (SHD-17), no longer a STAND-IN (the comment only); which target
-// 757060 tests (the weapon slot's; ours the turret's, else the AI's) stays one
+// turned, the AI's and the turret's targets left: the original's (SHD-17)
 //-------------------------------------------------------------------------------------------------
+/** (747130, 829810 E1) what a unit's weapon is after: its turret's target record's, which has its unit's in it and leaves out what is beyond the
+	turret; a weapon without a turret: its unit's record's. GGC_RA3_MAGNET_TARGET_OLD=1, and a unit without records: the turret's target, when it
+	has none the AI's victim */
+static Object *weaponsTarget(AIUpdateInterface *ai)
+{
+	const WhichTurretType turret = ai->getWhichTurretForCurWeapon();
+	if (const RA3TargetRecord *record = weaponsRecord(ai, turret))
+		return record->current();
+	Object *target = turret != TURRET_INVALID ? ai->getTurretTargetObject(turret) : nullptr;
+	return target != nullptr ? target : ai->getCurrentVictim();
+}
+
+/// (6F7C60 with -1, then 6F7C10; E1) the weapon in use of the unit's first weapon slot: the slots by their numbers
+static RA3Weapon *firstSlotsWeapon(const Object *unit)
+{
+	const RA3WeaponSet &set = RA3WeaponSet::of(unit);
+	Int first = 0;
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+		if (set.getWeaponInWeaponSlot((WeaponSlotType)i) != nullptr)
+			if (const Int id = set.getRA3SlotIdOf((WeaponSlotType)i); id > 0 && (first == 0 || id < first))
+				first = id;
+	const AIUpdateInterface *ai = unit->getAI();
+	return first > 0 ? const_cast<RA3Weapon *>(set.ra3WeaponInUseOf(first, unit, ai != nullptr ? ai->getCurrentVictim() : nullptr)) : nullptr;
+}
+
 Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 {
-	const Weapon *weapon = unit ? unit->getCurrentWeapon() : nullptr;
+	// GGC_RA3_MAGNET_FIRST_SLOT_OLD=1: the weapon in hand, whichever slot's it is
+	const Bool firstSlot = RA3Weapon::ra3MagnetMarkWeaponOn() && ra3StickyOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MAGNET_FIRST_SLOT_OLD"));
+	RA3Weapon *slots = unit != nullptr && firstSlot ? firstSlotsWeapon(unit) : nullptr;
+	const Weapon *weapon = slots != nullptr ? slots : unit != nullptr ? unit->getCurrentWeapon() : nullptr;
 	if (!weapon || RA3WeaponTemplate::of(weapon->getTemplate()).isRA3NotAttractedByMagnets())
 		return FALSE;
 	AIUpdateInterface *ai = unit->getAI();
-	Object *target = nullptr;
-	if (ai)
+	const RA3TargetRecord *record = slots != nullptr && ai != nullptr ? weaponsRecord(ai, ai->getWhichTurretForWeaponSlot(slots->getWeaponSlot(), nullptr)) : nullptr;
+	const Object *target = record != nullptr ? record->current() : ai != nullptr ? weaponsTarget(ai) : nullptr;
+	if (slots != nullptr)
 	{
-		const WhichTurretType tur = ai->getWhichTurretForCurWeapon();
-		target = tur != TURRET_INVALID ? ai->getTurretTargetObject(tur) : nullptr;
-		if (!target)
-			target = ai->getCurrentVictim();
+		const Bool drawn = target != nullptr && (RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE") || ra3IsDrawn(unit));
+		slots->ra3MarkSet(drawn ? getObject()->getID() : INVALID_ID, drawn ? TheGameLogic->getFrame() : 0);
+		return drawn;
 	}
 	Object *me = getObject();
 	if (!target || !(RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE") || ra3IsDrawn(unit)))
@@ -478,18 +546,45 @@ Object *RA3MagneticEffectUpdate::ra3TurnedTo(const Object *unit)
 	else +0x3C = 0. R50-33 (t26, E3): one Ready entry a clip, at its head (the Reload over, the same frame into the PreFire); a clip's
 	shots go Fire -> CoolDown -> PreFire / Fire with the request there all along (6DC1F0), never Ready; with no request at the CoolDown's
 	end (or the Fire's, or a PreFire ended) it rests in Ready.) Ours at a shot of the current weapon (Object::fireCurrentWeapon, before
-	ra3TurnedTo; STAND-IN: the entry found then, its test read then, at the shot's target): its CoolDown / Reload over at T
+	ra3TurnedTo; GGC_RA3_MAGNET_READY_OLD=1's way, else ra3WeaponIsReady: the entry found then, its test read then, at the shot's target): its CoolDown / Reload over at T
 	(getPossibleNextShotFrame) after the mark's frame and by now, its PreFire over, and either a full clip (the Reload's end: always an
-	entry) or this shot begun after T (its PreFire's start, or the shot itself: the weapon rested in Ready from T). STAND-IN: the mark is
+	entry) or this shot begun after T (its PreFire's start, or the shot itself: the weapon rested in Ready from T). GGC_RA3_MAGNET_MARK_WEAPON_OLD=1: the mark is
 	the object's (RA3WeaponStatuses turnedTo), read at the current weapon's shots, not the weapon's own +0x3C. GGC_RA3_MAGNET_STICKY_LOG=1:
 	a [magnetsticky] line at each entry found (prints only) */
 // (E253 12-14, MAGNET_MARK_WEAPON) with it on the mark is the weapon's own (ra3MarkGet / ra3MarkSet: the one entering Ready, our current one
-// at its shot): the STAND-IN above gone; GGC_RA3_MAGNET_MARK_WEAPON_OLD=1 as above. (E253, MAGNET_STEALTH_CLEAR) the target read as 747130
+// at its shot), not the object's; GGC_RA3_MAGNET_MARK_WEAPON_OLD=1 as above. (E253, MAGNET_STEALTH_CLEAR) the target read as 747130
 // reads it (ra3HiddenFromShooter)
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_MAGNET_READY_OLD=1, and where the weapons are not run by their set: at the shot, as before
+Bool RA3MagneticEffectUpdate::ra3AskedWhenReady()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_READY_OLD");
+	return ra3StickyOn() && RA3Weapon::ra3MagnetMarkWeaponOn() && RA3Weapon::ra3MachineOn() && Sage::isRedAlert3Family() && RA3TargetRecord::on() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+/** (75A460, E1 + E2) a weapon that is Ready keeps its mark only while its unit is MAGNETIZED or its target is IN_SHIELD_SPHERE. Its target is its target
+	* record's (747130); none when it has lost it, or has a place to shoot at (+5Ch) */
+void RA3MagneticEffectUpdate::ra3WeaponIsReady(const Object *unit, RA3Weapon *weapon)
+{
+	if (weapon->ra3MarkTo(nullptr) == INVALID_ID || RA3WeaponStatuses::isOn(unit, "MAGNETIZED"))
+		return;
+	const Object *target = nullptr;
+	Int kind = 0;
+	ObjectID setAt = INVALID_ID;
+	Coord3D place;
+	weapon->ra3GetSetCache(kind, setAt, place);
+	const AIUpdateInterface *ai = unit->getAI();
+	if (ai != nullptr && kind == 1 && !weapon->ra3TargetLost())
+		if (const RA3TargetRecord *record = weaponsRecord(ai, ai->getWhichTurretForWeaponSlot(weapon->getWeaponSlot(), nullptr)))
+			target = record->current();
+	if (target == nullptr || !RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE"))
+		weapon->ra3MarkSet(INVALID_ID, 0);
+}
+
 void RA3MagneticEffectUpdate::ra3StickyReadyCheck(Object *unit, const Object *target)
 {
-	if (!unit || !ra3StickyOn())
+	if (!unit || !ra3StickyOn() || ra3AskedWhenReady())
 		return;
 	UnsignedInt markedAt = 0;
 	const ObjectID marked = ra3MarkGet(unit, &markedAt);    // (E253, MAGNET_MARK_WEAPON: the weapon's; =1 the object's)
@@ -536,7 +631,7 @@ void RA3MagneticEffectUpdate::ra3ReleaseAll()
 
 //-------------------------------------------------------------------------------------------------
 /** (770D60, E1) the allies within Radius (2D, alive, not a PROJECTILE): a new one gets it as a protector, one not seen this time is
-	let go (73D4A0 at its end: all). STAND-IN: our partition's order */
+	let go (73D4A0 at its end: all). In whatever order: each has its own list of protectors */
 //-------------------------------------------------------------------------------------------------
 void RA3MagneticEffectUpdate::ra3Scan()
 {
@@ -606,7 +701,8 @@ Bool RA3MagneticEffectUpdate::ra3Negate(Object *victim, const DamageInfo *damage
 	-> all let go, off (757010: the allies let go), next frame (7B9C60 returns (int64)G = 1 there, E1: SHD-12 8, E178 12-07); on: the new ones within Radius
 	(2D) its ObjectFilter takes, not drawn yet, drawn (VictimStatus) -- a shot pulled (723A10), a unit's weapon turned (757060); the ones
 	drawn before (7AB520): gone -> out; dead -> let go; a shot pulled again; a unit turned again, or let go; then the new ones kept; the
-	allies within Radius protected (770D60). STAND-IN: our partition's order, the kept ones' order (the original's a hash set). (E178 12-07,
+	allies within Radius protected (770D60). In whatever order (the original's
+	is a hash set's): what happens to each depends on none of the others. (E178 12-07,
 	round 48 mag48 3-4, E1) the kept ones' distance not measured: a unit drawn and gone out of Radius stays turned till it has no target
 	(7AB520 measures only the new ones, r48_result_A-cont 7-4); a unit with no target is let go and drawn again the frame after,
 	MAGNETIZED every other frame (SHD-20, 7-5) */
@@ -644,7 +740,8 @@ UpdateSleepTime RA3MagneticEffectUpdate::ra3Update()
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o; o = iter->next())
 		{
-			if (o == obj || ra3IsDrawn(o))
+			// (7B9C60: BE8FCC, E1) nobody dead. GGC_RA3_MAGNET_DEAD_OLD=1: a dead one is drawn too, and let go the frame after
+			if (o == obj || ra3IsDrawn(o) || (o->isEffectivelyDead() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MAGNET_DEAD_OLD"))))
 				continue;
 			if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
 				continue;

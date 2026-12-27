@@ -207,7 +207,7 @@ Bool SageAssetManager::hasOwnFile(const std::string &path) const
 
 bool SageAssetManager::activeIsRau()
 {
-	return TheRauAssetManager != nullptr && Sage::isDualRauMode() && Sage::currentGame() == Sage::Game::Uprising;
+	return TheRauAssetManager != nullptr && Sage::inDualGame();
 }
 
 SageAssetManager *SageAssetManager::active()
@@ -217,14 +217,19 @@ SageAssetManager *SageAssetManager::active()
 
 SageAssetManager *SageAssetManager::forEngineName(const char *name)
 {
-	return (TheRauAssetManager != nullptr && Sage::isDualRauEngineName(name)) ? TheRauAssetManager : TheSageAssetManager;
+	return (TheRauAssetManager != nullptr && Sage::isDualEngineName(name)) ? TheRauAssetManager : TheSageAssetManager;
 }
 
 Sage::Game SageAssetManager::gameForEngineName(const char *name)
 {
-	if (TheRauAssetManager != nullptr && Sage::isDualRauEngineName(name))
-		return Sage::Game::Uprising;
+	if (TheRauAssetManager != nullptr && Sage::isDualEngineName(name))
+		return Sage::dualGame();
 	return TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame();
+}
+
+SageAssetManager *SageAssetManager::forGame(Sage::Game game)
+{
+	return (TheRauAssetManager != nullptr && Sage::isDualMode() && game == Sage::dualGame()) ? TheRauAssetManager : TheSageAssetManager;
 }
 
 SageAssetManager *SageAssetManager::mapManager()
@@ -498,7 +503,7 @@ Bool SageAssetManager::gameObjectKindOf(const char *engineObjectName, const char
 {
 	if (!engineObjectName || !kind)
 		return FALSE;
-	if (this == TheSageAssetManager && TheRauAssetManager != nullptr && Sage::isDualRauEngineName(engineObjectName))
+	if (this == TheSageAssetManager && TheRauAssetManager != nullptr && Sage::isDualEngineName(engineObjectName))
 		return TheRauAssetManager->gameObjectKindOf(engineObjectName, kind);
 	Sage::ScopedGame sg(m_game);
 	const std::string key = std::string(engineObjectName) + "|" + kind;

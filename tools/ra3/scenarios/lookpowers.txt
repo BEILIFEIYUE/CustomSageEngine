@@ -8,7 +8,10 @@
 faction: Allies Soviet
 0: anchor at 1520 1980
 0: reveal
-0: protocol PlayerTech_Allied_CryoSatellite_Rank1
+# (174: it has to be bought, after AirPower; else the power is refused (8543B0, 70A610; E1))
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_AirPower
+3: protocol PlayerTech_Allied_CryoSatellite_Rank1
 0: spawn ic me SovietSuperWeapon near start -300 450 facing 0
 0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near start -470 -30 facing 180
 0: spawn h2 enemy SovietAntiVehicleVehicleTech1 near h1 50 30 facing 180

@@ -20,6 +20,11 @@
 
 #include "GameLogic/Module/RA3AssembleStructureSpecialAbilityUpdate.h"
 #include "Common/Xfer.h"
+#include "Common/BitFlagsIO.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 void RA3AssembleStructureSpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
@@ -32,6 +37,30 @@ RA3AssembleStructureSpecialAbilityUpdate::RA3AssembleStructureSpecialAbilityUpda
 }
 
 RA3AssembleStructureSpecialAbilityUpdate::~RA3AssembleStructureSpecialAbilityUpdate() {}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C6690) what it puts up is there, under construction, where the map lets it be (a building; anything else whatever it says); built or not, its unit
+	* is TEMPORARILY_BUSY (BusyDuringAssembly) and shows ModelConditionsOnAssembly for NewObjectAssemblyTime. Then as any ability's */
+void RA3AssembleStructureSpecialAbilityUpdate::trigger()
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3AssembleStructureSpecialAbilityUpdateModuleData();
+	if( d->m_assemble.empty() )
+		return;
+	Object *obj = getObject();
+	if( canAssembleThere() )
+		assemble();
+	else
+		noteFailed( 0 );
+	const UnsignedInt till = TheGameLogic->getFrame() + d->m_assemblyTime;
+	if( d->m_busyDuringAssembly && d->m_assemblyTime > 0 )
+		if( AIUpdateInterface *ai = obj->getAI() )
+			RA3AIUpdateInterface::fromAI( ai )->ra3StartFreeze( till );
+	const Int shown = d->m_assemblyCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName( d->m_assemblyCondition.str() );
+	if( shown >= 0 && d->m_assemblyTime > 0 )
+		RA3WeaponStatuses::setTimedCondition( obj, shown, till );
+	RA3SpecialAbilityUpdate::trigger();
+}
+
 
 void RA3AssembleStructureSpecialAbilityUpdate::crc( Xfer *xfer ) { RA3SpecialAbilityUpdate::crc( xfer ); }
 void RA3AssembleStructureSpecialAbilityUpdate::xfer( Xfer *xfer )

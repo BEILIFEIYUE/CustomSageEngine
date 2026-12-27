@@ -18,7 +18,6 @@
 
 #pragma once
 
-#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
@@ -28,6 +27,15 @@ class SageFXList;
 class RA3SpecialPowerTemplate;
 class RA3StoreObjectsSpecialPower;
 class RA3TeleportStoredObjectsSpecialPower;
+
+/// (R6.8 (3)) Red Alert 3's TelefragType
+enum RA3ChronoTelefrag
+{
+	RA3_TELEFRAG_NONE,
+	RA3_TELEFRAG_HEALTH_SUBTRACTION,
+	RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY,
+	RA3_TELEFRAG_SWAP,
+};
 
 //-------------------------------------------------------------------------------------------------
 // RA3TeleportStoredObjectsUpdate -- 1:1 module for TeleportStoredObjectsUpdate.xsd
@@ -95,8 +103,13 @@ private:
 	};
 	static void setOutOfTime(Object *o, Bool on);
 	void arrived(const std::vector<ObjectID> &ids, Bool sent);
+	std::vector<ObjectID> standingAt(const Coord3D &place, Real radius) const;
+	void landOn(const std::vector<ObjectID> &arrivals, const std::vector<ObjectID> &there);
 	Bool ra3FirstWake(Job &j, UnsignedInt now);
 	void ra3SecondWake(Job &j);
+	void ra3ComeBack(Job &j, RA3StoreObjectsSpecialPower *store, UnsignedInt frames);
+	void ra3CrushedByGround(Object *o) const;
+	static Bool arrivesInTurn();
 	static void ra3Vanish(Job &j, Object *o);
 	static void ra3Appear(Object *o, const Coord3D &to, UnsignedInt frames, Bool wasIndestructible);
 	RA3StoreObjectsSpecialPower *linkedStoreForUpdate() const;

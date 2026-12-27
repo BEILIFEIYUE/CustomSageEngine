@@ -26,6 +26,7 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3ActivateModuleSpecialPower.h"
+#include "GameLogic/Module/RA3AutoHealBehavior.h"
 #include "GameLogic/Module/RA3TimedOpacityUpdate.h"
 #include "GameLogic/Object.h"
 
@@ -70,12 +71,16 @@ RA3ActivateModuleSpecialPower::~RA3ActivateModuleSpecialPower()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7C6670, 7098A0, E1) each module its data names, by id: its next update is the next frame, or never with Deactivate. The
+	* data names three: a TimedOpacityUpdate, an AutoHealBehavior, a ShieldSphereUpdate (the importer gives that one the power itself) */
 void RA3ActivateModuleSpecialPower::onTriggerSpecialPower( const Coord3D * )
 {
-	const RA3ActivateModuleSpecialPowerModuleData *md = getRA3ActivateModuleSpecialPowerModuleData();
 	Object *obj = getObject();
-	for (const RA3ActivateModuleSpecialPowerModuleData::ActivateModuleEntry &entry : md->m_modules)
-		RA3TimedOpacityUpdate::triggerByModuleId(obj, entry.moduleId, entry.deactivate);
+	for (const RA3ActivateModuleSpecialPowerModuleData::ActivateModuleEntry &named : getRA3ActivateModuleSpecialPowerModuleData()->m_modules)
+	{
+		RA3TimedOpacityUpdate::triggerByModuleId( obj, named.moduleId, named.deactivate );
+		RA3AutoHealBehavior::activate( obj, named.moduleId, named.deactivate );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -39,8 +39,11 @@
 170: find w4 SovietWallPiece near start -10 0
 170: find w5 SovietWallPiece near start 20 0
 171: w4 kill
-175: expect w3 nocondition WALL_SEGMENT
-175: expect w5 nocondition WALL_SEGMENT
+# (793400, 77DAF0, E1: segment or post is settled as a hub is built; nobody looks again. A line in one order is not the original's)
+175: ifr4old GGC_RA3_WALL_STEPS_OLD expect w3 nocondition WALL_SEGMENT
+175: ifr4new GGC_RA3_WALL_STEPS_OLD expect w3 condition WALL_SEGMENT
+175: ifr4old GGC_RA3_WALL_STEPS_OLD expect w5 nocondition WALL_SEGMENT
+175: ifr4new GGC_RA3_WALL_STEPS_OLD expect w5 condition WALL_SEGMENT
 175: expect w2 condition WALL_SEGMENT
 # short of money: as many as it can pay
 180: money 25

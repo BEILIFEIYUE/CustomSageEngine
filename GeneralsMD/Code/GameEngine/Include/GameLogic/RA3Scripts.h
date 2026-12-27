@@ -80,7 +80,6 @@ Bool ParseLibraryMapListsChunk(DataChunkInput &file, DataChunkInfo *info, void *
 Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 Bool ParseMissionHotSpotsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 Bool ParseNamedCamerasChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
-Bool ParseBuildListsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 
 /// Multi-border support (HeightMapData v6 sub-rectangles in heightmap cells)
 void setMapBorders(const std::vector<IRegion2D> &borders);
@@ -99,6 +98,7 @@ const NamedCamera *findNamedCamera(const AsciiString &name);
 /// Human impassable area & camera scroll lock checks (HUMAN_IMPASSABLE_AREA, LOCK_CAMERA_SCROLL)
 Bool isPositionHumanImpassable(const Coord3D &pos);
 Bool isCameraScrollLocked();
+Bool isCameraLocked();		///< (LOCK_CAMERA)
 
 /// (Uprising) TOGGLE_LOCK_CURRENT_SELECTION: the player's selection stays as it is; only scripts change it
 Bool isSelectionLocked();
@@ -125,21 +125,37 @@ const char *scriptVictoryResult();
 /// Per-newMap and per-frame RA3 script engine hooks (called from ScriptEngine::newMap / ScriptEngine::update)
 void onNewMap();
 void update();
+/// the player scrolled the camera so far, turned it by so many radians, moved it up or down so far (0x5EC230, 0x5EC4E0, 0x5EC730)
+enum CameraMove { CAMERA_SCROLLED, CAMERA_TURNED, CAMERA_RAISED, CAMERA_MOVES };
+void noteCameraMoved(CameraMove how, Real amount);
 /// after the teams' own updates: the sequential scripts (0x5AE550)
 void updateSequences();
 /// a unit of his is told to attack on its way (0x598E40 from 0x6F0290, 0x76EDD0, 0x76EE90): the script event 0, until the pass ends
 void noteAttackMoveOrder(const Player *player);
+/// he gave an order in waypoint mode (0x598E40 from 0x4EC460): the script event 1, until the pass ends
+void noteWaypointOrder(const Player *player);
+/// he has made a control group (0x598E40 from 0x845810): the script event 2, until the pass ends
+void noteControlGroupMade(const Player *player);
 
 /// What only Uprising has of the map scripts, for its maps (GGC_RAU_SCRIPTS_OLD=1: not)
 Bool uprisingRules();
 /// (Uprising) the map's lists of scripts put to TheSidesList's sides as they are now; mapSides: the names of the map's own, in
 /// its order
 void arrangeSideScripts(const std::vector<AsciiString> &mapSides);
+/// (8562F0, 849AA0) the scripts of each side as it is now: a copy of those of the map's side with that number, and of the one of his own
+/// name, whose scripts stand for the first ones' of the same names; -1: none
+void copySideScripts(const std::vector<Int> &mapSide, const std::vector<Int> &ownSide);
 
 /// Whether the teams' scripts are Red Alert 3's; Zero Hour's Team then asks the functions below instead of its own engine
 Bool ownsTeamScripts();
+/// (595690) a team is no more: what it still had to do, and the pointers to it
+void forgetTeam(const Team &team);
+/// (56F3C0) which way an object falls, when a script has said to what place
+void turnToppling(const Object &object, Coord3D &direction);
 /// a team's "on create", "on destroyed", "enemy sighted"... script (0x5ADDA0)
 void runTeamScript(const AsciiString &scriptName, Team *team);
+/// the same for no team; only on a map with Red Alert 3's scripts
+void runNamedScript(const AsciiString &scriptName);
 /// a team's generic scripts, every frame (0x842D90)
 void updateGenericScripts(Team *team);
 /// a team goes (0x84EAE0): the gates it needed open are told
@@ -148,9 +164,11 @@ void notifyTeamDestroyed(const Team *team);
 Bool evaluateProductionCondition(const TeamPrototype *proto);
 Bool productionConditionHasActions(const TeamPrototype *proto);
 void runProductionActions(const TeamPrototype *proto, Team *team);
+/// the upgrades and the rank a map's team wants for the units of its entry (0 and up)
+void equipTeamUnit(Object *unit, const TeamPrototype *proto, Int entry);
 
-/// how much of an income a player may keep under his money cap (PLAYER_SET_MONEY_CAP, 0x8493A0)
-UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt income);
+/// how much of an income a player may keep under his money cap (PLAYER_SET_MONEY_CAP, else his own, 0: none; 0x8493A0)
+UnsignedInt incomeUnderCap(Int playerIndex, UnsignedInt money, UnsignedInt income, UnsignedInt ownCap = 0);
 /// REDALERT_DISABLE_THREAT_LEVEL_BONUS (0x585C40): the threat level gives this player's units nothing
 Bool threatBonusDisabled(Int playerIndex);
 /// *_ALLOW_AI_AUTOACQUIRE (717540): it may pick targets with the KindOf AUTO_ACQUIRABLE_BY_AI by itself
@@ -165,6 +183,8 @@ Bool handingOver();
 Bool computerPowersPaused();
 /// the computer that takes this human player's orders (0x83B330); nullptr: he has none
 RA3AIPlayer *coopPartnerOf(const Player *human);
+/// the beacon he gave his partner an order with is gone (0x8A0940)
+void forgetBeacon(const Player *human);
 /// a line or a film of the scripts' is on: EVA waits for its end (0x539760)
 Bool speaking();
 
@@ -187,6 +207,9 @@ void notifyObjectKilled(Object *victim, Object *killer);
 void notifyObjectDamaged(Object *victim, Object *attacker);
 void notifyObjectBuilt(Player *builderPlayer, Object *createdObj);
 void notifyObjectReplaced(Object *oldObj, Object *newObj);
+/// (7D8FA0, E1) what a spy left on it (753AA0: the model conditions 431 to 437, for as long as they had left) is on what it becomes, and the mission
+/// objectives that point at it point at that (86B700 -> 4EA7D0)
+void takeOverMarks(const Object *was, const Object *now);
 /// (Uprising) what the event scripts of its maps wait for: an object was hit (0x7E1A60), is made and at its place (0x73B510:
 /// a building though it still unpacks), has died (0x7E4F40). Nothing for the maps of the other games
 void notifyObjectHit(Object *victim);
@@ -211,6 +234,12 @@ void reportLoadedScripts();
 
 /// Whether the scripts go by what was checked against the original (GGC_RA3_SCRIPT_OPS_OLD=1: not)
 Bool checkedOpsOn();
+/// GGC_RA3_SCRIPT_RECHECK_OLD=1: a few actions as they were before the second look at them
+Bool recheckedOn();
+/// GGC_RA3_SCRIPT_MOSTUSED_OLD=1: the most used of the actions and conditions as before they were looked at again
+Bool mostUsedOn();
+/// GGC_RA3_SCRIPT_SIDES_OLD=1: whom the scripts take for a player's allies and enemies, whose sound a team's is, and no TEAM_STOP_AND_DISBAND: as before
+Bool sidesOn();
 /// UNIT_ENABLE_HOUSE_COLOR (0x585950)
 Bool showsHouseColor(const Object *obj);
 /// a model condition the engine has no bit for, that UNIT_HAS_MODELCONDITION asks for (0x5940A0): for so many frames, 0 for good

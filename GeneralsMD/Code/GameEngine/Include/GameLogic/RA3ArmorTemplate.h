@@ -102,12 +102,26 @@ public:
 		s_current = m_prev;
 	}
 
+	/// (75B330's +12, +36) the shot that does it, and the point it is shown at; without a point its hurt effect is the victim's own
+	void showAt(ObjectID shot, const Coord3D *point)
+	{
+		m_shot = shot;
+		m_hasPoint = point != nullptr;
+		if (point != nullptr)
+			m_point = *point;
+	}
+	static ObjectID currentShot() { return s_current ? s_current->m_shot : INVALID_ID; }
+	static const Coord3D *currentPoint() { return s_current && s_current->m_hasPoint ? &s_current->m_point : nullptr; }
+
 	static Int currentDamageFXType() { return s_current ? s_current->m_damageFXType : -1; }
 	static Int currentRA3DamageType() { return s_current ? s_current->m_nativeRA3DamageType : -1; }
 
 private:
 	Int m_damageFXType;
 	Int m_nativeRA3DamageType;
+	ObjectID m_shot = INVALID_ID;
+	Bool m_hasPoint = FALSE;
+	Coord3D m_point = { 0.0f, 0.0f, 0.0f };
 	const RA3DamageHitScope *m_prev;
 	static const RA3DamageHitScope *s_current;
 };
@@ -155,7 +169,11 @@ private:
 	Real m_sideDamageScalar;
 	Real m_rearDamageScalar;
 	Real m_flankedPenalty;
+	enum { WHOLE, SIDE, REAR };
+	Real m_rawScalars[3] = { 1.0f, 1.0f, 1.0f };	///< DamageScalar, SideDamageScalar, RearDamageScalar as the data has them
 	std::vector<Entry> m_entries;
+	static Bool rawOn();
+	static Bool sidesOn();
 };
 
 class RA3Armor
@@ -212,7 +230,6 @@ private:
 	struct TemplateArmorTable
 	{
 		RA3ArmorTemplateSetVector sets;
-		mutable RA3ArmorTemplateSetFinder finder;
 	};
 
 	std::map<NameKeyType, RA3ArmorTemplate> m_templates;

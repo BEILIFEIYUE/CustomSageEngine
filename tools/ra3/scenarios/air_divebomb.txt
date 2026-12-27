@@ -26,7 +26,11 @@ every 60: report cb tg t2
 # (E169 12-06, bomb47, GGC_RA3_BOMB_FALL_OLD; the coordinator 12-06) the bombs fall under where they are dropped: tg 50 of 550 left
 # (e169cal); before (=1) they homed on it
 700: ifr4old GGC_RA3_BOMB_FALL_OLD expect tg dead
-700: ifr4new GGC_RA3_BOMB_FALL_OLD expect tg healthpct < 20
+# (12-25, GGC_RA3_LOCO_FLYING_OLD; 7A9750, E1) the Century's mover has FLYING: spawned in the air it flies at once, without the take-off
+# state, some 100 ahead of before at 180; the same one run's bombs then kill tg (300 left at 300, gone by 360) where before (=1)
+# they left it 98 of 550. Both ours, no original numbers
+700: ifr4new GGC_RA3_BOMB_FALL_OLD ifr4old GGC_RA3_LOCO_FLYING_OLD expect tg healthpct < 20
+700: ifr4new GGC_RA3_BOMB_FALL_OLD ifr4new GGC_RA3_LOCO_FLYING_OLD expect tg dead
 701: cb attackground near t2 0 0
 1300: expect cb alive
 # (E169 12-06) FORCE_EMPTY_ENTIRE_CLIP (R40A-4 / AP2-2, E2): the first run drops the whole clip along its way (tg not dead, the

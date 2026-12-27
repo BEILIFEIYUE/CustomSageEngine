@@ -32,13 +32,16 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/ClientRandomValue.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -46,6 +49,7 @@
 #include "WW3D2/camera.h"
 #include "gfxprogram.h"
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -57,6 +61,8 @@
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameClient/RA3DrawableExtension.h"
+
+void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D &world );	// RA3WeaponTemplate.cpp
 
 namespace
 {
@@ -73,19 +79,19 @@ bool logBeams()
 
 bool isRauDraw(const AsciiString &s)
 {
-	return TheRauAssetManager != nullptr && _strnicmp(s.str(), "RAU:", 4) == 0;
+	return TheRauAssetManager != nullptr && Sage::isDualDrawTag(s.str());
 }
 
 bool isUprisingDraw(const AsciiString &s)
 {
-	return isRauDraw(s) || (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::Uprising);
+	return (isRauDraw(s) && Sage::isDualRauMode()) || (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::Uprising);
 }
 
 uint32_t idOf(const AsciiString &s)
 {
 	if (s.isEmpty())
 		return 0;
-	const char *p = _strnicmp(s.str(), "RAU:", 4) == 0 ? s.str() + 4 : s.str();
+	const char *p = Sage::drawObjectName(s.str());
 	if (p[0] == '#')
 		return (uint32_t)strtoul(p + 1, nullptr, 16);
 	return Sage::instanceHash(p);
@@ -135,10 +141,7 @@ std::string nameOrHash(const Sage::TokenObject &o, const char *field)
 	if (printable)
 		return s;
 	const uint32_t h = o.getU32(field);
-	char b[16] = "";
-	if (h)
-		snprintf(b, sizeof(b), "#%08X", h);
-	return b;
+	return h ? Sage::hashName(h) : std::string();
 }
 
 /// whether a draw module's ObjectStatusValidation lets it draw (RequiredStatus all set, ForbiddenStatus none),
@@ -357,6 +360,8 @@ struct Streak
 	float dir[3];
 	float speed, length, age, life, travel, maxTravel;
 	bool hitPlayed = false;
+	float tail[3], from[3], to[3], home[3];		// (5D2AD0) its end; its gun; its target; the black hole armor it bends to (0 0 0: none)
+	UnsignedInt until;		// (5D2AD0) the client frame it is gone
 };
 
 struct TracerRuntime
@@ -371,6 +376,13 @@ struct TracerRuntime
 	Int slotNow = -1;           // (2026-10-28) the engine slot its weapon is in now (RA3ModelDraw::engineSlotNow)
 	Coord3D lastTargetPos = {0.0f, 0.0f, 0.0f};
 	bool hasLastTarget = false;
+	// its emitter (5C2790, 5D2970, 5D3870)
+	bool emitting = false, shotSince = false, aimed = false;
+	float clock = 0, progress = 0, sweepPart = 0;
+	UnsignedInt clientFrame = 0, until = 0;
+	ObjectID homeTo = INVALID_ID;
+	Vector3 from = Vector3(0, 0, 0), aim = Vector3(0, 0, 0), sweepFrom = Vector3(0, 0, 0), sweepTo = Vector3(0, 0, 0), sweep = Vector3(0, 0, 0);
+	Vector3 axis = Vector3(0, 0, 0), side[2] = {Vector3(0, 0, 0), Vector3(0, 0, 0)};
 
 	float rand01()
 	{
@@ -447,195 +459,436 @@ bool tracerTargetLossOn()
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-bool resolveTracerTarget(const Object *obj, const Weapon *w, Coord3D &to, float &targetSweepRadius)
+#include "RA3TracerDrawOld.inl"
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_TRACER_EMITTER_OLD=1 (and Command & Conquer 3, Kane's Wrath): a tracer a shot and more while it attacks, swept by a sine, at the
+/// target's middle, as before
+bool tracerEmitterOn()
 {
-	targetSweepRadius = 8.0f;
-	if (!obj || obj->isEffectivelyDead() || obj->isDestroyed())
-		return false;
-	if (obj->isDisabled() && !obj->isDisabledByType(DISABLED_HELD))
-		return false;
-	if (w && !RA3Weapon::orNone(w).ra3TargetLost())
-	{
-		const ObjectID aimedID = RA3Weapon::orNone(w).ra3AimedTargetID();
-		if (aimedID != INVALID_ID && TheGameLogic)
-		{
-			if (const Object *victim = TheGameLogic->findObjectByID(aimedID))
-			{
-				if (!victim->isEffectivelyDead() && !victim->isDestroyed())
-				{
-					victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
-					targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
-					return true;
-				}
-			}
-		}
-	}
-	const AIUpdateInterface *ai = obj->getAI();
-	if (const Object *victim = ai ? ai->getCurrentVictim() : nullptr)
-	{
-		if (!victim->isEffectivelyDead() && !victim->isDestroyed())
-		{
-			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
-			targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
-			return true;
-		}
-	}
-	if (ai)
-	{
-		ObjectID syncID = INVALID_ID;
-		Coord3D syncPos = {0.0f, 0.0f, 0.0f};
-		const Int kind = RA3AIUpdateInterface::fromAI(ai)->ra3SyncTarget(syncID, syncPos);
-		if (kind == 1 && syncID != INVALID_ID && TheGameLogic)
-		{
-			if (const Object *victim = TheGameLogic->findObjectByID(syncID))
-			{
-				if (!victim->isEffectivelyDead() && !victim->isDestroyed())
-				{
-					victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
-					targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
-					return true;
-				}
-			}
-		}
-		else if (kind == 2)
-		{
-			to = syncPos;
-			return true;
-		}
-		if (const Coord3D *p = ai->getCurrentVictimPos())
-		{
-			to = *p;
-			return true;
-		}
-	}
-	if (w && (RA3Weapon::orNone(w).ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)))
-	{
-		Coord3D pt = {0.0f, 0.0f, 0.0f};
-		if (RA3Weapon::orNone(w).ra3AimedTargetPoint(pt))
-		{
-			to = pt;
-			return true;
-		}
-	}
-	return false;
+	static const bool old = getenv("GGC_RA3_TRACER_EMITTER_OLD") && getenv("GGC_RA3_TRACER_EMITTER_OLD")[0] == '1';
+	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
-void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj, const Weapon *w = nullptr, bool onShotFrame = false)
+/// (5F2090, 5F1C00) as many emitters and tracers there are at most
+const unsigned MOST_EMITTERS = 200, MOST_STREAKS = 1000;
+unsigned s_emitters = 0, s_streaks = 0;
+
+float lengthOf(const Vector3 &v) { return sqrtf(v.X * v.X + v.Y * v.Y + v.Z * v.Z); }
+Vector3 unitOf(const Vector3 &v)
+{
+	const float l = lengthOf(v);
+	return l == 0.0f ? Vector3(0, 0, 0) : v * (1.0f / l);
+}
+Coord3D coordOf(const Vector3 &v)
+{
+	Coord3D c;
+	c.x = v.X;
+	c.y = v.Y;
+	c.z = v.Z;
+	return c;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 986130 (E1): where the way p -> p + v meets one shape, as a part of it below the best so far; of a cylinder it takes the cap it comes
+	* through, then the side. A way that starts in a box "meets" it with nothing written: the caller's zero place, the object's own */
+bool wayMeets(const RA3GeometryShape &s, const Vector3 &p, const Vector3 &v, float &best, Vector3 &at)
+{
+	if (s.type == GEOMETRY_SPHERE)
+	{
+		const float len = lengthOf(v);
+		if (len == 0.0f)
+			return false;
+		const Vector3 to(s.x - p.X, s.y - p.Y, s.z - p.Z), dir = v * (1.0f / len);
+		const float along = to.X * dir.X + to.Y * dir.Y + to.Z * dir.Z;
+		const float under = s.majorRadius * s.majorRadius - (to.X * to.X + to.Y * to.Y + to.Z * to.Z - along * along);
+		if (under < 0.0f)
+			return false;
+		const float half = sqrtf(under);
+		float t = (along - half) / len;
+		if (t < 0.0f)
+			t = (along + half) / len;
+		if (t < 0.0f || best <= t)
+			return false;
+		best = t;
+		at = p + v * t;
+		return true;
+	}
+	if (s.type == GEOMETRY_BOX)
+	{
+		const float half[3] = {s.majorRadius, s.minorRadius, s.height * 0.5f}, mid[3] = {s.x, s.y, s.z + s.height * 0.5f};
+		float in = 0.0f, out = 1.0f;
+		bool inside = true;
+		for (int k = 0; k < 3; ++k)
+		{
+			const float lo = mid[k] - half[k] - p[k], hi = mid[k] + half[k] - p[k];
+			inside = inside && lo <= 0.0f && hi >= 0.0f;
+			if (v[k] == 0.0f)
+			{
+				if (lo > 0.0f || hi < 0.0f)
+					return false;
+				continue;
+			}
+			const float t0 = std::min(lo / v[k], hi / v[k]), t1 = std::max(lo / v[k], hi / v[k]);
+			in = std::max(in, t0);
+			out = std::min(out, t1);
+		}
+		if (inside)
+		{
+			at = Vector3(0, 0, 0);
+			return true;
+		}
+		if (in > out || best <= in)
+			return false;
+		best = in;
+		at = p + v * in;
+		return true;
+	}
+	const Vector3 q(p.X - s.x, p.Y - s.y, p.Z - s.z);
+	const float r2 = s.majorRadius * s.majorRadius;
+	float t = -1.0f;
+	if (q.Z > s.height && v.Z < -0.001f)
+		t = -(q.Z - s.height) / v.Z;
+	else if (q.Z < 0.0f && v.Z > 0.001f)
+		t = -q.Z / v.Z;
+	if (t >= 0.0f && t <= 1.0f)
+	{
+		// (986130 measures the caps' circle round the object's place, not the shape's: the original's bug, kept)
+		const float x = p.X + v.X * t, y = p.Y + v.Y * t;
+		if (r2 > x * x + y * y)
+		{
+			best = t;
+			at = p + v * t;
+			return true;
+		}
+	}
+	const float a = v.X * v.X + v.Y * v.Y, b = q.X * v.X + q.Y * v.Y;
+	const float under = b * b - (q.X * q.X + q.Y * q.Y - r2) * a;
+	if (under < 0.0f || a == 0.0f)
+		return false;
+	const float root = sqrtf(under);
+	float far_ = (root - b) / a, near_ = (-b - root) / a;
+	auto high = [&](float k) { const float z = q.Z + v.Z * k; return z >= 0.0f && z <= s.height; };
+	if (!(far_ > 0.0f && high(far_)))
+		far_ = -1.0f;
+	t = near_ > 0.0f && high(near_) && (far_ > near_ || far_ < 0.0f) ? near_ : far_;
+	if (t < 0.0f || t > 1.0f)
+		return false;
+	best = t;
+	at = p + v * t;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 988D40, 986670 (E1): the way from -> to ends on the target's shapes where it meets the nearest of them */
+void endOnTarget(const Object *target, const Vector3 &from, Vector3 &to)
+{
+	const Matrix3D &m = *target->getTransformMatrix();
+	auto local = [&](const Vector3 &w)
+	{
+		const float d[3] = {w.X - m[0][3], w.Y - m[1][3], w.Z - m[2][3]};
+		return Vector3(m[0][0] * d[0] + m[1][0] * d[1] + m[2][0] * d[2], m[0][1] * d[0] + m[1][1] * d[1] + m[2][1] * d[2],
+		               m[0][2] * d[0] + m[1][2] * d[1] + m[2][2] * d[2]);
+	};
+	const Vector3 p = local(from), v = local(to) - p;
+	const GeometryInfo &g = target->getGeometryInfo();
+	std::vector<RA3GeometryShape> one;
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
+	if (shapes == nullptr || shapes->empty())
+	{
+		RA3GeometryShape s;
+		s.type = g.getGeomType();
+		s.height = g.getMaxHeightAbovePosition();
+		s.majorRadius = g.getMajorRadius();
+		s.minorRadius = g.getMinorRadius();
+		s.x = s.y = s.z = 0.0f;
+		one.push_back(s);
+		shapes = &one;
+	}
+	bool met = false;
+	float least = FLT_MAX, best = 1.0f;
+	Vector3 at(0, 0, 0);
+	for (const RA3GeometryShape &s : *shapes)
+	{
+		Vector3 here(0, 0, 0);
+		if (wayMeets(s, p, v, best, here))
+		{
+			met = true;
+			if (least > best)
+			{
+				least = best;
+				at = here;
+			}
+		}
+	}
+	if (met)
+		to = Vector3(m[0][0] * at.X + m[0][1] * at.Y + m[0][2] * at.Z + m[0][3], m[1][0] * at.X + m[1][1] * at.Y + m[1][2] * at.Z + m[1][3],
+		             m[2][0] * at.X + m[2][1] * at.Y + m[2][2] * at.Z + m[2][3]);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5D2970, 5D3870 (E1): the emitter's gun at from, its target at to. A target that moved 1.4 or more begins a new sweep, from where the last
+	* one's aim was, to it */
+void aimEmitter(TracerRuntime &r, const Vector3 &from, const Vector3 &to)
+{
+	r.from = from;
+	bool anew = true;
+	if (!r.aimed)
+	{
+		r.sweepFrom = to;
+		r.aimed = true;
+	}
+	else
+	{
+		const Vector3 moved = to - r.sweepTo;
+		if (moved.X * moved.X + moved.Y * moved.Y + moved.Z * moved.Z < 2.0f)
+			anew = false;
+		else
+			r.sweepFrom = r.sweepFrom + r.sweep * r.sweepPart;
+	}
+	if (anew)
+	{
+		r.sweepTo = to;
+		r.sweep = to - r.sweepFrom;
+		r.progress = 0.0f;
+	}
+	r.sweepPart = r.progress;
+	r.aim = r.sweepFrom + r.sweep * r.progress;
+	const Vector3 way = r.aim - r.from;
+	if (fabsf(way.X) <= 1.1920929e-7f && fabsf(way.Y) <= 1.1920929e-7f && fabsf(way.Z) <= 1.1920929e-7f)
+		return;
+	r.axis = unitOf(way);
+	const float x = fabsf(r.axis.X), y = fabsf(r.axis.Y), z = fabsf(r.axis.Z);
+	const int most = x <= y ? (y > z ? 1 : 0) : (x > z ? 2 : 0);
+	r.side[0] = unitOf(most == 2 ? Vector3(-r.axis.Z, 0, r.axis.X) : Vector3(0, r.axis.Z, -r.axis.Y));
+	r.side[1] = unitOf(most == 0 ? Vector3(-r.axis.Z, 0, r.axis.X) : Vector3(r.axis.Y, -r.axis.X, 0));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 8EFAA0, 8EFCF0 (E1), each client frame: its emitter is on while its weapon's FIRING or BETWEEN_FIRING_SHOTS condition is, from the first shot
+	* fired under it on. It aims from the weapon's launch bone at the point the weapon has chosen on its target; without one at the
+	* target's surface on the way to where the weapon fires; at the shield round it */
+void aimTracer(TracerRuntime &r, const RA3ModelDrawModuleData *data, const Drawable *draw, const Object *obj, UnsignedInt clientFrame)
+{
+	static const ModelConditionFlagType FIRING[5] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C,
+		MODELCONDITION_FIRING_D, MODELCONDITION_FIRING_E};
+	static const ModelConditionFlagType BETWEEN[5] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
+		MODELCONDITION_BETWEEN_FIRING_SHOTS_C, MODELCONDITION_BETWEEN_FIRING_SHOTS_D, MODELCONDITION_BETWEEN_FIRING_SHOTS_E};
+	const TracerLook &L = r.look;
+	const Int slot = L.ordering >= 0 && L.ordering < 5 && statusNow(L.rule, L.valid, obj, true) ? RA3ModelDraw::engineSlotNow(data, obj, L.slotId, L.ordering) : -1;
+	r.slotNow = slot;
+	const Weapon *w = slot >= 0 ? obj->getWeaponInWeaponSlot((WeaponSlotType)slot) : nullptr;
+	bool firing = false;
+	if (w)
+	{
+		DisabledMaskType disabled = obj->getDisabledFlags();
+		disabled.set(DISABLED_HELD, FALSE);
+		const ModelConditionFlags &now = draw->getModelConditionFlags();
+		firing = !disabled.any() && (now.test(FIRING[L.ordering]) || now.test(BETWEEN[L.ordering]));
+		if (w->getLastShotFrame() != r.lastShot)
+		{
+			r.lastShot = w->getLastShotFrame();
+			r.shotSince = true;
+		}
+	}
+	if (!firing)
+	{
+		if (w)
+			r.shotSince = false;
+		r.emitting = false;
+		return;
+	}
+	if (!r.shotSince)
+	{
+		r.emitting = false;
+		return;
+	}
+	const Int barrel = std::max(0, RA3Weapon::orNone(w).ra3NextBarrel());
+	Vector3 from(obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z), to;
+	Matrix3D m;
+	if (RA3ModelDraw::launchBoneWorld(draw, (WeaponSlotType)slot, barrel, m) ||
+	    (barrel > 0 && RA3ModelDraw::launchBoneWorld(draw, (WeaponSlotType)slot, 0, m)))
+		from = m.Get_Translation();
+	// 747130, 6FC780: the weapon's target, else its AI's; 6FEDD0: the point on it
+	const RA3Weapon &own = RA3Weapon::orNone(w);
+	const Object *target = own.ra3AimedTargetID() != INVALID_ID ? TheGameLogic->findObjectByID(own.ra3AimedTargetID()) : nullptr;
+	if (!target && !obj->isEffectivelyDead() && obj->getAI())
+		target = obj->getAI()->getCurrentVictim();
+	Coord3D place, local;
+	Bool missed = FALSE, fixed = FALSE;
+	if (target && own.ra3KeptMiss(target, missed, place) && missed)
+		to = Vector3(place.x, place.y, place.z);
+	else if (target && own.ra3TakeAim(target, local, fixed))
+	{
+		ra3ContactLocalToWorld(target, local, place);
+		to = Vector3(place.x, place.y, place.z);
+	}
+	else
+	{
+		if (target)
+			place = *target->getPosition();
+		else if (!own.ra3AimedTargetPoint(place))
+		{
+			const Coord3D *p = obj->getAI() ? obj->getAI()->getCurrentVictimPos() : nullptr;
+			if (!p)
+				return;
+			place = *p;
+		}
+		to = Vector3(place.x, place.y, place.z);
+		if (target)
+			endOnTarget(target, from, to);
+	}
+	Coord3D hit;
+	if (target && RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE") &&
+	    RA3ShieldSphereUpdate::ra3EndsOnShield(target, coordOf(from), coordOf(to), hit))
+		to = Vector3(hit.x, hit.y, hit.z);
+	if (!r.emitting)
+	{
+		// 5F2090, 5C2790: a new one gives a tracer at once; the black hole armor its unit's weapon is turned to is its for good
+		if (s_emitters >= MOST_EMITTERS)
+			return;
+		++s_emitters;
+		r.emitting = true;
+		r.aimed = false;
+		r.from = r.aim = Vector3(0, 0, 0);
+		r.pending = L.minRate + 1.0f;
+		r.progress = 0.0f;
+		const Weapon *current = obj->getCurrentWeapon();
+		r.homeTo = RA3Weapon::orNone(current ? current : obj->getWeaponInWeaponSlot(PRIMARY_WEAPON)).ra3MarkTo(nullptr);
+	}
+	r.until = clientFrame + (UnsignedInt)L.life;
+	if (from.X != to.X || from.Y != to.Y || from.Z != to.Z)
+		aimEmitter(r, from, to);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5F1D30, 5F1C00, 5D2AD0 (E1), each client frame of an emitter: MinTracersPerFrame to MaxTracersPerFrame more, those that are whole go out
+	* together; its aim goes SweepSpeed of the way on; a tracer flies up to SpreadAngle hundredths off on each side. (Its head starts its
+	* length ahead of the gun, its tail as far as its place among them says: the original's) */
+void emitTracers(TracerRuntime &r, const Object *obj, UnsignedInt clientFrame)
 {
 	const TracerLook &L = r.look;
-	const WeaponSlotType slot = (WeaponSlotType)(r.slotNow >= 0 ? r.slotNow : L.engineSlot);
-	const Coord3D from = weaponOrigin(draw, slot, std::string());
-	if (logBeams())
-	{
-		static int told = 0;
-		if (told++ < 200)
-			fprintf(stderr, "[ra3beams] frame %u: a tracer of %s from %.1f %.1f %.1f (barrel %d)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
-			        draw->getTemplate()->getName().str(), from.x, from.y, from.z, RA3DrawableExtension::lastFiredBarrel(draw, slot));
-	}
-	Coord3D to;
-	bool hasTarget = false;
-	float targetSweepRadius = 8.0f;
-	const bool strictLoss = tracerTargetLossOn();
-	if (strictLoss)
-	{
-		hasTarget = resolveTracerTarget(obj, w, to, targetSweepRadius);
-		if (hasTarget)
-		{
-			r.lastTargetPos = to;
-			r.hasLastTarget = true;
-		}
-		else if (onShotFrame && r.hasLastTarget)
-		{
-			to = r.lastTargetPos;
-			hasTarget = true;
-		}
-		else
-		{
-			// 0x8EFAA0 / 0x8EFCF0: never blind-fire tracers along hull root X-axis to 1e9f when target is lost
-			return;
-		}
-	}
-	else
-	{
-		const AIUpdateInterface *ai = obj->getAI();
-		if (const Object *victim = ai ? ai->getCurrentVictim() : nullptr)
-		{
-			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
-			targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
-			hasTarget = true;
-		}
-		else if (const Coord3D *p = ai ? ai->getCurrentVictimPos() : nullptr)
-		{
-			to = *p;
-			hasTarget = true;
-		}
-	}
-	if (hasTarget && L.hasSweepSpeed && L.sweepSpeed != 0.0f)
-	{
-		const float tdx = to.x - from.x, tdy = to.y - from.y;
-		const float tlen2D = sqrtf(tdx * tdx + tdy * tdy);
-		if (tlen2D > 1e-3f)
-		{
-			const float phase = (r.lastTick / 1000.0f) * L.sweepSpeed * 3.14159265f + (float)(uint32_t)draw->getID();
-			const float lat = sinf(phase) * targetSweepRadius;
-			to.x += (-tdy / tlen2D) * lat;
-			to.y += (tdx / tlen2D) * lat;
-		}
-	}
-	float dir[3];
-	float distance = 1e9f;
-	if (hasTarget)
-	{
-		dir[0] = to.x - from.x;
-		dir[1] = to.y - from.y;
-		dir[2] = to.z - from.z;
-		distance = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-	}
-	else
-	{
-		const Matrix3D *t = draw->getTransformMatrix();
-		dir[0] = (*t)[0][0];
-		dir[1] = (*t)[1][0];
-		dir[2] = (*t)[2][0];
-	}
-	float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-	if (len < 1e-4f)
+	const float all = GameClientRandomValueReal(L.minRate, L.maxRate) + r.pending;
+	const unsigned count = (unsigned)all;
+	r.pending = all - count;
+	r.progress = std::min(1.0f, r.progress + L.sweepSpeed);
+	if (count == 0)
 		return;
-	for (float &c : dir)
-		c /= len;
-	// within SpreadAngle degrees of the line to the target
-	if (L.spread > 0)
+	r.sweepPart = r.progress;
+	r.aim = r.sweepFrom + r.sweep * r.progress;
+	if (r.from.X == r.aim.X && r.from.Y == r.aim.Y && r.from.Z == r.aim.Z)
+		return;
+	const Object *home = r.homeTo != INVALID_ID ? TheGameLogic->findObjectByID(r.homeTo) : nullptr;
+	for (unsigned i = 0; i < count && s_streaks < MOST_STREAKS; ++i)
 	{
-		const float t = tanf(L.spread * 3.14159265f / 180.0f);
-		for (float &c : dir)
-			c += (r.rand01() * 2 - 1) * t;
-		len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-		for (float &c : dir)
-			c /= len;
-	}
-	Streak s;
-	s.pos[0] = from.x;
-	s.pos[1] = from.y;
-	s.pos[2] = from.z;
-	memcpy(s.dir, dir, sizeof(dir));
-	s.speed = L.minSpeed + (L.maxSpeed - L.minSpeed) * r.rand01();
-	s.length = L.minLength + (L.maxLength - L.minLength) * r.rand01();
-	s.age = 0;
-	s.life = L.life > 1 ? L.life : 1;
-	s.travel = 0;
-	s.maxTravel = distance;
-	// GGC_RA3_TRACER_TEST=1: tracers stay where they stop, for pictures of them
-	static const bool keep = getenv("GGC_RA3_TRACER_TEST") && getenv("GGC_RA3_TRACER_TEST")[0] == '1';
-	if (keep)
-		s.life = 1e9f;
-	if (r.streaks.size() < 256)
-	{
-		r.streaks.push_back(s);
-		if (L.emitFX)
+		Streak s;
+		memset(&s, 0, sizeof(s));
+		s.speed = GameClientRandomValueReal(L.minSpeed, L.maxSpeed);
+		s.length = GameClientRandomValueReal(L.minLength, L.maxLength);
+		const float off = L.spread * 0.01f;
+		const float one = GameClientRandomValueReal(-off, off), two = GameClientRandomValueReal(-off, off);
+		const Vector3 dir = unitOf(r.axis + r.side[0] * one + r.side[1] * two);
+		const float ahead = s.speed * i / count;
+		for (int k = 0; k < 3; ++k)
 		{
-			RA3Particles::HouseColorScope house(obj ? (int)((unsigned)obj->getIndicatorColor() & 0xFFFFFFu) : -1);
-			RA3Particles::playFXList(L.emitFX, xformAt(from));
+			s.dir[k] = dir[k];
+			s.from[k] = r.from[k];
+			s.to[k] = r.aim[k];
+			s.pos[k] = r.from[k] + dir[k] * s.length;
+			s.tail[k] = r.from[k] + dir[k] * ahead;
 		}
+		if (home)
+		{
+			s.home[0] = home->getPosition()->x;
+			s.home[1] = home->getPosition()->y;
+			s.home[2] = home->getPosition()->z;
+		}
+		s.until = clientFrame + (UnsignedInt)L.life;
+		r.streaks.push_back(s);
+		++s_streaks;
+	}
+	if (L.emitFX)
+	{
+		RA3Particles::HouseColorScope house((int)((unsigned)obj->getIndicatorColor() & 0xFFFFFFu));
+		Coord3D way = coordOf(r.aim - r.from);
+		way.z = 0.0f;
+		const float at[3] = {r.aim.X, r.aim.Y, r.aim.Z};
+		RA3Particles::playFXList(L.emitFX, xformAtDir(coordOf(r.from), way), 0, at);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5D2FA0 (E1): a client frame of a tracer; false: it is over. It goes straight to the plane through its target across its way; one whose gun
+	* a black hole armor has turned bends to that, faster and faster up to 200 a frame. Its TracerHitFx where it arrives */
+bool flyTracer(const TracerLook &L, Streak &s, const Object *obj, UnsignedInt clientFrame)
+{
+	if (clientFrame >= s.until)
+		return false;
+	bool there;
+	if (s.home[0] * s.home[0] + s.home[1] * s.home[1] + s.home[2] * s.home[2] <= 0.0001f)
+	{
+		float past = 0.0f;
+		for (int k = 0; k < 3; ++k)
+		{
+			s.pos[k] += s.dir[k] * s.speed;
+			s.tail[k] += s.dir[k] * s.speed;
+			past += (s.pos[k] - s.to[k]) * s.dir[k];
+		}
+		there = past >= 0.0f;
+	}
+	else
+	{
+		const Vector3 p(s.pos[0], s.pos[1], s.pos[2]), way = Vector3(s.home[0], s.home[1], s.home[2]) - p, dir = unitOf(way);
+		const float left = lengthOf(way), old = left * 0.004f;
+		const float fast = std::min(200.0f, (1.0f - old) * 10.0f + s.speed);
+		there = fast > left;
+		if (there)
+			memcpy(s.to, s.home, sizeof(s.to));
+		else
+			for (int k = 0; k < 3; ++k)
+			{
+				s.tail[k] = p[k];
+				s.pos[k] = p[k] + (s.dir[k] * old + dir[k] * (1.0f - old)) * fast;
+			}
+	}
+	if (there && L.hitFX)
+	{
+		RA3Particles::HouseColorScope house((int)((unsigned)obj->getIndicatorColor() & 0xFFFFFFu));
+		const Coord3D at = {s.to[0], s.to[1], s.to[2]}, way = {s.to[0] - s.from[0], s.to[1] - s.from[1], 0.0f};
+		RA3Particles::playFXList(L.hitFX, xformAtDir(at, way), 0, s.from);
+	}
+	return !there;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (5F4960: the tracers in flight first, then the emitters) its client frames since the last time
+void stepTracers(TracerRuntime &r, const RA3ModelDrawModuleData *data, const Drawable *draw, const Object *obj, DWORD tick)
+{
+	r.clock += r.lastTick ? std::min(0.25f, (tick - r.lastTick) / 1000.0f) * CLIENT_FPS : 1.0f;
+	r.lastTick = tick;
+	for (; r.clock >= 1.0f; r.clock -= 1.0f)
+	{
+		const UnsignedInt frame = ++r.clientFrame;
+		const bool before = r.emitting;
+		aimTracer(r, data, draw, obj, frame);
+		if (before && !r.emitting)
+			--s_emitters;
+		size_t keep = 0;
+		for (size_t i = 0; i < r.streaks.size(); ++i)
+		{
+			if (flyTracer(r.look, r.streaks[i], obj, frame))
+				r.streaks[keep++] = r.streaks[i];
+			else
+				--s_streaks;
+		}
+		r.streaks.resize(keep);
+		if (r.emitting && frame >= r.until)
+		{
+			r.emitting = false;
+			--s_emitters;
+		}
+		if (r.emitting)
+			emitTracers(r, obj, frame);
 	}
 }
 
@@ -663,6 +916,14 @@ RA3TracerDraw::RA3TracerDraw( Thing *thing, const ModuleData *moduleData ) : Dra
 //-------------------------------------------------------------------------------------------------
 RA3TracerDraw::~RA3TracerDraw()
 {
+	if (const TracerRuntime *r = static_cast<TracerRuntime *>(m_state))
+	{
+		if (tracerEmitterOn())
+		{
+			s_emitters -= r->emitting ? 1 : 0;
+			s_streaks -= (unsigned)r->streaks.size();
+		}
+	}
 	delete static_cast<TracerRuntime *>(m_state);
 	m_state = nullptr;
 	if (m_prev)
@@ -707,84 +968,11 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 			r.resolved = true;
 			readTracer(d->getRA3ModelDrawModuleData(), r.look);
 		}
-		// (2026-10-28) its weapon where the object's weapon set has it now (a weapon set for an upgrade: the IFV's spy
-		// pistol, RA3 slot 4, is in no slot of the default set); else the default set's slot
-		// OpenCNC (Empire Playtest-2 E6, JapanAntiAirShip.xml:696-698 TracerModelDraw WeaponSlotType="SECONDARY_WEAPON"):
-		// never fall back to baked r.look.engineSlot when engineSlotNow returns -1 for an inactive weapon ordering (e.g. Sea-Wing in water).
-		r.slotNow = TheGlobalData->m_ra3Only ? RA3ModelDraw::engineSlotNow(d->getRA3ModelDrawModuleData(), obj, r.look.slotId, r.look.ordering) : -1;
-		const char *seawingTracerOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_TRACER_SLOT_OLD");
-		const bool strictRa3Slot = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			d->getRA3ModelDrawModuleData()->m_gameObject.isNotEmpty() && !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1');
-		const Int slot = r.slotNow >= 0 ? r.slotNow : (strictRa3Slot ? -1 : r.look.engineSlot);
-		const bool strictLoss = tracerTargetLossOn();
-		const bool canEmit = statusNow(r.look.rule, r.look.valid, obj) && slot >= 0;
-		if (!canEmit && !strictLoss)
+		const bool emitters = tracerEmitterOn();
+		if (emitters)
+			stepTracers(r, d->getRA3ModelDrawModuleData(), draw, obj, tick);
+		else if (!stepOld(r, d->getRA3ModelDrawModuleData(), draw, obj, now, tick))
 			continue;
-		const float frames = r.lastTick ? std::min(0.25f, (tick - r.lastTick) / 1000.0f) * CLIENT_FPS : 0.0f;
-		r.lastTick = tick;
-		// a streak for each shot, and more while the weapon keeps firing
-		if (!canEmit)
-		{
-			r.pending = 0;
-			r.hasLastTarget = false;
-		}
-		else if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)slot))
-		{
-			const UnsignedInt shot = w->getLastShotFrame();
-			Coord3D liveTo;
-			float liveSweep = 8.0f;
-			const bool hasLiveTarget = !strictLoss || resolveTracerTarget(obj, w, liveTo, liveSweep);
-			if (strictLoss && hasLiveTarget)
-			{
-				r.lastTargetPos = liveTo;
-				r.hasLastTarget = true;
-			}
-			if (shot != r.lastShot && shot != 0 && now - shot < 5)
-				spawnStreak(r, draw, obj, w, true);
-			r.lastShot = shot;
-			const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
-			const bool gateReload = !(hammerMgOld != nullptr && hammerMgOld[0] == '1') &&
-				TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
-			const bool stillFiring = !strictLoss ||
-				(hasLiveTarget && !RA3Weapon::orNone(w).ra3TargetLost() && !(gateReload && RA3Weapon::orNone(w).ra3MachineStateNow() == 5) &&
-				 (RA3Weapon::orNone(w).ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)));
-			if (shot != 0 && now - shot <= 9 && stillFiring)
-			{
-				r.pending += frames * (r.look.minRate + (r.look.maxRate - r.look.minRate) * r.rand01());
-				for (; r.pending >= 1; r.pending -= 1)
-					spawnStreak(r, draw, obj, w, false);
-			}
-			else
-			{
-				r.pending = 0;
-				if (strictLoss && !hasLiveTarget)
-					r.hasLastTarget = false;
-			}
-		}
-		// flight
-		size_t keep = 0;
-		for (size_t i = 0; i < r.streaks.size(); ++i)
-		{
-			Streak &s = r.streaks[i];
-			const float step = std::min(s.speed * frames, std::max(0.0f, s.maxTravel - s.travel));
-			for (int k = 0; k < 3; ++k)
-				s.pos[k] += s.dir[k] * step;
-			s.travel += step;
-			s.age += frames;
-			if (!s.hitPlayed && s.travel >= s.maxTravel && s.maxTravel < 1e8f)
-			{
-				s.hitPlayed = true;
-				if (r.look.hitFX)
-				{
-					Coord3D hitPos = {s.pos[0], s.pos[1], s.pos[2]};
-					RA3Particles::HouseColorScope house(obj ? (int)((unsigned)obj->getIndicatorColor() & 0xFFFFFFu) : -1);
-					RA3Particles::playFXList(r.look.hitFX, xformAt(hitPos));
-				}
-			}
-			if (s.age < s.life && (s.travel < s.maxTravel || s.life > 1e8f))
-				r.streaks[keep++] = s;
-		}
-		r.streaks.resize(keep);
 		if (r.streaks.empty() || draw->isDrawableEffectivelyHidden() || d->m_obscured)
 			continue;
 		if (!viewMade)
@@ -799,9 +987,10 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 		{
 			// head where it is, tail behind it (not behind the gun)
 			const float back = std::min(s.length, s.travel);
-			if (back <= 0.5f)
+			if (!emitters && back <= 0.5f)
 				continue;
-			const float tail[3] = {s.pos[0] - s.dir[0] * back, s.pos[1] - s.dir[1] * back, s.pos[2] - s.dir[2] * back};
+			const float tail[3] = {emitters ? s.tail[0] : s.pos[0] - s.dir[0] * back, emitters ? s.tail[1] : s.pos[1] - s.dir[1] * back,
+			                       emitters ? s.tail[2] : s.pos[2] - s.dir[2] * back};
 			float corners[4][3];
 			stripCorners(tail, s.pos, r.look.width, view.eye, corners);
 			const uint16_t first = (uint16_t)vertices.size();

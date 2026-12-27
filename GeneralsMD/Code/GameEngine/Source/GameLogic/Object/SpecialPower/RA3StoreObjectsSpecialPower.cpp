@@ -18,12 +18,16 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsUpdate.h"
+#include "Common/SageGame.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
@@ -31,6 +35,8 @@
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -140,81 +146,90 @@ Bool RA3StoreObjectsSpecialPower::ra3NewWay() const
 	return upd != nullptr && upd->ra3HasTeleportData();
 }
 
-void RA3StoreObjectsSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
+#include "RA3StoreObjectsSpecialPowerOld.inl"
+
+Bool RA3StoreObjectsSpecialPower::ownSteps()
 {
-	const RA3StoreObjectsSpecialPowerModuleData *d = data();
-	if (!obj || getObject()->isDisabled() || obj->isEffectivelyDead() || !ra3ConditionsAllow(obj))
-		return;
-	if (d->m_filter.isSet() && !d->m_filter.matches(obj, getObject()))
-		return;
-	if (d->m_radius > 0)
-	{
-		doSpecialPowerAtLocation(obj->getPosition(), INVALID_ANGLE, commandOptions);
-		return;
-	}
-	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
-	const Bool stage1CancelFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
-	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
-	if (chronoSwapFxFix && d->m_initiateFX)
-		SageFXList::doFXPos(d->m_initiateFX, obj->getPosition());
-	if (ra3NewWay())
-	{
-		ra3AtObject(obj);
-		if (stage1CancelFix && !ra3RiftSplit())
-		{
-			const RA3TeleportStoredObjectsSpecialPower *tp = linkedTeleportPower();
-			if (tp && !tp->data()->m_riftTeleport)
-				ra3ReadyNow();
-		}
-		return;
-	}
-	m_stored = obj->getID();
+	return ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_POWERS_OLD")) && !Sage::tiberiumGame() && ra3TimeOn() && ra3RiftTeleportOn();
 }
 
+/// the place is kept, and what was stored before is forgotten, its markers gone
+void RA3StoreObjectsSpecialPower::beginStore( const Coord3D &at )
+{
+	m_place = at;
+	m_hasPlace = TRUE;
+	ra3ClearStore();
+}
+
+/// its OCL's beacon at the place, till the store is over; one at a time
+void RA3StoreObjectsSpecialPower::showBeacon()
+{
+	if (m_ra3Fx == INVALID_ID && data()->m_ocl != nullptr)
+		if (const Object *beacon = RA3ObjectCreationList::create(data()->m_ocl, getObject(), &m_place, nullptr, INVALID_ANGLE))
+			m_ra3Fx = beacon->getID();
+}
+
+/// (7B6080) it is stored, or the horde it is in
+void RA3StoreObjectsSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
+{
+	if (!ownSteps())
+	{
+		doSpecialPowerAtObjectOld(obj, commandOptions);
+		return;
+	}
+	if (obj == nullptr)
+		return;
+	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
+	beginStore(*obj->getPosition());
+	ra3Store(obj);
+	showBeacon();
+}
+
+/** (795680, E1) a power with no target or a place: the living within the radius, by their middles, that the power's filter, statuses and model states
+	* let, not its own object, on its side of the map's edge; the nearest first. (E1) a SPELL_BOOK, the player's powers, asks not for the same side */
+std::vector<Object *> RA3StoreObjectsSpecialPower::takenRound( const Object *owner, const RA3SpecialPowerTemplate *power, const Coord3D &at, Real radius )
+{
+	std::vector<Object *> taken;
+	if (power == nullptr || (power->getRA3TargetType() != 0 && power->getRA3TargetType() != 1))
+		return taken;
+	static const Int BOOK = RA3GameObjectTemplate::kindOfBit("SPELL_BOOK");
+	const Bool book = BOOK >= 0 && RA3GameObjectTemplate::of(owner->getTemplate()).hasKindOfBit(BOOK) &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STORE_EDGE_OLD"));
+	SimpleObjectIterator *found = ThePartitionManager->iterateObjectsInRange(&at, radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder hold(found);
+	for (Object *o = found->first(); o != nullptr; o = found->next())
+		if (o != owner && !o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_MASKED) && (book || o->isOffMap() == owner->isOffMap()) &&
+			power->ra3Affects(o, owner))
+			taken.push_back(o);
+	return taken;
+}
+
+/// (6EBD40, E1) not one that is held, nor one all of its kind share, nor while its owner unpacks, uses or packs up an ability
+void RA3StoreObjectsSpecialPower::readyAgain( const Object *owner, RA3SpecialPowerModule *module )
+{
+	const RA3SpecialPowerTemplate *power = module->getSpecialPowerTemplate();
+	if (power != nullptr && !module->isCountdownPaused() && !power->ra3SharedSync() && !power->isSharedNSync() &&
+		!RA3WeaponStatuses::isOn(owner, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING"))
+		module->setReadyFrame(TheGameLogic->getFrame());
+}
+
+/** (7B6110, 7B61A0, 795680) those of its power's kind within Radius are stored, by their middles; its own object is not. Its recharge begins
+	* here too, not when they are sent; given up (7B6240: ra3Refund), it is ready at once */
 void RA3StoreObjectsSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	const RA3StoreObjectsSpecialPowerModuleData *d = data();
-	if (!loc || getObject()->isDisabled() || !ra3ConditionsAllow(nullptr))
-		return;
-	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
-	const Bool stage1CancelFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
-	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
-	if (chronoSwapFxFix && d->m_initiateFX)
-		SageFXList::doFXPos(d->m_initiateFX, loc);
-	if (ra3NewWay())
+	if (!ownSteps())
 	{
-		const RA3TeleportStoredObjectsUpdate *upd = linkedTeleportUpdate();
-		ra3AtLocation(*loc);
-		if (stage1CancelFix && !ra3RiftSplit() && !(d->m_riftDuration > 0 && upd && upd->ra3HasTeleportData()))
-		{
-			const RA3TeleportStoredObjectsSpecialPower *tp = linkedTeleportPower();
-			if (tp && !tp->data()->m_riftTeleport)
-				ra3ReadyNow();
-		}
+		doSpecialPowerAtLocationOld(loc, angle, commandOptions);
 		return;
 	}
-	RA3TeleportStoredObjectsUpdate *chrono = linkedTeleportUpdate();
-	if (d->m_ocl)
-		RA3ObjectCreationList::create(d->m_ocl, getObject(), loc, loc, INVALID_ANGLE);
-	std::vector<ObjectID> ids;
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(loc, d->m_radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
-	MemoryPoolObjectHolder hold(iter);
-	for (Object *o = iter->first(); o; o = iter->next())
-	{
-		if (o == getObject() || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_MASKED))
-			continue;
-		if (d->m_filter.isSet() && !d->m_filter.matches(o, getObject()))
-			continue;
-		ids.push_back(o->getID());
-	}
-	if (d->m_riftDuration > 0 && chrono && !ids.empty())
-		chrono->startRift(ids, d->m_riftDelay, d->m_riftDuration, linkID());
-	else
-	{
-		m_place = *loc;
-		m_hasPlace = TRUE;
-		m_stored = ids.empty() ? INVALID_ID : ids.front();
-	}
+	if (loc == nullptr)
+		return;
+	const Coord3D at = *loc;
+	RA3SpecialPowerModule::doSpecialPowerAtLocation(&at, angle, commandOptions);
+	beginStore(at);
+	for (Object *o : takenRound(getObject(), getSpecialPowerTemplate(), at, data()->m_radius))
+		ra3Store(o);
+	showBeacon();
 }
 
 void RA3StoreObjectsSpecialPower::ra3Store(Object *obj)
@@ -238,13 +253,20 @@ void RA3StoreObjectsSpecialPower::ra3Store(Object *obj)
 	Object *marker = TheThingFactory->newObject(tt, team);
 	if (!marker)
 		return;
+	// (76BA10, 73B5E0, E1) made where what it marks is, then told to take it: its AttachUpdate puts it on top, goes with it and ends with it
+	RA3AttachUpdate *rides = markerRides() ? RA3AttachUpdate::of(marker) : nullptr;
 	Coord3D mpos = *keep->getPosition();
-	if (ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_BEACON_OLD")))
+	if (rides == nullptr && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_BEACON_OLD")))
 		mpos.z += keep->getGeometryInfo().getMaxHeightAbovePosition();
 	marker->setPosition(&mpos);
 	marker->setOrientation(keep->getOrientation());
 	m_ra3Markers.push_back(marker->getID());
 	m_ra3Markers.push_back(keep->getID());
+	if (rides != nullptr)
+	{
+		rides->ra3AssignAtOnce(keep);
+		return;
+	}
 	if (RA3TeleportStoredObjectsUpdate *chrono = linkedTeleportUpdate())
 		chrono->ra3WakeNow();
 }
@@ -290,6 +312,11 @@ void RA3StoreObjectsSpecialPower::ra3UseAgain()
 void RA3StoreObjectsSpecialPower::ra3ReadyNow()
 {
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	// (6EBD40, E1) not while its owner unpacks, uses or packs up an ability (status 73). GGC_RA3_STORE_READY_BUSY_OLD=1, and the other games: then too
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_STORE_READY_BUSY_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1')
+		&& RA3WeaponStatuses::isOn(getObject(), "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING"))
+		return;
 	if (m_pausedCount <= 0 && sp && !sp->ra3SharedSync() && !sp->isSharedNSync())
 		setReadyFrame(TheGameLogic->getFrame());
 }
@@ -310,8 +337,16 @@ void RA3StoreObjectsSpecialPower::ra3KillFx()
 	m_ra3Fx = INVALID_ID;
 }
 
+Bool RA3StoreObjectsSpecialPower::markerRides()
+{
+	return ownSteps() && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_MARKER_ATTACH_OLD"));
+}
+
+/// only the old way's: 1.12 has nothing like it
 Bool RA3StoreObjectsSpecialPower::ra3TendMarkers()
 {
+	if (markerRides())
+		return FALSE;
 	for (size_t i = 0; i + 1 < m_ra3Markers.size(); )
 	{
 		Object *marker = TheGameLogic->findObjectByID(m_ra3Markers[i]);

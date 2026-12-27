@@ -38,11 +38,11 @@
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* WanderAIUpdate::makeStateMachine()
 {
-	return newInstance(AIStateMachine)( getObject(), "WanderAIUpdateMachine");
+	return newInstance(ZHAIStateMachine)( getObject(), "WanderAIUpdateMachine");
 }
 
 //-------------------------------------------------------------------------------------------------
-WanderAIUpdate::WanderAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+WanderAIUpdate::WanderAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 }
 
@@ -65,7 +65,7 @@ UpdateSleepTime WanderAIUpdate::update()
 	}
 
 	// extend
-	/*UpdateSleepTime ret =*/ AIUpdateInterface::update();
+	/*UpdateSleepTime ret =*/ ZHAIUpdateInterface::update();
 	//return (mine < ret) ? mine : ret;
 	/// @todo srj -- someday, make sleepy. for now, must not sleep.
 	return UPDATE_SLEEP_NONE;
@@ -77,7 +77,7 @@ UpdateSleepTime WanderAIUpdate::update()
 void WanderAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -92,7 +92,7 @@ void WanderAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 }
 
@@ -102,5 +102,5 @@ void WanderAIUpdate::xfer( Xfer *xfer )
 void WanderAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }

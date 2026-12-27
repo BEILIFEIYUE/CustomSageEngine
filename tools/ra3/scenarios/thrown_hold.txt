@@ -9,6 +9,8 @@
 # The frames: E103's calibration (cal_thrown, ablc1, d / o): the launch t 16, the flight t 17..32 (above 20), the landing t 33.
 # The landing's crush (BezierProjectile CRUSH_STYLE) is not ours (E0, as sickle_crush). Map: -ra3skirmish map_mp_2_feasel1 (the
 # flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
+# (164, 12-26) The flight asked at 28: t50e 13665 to 13679 (E3), a Sickle's leap of 204, is as high and as quick as this one, and lands on a cell's corner and
+# one (1881, 2121), as this one does (1381, 1941); 30 is its last frame but two.
 
 faction: Soviet Allies
 timebase: 15
@@ -33,7 +35,7 @@ every 5: report sk
 20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk crusher = 0
 20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nostatus SPECIALABILITY_ACTIVE
 20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nostatus IGNORE_AI_COMMAND
-30: expect sk height > 20
+28: expect sk height > 20
 30: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk condition SPECIAL_WEAPON_ONE
 30: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nocondition SPECIAL_WEAPON_ONE
 # the landing frame, and the one after

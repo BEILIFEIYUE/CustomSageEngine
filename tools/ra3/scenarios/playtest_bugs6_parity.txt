@@ -39,9 +39,10 @@ faction: Allies Soviet
 0: spawn gnd_tk3 enemy SovietAntiVehicleVehicleTech1 at 1490 1520 facing 180
 
 # --- Bug 5: Guardian Tank fatal projectile hit where BOTH shooter and victim die (with HOLD_FIRE spotter keeping cell clear) ---
-0: spawn fx_shooter me AlliedAntiVehicleVehicleTech1 at 1280 1340 facing 0
-0: spawn fx_spotter me AlliedAntiInfantryInfantry at 1490 1410 facing 0
-0: spawn fx_victim enemy SovietAntiInfantryVehicle at 1520 1340 facing 180
+0: spawn fx_shooter me AlliedAntiVehicleVehicleTech1 at 1280 2560 facing 0
+0: spawn fx_spotter me AlliedAntiInfantryInfantry at 1490 2630 facing 0
+0: spawn fx_victim enemy SovietAntiInfantryVehicle at 1520 2560 facing 180
+# (12-26, these three: from y 1340 and 1410 to land. The Guardian stood on the bottom of the sea, 178.8 with the water at 200, and could not get there)
 
 # --- Bug 6: 3 Peacekeepers (single subgroup, 1st at 50% HP) + 1 Guardian Tank (mixed subgroup test) ---
 0: spawn sel_pk1 me AlliedAntiInfantryInfantry at 1320 1720 facing 0
@@ -75,7 +76,8 @@ faction: Allies Soviet
 
 # --- Bug 5 timeline: fx_shooter fires 1 fatal cannon shell at 2%-HP fx_victim (fires at t=84, removed mid-flight at t=85, impacts ~t=87!) ---
 58: measure fx_shooter
-60: fx_shooter attack fx_victim
+# (12-26) told at 73, not at 60: on land it fires eleven frames after the order, and that has to be at 84
+73: fx_shooter attack fx_victim
 85: remove fx_shooter
 
 # Bug 4 transform back to Mecha Tengu on clear ground at (1620, 1520) and verify pathfind cell reclaimed

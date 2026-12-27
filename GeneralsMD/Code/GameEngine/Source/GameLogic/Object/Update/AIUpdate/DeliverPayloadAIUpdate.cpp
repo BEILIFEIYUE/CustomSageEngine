@@ -105,11 +105,11 @@ const FieldParse* DeliverPayloadData::getFieldParse()
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* DeliverPayloadAIUpdate::makeStateMachine()
 {
-	return newInstance(AIStateMachine)( getObject(), "DeliverPayloadBasicAI");
+	return newInstance(ZHAIStateMachine)( getObject(), "DeliverPayloadBasicAI");
 }
 
 //-------------------------------------------------------------------------------------------------
-DeliverPayloadAIUpdate::DeliverPayloadAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+DeliverPayloadAIUpdate::DeliverPayloadAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 	m_deliverPayloadStateMachine = nullptr;
 	m_targetPos.zero();
@@ -152,7 +152,7 @@ Bool DeliverPayloadAIUpdate::isAllowedToRespondToAiCommands(const AICommandParms
 		return false;
 	}
 
-	return AIUpdateInterface::isAllowedToRespondToAiCommands(parms);
+	return ZHAIUpdateInterface::isAllowedToRespondToAiCommands(parms);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -231,7 +231,7 @@ UpdateSleepTime DeliverPayloadAIUpdate::update()
 		}
 	}
 
-	AIUpdateInterface::update();
+	ZHAIUpdateInterface::update();
 
 	return UPDATE_SLEEP_NONE;	// ignore our parent, and never sleep
 }
@@ -397,7 +397,7 @@ Bool DeliverPayloadAIUpdate::isOffMap() const
 void DeliverPayloadAIUpdate::crc( Xfer *xfer )
 {
  // extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -415,7 +415,7 @@ void DeliverPayloadAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 	xfer->xferCoord3D(&m_targetPos);
 	xfer->xferCoord3D(&m_moveToPos);
@@ -495,7 +495,7 @@ void DeliverPayloadAIUpdate::xfer( Xfer *xfer )
 void DeliverPayloadAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }
 
 //-------------------------------------------------------------------------------------------------

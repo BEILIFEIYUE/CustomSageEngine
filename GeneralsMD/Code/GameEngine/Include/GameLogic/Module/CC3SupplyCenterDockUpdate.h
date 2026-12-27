@@ -18,28 +18,26 @@
 
 // CC3SupplyCenterDockUpdate.h -- Command & Conquer 3: a refinery's dock (SupplyCenterDockUpdate; 1.9: 60AE3A). A full
 // harvester unloads over MinDockTime, a little each frame; while the player's storage buildings have no room it waits there
-// (DistributedDeposit, 494BF0). The line at it: 5D72FC.
-// (Not here: 5D7561's other factors on what the boxes are worth: the attribute modifiers', the difficulty's, BonusScience's.)
+// (DistributedDeposit, 494BF0). The line at it: RA3SupplyCenterDockUpdate's.
+// (Not here: 5D7561's other factors on what the boxes are worth: the attribute modifiers', the difficulty's, BonusScience's;
+// BonusScience's look, 5FFD1F: model condition UPGRADE_ECONOMY_BONUS. No refinery's data has a BonusScience.)
 
 #pragma once
 
-#include "GameLogic/Module/SupplyCenterDockUpdate.h"
+#include "GameLogic/Module/RA3SupplyCenterDockUpdate.h"
 
 //-------------------------------------------------------------------------------------------------
-class CC3SupplyCenterDockUpdateModuleData : public SupplyCenterDockUpdateModuleData
+class CC3SupplyCenterDockUpdateModuleData : public RA3SupplyCenterDockUpdateModuleData
 {
 public:
-	Real m_minDockTime = 0.0f;			///< seconds
-	Real m_objectsInLineWeight = 13.0f;	///< seconds
 	Real m_valueMultiplier = 1.0f;
-	Bool m_distributedDeposit = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------
-/** its module name key stays SupplyCenterDockUpdate's: what looks a refinery up by it finds this */
-class CC3SupplyCenterDockUpdate : public SupplyCenterDockUpdate
+/** its module name key stays SupplyCenterDockUpdate: what looks a refinery up by it finds this */
+class CC3SupplyCenterDockUpdate : public RA3SupplyCenterDockUpdate
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3SupplyCenterDockUpdate, "CC3SupplyCenterDockUpdate" )
 	MAKE_CC3_MODULE_MACRO( CC3SupplyCenterDockUpdate )
@@ -53,9 +51,6 @@ public:
 	static CC3SupplyCenterDockUpdate *of( const Object *obj );
 
 	virtual Bool action( Object *docker, Object *drone = nullptr ) override;
-
-	/// (frames) what the harvesters in line and the one docked cost the next
-	Real getLineCost() const;
 
 private:
 	const CC3SupplyCenterDockUpdateModuleData *data() const { return static_cast<const CC3SupplyCenterDockUpdateModuleData *>(getModuleData()); }

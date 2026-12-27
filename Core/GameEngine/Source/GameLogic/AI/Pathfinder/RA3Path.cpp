@@ -22,6 +22,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -32,11 +34,12 @@
 #include "GameLogic/TerrainLogic.h"
 
 //-----------------------------------------------------------------------------------
+/// Ours: which game's path. (Red Alert 3's own: 6AD3A0's this)
 Path *Path::create()
 {
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
 		return newInstance(RA3Path);
-	return newInstance(Path);
+	return newInstance(ZHPath);
 }
 
 //-----------------------------------------------------------------------------------
@@ -62,19 +65,90 @@ RA3Path::~RA3Path()
 
 //-----------------------------------------------------------------------------------
 /** (P-D PF-04) 2: the curved flag; written only with the curve in the path on (rules 4, GGC_RA3_RING2_CURVE_OLD unset:
-	* RA3Pathfinder::ra3Ring2CurveOn), else 1 as before; a version-1 save: not curved */
+	* RA3Pathfinder::ra3Ring2CurveOn), else 1 as before; a version-1 save: not curved. 3: how far along it is (6A3F80, E1: +24, +36, +40, +29, +30, +33, and
+	* its request's +56). GGC_RA3_PATH_SAVE_OLD=1, and Command & Conquer 3's: 2, its cursor at the head and ring 2's work begun again, as before */
 XferVersion RA3Path::getXferVersion( Bool load ) const
 {
-	return load || RA3Pathfinder::ra3Ring2CurveOn() ? 2 : 1;
+	if (load)
+		return 3;
+	return RA3Pathfinder::ra3Ring2CurveOn() ? (RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") ) ? 3 : 2) : 1;
+}
+
+void RA3Path::xferNode( Xfer *xfer, PathNode *&node, Bool takes )
+{
+	Int place = -1, i = 0;
+	for (PathNode *n = m_path; n != nullptr && place < 0; n = n->getNext(), ++i)
+		if (n == node)
+			place = i;
+	xfer->xferInt( &place );
+	if (!takes)
+		return;
+	node = place >= 0 ? m_path : nullptr;
+	for (i = 0; i < place && node != nullptr; ++i)
+		node = node->getNext();
 }
 
 void RA3Path::xferExtension( Xfer *xfer, XferVersion version )
 {
 	xfer->xferBool(&m_ra3Curved);
+	if (version < 3)
+		return;
+	const Bool takes = xfer->getXferMode() == XFER_LOAD && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") );
+	const auto flag = [&]( Bool &member ) { Bool v = member; xfer->xferBool( &v ); if (takes) member = v; };
+	xferNode( xfer, m_ra3Cursor, takes );
+	Real t = m_ra3CursorT;
+	xfer->xferReal( &t );
+	if (takes)
+		m_ra3CursorT = t;
+	xferNode( xfer, m_ra3Ring2From, takes );
+	flag( m_ra3Ring2Done );
+	flag( m_ra3Ring2Changed );
+	flag( m_ra3BrakesFirst );
+	flag( m_ra3LineMoving );
+}
+
+/** 691F30 (E1): what an aircraft has yet to fly: of each leg from the head on, how far its end is ahead along it; a leg whose end it has passed
+	does not count, one of no length is passed over with 0. goalPos: the end of the first leg that counts (none: of the last).
+	GGC_RA3_FLIGHTDIST_SUM_OLD=1: the same with each leg made a unit first, as before. GGC_RA3_FLIGHTDIST_OLD=1, and Command & Conquer 3 (its own,
+	5E93D8, not read): Zero Hour's */
+Real RA3Path::computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
+{
+	const char *asBefore = GGC_LOGIC_ENV("GGC_RA3_FLIGHTDIST_OLD");
+	const char *sumAsBefore = GGC_LOGIC_ENV("GGC_RA3_FLIGHTDIST_SUM_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (asBefore != nullptr && asBefore[0] == '1') || (sumAsBefore != nullptr && sumAsBefore[0] == '1'))
+		return oldFlightDistToGoal( pos, goalPos );
+	if (m_path == nullptr)
+	{
+		goalPos.zero();
+		return 0.0f;
+	}
+	goalPos = *m_path->getPosition();
+	Real left = 0.0f;
+	Bool noneAhead = TRUE;
+	const PathNode *from = m_path;
+	for (const PathNode *to = from->getNextOptimized(); to != nullptr; from = to, to = to->getNextOptimized())
+	{
+		const Coord3D &a = *from->getPosition(), &b = *to->getPosition();
+		if (noneAhead)
+			goalPos = b;
+		const Real legX = b.x - a.x, legY = b.y - a.y;
+		const Real square = legX * legX + legY * legY;
+		Real ahead = 0.0f;
+		if (square > 0.0001f)
+		{
+			const Real scale = (Real)(1.0 / sqrt( (double)square ));
+			ahead = legX * scale * (b.x - pos->x) + scale * legY * (b.y - pos->y);
+			if (ahead < 0.0f)
+				continue;
+		}
+		left = ahead + left;
+		noneAhead = FALSE;
+	}
+	return left;
 }
 
 // OpenCNC (rules 4, the four-switch package B; r32 B R32-06 1-3, E1: gp27.c 10354) 691A70 on the optimized chain from the
-// cursor, its float steps as the mover's (RA3MoverPath::sampleAhead); the special nodes (rec+0x60 1 / 3) not mapped here
+// cursor, its float steps as the mover's (RA3MoverPath::sampleAhead)
 void RA3Path::ra3Lookahead( Real R, Coord3D &out )
 {
 	float a3 = R;
@@ -113,7 +187,56 @@ void RA3Path::ra3Lookahead( Real R, Coord3D &out )
 	out.z = a.z + (b.z - a.z) * t;
 }
 
-// (B; r32 B R32-06 4, E1 + E2: gp27.asm 69D770, 1e10 / 0.1 / 0.2) the cursor to P's segment: from the cursor on only
+// (Red Alert 3 1.12: 691DA0, E1) whether what is left of the way, from the cursor on, comes within r of p, in three dimensions
+Bool RA3Path::ra3PassesWithin( const Coord3D &p, Real r )
+{
+	const PathNode *a = ra3CursorNode();
+	if (a == nullptr)
+		return FALSE;
+	// (E2: 691DE0-691F09) its sums in its order, and times 1 / length: the last bits. GGC_RA3_PASSES_BITS_OLD=1: divided by the length, x first, as before
+	const Bool bits = RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PASSES_BITS_OLD") );
+	for (const PathNode *b = a->getNextOptimized(); b != nullptr; a = b, b = b->getNextOptimized())
+	{
+		const Coord3D &s = *a->getPosition();
+		if (bits)
+		{
+			const Real vx = b->getPosition()->x - s.x, vy = b->getPosition()->y - s.y, vz = b->getPosition()->z - s.z;
+			const Real l2 = vz * vz + vy * vy + vx * vx;
+			if (l2 < 0.0001f)
+				continue;
+			const Real len = sqrtf( l2 ), one = 1.0f / len;
+			const Real ux = one * vx, uy = vy * one, uz = vz * one;
+			Real t = (p.z - s.z) * uz + (p.y - s.y) * uy + (p.x - s.x) * ux;
+			if (0.0f > t)
+				t = 0.0f;
+			else if (t > len)
+				t = len;
+			const Real dx = ux * t + s.x - p.x, dy = uy * t + s.y - p.y, dz = uz * t + s.z - p.z;
+			if (r * r >= dz * dz + dy * dy + dx * dx)
+				return TRUE;
+			continue;
+		}
+		Real ux = b->getPosition()->x - s.x, uy = b->getPosition()->y - s.y, uz = b->getPosition()->z - s.z;
+		const Real l2 = ux * ux + uy * uy + uz * uz;
+		if (l2 < 0.0001f)
+			continue;
+		const Real len = sqrtf( l2 );
+		ux /= len;
+		uy /= len;
+		uz /= len;
+		Real t = (p.x - s.x) * ux + (p.y - s.y) * uy + (p.z - s.z) * uz;
+		if (t < 0.0f)
+			t = 0.0f;
+		else if (t > len)
+			t = len;
+		const Real dx = s.x + ux * t - p.x, dy = s.y + uy * t - p.y, dz = s.z + uz * t - p.z;
+		if (dx * dx + dy * dy + dz * dz <= r * r)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 69D770 (E1)
 Bool RA3Path::ra3UpdateCursor( const Coord3D &P, Bool opt )
 {
 	if (m_path == nullptr)
@@ -229,6 +352,17 @@ Real RA3Path::ra3LenFromCursor( const Coord3D &P )
 	for (PathNode *a = m; a->getNextOptimized() != nullptr; a = a->getNextOptimized())
 		L += d( *a->getPosition(), *a->getNextOptimized()->getPosition() );
 	return L;
+}
+
+/// Ours: a path the original makes without 6ADDD0 (the straight ones, 7866A0) or 6AD3A0 (the curve) is not to go through ours
+void RA3Path::ra3KeepAsIs( Bool ring2 )
+{
+	for (PathNode *n = m_path; n != nullptr; n = n->getNext())
+		n->setNextOptimized( n->getNext() );
+	m_isOptimized = TRUE;
+	m_ra3Curved = TRUE;
+	m_ra3Ring2Done = !ring2;
+	++m_ra3Serial;
 }
 
 // OpenCNC (rules 4, P-D PF-04; goal20.c 6AD3A0, ns25.c 698B70 / 698A40) the curve into the path: the nodes before it become

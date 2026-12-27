@@ -26,6 +26,7 @@
 #include "Common/Module.h"
 #include "Common/Player.h"
 #include "Common/RandomValue.h"
+#include "GameLogic/LogicRandomValue.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 
@@ -36,19 +37,25 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/CC3Stealth.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Orders.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3OpenContainModuleData::RA3OpenContainModuleData()
@@ -58,6 +65,7 @@ RA3OpenContainModuleData::RA3OpenContainModuleData()
 	m_passengersInTurret = FALSE;
 	m_numberOfExitPaths = 1;
 	m_damagePercentageToUnits = 0.0f;
+	m_killPassengersOnDeath = FALSE;
 	m_isBurnedDeathToUnits = TRUE;
 	m_doorOpenTime = 1;
 	m_allowInsideKindOf.clear();
@@ -101,6 +109,7 @@ void parseRA3PassengerUpgrade( INI *ini, void *, void *store, const void * )
 		{ "EnterSound",                     INI::parseAudioEventRTS,       nullptr, offsetof( RA3OpenContainModuleData, m_enterSound ) },
 		{ "ExitSound",                      INI::parseAudioEventRTS,       nullptr, offsetof( RA3OpenContainModuleData, m_exitSound ) },
 		{ "DamagePercentToUnits",           INI::parsePercentToReal,       nullptr, offsetof( RA3OpenContainModuleData, m_damagePercentageToUnits ) },
+		{ "KillPassengersOnDeath",          INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_killPassengersOnDeath ) },
 		{ "BurnedDeathToUnits",             INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_isBurnedDeathToUnits ) },
 		{ "AllowInsideKindOf",              KindOfMaskType::parseFromINI,  nullptr, offsetof( RA3OpenContainModuleData, m_allowInsideKindOf ) },
 		{ "ForbidInsideKindOf",             KindOfMaskType::parseFromINI,  nullptr, offsetof( RA3OpenContainModuleData, m_forbidInsideKindOf ) },
@@ -116,6 +125,13 @@ void parseRA3PassengerUpgrade( INI *ini, void *, void *store, const void * )
 		{ "AllowOwnPlayerInsideOverride",   INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_allowOwnPlayerInside ) },
 		{ "FirePointBone",                  INI::parseAsciiString,         nullptr, offsetof( RA3OpenContainModuleData, m_firePointBone ) },
 		{ "PassengerUpgrade",               parseRA3PassengerUpgrade,      nullptr, offsetof( RA3OpenContainModuleData, m_passengerUpgrades ) },
+		{ "RA3StatusOfContained",           [](INI *ini, void *instance, void *, const void *)
+			{
+				RA3OpenContainModuleData *d = static_cast<RA3OpenContainModuleData *>( instance );
+				d->setStatusOfContained();
+				for (const char *t = ini->getNextTokenOrNull(); t; t = ini->getNextTokenOrNull())
+					d->addStatusOfContained( t );
+			}, nullptr, 0 },
 		{ "StatusWhileContaining",          INI::parseAsciiStringVector,   nullptr, offsetof( RA3OpenContainModuleData, m_statusWhileContaining ) },
 		{ "RA3StatusWhileContaining",       INI::parseAsciiStringVector,   nullptr, offsetof( RA3OpenContainModuleData, m_statusWhileContaining ) },
 		{ "PassDisabilityToRiders",         INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_passDisabilityToRiders ) },
@@ -124,6 +140,18 @@ void parseRA3PassengerUpgrade( INI *ini, void *, void *store, const void * )
 		{ "RA3IgnoreDisabledBitsForRiders", DisabledMaskType::parseFromINI,nullptr, offsetof( RA3OpenContainModuleData, m_ignoreDisabledForRiders ) },
 		{ "ShowPips",                       INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_showPips ) },
 		{ "RA3ShowPips",                    INI::parseBool,                nullptr, offsetof( RA3OpenContainModuleData, m_showPips ) },
+		{ "RA3PassengerData",               []( INI *ini, void *instance, void *, const void * )		// a bone, MaxPassengers, the Filter
+			{
+				const AsciiString bone = ini->getNextToken();
+				const Int most = INI::scanInt( ini->getNextToken() );
+				AsciiString filter;
+				for ( const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull() )
+				{
+					filter.concat( token );
+					filter.concat( ' ' );
+				}
+				static_cast<RA3OpenContainModuleData *>( instance )->addSeats( bone.str(), most, filter.str() );
+			}, nullptr, 0 },
 		{ "SlingBone",                      INI::parseAsciiString,         nullptr, offsetof( RA3OpenContainModuleData, m_slingBone ) },
 		{ "RA3SlingBone",                   INI::parseAsciiString,         nullptr, offsetof( RA3OpenContainModuleData, m_slingBone ) },
 		{ "SlingMax",                       INI::parseInt,                 nullptr, offsetof( RA3OpenContainModuleData, m_slingMax ) },
@@ -174,1091 +202,1101 @@ void parseRA3PassengerUpgrade( INI *ini, void *, void *store, const void * )
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3OpenContain::RA3OpenContain( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
-{
-	m_containList.clear();
-	m_objectEnterExitInfo.clear();
-	m_playerEnteredMask = 0;
-	m_lastUnloadSoundFrame = 0;
-	m_lastLoadSoundFrame = 0;
-	m_containListSize = 0;
-	m_stealthUnitsContained = 0;
-	m_heroUnitsContained = 0;
-	m_doorCloseCountdown = 0;
+/*static*/ Bool RA3OpenContain::stepsOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_STEPS_OLD" ) ); }
+/*static*/ Bool RA3OpenContain::whoOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_WHO_OLD" ) ); }
+/*static*/ Bool RA3OpenContain::seatsOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PASSENGER_SEATS_OLD" ) ); }
+/*static*/ Bool RA3OpenContain::exitOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_EXIT_OLD" ) ); }
 
-	m_rallyPoint.zero();
-	m_rallyPointExists = FALSE;
+namespace
+{
+void hear( const AudioEventRTS *sound, const Object *from )
+{
+	AudioEventRTS event = *sound;
+	event.setObjectID( from->getID() );
+	TheAudio->addAudioEvent( &event );
+}
+
+/// (745940, E1, without its stop) there at once, not gone there
+void putAt( Object *obj, const Coord3D *at )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	obj->setPosition( at );
+	RA3ObjectExtension::savePose( obj, now );
+	RA3ObjectExtension::savePose( obj, now );
+	RA3AttachUpdate::placedAtOnce( obj );
+}
+
+/// (AptRenderItem_Op_582890) who is in it now: a rider's way out changes the list under a loop
+std::vector<Object *> copyOf( const ContainedItemsList &riders )
+{
+	return std::vector<Object *>( riders.begin(), riders.end() );
+}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (794B60, E1) */
+RA3OpenContain::RA3OpenContain( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
+	m_containListSize( 0 ), m_stealthUnitsContained( 0 ), m_whichExitPath( 1 ), m_doorCloseCountdown( 0 ),
+	m_playerEnteredMask( 0 ), m_lastUnloadSoundFrame( 0 ), m_lastLoadSoundFrame( 0 ),
+	m_firePointStart( -1 ), m_firePointNext( 0 ), m_firePointSize( 0 ), m_noFirePointsInArt( FALSE ),
+	m_rallyPointExists( FALSE ), m_loadSoundsEnabled( TRUE ),
+	m_passengerAllowedToFire( getRA3OpenContainModuleData()->m_passengersAllowedToFire )
+{
 	m_conditionState.clear();
-	m_firePointStart = -1;
-	m_firePointNext = 0;
-	m_firePointSize = 0;
-	m_noFirePointsInArt = false;
-	m_whichExitPath = 1;
-	m_loadSoundsEnabled = TRUE;
-
-	m_passengerAllowedToFire = getRA3OpenContainModuleData()->m_passengersAllowedToFire;
-
-	for ( Int i = 0; i < MAX_FIRE_POINTS; i++ )
-	{
-		m_firePoints[i].Make_Identity();
-	}
+	m_rallyPoint.zero();
+	for ( Matrix3D &point : m_firePoints )
+		point.Make_Identity();
 }
 
-Int RA3OpenContain::getContainMax() const
-{
-	return getRA3OpenContainModuleData()->m_containMax;
-}
-
+//-------------------------------------------------------------------------------------------------
+/** (782940, E1) whoever is left in it goes with it (onDelete has let them all out: 767AD0) */
 RA3OpenContain::~RA3OpenContain()
 {
-	DEBUG_ASSERTCRASH( m_containList.empty(),
-		( "RA3OpenContain %s: destroying a container that still has items in it!",
-		  getObject()->getTemplate()->getName().str() ) );
-	DEBUG_ASSERTCRASH( m_xferContainIDList.empty(),
-		( "RA3OpenContain %s: m_xferContainIDList is not empty but should be",
-		  getObject()->getTemplate()->getName().str() ) );
-#if RETAIL_COMPATIBLE_CRC
+	DEBUG_ASSERTCRASH( m_containList.empty() && m_xferContainIDList.empty(),
+		( "RA3OpenContain %s: there is somebody in it still", getObject()->getTemplate()->getName().str() ) );
 	m_containList.clear();
-#endif
 }
 
+//-------------------------------------------------------------------------------------------------
+Int RA3OpenContain::getContainMax() const
+{
+	return getRA3OpenContainModuleData()->m_containMax;		// (6E3F90)
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D69A0, E1) */
 void RA3OpenContain::containReactToTransformChange()
 {
 	redeployOccupants();
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (7A56B0, E1) nobody has gone in this frame yet; what the model shows; the door shuts; who wanted in and is gone. Not here: one it is
+	* told to let go of later (6E8910, 767910: nobody calls it), KillIfEmptyTime (no data has it) */
 UpdateSleepTime RA3OpenContain::update()
 {
 	m_playerEnteredMask = 0;
 	monitorConditionChanges();
-
-	if ( m_doorCloseCountdown )
-	{
-		--m_doorCloseCountdown;
-		if ( m_doorCloseCountdown == 0 )
-			getObject()->clearAndSetModelConditionState( MODELCONDITION_DOOR_1_OPENING, MODELCONDITION_DOOR_1_CLOSING );
-	}
-
+	if ( m_doorCloseCountdown != 0 && --m_doorCloseCountdown == 0 )
+		getObject()->clearAndSetModelConditionState( MODELCONDITION_DOOR_1_OPENING, MODELCONDITION_DOOR_1_CLOSING );
 	if ( !m_objectEnterExitInfo.empty() )
 		pruneDeadWanters();
-
 	return UPDATE_SLEEP_NONE;
 }
 
-void RA3OpenContain::addOrRemoveObjFromWorld( Object *obj, Bool add )
+//-------------------------------------------------------------------------------------------------
+/** (491EA4, 4C4672, E2: the data is cleared before it is read) not written: no status at all, so its riders are seen and do not attack.
+	* GGC_RA3_NO_CONTAINED_STATUS_OLD=1: nullptr, they are hidden. Command & Conquer 3's data has no such field: nullptr */
+const std::vector<AsciiString> *RA3OpenContain::getStatusOfContained() const
 {
-	if ( TheGlobalData->m_ra3Only )
-		RA3WeaponStatuses::setByEngine( obj, "NOT_IN_WORLD", !add );
+	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
+	return d->m_hasStatusOfContained || RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_NO_CONTAINED_STATUS_OLD" ) ) ?
+		&d->m_statusOfContained : nullptr;
+}
 
-	if ( obj->isKindOf( KINDOF_STRUCTURE ) )
-		DEBUG_LOG( ( "WARNING: Containing/Removing structures like '%s' is potentially a very expensive and slow operation",
-			obj->getTemplate()->getName().str() ) );
+//-------------------------------------------------------------------------------------------------
+Bool RA3OpenContain::hasStatusOfContained( const char *name ) const
+{
+	const std::vector<AsciiString> *statuses = getStatusOfContained();
+	if ( statuses != nullptr )
+		for ( const AsciiString &status : *statuses )
+			if ( status.compare( name ) == 0 )
+				return TRUE;
+	return FALSE;
+}
 
-	if ( add )
+//-------------------------------------------------------------------------------------------------
+/** (6E8CA0) ENCLOSED of ObjectStatusOfContained: they are not seen. A container without the data hides them */
+Bool RA3OpenContain::hidesRider( const Object *rider ) const
+{
+	if ( seatsOn() && getStatusOfContained() != nullptr )
+		return hasStatusOfContained( "ENCLOSED" );
+	return !isSlingRider( rider );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** ENCLOSED, and MASKED, the engine's name for one that cannot be aimed at */
+void RA3OpenContain::setEnclosed( Object *rider, Bool on )
+{
+	RA3WeaponStatuses::set( rider, "ENCLOSED", on );
+	rider->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ), on );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** ObjectStatusWhileContaining, CONTAINER_OCCUPIED unless the data says otherwise */
+void RA3OpenContain::setOccupied( Bool on )
+{
+	Object *us = getObject();
+	const std::vector<AsciiString> &whileContaining = getRA3OpenContainModuleData()->m_statusWhileContaining;
+	if ( whileContaining.empty() || !RA3WeaponStatuses::engineStatuses() )
+		RA3WeaponStatuses::set( us, "CONTAINER_OCCUPIED", on );
+	else
+		for ( const AsciiString &status : whileContaining )
+			RA3WeaponStatuses::set( us, status.str(), on );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (750E80, E1) seen again, where the container is; or out of its group, not found and not seen. With a container that hides them those in
+	* it too. It is not NOT_IN_WORLD: that is the chronosphere's and the stores' (75D0B0: 76F8F0, 779300, 7CAA70) */
+void RA3OpenContain::showInWorld( Object *rider, Bool show )
+{
+	if ( show )
 	{
-		ThePartitionManager->registerObject( obj );
-		if ( obj->getDrawable() )
-			obj->getDrawable()->setDrawableHidden( false );
-		TheAI->pathfinder()->addObjectToPathfindMap( obj );
+		putAt( rider, getObject()->getPosition() );
+		if ( rider->friend_getPartitionData() == nullptr )
+			ThePartitionManager->registerObject( rider );
 	}
 	else
 	{
-		DEBUG_ASSERTCRASH( !getObject()->isEffectivelyDead() && !getObject()->isDestroyed(),
-			( "object shouldn't become an occupant of a dead or destroyed container object" ) );
-		obj->leaveGroup();
-		ThePartitionManager->unRegisterObject( obj );
-		if ( obj->getDrawable() )
-			obj->getDrawable()->setDrawableHidden( isSlingRider( obj ) ? false : true );
-		TheAI->pathfinder()->removeObjectFromPathfindMap( obj );
+		rider->leaveGroup();
+		ThePartitionManager->unRegisterObject( rider );
 	}
-
-	if ( obj->getContain() )
-	{
-		const ContainedItemsList *items = obj->getContain()->getContainedItemsList();
-		if ( items )
-		{
-			for ( ContainedItemsList::const_iterator it = items->begin(); it != items->end(); ++it )
-			{
-				if ( !obj->getContain()->isEnclosingContainerFor( *it ) )
-					addOrRemoveObjFromWorld( *it, add );
-			}
-		}
-	}
+	if ( Drawable *draw = rider->getDrawable() )
+		draw->setDrawableHidden( !show );
+	const ContainModuleInterface *his = rider->getContain();
+	if ( his != nullptr && his->getContainedItemsList() != nullptr && ( getStatusOfContained() == nullptr || hasStatusOfContained( "ENCLOSED" ) ) )
+		for ( Object *inside : copyOf( *his->getContainedItemsList() ) )
+			showInWorld( inside, show );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (7083D0, E1) on the pathfinder's map or off it, and those in it */
+void RA3OpenContain::setInPathfindMap( Object *rider, Bool in )
+{
+	if ( in )
+		TheAI->pathfinder()->addObjectToPathfindMap( rider );
+	else
+		TheAI->pathfinder()->removeObjectFromPathfindMap( rider );
+	const ContainModuleInterface *his = rider->getContain();
+	if ( his != nullptr && his->getContainedItemsList() != nullptr )
+		for ( Object *inside : copyOf( *his->getContainedItemsList() ) )
+			setInPathfindMap( inside, in );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B4B40, E1) unless it is in something: on the list; the listener's upgrade; the container's statuses; whose it is; onContaining; the
+	* seats; its own statuses (745030); the sound; not seen, when they are not; off the pathfinder's map */
 void RA3OpenContain::addToContain( Object *rider )
 {
-	if ( rider && RA3AttachUpdate::trapKeepsOut( getObject(), rider ) )
+	if ( rider && RA3AttachUpdate::trapKeepsOut( getObject(), rider ) )		// (Command & Conquer 3's booby trap)
 		return;
-
-	if ( getObject()->checkAndDetonateBoobyTrap( rider ) )
+	if ( !stepsOn() )
 	{
-		if ( getObject()->isEffectivelyDead() || rider->isEffectivelyDead() )
-			return;
-	}
-
-	if ( rider == nullptr )
-		return;
-
-#if !RETAIL_COMPATIBLE_CRC
-	if ( getObject()->isDestroyed() )
-	{
-		DEBUG_CRASH( ( "'%s' is about to be added to '%s', which is destroyed",
-			rider->getTemplate()->getName().str(), getObject()->getTemplate()->getName().str() ) );
+		addToContainOld( rider );
 		return;
 	}
-#endif
-
-	if ( rider->isDestroyed() )
-	{
-		DEBUG_CRASH( ( "'%s', which is destroyed, is about to be added to '%s'",
-			rider->getTemplate()->getName().str(), getObject()->getTemplate()->getName().str() ) );
+	if ( rider == nullptr || rider->getContainedBy() != nullptr )
 		return;
-	}
-
-	Drawable *riderDraw = rider->getDrawable();
-	Bool wasSelected = ( riderDraw && riderDraw->isSelected() ) ? TRUE : FALSE;
-
-#if defined(RTS_DEBUG)
-	if ( !isValidContainerFor( rider, false ) )
-	{
-		Object *reportObject = rider;
-		if ( rider->getContain() )
-		{
-			const ContainedItemsList *items = rider->getContain()->getContainedItemsList();
-			if ( items )
-				reportObject = *items->begin();
-		}
-		DEBUG_CRASH( ( "RA3OpenContain::addToContain() - Object %s not valid for container %s!",
-			reportObject ? reportObject->getTemplate()->getName().str() : "null",
-			getObject()->getTemplate()->getName().str() ) );
-	}
-#endif
-
-	if ( rider->getContainedBy() != nullptr )
-		return;
-
+	Object *us = getObject();
+	const Bool wasSelected = rider->getDrawable() != nullptr && rider->getDrawable()->isSelected();
 	addToContainList( rider );
+	RA3SecondaryObjectListenerModule::notifyPassengerChanged( us, rider, TRUE, m_containList );
+	setOccupied( TRUE );
 	m_playerEnteredMask = rider->getControllingPlayer()->getPlayerMask();
-
-	if ( isEnclosingContainerFor( rider ) )
-		addOrRemoveObjFromWorld( rider, false );
-
-#if RETAIL_COMPATIBLE_CRC
-	redeployOccupants();
-#endif
-
 	onContaining( rider, wasSelected );
-
-#if !RETAIL_COMPATIBLE_CRC
 	redeployOccupants();
-#endif
-
-	rider->onContainedBy( getObject() );
+	rider->onContainedBy( us );
 	doLoadSound();
+	if ( hidesRider( rider ) )
+		showInWorld( rider, FALSE );
+	setInPathfindMap( rider, FALSE );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (708610, E1) */
 Bool RA3OpenContain::isContained( const Object *obj ) const
 {
-	return obj->getContainedBy() == getObject();
+	if ( !stepsOn() )
+		return obj->getContainedBy() == getObject();
+	return std::find( m_containList.begin(), m_containList.end(), obj ) != m_containList.end();
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (7341A0, E1) */
 void RA3OpenContain::addToContainList( Object *rider )
 {
 	m_containList.push_back( rider );
-	m_containListSize++;
+	++m_containListSize;
 	if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
-		m_stealthUnitsContained++;
-	if ( rider->isKindOf( KINDOF_HERO ) )
-		m_heroUnitsContained++;
+		++m_stealthUnitsContained;
 }
 
+//-------------------------------------------------------------------------------------------------
+UnsignedInt RA3OpenContain::getHeroUnitsContained() const
+{
+	UnsignedInt heroes = 0;
+	for ( const Object *rider : m_containList )
+		heroes += rider->isKindOf( KINDOF_HERO ) ? 1 : 0;
+	return heroes;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (794D90, E1 + E2) one that is in it: it may attack again (NO_ATTACK, 5, off: 794DAB; what 7B4CD0 put on it for want of a seat); the listener's
+	* upgrade, then out; the last one takes the container's statuses with it. Whether it is seen on its way out (exposeStealthUnits) is asked by
+	* nothing in there. (removeAllContained, 767A80, does not come here: the original's own.) GGC_RA3_OUT_NO_ATTACK_OLD=1: NO_ATTACK stays on it */
 void RA3OpenContain::removeFromContain( Object *rider, Bool exposeStealthUnits )
 {
-	if ( rider == nullptr )
+	if ( !stepsOn() )
+	{
+		removeFromContainOld( rider, exposeStealthUnits );
 		return;
-
-	Object *containedBy = rider->getContainedBy();
-	if ( containedBy != getObject() )
+	}
+	if ( rider == nullptr || !isContained( rider ) )
 		return;
-
-#if RETAIL_COMPATIBLE_CRC
-	if ( m_containList.empty() )
-		return;
-#endif
-
-	ContainedItemsList::iterator it = std::find( m_containList.begin(), m_containList.end(), rider );
-	if ( it != m_containList.end() )
-		removeFromContainViaIterator( it, exposeStealthUnits );
+	if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_OUT_NO_ATTACK_OLD" ) ) )
+		RA3WeaponStatuses::set( rider, "NO_ATTACK", FALSE );
+	RA3SecondaryObjectListenerModule::notifyPassengerChanged( getObject(), rider, FALSE, m_containList );
+	letGo( rider );
+	if ( getContainCount() == 0 )
+		setOccupied( FALSE );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (750FC0, E1) off the list; seen again, where the container is; on the pathfinder's map; on the container's layer unless it is dead; the
+	* sound; onRemoving; 745160 */
+void RA3OpenContain::letGo( Object *rider )
+{
+	Object *us = getObject();
+	if ( RA3WeaponStatuses::isOn( rider, "PORTER_TAGGED" ) )
+		RA3WeaponStatuses::set( us, "PORTER_TAGGED", FALSE );
+	const size_t before = m_containList.size();
+	m_containList.remove( rider );		// (71F480)
+	m_containListSize -= (UnsignedInt)( before - m_containList.size() );
+	if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
+		--m_stealthUnitsContained;
+	RA3WeaponStatuses::set( rider, "TAGGED", FALSE );
+	if ( RA3WeaponStatuses::isOn( rider, "ENCLOSED" ) || hidesRider( rider ) )
+	{
+		setEnclosed( rider, FALSE );
+		showInWorld( rider, TRUE );
+	}
+	setInPathfindMap( rider, TRUE );
+	if ( !rider->isEffectivelyDead() )
+		rider->setLayer( us->getLayer() );
+	doUnloadSound();
+	onRemoving( rider );
+	rider->onRemovedFrom( us );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (767A80, E1) the first one out till there is none. (The container's statuses stay: the original's own) */
 void RA3OpenContain::removeAllContained( Bool exposeStealthUnits )
 {
-	ContainedItemsList::iterator it;
-	while ( ( it = m_containList.begin() ) != m_containList.end() )
-		removeFromContainViaIterator( it, exposeStealthUnits );
-}
-
-void RA3OpenContain::killAllContained()
-{
-	ContainedItemsList::iterator it = m_containList.begin();
-	while ( it != m_containList.end() )
+	while ( !m_containList.empty() )
 	{
-		Object *rider = *it;
-		if ( rider )
-		{
-			m_containList.erase( it );
-			--m_containListSize;
-
-			onRemoving( rider );
-			rider->onRemovedFrom( getObject() );
-			rider->kill();
-			it = m_containList.begin();
-		}
+		if ( stepsOn() )
+			letGo( m_containList.front() );
 		else
-		{
-			++it;
-		}
-	}
-
-	m_containList.clear();
-	m_containListSize = 0;
-}
-
-void RA3OpenContain::harmAndForceExitAllContained( DamageInfo *info )
-{
-	ContainedItemsList::iterator it = m_containList.begin();
-	while ( it != m_containList.end() )
-	{
-		Object *rider = *it;
-		if ( rider )
-		{
-			removeFromContain( rider, true );
-			rider->attemptDamage( info );
-		}
-		it = m_containList.begin();
+			removeFromContainViaIteratorOld( m_containList.begin(), exposeStealthUnits );
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6D69B0, E1) EnterSound, once a frame */
 void RA3OpenContain::doLoadSound()
 {
-	if ( m_loadSoundsEnabled )
-	{
-		UnsignedInt now = TheGameLogic->getFrame();
-		if ( now != m_lastLoadSoundFrame )
-		{
-			if ( getRA3OpenContainModuleData() )
-			{
-				AudioEventRTS enterSound( getRA3OpenContainModuleData()->m_enterSound );
-				enterSound.setObjectID( getObject()->getID() );
-				TheAudio->addAudioEvent( &enterSound );
-			}
-			m_lastLoadSoundFrame = now;
-		}
-	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ( !m_loadSoundsEnabled || now == m_lastLoadSoundFrame )
+		return;
+	hear( &getRA3OpenContainModuleData()->m_enterSound, getObject() );
+	m_lastLoadSoundFrame = now;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6D6A30, E1) ExitSound, once a frame */
 void RA3OpenContain::doUnloadSound()
 {
-	UnsignedInt now = TheGameLogic->getFrame();
-	if ( now != m_lastUnloadSoundFrame )
-	{
-		if ( getRA3OpenContainModuleData() )
-		{
-			AudioEventRTS exitSound( getRA3OpenContainModuleData()->m_exitSound );
-			exitSound.setObjectID( getObject()->getID() );
-			TheAudio->addAudioEvent( &exitSound );
-		}
-		m_lastUnloadSoundFrame = now;
-	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ( now == m_lastUnloadSoundFrame )
+		return;
+	hear( &getRA3OpenContainModuleData()->m_exitSound, getObject() );
+	m_lastUnloadSoundFrame = now;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (708490, E1) from the first or (flag 8) the last; the next one is known before this one is shown */
 void RA3OpenContain::iterateContained( ContainIterateFunc func, void *userData, Bool reverse )
 {
 	if ( reverse )
-	{
-		for ( ContainedItemsList::reverse_iterator it = m_containList.rbegin(); it != m_containList.rend(); )
-		{
-			Object *rider = *it;
-			++it;
-			( *func )( rider, userData );
-		}
-	}
+		for ( ContainedItemsList::reverse_iterator next = m_containList.rbegin(); next != m_containList.rend(); )
+			func( *next++, userData );
 	else
-	{
-		for ( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
-		{
-			Object *rider = *it;
-			++it;
-			( *func )( rider, userData );
-		}
-	}
+		for ( ContainedItemsList::iterator next = m_containList.begin(); next != m_containList.end(); )
+			func( *next++, userData );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (708770, E1) the nearest on the ground plane, the first of equals */
 Object *RA3OpenContain::getClosestRider( const Coord3D *pos )
 {
-	Object *closest = nullptr;
-	Real closestDistance = 0.0f;
-
-	for ( ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it )
+	Object *nearest = nullptr;
+	Real least = 0.0f;
+	for ( Object *rider : m_containList )
 	{
-		Object *rider = *it;
-		if ( rider )
+		if ( rider == nullptr )
+			continue;
+		const Real away = sqr( pos->x - rider->getPosition()->x ) + sqr( pos->y - rider->getPosition()->y );
+		if ( nearest == nullptr || least > away )
 		{
-			Real distance = ThePartitionManager->getDistanceSquared( rider, pos, FROM_CENTER_2D );
-			if ( !closest || closestDistance > distance )
-			{
-				closest = rider;
-				closestDistance = distance;
-			}
+			nearest = rider;
+			least = away;
 		}
 	}
-
-	return closest;
+	return nearest;
 }
 
-void RA3OpenContain::removeFromContainViaIterator( ContainedItemsList::iterator it, Bool exposeStealthUnits )
+//-------------------------------------------------------------------------------------------------
+/** (751130, E1) from a container that has died to a place around it: any way when they were not seen, else the way it sat; one to one and a
+	* half radii off. One without an AI is there at once. (AI +384, the obstacle it does not mind: the container) */
+void RA3OpenContain::scatterAround( Object *rider )
 {
-	Object *rider = *it;
-
-	m_containList.erase( it );
-	m_containListSize--;
-	if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
+	if ( !stepsOn() )
 	{
-		m_stealthUnitsContained--;
-		if ( exposeStealthUnits )
-		{
-			StealthUpdate *stealth = rider->getStealth();
-			if ( stealth )
-				stealth->markAsDetected();
-			else
-				RA3WeaponStatuses::markFieldInvisibilityDetected( rider, 0 );
-		}
+		scatterToNearbyPositionOld( rider );
+		return;
 	}
-	if ( rider->isKindOf( KINDOF_HERO ) )
-		m_heroUnitsContained--;
-
-	if ( isEnclosingContainerFor( rider ) )
+	const Object *us = getObject();
+	const Coord3D *middle = us->getPosition();
+	const Bool hidden = getStatusOfContained() == nullptr || hasStatusOfContained( "ENCLOSED" );
+	Real way = GameLogicRandomValueReal( 0.0f, 6.2831855f );
+	if ( !hidden )
 	{
-		addOrRemoveObjFromWorld( rider, true );
-		rider->setPosition( getObject()->getPosition() );
+		const Coord2D to = { rider->getPosition()->x - middle->x, rider->getPosition()->y - middle->y };
+		way = to.toAngle();
 	}
-
-	rider->setLayer( getObject()->getLayer() );
-	doUnloadSound();
-
-	onRemoving( rider );
-	rider->onRemovedFrom( getObject() );
-}
-
-void RA3OpenContain::scatterToNearbyPosition( Object *rider )
-{
-	Object *theContainer = getObject();
-	Real angle = GameLogicRandomValueReal( 0.0f, 2.0f * PI );
-	Real minRadius = theContainer->getGeometryInfo().getBoundingCircleRadius();
-	Real maxRadius = minRadius + minRadius / 2.0f;
-	const Coord3D *containerPos = theContainer->getPosition();
-	Real dist = GameLogicRandomValueReal( minRadius, maxRadius );
-
-	Coord3D pos;
-	pos.x = dist * Cos( angle ) + containerPos->x;
-	pos.y = dist * Sin( angle ) + containerPos->y;
-	pos.z = TheTerrainLogic->getLayerHeight( pos.x, pos.y, theContainer->getLayer() );
-
-	rider->setOrientation( angle );
-
+	const Real radius = us->getGeometryInfo().getBoundingCircleRadius();
+	const Real off = GameLogicRandomValueReal( radius, radius * 1.5f );
+	Coord3D place;
+	place.x = Cos( way ) * off + middle->x;
+	place.y = Sin( way ) * off + middle->y;
+	place.z = TheTerrainLogic->getLayerHeight( place.x, place.y, us->getLayer() );
 	AIUpdateInterface *ai = rider->getAI();
-	if ( ai )
+	if ( ai == nullptr )
 	{
-		rider->setPosition( theContainer->getPosition() );
-		ai->ignoreObstacle( theContainer );
-#if !RETAIL_COMPATIBLE_CRC
-		ai->friend_setGoalObject( nullptr );
-#endif
-		ai->aiMoveToPosition( &pos, CMD_FROM_AI );
+		rider->setPosition( &place );
+		return;
 	}
-	else
+	if ( hidden )
+		putAt( rider, middle );
+	ai->ignoreObstacle( us );
 	{
-		rider->setPosition( &pos );
+		const RA3Orders::AsCommand asCommand;	// (751130 -> 787500)
+		ai->aiMoveToPosition( &place, CMD_FROM_AI );
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (7512C0, E1) the container's own sound. Not here: MemberTemplateStatusInfo (no data has it) */
 void RA3OpenContain::onContaining( Object *rider, Bool /*wasSelected*/ )
 {
-	if ( m_loadSoundsEnabled )
-	{
-		AudioEventRTS enterSound = *getObject()->getTemplate()->getSoundEnter();
-		enterSound.setObjectID( getObject()->getID() );
-		TheAudio->addAudioEvent( &enterSound );
-	}
-	passengersChanged( rider, TRUE );
+	Object *us = getObject();
+	if ( m_loadSoundsEnabled && us->getDrawable() != nullptr )
+		hear( us->getTemplate()->getSoundEnter(), us );
+	if ( !stepsOn() )
+		passengersChangedOld( rider, TRUE );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (782C30, E1) the container's own sound, the rider's, its seat free. Not here: ModifierToGiveOnExit, MemberTemplateStatusInfo (no data has
+	* them) */
+void RA3OpenContain::onRemoving( Object *rider )
+{
+	Object *us = getObject();
+	if ( us->getDrawable() != nullptr )
+		hear( us->getTemplate()->getSoundExit(), us );
+	if ( !stepsOn() )
+		passengersChangedOld( rider, FALSE );
+	if ( rider == nullptr || rider->getDrawable() == nullptr )
+		return;
+	hear( rider->getTemplate()->getSoundFalling(), rider );
+	if ( hangsUnder( rider ) )
+		rider->getDrawable()->setInstanceMatrix( nullptr );		// (51B080: not on its bone any more)
+	m_boneOf.erase( rider->getID() );
+	m_seatOf.erase( rider->getID() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6D6BD0, E1) the way its last owner's units went is forgotten. GGC_RA3_CONTAIN_EXIT_OLD=1: not */
+void RA3OpenContain::onCapture( Player * /*oldOwner*/, Player * /*newOwner*/ )
+{
+	if ( exitOn() )
+		m_rallyPointExists = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E8C60, E1) */
 Bool RA3OpenContain::passesDisabledToRiders( DisabledType type ) const
 {
 	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
 	return d->m_passDisabilityToRiders && !d->m_ignoreDisabledForRiders.test( type );
 }
 
-void RA3OpenContain::passengersChanged( Object *rider, Bool entered )
-{
-	if ( !TheGlobalData->m_ra3Only )
-		return;
-	Object *us = getObject();
-	const std::vector<AsciiString> &whileContaining = getRA3OpenContainModuleData()->m_statusWhileContaining;
-	if ( whileContaining.empty() || !RA3WeaponStatuses::engineStatuses() )
-		RA3WeaponStatuses::set( us, "CONTAINER_OCCUPIED", getContainCount() > 0 );
-	else
-		for ( const AsciiString &st : whileContaining )
-			RA3WeaponStatuses::set( us, st.str(), getContainCount() > 0 );
-	if ( !rider )
-		return;
-	if ( isGarrisonable() )
-		RA3WeaponStatuses::setByEngine( rider, "INSIDE_GARRISON", entered );
-	RA3SecondaryObjectListenerModule::notifyPassengerChanged( us, rider, entered, m_containList );
-	for ( const RA3OpenContainModuleData::PassengerUpgrade &pu : getRA3OpenContainModuleData()->m_passengerUpgrades )
-	{
-		if ( !pu.filter.matches( rider, us ) || !TheRA3UpgradeCenter )
-			continue;
-		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade( pu.upgrade );
-		if ( !u )
-			continue;
-		if ( entered )
-		{
-			if ( !RA3ObjectExtension::hasUpgrade(us, u ) )
-				RA3ObjectExtension::giveUpgrade(us, u );
-			continue;
-		}
-		Bool still = FALSE;
-		for ( ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it )
-			if ( *it != rider && pu.filter.matches( *it, us ) )
-				still = TRUE;
-		if ( !still && RA3ObjectExtension::hasUpgrade(us, u ) )
-			RA3ObjectExtension::removeUpgrade(us, u );
-	}
-}
-
-void RA3OpenContain::onRemoving( Object *rider )
-{
-	AudioEventRTS exitSound = *getObject()->getTemplate()->getSoundExit();
-	exitSound.setObjectID( getObject()->getID() );
-	TheAudio->addAudioEvent( &exitSound );
-
-	passengersChanged( rider, FALSE );
-
-	if ( rider )
-	{
-		AudioEventRTS fallingSound = *rider->getTemplate()->getSoundFalling();
-		fallingSound.setObjectID( rider->getID() );
-		TheAudio->addAudioEvent( &fallingSound );
-	}
-}
-
-Real RA3OpenContain::getContainedItemsMass() const
-{
-	Real mass = 0.0f;
-	for ( ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it )
-	{
-		PhysicsBehavior *phys = ( *it )->getPhysics();
-		if ( phys )
-			mass += phys->getMass();
-	}
-	return mass;
-}
-
+//-------------------------------------------------------------------------------------------------
+/** (751460, E1) one with an AI that is on its way into this: the others' stealthy ones out; if it may go in with the room there is, and is
+	* not in it, in it goes. Its state is the garrisoned one at once (572D80, command 82, by whoever gave its last command). Not here: a squad (KindOf
+	* HORDE: no data makes one), CollidePickup (all data yes).
+	* GGC_RA3_TOUCH_GARRISONED_OLD=1: when its state machine has come to it (7F2430, asked in 15 alone). It walks on till then, inside; and one made IMMOBILE
+	* in there (the Sudden Transport's ObjectStatusOfContained) stays on its way for good (813800) */
 void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Coord3D * /*normal*/ )
 {
-	if ( other == nullptr )
+	Object *us = getObject();
+	AIUpdateInterface *ai = other != nullptr ? other->getAI() : nullptr;
+	if ( ai == nullptr || ai->getEnterTarget() != us )
 		return;
-
-	AIUpdateInterface *ai = other->getAI();
-	if ( ai == nullptr )
+	if ( us->getContains().size() > 1 && us->getContainFor( other, FALSE ) != this )	// (an engineer's or a spy's way in is a container of ours)
 		return;
-
-	if ( ai->getEnterTarget() != getObject() )
-		return;
-	if ( getObject()->getContains().size() > 1 && getObject()->getContainFor( other, FALSE ) != this )
-		return;
-
-	const char *contestOld = GGC_LOGIC_ENV( "GGC_RA3_CONTEST_GARRISON_OLD" );
-	const Bool ra3StealthEvictOnly = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( contestOld && contestOld[0] == '1' );
-	for ( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
+	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_TOUCH_OLD" ) ) )
 	{
-		Object *rider = *it;
-		++it;
-
-		if ( rider->getControllingPlayer() != other->getControllingPlayer() &&
-			( !ra3StealthEvictOnly || rider->isKindOf( KINDOF_STEALTH_GARRISON ) ) )
-		{
-			if ( rider->getAI() )
-			{
-				if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
-				{
-					StealthUpdate *stealth = rider->getStealth();
-					if ( stealth )
-						stealth->markAsDetected();
-				}
-				rider->getAI()->aiExit( getObject(), CMD_FROM_AI );
-			}
-			else
-			{
-				removeFromContain( rider, TRUE );
-			}
-		}
+		onCollideOld( other );
+		return;
 	}
-
-	if ( !isValidContainerFor( other, TRUE ) )
+	turnOutEnemies( other );
+	if ( !isValidContainerFor( other, TRUE ) || other->getContainedBy() == us )
 		return;
-
-	const Bool heliBoardOld = ( GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_TRANSPORT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_TRANSPORT_OLD" )[0] == '1' ) ||
-		( GGC_LOGIC_ENV( "GGC_RA3_HELI_TRANSPORT_BOARD_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_HELI_TRANSPORT_BOARD_OLD" )[0] == '1' );
-	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-	if ( !heliBoardOld && RA3Pathfinder::ra3Rules4Game() && getObject()->isKindOf( KINDOF_AIRCRAFT ) &&
-		!( parked >= 0 && RA3WeaponStatuses::isOn( getObject(), parked ) ) &&
-		( getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || getObject()->isSignificantlyAboveTerrain() ) )
-		return;
-
 	addToContain( other );
+	RA3AIUpdateInterface *its = !other->isDestroyed() && other->getContainedBy() == us ? RA3AIUpdateInterface::of( other ) : nullptr;
+	if ( its != nullptr && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TOUCH_GARRISONED_OLD" ) ) )
+		its->ra3Garrison( its->getLastCommandSource() );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (751350, E1) another player's that hide in it (KindOf STEALTH_GARRISON: no unit of Red Alert 3's): seen, and out */
+void RA3OpenContain::turnOutEnemies( const Object *other )
+{
+	for ( Object *rider : copyOf( m_containList ) )
+	{
+		if ( rider->getControllingPlayer() == other->getControllingPlayer() || !rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
+			continue;
+		if ( AIUpdateInterface *ai = rider->getAI() )
+		{
+			RA3WeaponStatuses::markFieldInvisibilityDetected( rider, 0 );		// (4F9A00)
+			{
+				const RA3Orders::AsCommand asCommand;	// (751350 -> 787500)
+				ai->aiExit( getObject(), CMD_FROM_AI );
+			}
+		}
+		else
+			removeFromContain( rider, TRUE );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (75D230) whoever killed the container has killed its passenger */
+/*static*/ void RA3OpenContain::creditKiller( ObjectID killerID, Object *victim )
+{
+	Object *killer = killerID != INVALID_ID ? TheGameLogic->findObjectByID( killerID ) : nullptr;
+	if ( killer != nullptr )
+		killer->scoreTheKill( victim );
+}
+
+/// (767C70, 7A6410) nobody killed him: still a loss of his player's (84DF90)
+/*static*/ void RA3OpenContain::creditKillerOrLoss( ObjectID killer, Object *victim )
+{
+	if ( TheGameLogic->findObjectByID( killer ) != nullptr )
+		creditKiller( killer, victim );
+	else if ( victim->getControllingPlayer() != nullptr )
+		victim->getControllingPlayer()->getScoreKeeper()->addObjectLost( victim );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (767AD0, E1) it is taken off the map: each one out of it first, a living one its last attacker's kill, or, when he is gone, its owner's loss;
+	* and off the map with it. GGC_RA3_CONTAIN_LOSS_OLD=1: no loss. GGC_RA3_CONTAIN_DEATH_OLD=1: only off the map */
 void RA3OpenContain::onDelete()
 {
-	for ( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
+	const Bool out = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DEATH_OLD" ) );
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	const DamageInfo *last = body != nullptr ? body->getLastDamageInfo() : nullptr;
+	for ( Object *rider : copyOf( m_containList ) )
 	{
-		Object *rider = *it;
-		++it;
+		if ( out && !rider->isDestroyed() )
+		{
+			removeFromContain( rider, TRUE );
+			if ( !rider->isEffectivelyDead() && last != nullptr )
+			{
+				// (72F700 E1 + E2: a body has its record from the start, there as here: one that was never hit is nobody's kill, so a loss)
+				if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_LOSS_OLD" ) ) )
+					creditKillerOrLoss( last->in.m_sourceID, rider );
+				else
+					creditKiller( last->in.m_sourceID, rider );
+			}
+		}
 		TheGameLogic->destroyObject( rider );
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (767C70, E1) by a blow of 9999 (after the armour) or more those in it are gone with it, unseen, the attacker's kills. Else: hurt or killed by
+	* what the data says (7B5420); those who may not get out here are killed; the others out. Not here: EjectPassengersOnDeath (all data yes) */
 void RA3OpenContain::onDie( const DamageInfo *damageInfo )
 {
-	if ( !getRA3OpenContainModuleData()->m_dieMuxData.isDieApplicable( getObject(), damageInfo ) )
+	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
+	if ( !d->m_dieMuxData.isDieApplicable( getObject(), damageInfo ) )		// (734E00)
 		return;
-
-#if !RETAIL_COMPATIBLE_CRC
-	killRidersWhoAreNotFreeToExit();
-#endif
-
-	if ( getDamagePercentageToUnits() > 0.0f )
-		processDamageToContained( getDamagePercentageToUnits() );
-
-#if RETAIL_COMPATIBLE_CRC
-	killRidersWhoAreNotFreeToExit();
-#endif
-
-	removeAllContained();
-}
-
-static Bool ra3GarrisonParkedBarsForContain( const Object *us )
-{
-	if ( !RA3GameObjectTemplate::of(us->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ) )
-		return FALSE;
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_GARRISON_PARKED_OLD" );
-	if ( !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
-		return FALSE;
-	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-	return !( parked >= 0 && RA3WeaponStatuses::isOn( us, parked ) );
-}
-
-Bool RA3OpenContain::isSlingRider( const Object *obj ) const
-{
-	if ( obj == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_VEHICLE_OLD" );
-	if ( old != nullptr && old[0] == '1' )
-		return FALSE;
-	const RA3OpenContainModuleData *modData = getRA3OpenContainModuleData();
-	return modData->m_slingBone.isNotEmpty() && modData->m_slingFilter.isSet() &&
-		modData->m_slingFilter.matches( obj, getObject() );
-}
-
-Bool RA3OpenContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
-{
-	const Object *us = getObject();
-	const RA3OpenContainModuleData *modData = getRA3OpenContainModuleData();
-	const char *twinVehOld = GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_VEHICLE_OLD" );
-	const Bool ra3FilterOverridesAllowKind = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		!( twinVehOld != nullptr && twinVehOld[0] == '1' ) && modData->m_passengerFilter.isSet();
-
-	if ( ( !ra3FilterOverridesAllowKind && obj->isAnyKindOf( modData->m_allowInsideKindOf ) == FALSE ) ||
-		obj->isAnyKindOf( modData->m_forbidInsideKindOf ) == TRUE )
-		return false;
-
-	if ( modData->m_passengerFilter.isSet() && !modData->m_passengerFilter.matches( obj, us ) )
-		return false;
-
-	if ( checkCapacity && isSlingRider( obj ) && modData->m_slingMax > 0 )
+	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DEATH_OLD" ) ) )
 	{
-		Int slungCount = 0;
-		for ( ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it )
-			if ( *it != obj && isSlingRider( *it ) )
-				++slungCount;
-		if ( slungCount >= modData->m_slingMax )
-			return false;
+		onDieOld();
+		return;
 	}
-
-	if ( ra3GarrisonParkedBarsForContain( us ) )
-		return false;
-
-	Bool relationshipRestricted = FALSE;
-	Relationship r = obj->getRelationship( us );
-	switch ( r )
+	const ObjectID killer = damageInfo != nullptr ? damageInfo->in.m_sourceID : INVALID_ID;
+	if ( damageInfo == nullptr || damageInfo->out.m_actualDamageDealt < 9999.0f )
 	{
-		case ALLIES:
-			if ( modData->m_allowAlliesInside == FALSE )
-				relationshipRestricted = TRUE;
-			break;
+		if ( d->m_damagePercentageToUnits > 0.0f || d->m_killPassengersOnDeath )
+			killPassengers();
+		killRidersWhoAreNotFreeToExit( killer );
+		removeAllContained( FALSE );
+		return;
+	}
+	for ( Object *rider : copyOf( m_containList ) )
+	{
+		if ( rider == nullptr )
+			continue;
+		if ( Drawable *draw = rider->getDrawable() )
+			draw->setDrawableHidden( TRUE );
+		creditKillerOrLoss( killer, rider );
+		TheGameLogic->destroyObject( rider );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B5420, E1) */
+void RA3OpenContain::killPassengers()
+{
+	for ( Object *rider : copyOf( m_containList ) )
+		if ( isContained( rider ) )		// (one that dies in it is out at once: 79ECB0)
+			killPassenger( rider );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7A5810, E1) KillPassengersOnDeath: out, thrown the way it faces at 2.5 to 5 a frame and as much up, killed, the kill of whoever hurt the
+	* container last. Else DamagePercentToUnits of its health, burnt; all of it: killed. Not here: a KindOf ROCK, gone unseen (none goes in one) */
+void RA3OpenContain::killPassenger( Object *rider )
+{
+	Object *us = getObject();
+	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
+	if ( d->m_killPassengersOnDeath )
+	{
+		removeFromContain( rider, FALSE );
+		if ( RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of( rider ) )
+		{
+			const Vector3 front = rider->getTransformMatrix()->Get_X_Vector();
+			const Real speed = GameLogicRandomValueReal( 2.5f, 5.0f );
+			Coord3D v;
+			v.x = front.X * speed;
+			v.y = front.Y * speed;
+			v.z = speed;
+			physics->ra3LaunchWithVelocity( v, nullptr, nullptr, FALSE );
+		}
+		rider->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+		const DamageInfo *last = us->getBodyModule() != nullptr ? us->getBodyModule()->getLastDamageInfo() : nullptr;
+		if ( last != nullptr )
+			creditKiller( last->in.m_sourceID, rider );
+		return;
+	}
+	DamageInfo hurt;
+	hurt.in.m_damageType = DAMAGE_UNRESISTABLE;
+	hurt.in.m_deathType = DEATH_BURNED;
+	hurt.in.m_sourceID = us->getID();
+	hurt.in.m_amount = rider->getBodyModule()->getMaxHealth() * d->m_damagePercentageToUnits;
+	rider->attemptDamage( &hurt );
+	if ( !rider->isEffectivelyDead() && d->m_damagePercentageToUnits == 1.0f )
+		rider->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (745940, E1) there at once: no way it came from; what it is at with an ability is called off (727AC0); no order, no path.
+	* GGC_RA3_PLACED_CALLS_OFF_OLD=1: its ability goes on. Last (7457F0) who else hears of it: RA3AttachUpdate::placedAtOnce */
+void RA3OpenContain::placeAt( Object *obj, const Coord3D &at )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	obj->setPosition( &at );
+	RA3ObjectExtension::savePose( obj, now );
+	RA3ObjectExtension::savePose( obj, now );
+	const Bool callsOff = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PLACED_CALLS_OFF_OLD" ) );
+	if ( callsOff )
+	{
+		RA3SpecialAbilityUpdate::ra3CancelForFreeze( obj );
+		RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze( obj );
+	}
+	if ( AIUpdateInterface *ai = obj->getAIUpdateInterface() )
+	{
+		if ( callsOff )
+			RA3WeaponStatuses::set( obj, "IS_LEAVING_FACTORY", FALSE );
+		{
+			const RA3Orders::AsCommand asCommand;	// (745940 -> 787500)
+			ai->aiIdle( CMD_FROM_AI );
+		}
+		ai->destroyPath();
+	}
+	RA3AttachUpdate::placedAtOnce( obj );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** USER_PARALYZED (disabled type 1): a freeze's, or what stands for it here */
+/*static*/ Bool RA3OpenContain::isParalyzed( const Object *obj )
+{
+	return RA3ObjectExtension::isUserParalyzed( obj ) || RA3WeaponStatuses::isOn( obj, "USER_PARALYZED" );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (708530, E1) an ally's, a neutral's, an enemy's, as the data says; the owner's own by AllowOwnPlayerInsideOverride too */
+Bool RA3OpenContain::passengerRelationshipAllowed( const Object *obj ) const
+{
+	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
+	const Object *us = getObject();
+	switch ( obj->getRelationship( us ) )
+	{
 		case ENEMIES:
-			if ( modData->m_allowEnemiesInside == FALSE )
-				relationshipRestricted = TRUE;
-			break;
+			return d->m_allowEnemiesInside;
 		case NEUTRAL:
-			if ( modData->m_allowNeutralInside == FALSE )
-				relationshipRestricted = TRUE;
-			break;
+			return d->m_allowNeutralInside;
+		case ALLIES:
+			return ( obj->getControllingPlayer() == us->getControllingPlayer() && d->m_allowOwnPlayerInside ) || d->m_allowAlliesInside;
 		default:
 			return FALSE;
 	}
-
-	if ( relationshipRestricted == TRUE &&
-		!( modData->m_allowOwnPlayerInside && obj->getControllingPlayer() == us->getControllingPlayer() ) )
-		return FALSE;
-
-	return true;
 }
 
-void RA3OpenContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
+//-------------------------------------------------------------------------------------------------
+/** (6E8BE0, E1) the first PassengerData with a MaxPassengers whose Filter takes it has less than that in */
+Bool RA3OpenContain::hasSeatFor( const Object *obj ) const
 {
-	DEBUG_ASSERTCRASH( exitDoor == DOOR_1, ( "multiple exit doors not supported here" ) );
-
-	removeFromContain( exitObj );
-	Object *me = getObject();
-
-	m_doorCloseCountdown = getRA3OpenContainModuleData()->m_doorOpenTime;
-	if ( m_doorCloseCountdown )
-		me->clearAndSetModelConditionState( MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_1_OPENING );
-
-	Int numberExits = getRA3OpenContainModuleData()->m_numberOfExitPaths;
-	if ( numberExits > 0 )
+	for ( const RA3OpenContainModuleData::Seats &seats : getRA3OpenContainModuleData()->m_seats )
 	{
-		AsciiString startBone( "ExitStart" );
-		AsciiString endBone( "ExitEnd" );
-		Coord3D startPosition;
-		Coord3D endPosition;
-		if ( numberExits > 1 )
-		{
-			char suffix[8];
-			itoa( m_whichExitPath, suffix, 10 );
-			if ( m_whichExitPath < 10 )
-			{
-				startBone.concat( '0' );
-				endBone.concat( '0' );
-			}
-			m_whichExitPath = ( m_whichExitPath % numberExits ) + 1;
-			startBone.concat( suffix );
-			endBone.concat( suffix );
-		}
-		me->getSingleLogicalBonePosition( startBone.str(), &startPosition, nullptr );
-		me->getSingleLogicalBonePosition( endBone.str(), &endPosition, nullptr );
-
-		Real exitAngle = me->getOrientation();
-		PhysicsBehavior *physics = exitObj->getPhysics();
-		Bool canFall = physics ? physics->getAllowToFall() : false;
-		exitObj->setPosition( &startPosition );
-		exitObj->setOrientation( exitAngle );
-		exitObj->setLayer( me->getLayer() );
-
-		AIUpdateInterface *ai = exitObj->getAI();
-		AIUpdateInterface *myAi = me->getAI();
-		TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
-		if ( ai )
-		{
-			if ( myAi && myAi->isIdle() && me->isKindOf( KINDOF_VEHICLE ) )
-			{
-				TheAI->pathfinder()->removeUnitFromPathfindMap( me );
-				TheAI->pathfinder()->updatePos( me, me->getPosition() );
-				TheAI->pathfinder()->updateGoal( me, me->getPosition(), TheTerrainLogic->getLayerForDestination( me->getPosition() ) );
-			}
-			ai->ignoreObstacle( nullptr );
-			ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
-		}
-		std::vector<Coord3D> exitPath;
-		exitPath.push_back( endPosition );
-		exitPath.push_back( endPosition );
-		if ( const Coord3D *rallyPoint = getRallyPoint() )
-			exitPath.push_back( *rallyPoint );
-
-		if ( ai )
-		{
-			if ( physics )
-				physics->setAllowToFall( false );
-			ai->aiFollowPath( &exitPath, me, CMD_FROM_AI );
-			TheAI->pathfinder()->updateGoal( exitObj, &endPosition, TheTerrainLogic->getLayerForDestination( &endPosition ) );
-		}
-		if ( physics )
-			physics->setAllowToFall( canFall );
+		if ( seats.most == 0 || !seats.filter.matches( obj, nullptr ) )
+			continue;
+		Int taken = 0;
+		for ( const Object *rider : m_containList )		// (708350)
+			if ( seats.filter.matches( rider, getObject() ) )
+				++taken;
+		return taken < seats.most;
 	}
-	else
-	{
-		TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
-	}
+	return TRUE;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (71F570, E1) the container is not frozen, nor made by the chronosphere (CLONED), nor one to be entered only on its airfield and away from it;
+	* the one that asks is there and has not changed sides for a time; PassengerFilter takes it; both are in one hive or out of any. With
+	* room asked for: whose it is (one that CAN_ENTER_ANYTHING need not care), and MaxPassengers. Not here: Enabled (all data yes); a KindOf
+	* COMBO_HORDE, CHUNK_VENDOR or ROCK_VENDOR (none is made). GGC_RA3_CONTAIN_WHO_OLD=1: as before */
+Bool RA3OpenContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
+{
+	if ( !whoOn() )
+		return isValidContainerForOld( obj, checkCapacity );
+	const Object *us = getObject();
+	if ( obj == nullptr || isParalyzed( us ) || obj->isDestroyed() || RA3WeaponStatuses::isOn( obj, "TEMPORARILY_DEFECTED" ) ||
+		RA3WeaponStatuses::isOn( us, "CLONED" ) )
+		return FALSE;
+	if ( RA3GameObjectTemplate::of( us->getTemplate() ).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ) &&
+		!RA3WeaponStatuses::isOn( us, "PARKED_AT_AIRFIELD" ) )
+		return FALSE;
+	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
+	if ( !d->m_passengerFilter.matches( obj, us ) )
+		return FALSE;
+	if ( RA3EncloseUpdate::goesByZone() ? RA3EncloseUpdate::inOtherZone( us, obj )		// (78CDE0 -> 6E24C0)
+		: RA3EncloseUpdate::encloses( obj ) != RA3EncloseUpdate::encloses( us ) ||
+		( RA3EncloseUpdate::encloses( obj ) && RA3EncloseUpdate::domeAt( *obj->getPosition() ) != RA3EncloseUpdate::domeAt( *us->getPosition() ) ) )
+		return FALSE;
+	return !checkCapacity || RA3WeaponStatuses::isOn( obj, "CAN_ENTER_ANYTHING" ) || ( passengerRelationshipAllowed( obj ) && hasSeatFor( obj ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (767E60, 768570, E1) DoorOpenTime frames till it shuts */
+void RA3OpenContain::openDoor()
+{
+	m_doorCloseCountdown = getRA3OpenContainModuleData()->m_doorOpenTime;
+	if ( m_doorCloseCountdown != 0 )
+		getObject()->clearAndSetModelConditionState( MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_1_OPENING );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (767E60, 768570, E1) ExitStart and ExitEnd; with more ways out than one the next one's, 01, 02... */
+AsciiString RA3OpenContain::nextExitBones( AsciiString &endBone )
+{
+	const Int ways = getRA3OpenContainModuleData()->m_numberOfExitPaths;
+	AsciiString number;
+	if ( ways > 1 )
+	{
+		number.format( "%02d", m_whichExitPath );
+		m_whichExitPath = m_whichExitPath % ways + 1;
+	}
+	AsciiString startBone( "ExitStart" );
+	startBone.concat( number );
+	endBone.set( "ExitEnd" );
+	endBone.concat( number );
+	return startBone;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (767E60, E1) out by the door: out of it; what leaves something hidden shows; the door open; at the ExitStart bone, turned as the container,
+	* on its layer; for a second it runs into nothing; to a free place by the ExitEnd bone and on to where the container sends them, that place
+	* its own. Without a way out: where it is. Not here: a SHIP's, a way to the shore (no data gives a ship a TransportContain).
+	* GGC_RA3_CONTAIN_DOOR_OLD=1: as before */
+void RA3OpenContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exitDoor*/ )
+{
+	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DOOR_OLD" ) ) )
+	{
+		exitObjectViaDoorOld( exitObj );
+		return;
+	}
+	Object *us = getObject();
+	removeFromContain( exitObj, FALSE );
+	Bool carrier = FALSE;
+	for ( BehaviorModule **module = exitObj->getBehaviorModules(); *module != nullptr; ++module )
+		carrier = carrier || ( *module )->getParkingPlaceBehaviorInterface() != nullptr;
+	if ( !carrier && RA3Visibility::hiddenFrom( us, nullptr ) )		// (727BC0 with -1)
+	{
+		exitObj->clearModelConditionState( MODELCONDITION_INVISIBLE_STEALTH );
+		RA3WeaponStatuses::set( exitObj, "CAN_ATTACK_WHILE_STEALTHED", FALSE );
+	}
+	openDoor();
+	if ( getRA3OpenContainModuleData()->m_numberOfExitPaths <= 0 )
+	{
+		TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
+		return;
+	}
+	AsciiString endBone;
+	const AsciiString startBone = nextExitBones( endBone );
+	Coord3D start, end;
+	us->getSingleLogicalBonePosition( startBone.str(), &start, nullptr );
+	us->getSingleLogicalBonePosition( endBone.str(), &end, nullptr );
+	const Real facing = us->getOrientation();
+	exitObj->setPosition( &start );
+	exitObj->setOrientation( facing );
+	if ( exitObj->getLayer() != us->getLayer() )
+		exitObj->setLayer( us->getLayer() );
+	TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
+	AIUpdateInterface *ai = exitObj->getAI();
+	if ( ai == nullptr )
+		return;
+	ai->ignoreObstacleID( exitObj->getID() );		// (itself: so none)
+	ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
+	RA3Pathfinder::get()->ra3PossibleDestination( exitObj, ai->getPathfindLocoProps(), &end );	// (6ACAF0)
+	std::vector<Coord3D> path( 2, end );
+	if ( m_rallyPointExists )
+		path.push_back( m_rallyPoint );
+	{
+		const RA3Orders::AsCommand asCommand;	// (767E60 -> 787500)
+		ai->aiFollowPath( &path, us, CMD_FROM_AI );
+	}
+	TheAI->pathfinder()->updateGoal( exitObj, &end, TheTerrainLogic->getLayerForDestination( &end ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (768570, E1) as by the door, but a vehicle that stands idle keeps its place, and the one that comes out goes at once */
 void RA3OpenContain::exitObjectInAHurry( Object *exitObj )
 {
-	removeFromContain( exitObj );
-	Object *me = getObject();
-
-	m_doorCloseCountdown = getRA3OpenContainModuleData()->m_doorOpenTime;
-	if ( m_doorCloseCountdown )
-		me->clearAndSetModelConditionState( MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_1_OPENING );
-
-	Int numberExits = getRA3OpenContainModuleData()->m_numberOfExitPaths;
-	if ( numberExits > 0 )
+	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DOOR_OLD" ) ) )
 	{
-		AsciiString startBone( "ExitStart" );
-		AsciiString endBone( "ExitEnd" );
-		Coord3D startPosition;
-		Coord3D endPosition;
-		if ( numberExits > 1 )
-		{
-			char suffix[8];
-			itoa( m_whichExitPath, suffix, 10 );
-			if ( m_whichExitPath < 10 )
-			{
-				startBone.concat( '0' );
-				endBone.concat( '0' );
-			}
-			m_whichExitPath = ( m_whichExitPath % numberExits ) + 1;
-			startBone.concat( suffix );
-			endBone.concat( suffix );
-		}
-		me->getSingleLogicalBonePosition( startBone.str(), &startPosition, nullptr );
-		me->getSingleLogicalBonePosition( endBone.str(), &endPosition, nullptr );
-
-		Real exitAngle = me->getOrientation();
-		exitObj->setPosition( &startPosition );
-		exitObj->setOrientation( exitAngle );
-		exitObj->setLayer( me->getLayer() );
-
-		std::vector<Coord3D> exitPath;
-		exitPath.push_back( endPosition );
-		AIUpdateInterface *ai = exitObj->getAI();
-		AIUpdateInterface *myAi = me->getAI();
-		TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
-		if ( ai )
-		{
-			if ( myAi && myAi->isIdle() && me->isKindOf( KINDOF_VEHICLE ) )
-			{
-				TheAI->pathfinder()->removeUnitFromPathfindMap( me );
-				TheAI->pathfinder()->updatePos( me, me->getPosition() );
-				TheAI->pathfinder()->updateGoal( me, me->getPosition(), TheTerrainLogic->getLayerForDestination( me->getPosition() ) );
-			}
-			ai->ignoreObstacle( nullptr );
-			ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
-		}
-		exitPath.push_back( endPosition );
-		if ( m_rallyPointExists )
-			exitPath.push_back( m_rallyPoint );
-
-		if ( ai )
-		{
-			ai->doQuickExit( &exitPath );
-			TheAI->pathfinder()->updateGoal( exitObj, &endPosition, TheTerrainLogic->getLayerForDestination( &endPosition ) );
-		}
+		exitObjectInAHurryOld( exitObj );
+		return;
 	}
-	else
+	Object *us = getObject();
+	removeFromContain( exitObj, FALSE );
+	openDoor();
+	if ( getRA3OpenContainModuleData()->m_numberOfExitPaths <= 0 )
 	{
 		TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
+		return;
 	}
+	AsciiString endBone;
+	const AsciiString startBone = nextExitBones( endBone );
+	Coord3D start, end;
+	us->getSingleLogicalBonePosition( startBone.str(), &start, nullptr );
+	us->getSingleLogicalBonePosition( endBone.str(), &end, nullptr );
+	const Real facing = us->getOrientation();
+	exitObj->setPosition( &start );
+	exitObj->setOrientation( facing );
+	if ( exitObj->getLayer() != us->getLayer() )
+		exitObj->setLayer( us->getLayer() );
+	std::vector<Coord3D> path( 1, end );
+	AIUpdateInterface *ai = exitObj->getAI();
+	const AIUpdateInterface *ours = us->getAI();
+	TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
+	if ( ai == nullptr )
+		return;
+	if ( ours != nullptr && ours->isIdle() && us->isKindOf( KINDOF_VEHICLE ) )
+	{
+		TheAI->pathfinder()->updatePos( us, us->getPosition() );		// (6B1C90, 6B30A0)
+		TheAI->pathfinder()->updateGoal( us, us->getPosition(), TheTerrainLogic->getLayerForDestination( us->getPosition() ) );
+	}
+	ai->ignoreObstacle( nullptr );
+	ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
+	RA3Pathfinder::get()->ra3PossibleDestination( exitObj, ai->getPathfindLocoProps(), &end );	// (6ACAF0)
+	path.push_back( end );
+	if ( m_rallyPointExists )
+		path.push_back( m_rallyPoint );
+	ai->doQuickExit( &path );
+	TheAI->pathfinder()->updateGoal( exitObj, &end, TheTerrainLogic->getLayerForDestination( &end ) );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6E8950, E1) not out of phase nor disabled */
+Bool RA3OpenContain::canLetOut() const
+{
+	return !RA3WeaponStatuses::isOn( getObject(), "OUT_OF_PHASE" ) && !getObject()->isDisabled();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (751530, E1) CAN_ATTACK of ObjectStatusOfContained; in something itself, that must let its own fire too */
 Bool RA3OpenContain::isPassengerAllowedToFire( ObjectID /*id*/ ) const
 {
 	if ( !m_passengerAllowedToFire )
 		return FALSE;
-	if ( getObject()->getContainedBy() != nullptr )
-		return getObject()->getContainedBy()->getContain()->isPassengerAllowedToFire();
-	return TRUE;
+	const Object *holder = getObject()->getContainedBy();
+	return holder == nullptr || holder->getContain()->isPassengerAllowedToFire();
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6E8A80, E1) its model shows something else: they are seated again */
 void RA3OpenContain::monitorConditionChanges()
 {
-	Drawable *draw = getObject()->getDrawable();
-	Bool stateChanged = false;
-	ModelConditionFlags currCondition;
-
-	if ( draw )
-	{
-		currCondition = draw->getModelConditionFlags();
-		if ( currCondition != m_conditionState )
-			stateChanged = TRUE;
-	}
-
-	if ( stateChanged )
-	{
-		redeployOccupants();
-		m_conditionState = currCondition;
-	}
+	const Drawable *draw = getObject()->getDrawable();
+	if ( draw == nullptr )
+		return;
+	const ModelConditionFlags shown = draw->getModelConditionFlags();
+	if ( shown == m_conditionState )
+		return;
+	redeployOccupants();
+	m_conditionState = shown;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (7515B0, E1) a container without the data (an engineer's or a spy's way in): as before */
 void RA3OpenContain::redeployOccupants()
 {
-	m_noFirePointsInArt = false;
-	m_firePointStart = -1;
-	m_firePointNext = 0;
-	m_firePointSize = 0;
-
-	for ( ContainedItemsList::const_reverse_iterator it = getContainList().rbegin(); it != getContainList().rend(); ++it )
-		putObjAtNextFirePoint( *it );
+	if ( seatsOn() && getStatusOfContained() != nullptr )
+		seatRiders();
+	else
+		redeployOccupantsOld();
 }
 
-void RA3OpenContain::putObjAtNextFirePoint( Object *obj )
+//-------------------------------------------------------------------------------------------------
+void RA3OpenContainModuleData::addSeats( const char *bone, Int most, const char *filter )
 {
-	if ( obj != nullptr && isSlingRider( obj ) )
-	{
-		const RA3OpenContainModuleData *modData = getRA3OpenContainModuleData();
-		Coord3D bonePos = *getObject()->getPosition();
-		Matrix3D boneMtx = *getObject()->getTransformMatrix();
-		if ( !getObject()->getSingleLogicalBonePosition( modData->m_slingBone.str(), &bonePos, &boneMtx ) )
-		{
-			AsciiString numbered( modData->m_slingBone );
-			numbered.concat( "01" );
-			getObject()->getSingleLogicalBonePosition( numbered.str(), &bonePos, &boneMtx );
-		}
-		obj->setTransformMatrix( &boneMtx );
-		if ( Drawable *d = obj->getDrawable() )
-			d->setDrawableHidden( false );
-		return;
-	}
-
-	if ( m_firePointSize == 0 && m_noFirePointsInArt == false )
-	{
-		m_firePointSize = getObject()->getMultiLogicalBonePosition(
-			getRA3OpenContainModuleData()->m_firePointBone.str(), MAX_FIRE_POINTS, nullptr, m_firePoints, TRUE );
-		if ( m_firePointSize == 0 )
-			m_noFirePointsInArt = TRUE;
-	}
-
-	if ( m_noFirePointsInArt == TRUE )
-	{
-		obj->setPosition( getObject()->getPosition() );
-		return;
-	}
-
-	Matrix3D matrix;
-	if ( getRA3OpenContainModuleData()->m_passengersInTurret )
-	{
-		AsciiString firepoint( getRA3OpenContainModuleData()->m_firePointBone );
-		char suffix[8];
-		itoa( m_firePointNext + 1, suffix, 10 );
-		if ( m_firePointNext < 10 )
-			firepoint.concat( '0' );
-		firepoint.concat( suffix );
-		getObject()->getSingleLogicalBonePositionOnTurret( TURRET_MAIN, firepoint.str(), nullptr, &matrix );
-	}
-	else
-	{
-		matrix = m_firePoints[m_firePointNext];
-	}
-
-	Vector3 vectorPos = matrix.Get_Translation();
-	Coord3D pos;
-	pos.set( vectorPos.X, vectorPos.Y, vectorPos.Z );
-
-	if ( isEnclosingContainerFor( obj ) )
-		obj->setPosition( &pos );
-	else
-		obj->setTransformMatrix( &matrix );
-
-	m_firePointNext++;
-	if ( m_firePointNext >= m_firePointSize )
-		m_firePointNext = 0;
+	m_seats.emplace_back();
+	m_seats.back().bone = bone;
+	m_seats.back().most = most;
+	m_seats.back().filter.parseString( filter );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6E8AF0, E1) BonePrefix of the first PassengerData whose Filter takes it; none does: ARROW_ */
+const AsciiString &RA3OpenContain::seatBoneFor( const Object *rider ) const
+{
+	static const AsciiString arrow( "ARROW_" );
+	for ( const RA3OpenContainModuleData::Seats &seats : getRA3OpenContainModuleData()->m_seats )
+		if ( seats.filter.matches( rider, nullptr ) )
+			return seats.bone;
+	return arrow;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E8B50 from 7A60B0, E1) PassengerData's SlingUnderBone, the first whose Filter takes it: it is shown hanging from its bone, its own height
+	* (985C70) lower. Only the picture: its place is the bone's. GGC_RA3_SLING_OFFSET_OLD=1: shown at the bone, in the helicopter */
+Bool RA3OpenContain::hangsUnder( const Object *rider ) const
+{
+	static const char *old = getenv( "GGC_RA3_SLING_OFFSET_OLD" );
+	return RA3ObjectExtension::isNew( old ) && isSlingRider( rider );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7B4CD0, E1) where each of them sits, in the order they went in, a RIDER_IS_PILOT left as it is.
+	* - Its bone's name is NONE: no attack, enclosed, not seen, where the container is.
+	* - Its seat is kept as long as it is in there: the first of the prefix's bones (32 at most) nobody has. Without numbered bones: the bone of
+	*   that very name; without that either: the container's own place, but only the first time (the original's own: after that there is no
+	*   seat for it).
+	* - No seat left: as with NONE, till there is one. With one: attacks again, when those in it can and are seen.
+	* - Without the bones nobody attacks (the player, 12-26: nobody fires out of a transport; the Sudden Transport's data lets them, its CHASSIS is
+	*   not in the model). GGC_RA3_TRANSPORT_HOLD_OLD=1: the last one to get in does till it moves (7B4EEA to 7B4FF2, E2: seat 0 the first time)
+	* - Those that are seen take the bone's place and facing (ForceOrientationContainer: all data yes), the others its place.
+	* A bone's number has a 0 before it in the search, 010 too (the original's own) */
+void RA3OpenContain::seatRiders()
+{
+	Object *us = getObject();
+	const Bool hidden = hasStatusOfContained( "ENCLOSED" );
+	const Bool attack = hasStatusOfContained( "CAN_ATTACK" );
+	const Bool nobodyFires = attack && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSPORT_HOLD_OLD" ) );
+	enum { MOST_BONES = 32 };
+	Matrix3D bones[MOST_BONES];
+	AsciiString prefix;
+	Bool numbered = TRUE;
+	Int count = 0;
+	for ( Object *rider : copyOf( m_containList ) )
+	{
+		if ( RA3WeaponStatuses::isOn( rider, "RIDER_IS_PILOT" ) )
+			continue;
+		const AsciiString &wanted = seatBoneFor( rider );
+		if ( wanted.compare( "NONE" ) == 0 )
+		{
+			RA3WeaponStatuses::set( rider, "NO_ATTACK", TRUE );		// (734320)
+			setEnclosed( rider, TRUE );
+			showInWorld( rider, FALSE );
+			rider->setPosition( us->getPosition() );
+			continue;
+		}
+		if ( wanted.compare( prefix ) != 0 )
+		{
+			prefix = wanted;
+			count = us->getMultiLogicalBonePosition( prefix.str(), MOST_BONES, nullptr, bones, TRUE );
+			if ( count == 0 && us->getSingleLogicalBonePosition( prefix.str(), nullptr, &bones[0] ) )
+			{
+				count = 1;
+				numbered = FALSE;
+			}
+			else if ( count == 0 )
+				bones[0] = *us->getTransformMatrix();
+		}
+		const ObjectID id = rider->getID();
+		AsciiString name;
+		Int seat = 0;
+		Bool seated = TRUE;
+		const std::map<ObjectID, Int>::const_iterator known = m_seatOf.find( id );
+		if ( known != m_seatOf.end() )
+		{
+			seat = known->second;
+			seated = seat < count;
+		}
+		else
+		{
+			for ( ; seat < count; ++seat )
+			{
+				name = prefix;
+				if ( numbered )
+				{
+					AsciiString number;
+					number.format( "0%d", seat + 1 );
+					name.concat( number );
+				}
+				Bool taken = FALSE;
+				for ( const std::pair<const ObjectID, AsciiString> &other : m_boneOf )
+					taken = taken || other.second.compare( name ) == 0;
+				if ( !taken )
+					break;
+			}
+			seated = count == 0 || seat < count;
+			if ( seated )
+				m_seatOf[id] = seat;
+		}
+		Matrix3D place = *us->getTransformMatrix();
+		if ( seated )
+		{
+			if ( count == 0 && nobodyFires )
+				RA3WeaponStatuses::set( rider, "NO_ATTACK", TRUE );
+			else if ( attack && !hidden )
+				RA3WeaponStatuses::set( rider, "NO_ATTACK", FALSE );
+			name = prefix;
+			if ( numbered )
+			{
+				AsciiString number;
+				number.format( seat < 10 ? "0%d" : "%d", seat + 1 );
+				name.concat( number );
+			}
+			m_boneOf[id] = name;
+			place = bones[seat];
+			if ( getRA3OpenContainModuleData()->m_passengersInTurret )
+				us->getSingleLogicalBonePositionOnTurret( TURRET_MAIN, name.str(), nullptr, &place );
+			if ( Drawable *draw = rider->getDrawable() )
+			{
+				draw->setDrawableHidden( hidden );		// (7A60B0)
+				if ( !hidden && hangsUnder( rider ) )
+				{
+					Matrix3D down( TRUE );
+					down.Set_Z_Translation( -rider->getGeometryInfo().getMaxHeightAbovePosition() );
+					draw->setInstanceMatrix( &down );
+				}
+			}
+		}
+		else
+		{
+			RA3WeaponStatuses::set( rider, "NO_ATTACK", TRUE );
+			setEnclosed( rider, TRUE );
+			showInWorld( rider, FALSE );
+		}
+		if ( hidden )
+		{
+			const Vector3 at = place.Get_Translation();
+			Coord3D point;
+			point.set( at.X, at.Y, at.Z );
+			rider->setPosition( &point );
+		}
+		else
+			rider->setTransformMatrix( &place );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (782DE0, E1) */
 void RA3OpenContain::onObjectWantsToEnterOrExit( Object *obj, ObjectEnterExitType wants )
 {
 	if ( obj == nullptr )
 		return;
-
-	ObjectID id = obj->getID();
 	if ( wants == WANTS_NEITHER )
-	{
-		ObjectEnterExitMap::iterator it = m_objectEnterExitInfo.find( id );
-		if ( it != m_objectEnterExitInfo.end() )
-			m_objectEnterExitInfo.erase( it );
-	}
+		m_objectEnterExitInfo.erase( obj->getID() );
 	else
-	{
-		m_objectEnterExitInfo[id] = wants;
-	}
+		m_objectEnterExitInfo[obj->getID()] = wants;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (734390, E1) those who wanted in or out and are gone or dead */
 void RA3OpenContain::pruneDeadWanters()
 {
-	for ( ObjectEnterExitMap::iterator it = m_objectEnterExitInfo.begin(); it != m_objectEnterExitInfo.end(); )
+	for ( ObjectEnterExitMap::iterator one = m_objectEnterExitInfo.begin(); one != m_objectEnterExitInfo.end(); )
 	{
-		ObjectID id = ( *it ).first;
-		Object *obj = TheGameLogic->findObjectByID( id );
+		const Object *obj = TheGameLogic->findObjectByID( one->first );
 		if ( obj == nullptr || obj->isEffectivelyDead() )
-		{
-			ObjectEnterExitMap::iterator tmp = it;
-			++it;
-			m_objectEnterExitInfo.erase( tmp );
-		}
+			one = m_objectEnterExitInfo.erase( one );
 		else
-		{
-			++it;
-		}
+			++one;
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (7085B0, E1) those that hide in it (KindOf STEALTH_GARRISON) */
 void RA3OpenContain::markAllPassengersDetected()
 {
-	for ( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
+	for ( Object *rider : m_containList )
 	{
-		Object *rider = *it;
-		++it;
-		if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
-		{
-			StealthUpdate *stealth = rider->getStealth();
-			if ( stealth )
-				stealth->markAsDetected();
-			else
-				RA3WeaponStatuses::markFieldInvisibilityDetected( rider, 0 );
-		}
+		if ( !rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
+			continue;
+		if ( CC3Stealth::has( rider ) )
+			CC3Stealth::markAsDetected( rider );
+		else
+			RA3WeaponStatuses::markFieldInvisibilityDetected( rider, 0 );		// (4F9A00)
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6D6AD0, E1) it is being sold: who comes out now is not killed for it, and out they go */
 void RA3OpenContain::onSelling()
 {
+	m_diesWithThem = FALSE;
 	orderAllPassengersToExit( CMD_FROM_AI, FALSE );
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (751630, E1) each its own order to go out; a player's order not while the container is disabled. GGC_RA3_CONTAIN_EXIT_OLD=1: then too.
+	* (instantly: only GGC_RA3_HELI_EVACUATE28_OLD=1's and Command & Conquer 3's) */
 void RA3OpenContain::orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly )
 {
-	for ( ContainedItemsList::const_iterator it = getContainedItemsList()->begin(); it != getContainedItemsList()->end(); )
+	Object *us = getObject();
+	if ( commandSource == CMD_FROM_PLAYER && us->isDisabled() && exitOn() )
+		return;
+	for ( Object *rider : copyOf( *getContainedItemsList() ) )
 	{
-		Object *rider = *it;
-		++it;
-		if ( rider->getAI() )
-		{
-			if ( instantly )
-				rider->getAI()->aiExitInstantly( getObject(), commandSource );
-			else
-				rider->getAI()->aiExit( getObject(), commandSource );
-		}
-	}
-}
-
-void RA3OpenContain::orderAllPassengersToIdle( CommandSourceType commandSource )
-{
-	for ( ContainedItemsList::const_iterator it = getContainedItemsList()->begin(); it != getContainedItemsList()->end(); )
-	{
-		Object *rider = *it;
-		++it;
-		if ( rider->getAI() )
-			rider->getAI()->aiIdle( commandSource );
-	}
-}
-
-void RA3OpenContain::orderAllPassengersToHackInternet( CommandSourceType commandSource )
-{
-	for ( ContainedItemsList::const_iterator it = getContainedItemsList()->begin(); it != getContainedItemsList()->end(); )
-	{
-		Object *rider = *it;
-		++it;
-		if ( rider->isKindOf( KINDOF_MONEY_HACKER ) )
-		{
-			if ( AIUpdateInterface *ai = rider->getAI() )
-				ai->aiHackInternet( commandSource );
-		}
-	}
-}
-
-#if RETAIL_COMPATIBLE_CRC
-void RA3OpenContain::processDamageToContainedInternal( Object *const *objects, size_t size, Real percentDamage )
-{
-	const DeathType deathType = getRA3OpenContainModuleData()->m_isBurnedDeathToUnits ? DEATH_BURNED : DEATH_NORMAL;
-	const bool killContained = percentDamage == 1.0f;
-
-	for ( size_t i = 0; i < size; ++i )
-	{
-		Object *object = objects[i];
-		Real damage = object->getBodyModule()->getMaxHealth() * percentDamage;
-
-		DamageInfo damageInfo;
-		damageInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
-		damageInfo.in.m_deathType = deathType;
-		damageInfo.in.m_sourceID = getObject()->getID();
-		damageInfo.in.m_amount = damage;
-		object->attemptDamage( &damageInfo );
-
-		if ( !object->isEffectivelyDead() && killContained )
-			object->kill();
-	}
-}
-#endif
-
-void RA3OpenContain::processDamageToContained( Real percentDamage )
-{
-#if RETAIL_COMPATIBLE_CRC
-	constexpr const UnsignedInt smallContainerSize = 16;
-	if ( m_containListSize < smallContainerSize )
-	{
-		Object *containCopy[smallContainerSize];
-		std::copy( m_containList.begin(), m_containList.end(), containCopy );
-		processDamageToContainedInternal( containCopy, m_containListSize, percentDamage );
-	}
-	else
-	{
-		const std::vector<Object *> containCopy( m_containList.begin(), m_containList.end() );
-		processDamageToContainedInternal( &containCopy[0], containCopy.size(), percentDamage );
-	}
-#else
-	const DeathType deathType = getRA3OpenContainModuleData()->m_isBurnedDeathToUnits ? DEATH_BURNED : DEATH_NORMAL;
-	const bool killContained = percentDamage == 1.0f;
-
-	ContainedItemsList list;
-	m_containList.swap( list );
-	m_containListSize = 0;
-
-	ContainedItemsList::iterator it = list.begin();
-	while ( it != list.end() )
-	{
-		Object *object = *it;
-		Real damage = object->getBodyModule()->getMaxHealth() * percentDamage;
-
-		DamageInfo damageInfo;
-		damageInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
-		damageInfo.in.m_deathType = deathType;
-		damageInfo.in.m_sourceID = getObject()->getID();
-		damageInfo.in.m_amount = damage;
-		object->attemptDamage( &damageInfo );
-
-		if ( !object->isEffectivelyDead() && killContained )
-			object->kill();
-
-		if ( object->isEffectivelyDead() )
-		{
-			onRemoving( object );
-			object->onRemovedFrom( getObject() );
-			it = list.erase( it );
-		}
+		AIUpdateInterface *ai = rider->getAI();
+		if ( ai == nullptr )
+			continue;
+		if ( instantly )
+			ai->aiExitInstantly( us, commandSource );
 		else
-		{
-			++it;
-		}
+			{
+				const RA3Orders::AsCommand asCommand;	// (751630 -> 787500)
+				ai->aiExit( us, commandSource );
+			}
 	}
-
-	m_containList.swap( list );
-	m_containListSize = (UnsignedInt)m_containList.size();
-#endif
 }
 
+//-------------------------------------------------------------------------------------------------
 Bool RA3OpenContain::isWeaponBonusPassedToPassengers() const
 {
 	return getRA3OpenContainModuleData()->m_weaponBonusPassedToPassengers;
@@ -1269,184 +1307,186 @@ WeaponBonusConditionFlags RA3OpenContain::getWeaponBonusPassedToPassengers() con
 	return getObject()->getWeaponBonusCondition();
 }
 
-Real RA3OpenContain::getDamagePercentageToUnits()
+//-------------------------------------------------------------------------------------------------
+/** ENCLOSED: as those in it are by the data; one that has it for want of a seat (7B4CD0). GGC_RA3_PASSENGER_SEATS_OLD=1: always */
+Bool RA3OpenContain::isEnclosingContainerFor( const Object *obj ) const
 {
-	return getRA3OpenContainModuleData()->m_damagePercentageToUnits;
+	if ( !seatsOn() || getStatusOfContained() == nullptr )
+		return TRUE;
+	return hasStatusOfContained( "ENCLOSED" ) || ( obj != nullptr && obj->getContainedBy() == getObject() && RA3WeaponStatuses::isOn( obj, "ENCLOSED" ) );
 }
 
-Bool RA3OpenContain::isEnclosingContainerFor( const Object * ) const
-{
-	return TRUE;
-}
-
+//-------------------------------------------------------------------------------------------------
 Bool RA3OpenContain::hasObjectsWantingToEnterOrExit() const
 {
-	return !m_objectEnterExitInfo.empty();
+	return !m_objectEnterExitInfo.empty();		// (6E8AE0)
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6D6B50, E1) */
 void RA3OpenContain::setRallyPoint( const Coord3D *pos )
 {
 	m_rallyPoint = *pos;
-	m_rallyPointExists = true;
+	m_rallyPointExists = TRUE;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (6D6B80, E1) */
 const Coord3D *RA3OpenContain::getRallyPoint() const
 {
-	if ( m_rallyPointExists )
-		return &m_rallyPoint;
-
-#if !RETAIL_COMPATIBLE_CRC
-	if ( getObject() )
-	{
-		ExitInterface *primaryExit = getObject()->getObjectExitInterface();
-		if ( primaryExit && primaryExit != static_cast<const ExitInterface *>( this ) )
-			return primaryExit->getRallyPoint();
-	}
-#endif
-
-	return nullptr;
+	return m_rallyPointExists ? &m_rallyPoint : nullptr;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (71F780, E1) the ExitEnd bone (the first of more than one), else where it is; it always says yes */
 Bool RA3OpenContain::getNaturalRallyPoint( Coord3D &rallyPoint, Bool /*offset*/ ) const
 {
-	Int numberExits = getRA3OpenContainModuleData()->m_numberOfExitPaths;
-	if ( numberExits > 0 )
-	{
-		AsciiString endBone( "ExitEnd" );
-		if ( numberExits > 1 )
-			endBone.concat( "01" );
-		getObject()->getSingleLogicalBonePosition( endBone.str(), &rallyPoint, nullptr );
-	}
-	else
-	{
+	const Int ways = getRA3OpenContainModuleData()->m_numberOfExitPaths;
+	if ( ways <= 0 )
 		rallyPoint = *getObject()->getPosition();
-	}
+	else
+		getObject()->getSingleLogicalBonePosition( ways > 1 ? "ExitEnd01" : "ExitEnd", &rallyPoint, nullptr );
 	return TRUE;
 }
 
-namespace
-{
-void ra3TestForAttackingProc( Object *obj, void *userData )
-{
-	Bool *info = (Bool *)userData;
-	if ( *info == TRUE )
-		return;
-	*info = ( obj->testStatus( OBJECT_STATUS_IS_ATTACKING ) );
-}
-}
-
-Bool RA3OpenContain::isAnyRiderAttacking() const
-{
-	Bool wellIsHe = FALSE;
-	( (ContainModuleInterface *)this )->iterateContained( ra3TestForAttackingProc, &wellIsHe, FALSE );
-	return wellIsHe;
-}
-
+//-------------------------------------------------------------------------------------------------
 void RA3OpenContain::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
 }
 
+namespace
+{
+/// a map's size, then its pairs: a number and what one puts after it
+template<class MAP, class ONE> void xferMap( Xfer *xfer, MAP &map, ONE one )
+{
+	UnsignedShort count = (UnsignedShort)map.size();
+	xfer->xferUnsignedShort( &count );
+	if ( xfer->getXferMode() == XFER_LOAD )
+	{
+		map.clear();
+		for ( UnsignedShort i = 0; i < count; ++i )
+		{
+			ObjectID id = INVALID_ID;
+			typename MAP::mapped_type value = typename MAP::mapped_type();
+			xfer->xferObjectID( &id );
+			one( value );
+			map[id] = value;
+		}
+		return;
+	}
+	for ( std::pair<const ObjectID, typename MAP::mapped_type> &pair : map )
+	{
+		ObjectID id = pair.first;
+		xfer->xferObjectID( &id );
+		one( pair.second );
+	}
+}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** what 7A5AD0 (E1) keeps, in our own file's order: who is in it, the bones and seats, who came this frame, the sounds' frames, the
+	* stealthy ones, the door, what the model showed, the way out, who wants in or out.
+	* Version Info
+	* 2: whether passengers may fire
+	* 3: the seats and their bones; whether they die with it */
 void RA3OpenContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
 	UpdateModule::xfer( xfer );
 
-	ObjectID objectID;
-	if ( xfer->getXferMode() == XFER_SAVE )
+	xfer->xferUnsignedInt( &m_containListSize );
+	if ( xfer->getXferMode() != XFER_LOAD )
 	{
-		xfer->xferUnsignedInt( &m_containListSize );
-		for ( ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it )
+		for ( const Object *rider : m_containList )
 		{
-			objectID = ( *it )->getID();
-			xfer->xferObjectID( &objectID );
+			ObjectID id = rider->getID();
+			xfer->xferObjectID( &id );
 		}
 	}
 	else
 	{
-		if ( m_containList.empty() == FALSE )
-		{
-			m_containListSize = 0;
-			for ( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
-			{
-				Object *tmp = *it;
-				it = m_containList.erase( it );
-				TheGameLogic->destroyObject( tmp );
-			}
-			m_containList.clear();
-		}
-
-		xfer->xferUnsignedInt( &m_containListSize );
+		// (made with the object, before its own came)
+		for ( Object *made : copyOf( m_containList ) )
+			TheGameLogic->destroyObject( made );
+		m_containList.clear();
 		for ( UnsignedInt i = 0; i < m_containListSize; ++i )
 		{
-			xfer->xferObjectID( &objectID );
-			m_xferContainIDList.push_back( objectID );
+			ObjectID id = INVALID_ID;
+			xfer->xferObjectID( &id );
+			m_xferContainIDList.push_back( id );
 		}
 	}
-
 	xfer->xferPlayerMask( &m_playerEnteredMask );
 	xfer->xferUnsignedInt( &m_lastUnloadSoundFrame );
 	xfer->xferUnsignedInt( &m_lastLoadSoundFrame );
 	xfer->xferUnsignedInt( &m_stealthUnitsContained );
 	xfer->xferUnsignedInt( &m_doorCloseCountdown );
 	m_conditionState.xfer( xfer );
-	xfer->xferUser( &m_firePoints, sizeof( Matrix3D ) * MAX_FIRE_POINTS );
+	xfer->xferUser( &m_firePoints, sizeof( m_firePoints ) );
 	xfer->xferInt( &m_firePointStart );
 	xfer->xferInt( &m_firePointNext );
 	xfer->xferInt( &m_firePointSize );
 	xfer->xferBool( &m_noFirePointsInArt );
 	xfer->xferCoord3D( &m_rallyPoint );
 	xfer->xferBool( &m_rallyPointExists );
-
-	UnsignedShort enterExitCount = (UnsignedShort)m_objectEnterExitInfo.size();
-	xfer->xferUnsignedShort( &enterExitCount );
-	ObjectEnterExitType enterExitType;
-	if ( xfer->getXferMode() == XFER_SAVE )
-	{
-		for ( ObjectEnterExitMap::const_iterator it = m_objectEnterExitInfo.begin(); it != m_objectEnterExitInfo.end(); ++it )
-		{
-			objectID = ( *it ).first;
-			xfer->xferObjectID( &objectID );
-			enterExitType = ( *it ).second;
-			xfer->xferUser( &enterExitType, sizeof( ObjectEnterExitType ) );
-		}
-	}
-	else
-	{
-		for ( UnsignedShort i = 0; i < enterExitCount; ++i )
-		{
-			xfer->xferObjectID( &objectID );
-			xfer->xferUser( &enterExitType, sizeof( ObjectEnterExitType ) );
-			m_objectEnterExitInfo[objectID] = enterExitType;
-		}
-	}
-
+	xferMap( xfer, m_objectEnterExitInfo, [xfer]( ObjectEnterExitType &wants ) { xfer->xferUser( &wants, sizeof( wants ) ); } );
 	xfer->xferInt( &m_whichExitPath );
 	if ( version >= 2 )
 		xfer->xferBool( &m_passengerAllowedToFire );
+	if ( version >= 3 )
+	{
+		xferMap( xfer, m_seatOf, [xfer]( Int &seat ) { xfer->xferInt( &seat ); } );
+		xferMap( xfer, m_boneOf, [xfer]( AsciiString &bone ) { xfer->xferAsciiString( &bone ); } );
+		xfer->xferBool( &m_diesWithThem );
+	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** (751710, E1) the numbers become objects again, in the same order: on the list, not seen when this container or one around it hides them, off
+	* the pathfinder's map, the container theirs. One that is no more is passed over. GGC_RA3_LOAD_NO_RIDER_OLD=1: the save is refused then.
+	* GGC_RA3_LOAD_HIDDEN_OLD=1: the ones around it are not asked */
 void RA3OpenContain::loadPostProcess()
 {
-	Object *us = getObject();
 	UpdateModule::loadPostProcess();
-
+	Bool hiddenFurtherOut = FALSE;
+	const Object *around = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_LOAD_HIDDEN_OLD" ) ) ? getObject()->getContainedBy() : nullptr;
+	for ( ; around != nullptr && !hiddenFurtherOut; around = around->getContainedBy() )
+	{
+		const RA3OpenContain *its = dynamic_cast<const RA3OpenContain *>( around->getContain() );
+		if ( its == nullptr )
+			break;
+		hiddenFurtherOut = its->hasStatusOfContained( "ENCLOSED" );
+	}
 	m_containListSize = 0;
 	m_stealthUnitsContained = 0;
-	m_heroUnitsContained = 0;
-	for ( std::list<ObjectID>::const_iterator idIt = m_xferContainIDList.begin(); idIt != m_xferContainIDList.end(); ++idIt )
+	for ( ObjectID id : m_xferContainIDList )
 	{
-		Object *obj = TheGameLogic->findObjectByID( *idIt );
-		if ( obj == nullptr )
+		Object *rider = TheGameLogic->findObjectByID( id );
+		if ( rider == nullptr )
+		{
+			if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_LOAD_NO_RIDER_OLD" ) ) )
+				continue;
 			throw SC_INVALID_DATA;
-
-		addToContainList( obj );
-		if ( isEnclosingContainerFor( obj ) )
-			addOrRemoveObjFromWorld( obj, FALSE );
-		obj->friend_setContainedBy( us );
+		}
+		addToContainList( rider );
+		if ( !stepsOn() )
+		{
+			if ( isEnclosingContainerFor( rider ) )
+				addOrRemoveObjFromWorldOld( rider, FALSE );
+		}
+		else
+		{
+			if ( hidesRider( rider ) || RA3WeaponStatuses::isOn( rider, "ENCLOSED" ) || hiddenFurtherOut )
+				showInWorld( rider, FALSE );
+			setInPathfindMap( rider, FALSE );
+		}
+		rider->friend_setContainedBy( getObject() );
 	}
 	m_xferContainIDList.clear();
 }
+
+#include "RA3OpenContainOld.inl"

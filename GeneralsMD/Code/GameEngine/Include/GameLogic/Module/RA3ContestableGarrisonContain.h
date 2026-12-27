@@ -49,4 +49,14 @@ public:
 	virtual Bool canAlwaysEnter( const Object *obj ) const override;
 	virtual void addToContain( Object *rider ) override;
 	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
+
+private:
+	Bool hasRequired( const Object *obj ) const;
+	void killFor( Object *who, const Object *killer );
+	void throwOut( Object *who );
+
+	// as before GGC_RA3_CONTEST_FIGHT_OLD
+	Bool canContestOld( const Object *obj ) const;
+	void addToContainOld( Object *rider );
+	Bool isValidContainerForOld( const Object *obj, Bool checkCapacity ) const;
 };

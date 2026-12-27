@@ -69,6 +69,8 @@ typedef uint32_t SystemId;     ///< 0: none
 SystemId create(const Template *t, const RA3Render::Xform &where, float delayFrames = 0, float lifeFrames = 0);
 /// an attached system follows its bone
 void move(SystemId id, const RA3Render::Xform &where);
+/// (7248E0) a lightning's other end, in the world, instead of its template's
+void aim(SystemId id, const float target[3]);
 /// no more particles; the system goes when its particles have died
 void stop(SystemId id);
 /// (2026-10-28) a system stops emitting for now (its particles go on), or goes on (as Zero Hour's ParticleSystem::stop,

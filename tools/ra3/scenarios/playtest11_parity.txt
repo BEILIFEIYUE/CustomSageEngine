@@ -62,6 +62,9 @@ faction: Allies Soviet
 
 # Start #11 force-attack, #5 Spectrum Tower attack + link, and #8 Chrono Rift Lvl1
 10: fa_tank forceattack ally_forced
+# (12-26) st_assist holds its position, as it does by itself: a tower told to help gets a target and no order (7C4400, 717480, E1), and only one that holds its
+# position fires at it; one that is told to hold its fire (above) does not
+9: st_assist stance HOLD_POSITION
 10: st_main attack st_enemy
 10: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 at 1700 1980
 10: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 at 1700 1980

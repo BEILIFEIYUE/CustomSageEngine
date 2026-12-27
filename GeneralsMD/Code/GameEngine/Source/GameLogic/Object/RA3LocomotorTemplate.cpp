@@ -134,6 +134,12 @@ Real RA3LocomotorTemplate::getRA3BounceKickTerrainMult( Int terrainClass ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Ours: the compiled asset's fields into our members (the original uses the asset as it is). Offsets of the template read so far (E1): +8 Surfaces,
+	+12 MaxSpeedDamaged, +16 MinSpeed, +20 / +24 TurnTimeSeconds, +52 AccelerationSeconds, +64 BrakingSeconds, +72 PreferredHeight,
+	+76 PreferredAttackHeight, +80 PreferredHeightDamping, +88 CirclingRadius, +92 CirclingSpeed, +96 BehaviorZ, +100 Appearance,
+	+108 ActiveModelConditions, +112 ActiveObjectStatus, +208 ReverseMoveSpeed, +308 TakeOffAndLandingSpeed, +312 ...SlowDownDelta,
+	+316 ...SlowDownTime, +320 EasingPercentage, +336 AbsoluteMinHeightWorldSpace, +340 SpeedBasedHeightOffset, +344 ResubmergeDelay,
+	+352 WaterSurfaceHeightOffset, +356 ForbiddenObjectStatus, +364 JetLocomotorData, +371 LocomotorWorksWhenDead, +392 EasingTakeOffAndLanding */
 void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::ImportOptions &opt,
                                           const char *engineName, const char *waterTransitionFxName )
 {
@@ -161,9 +167,11 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 		surfMask = LOCOMOTORSURFACE_GROUND;
 	m_surfaces = surfMask;
 	m_ra3Surfaces = surfaces;
+	m_ra3ScalesWalls = b( "ScalesWalls" ) ? TRUE : FALSE;
 
 	const int behaviorZ = t.getInt( "BehaviorZ" );
 	const char *zName = Sage::enumName( Sage::LocoZNames, behaviorZ );
+	m_ra3FloatingZ = zName != nullptr && strcmp( zName, "FLOATING_Z" ) == 0;
 	const bool air = airBit >= 0 && ((surfaces >> airBit) & 1u) != 0;
 	m_isAirSurface = air ? TRUE : FALSE;
 
@@ -192,6 +200,9 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 			engineZ = Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER;
 	}
 	m_behaviorZ = engineZ;
+	m_ra3WalksAtHeight = !air && !seaLevel && zName != nullptr && strcmp( zName, "SURFACE_RELATIVE_HEIGHT" ) == 0;
+	m_ra3WalkHeight = m_ra3WalksAtHeight ? f( "PreferredHeight" ) : 0.0f;
+	m_ra3NoMotiveZ = zName != nullptr && strcmp( zName, "NO_MOTIVE_FORCE" ) == 0;
 
 	LocomotorAppearance engineApp = LOCO_TREADS;
 	if (app)
@@ -370,6 +381,10 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 	m_ra3CirclingRadius = f( "CirclingRadius" );
 	m_ra3LateralRollFactor = t.getFloat( "LateralVelocityRollFactor", 0.0f );
 	m_ra3UniformAxialDamping = t.getFloat( "UniformAxialDamping", 1.0f );
+	m_ra3YawStiffness = t.getFloat( "YawStiffness", 0.0f );
+	m_ra3YawDamping = t.getFloat( "YawDamping", 0.0f );
+	m_ra3EnableHighSpeedTurnFlags = t.getBool( "EnableHighSpeedTurnFlags" ) ? TRUE : FALSE;
+	m_ra3AllowMotiveAirborne = b( "AllowMotiveForceWhileAirborne" ) ? TRUE : FALSE;
 	m_ra3HasRawVerticalStep = TRUE;
 	m_ra3RawTakeOffSpeed = f( "TakeOffAndLandingSpeed" );
 	m_ra3RawSlowDownDelta = f( "TakeOffAndLandingSlowDownDelta" );
@@ -594,6 +609,7 @@ RA3LocomotorTemplate *RA3LocomotorTemplateStore::findLocomotorTemplate( const ch
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Ours: our table by name (the original refers to the asset itself)
 RA3LocomotorTemplate &RA3LocomotorTemplateStore::createOrReplace( const char *name )
 {
 	const NameKeyType key = TheNameKeyGenerator->nameToKey( name );

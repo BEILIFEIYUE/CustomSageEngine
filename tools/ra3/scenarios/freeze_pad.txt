@@ -53,7 +53,10 @@ faction: Allies Allies
 1200: expect vi status UNDER_FROZEN
 1280: expect vi nostatus UNDER_FROZEN
 # the frozen frames did not count: 60 frames after the thaw at most 26 + 60 of its 150 (E3: none while frozen)
-1310: expect vi ammo < 2
+# (7EDB90, 8005C0, E1) 1014 keeps the frame it ends at and looks at it when it is updated: thawed after that, full at once (the
+# recording does not show the rounds between the thaw and 230 frames after it). =1: it goes on where it stopped (STAND-IN)
+1310: ifr4new GGC_RA3_THAW_RELOAD_OLD expect vi ammo = 2
+1310: ifr4old GGC_RA3_THAW_RELOAD_OLD ifr4new GGC_RA3_FREEZE_RELOAD_OLD expect vi ammo < 2
 # full within 230 frames of the thaw (E3)
 1480: expect vi ammo = 2
 1480: expect vi height < 8

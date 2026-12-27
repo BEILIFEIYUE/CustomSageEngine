@@ -25,6 +25,7 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
@@ -37,6 +38,7 @@
 #include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3PlayerTech.h"
@@ -93,13 +95,30 @@ Bool ra3ChronoOclSnapOn()
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
+/// 6940E0 -> 692F00 -> 68E310 (E1) on the cells of 20 themselves. GGC_RA3_OCL_CELL20_OLD=1: by ours of 10 in them, as before
+Bool ra3SnapCells20()
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	return grid != nullptr && grid->ra3Spot20Cells() && ra3ChronoOclSnapOn() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_OCL_CELL20_OLD") );
+}
+
 void ra3SnapStartCell( Coord3D *p )
 {
 	if( p == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr || TheTerrainLogic == nullptr )
 		return;
 	const Int cx = (Int)( p->x * 0.05f ), cy = (Int)( p->y * 0.05f );
-	auto state = []( Int x, Int y ) -> Int
+	const Bool cells20 = ra3SnapCells20();
+	if( cells20 && RA3Pathfinder::get()->ra3Cell( cx, cy ) == nullptr )
+		return;
+	auto state = [cells20]( Int x, Int y ) -> Int
 	{
+		if( cells20 )
+		{
+			// (692F00: water, a cliff, a structure's, 5, one closed to human players; 68E310: one off the map is as good as a free one)
+			const RA3Pathfinder::RA3Cell *cell = RA3Pathfinder::get()->ra3Cell( x, y );
+			return cell != nullptr && ( cell->type == 1 || cell->type == 2 || cell->type == 4 || cell->type == 5 ||
+				( cell->flags & RA3Pathfinder::RA3_CELL_HUMAN_CLOSED ) != 0 ) ? 1 : 0;
+		}
 		if( x < 0 || y < 0 )
 			return -1;
 		Int barred = 0;
@@ -146,6 +165,8 @@ void ra3SnapStartCell( Coord3D *p )
 				}
 			}
 		}
+		if( best == 0 && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SNAP_NOWHERE_OLD" ) ) )
+			return;		// (6940E0) no free one as far as it looks: the point stays. GGC_RA3_SNAP_NOWHERE_OLD=1: the middle of its own cell
 	}
 	p->x = X * 20.0f + 2.0f;
 	p->y = Y * 20.0f + 2.0f;
@@ -172,6 +193,7 @@ RA3OCLSpecialPowerModuleData::RA3OCLSpecialPowerModuleData()
 		{ "OCLAdjustPositionToPassable", INI::parseBool,              nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_isOCLAdjustPositionToPassable ) },
 		{ "DestinationOCL",              RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof( RA3OCLSpecialPowerModuleData, m_destinationOCL ) },
 		{ "RA3DestinationOCL",           RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof( RA3OCLSpecialPowerModuleData, m_destinationOCL ) },
+		{ "Place",                       INI::parseInt,               nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_place ) },
 		{ "CreateLocationOffset",        INI::parseReal,              nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_createOffset ) },
 		{ "RA3CreateLocationOffset",     INI::parseReal,              nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_createOffset ) },
 		{ "NearestSecondary",            parseRA3OCLNearestSecondary, nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_nearestSecondary ) },
@@ -209,149 +231,16 @@ const RA3ObjectCreationList *RA3OCLSpecialPower::findOCL() const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
-{
-	if (getObject()->isDisabled())
-		return;
-	if (!ra3ConditionsAllow( nullptr ))
-		return;
-	if( loc == nullptr )
-		return;
-
-	const RA3OCLSpecialPowerModuleData *modData = getRA3OCLSpecialPowerModuleData();
-	Coord3D targetCoord = *loc;
-
-	if( modData->m_isOCLAdjustPositionToPassable )
-	{
-		FindPositionOptions fpOptions;
-		fpOptions.flags = FPF_CLEAR_CELLS_ONLY;
-		fpOptions.maxRadius = RA3_OCL_MAX_ADJUST_RADIUS;
-		if ( !ThePartitionManager->findPositionAround(&targetCoord, &fpOptions, &targetCoord) )
-			targetCoord = *loc;
-	}
-
-	RA3SpecialPowerModule::doSpecialPowerAtLocation( &targetCoord, angle, commandOptions );
-
-#if RETAIL_COMPATIBLE_CRC
-	if (m_availableOnFrame == 0xFFFFFFFF)
-		return;
-#endif
-
-	const ObjectID ra3First = TheGameLogic->getObjectIDCounter();
-	const RA3ObjectCreationList *ocl = findOCL();
-
-	Coord3D creationCoord;
-	switch (modData->m_createLoc)
-	{
-		case RA3_OCL_CREATE_AT_EDGE_NEAR_SOURCE:
-			creationCoord = TheTerrainLogic->findClosestEdgePoint( getObject()->getPosition() );
-			snapEdgePlace( &creationCoord );
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
-			break;
-		case RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET:
-		case RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE:
-			// (7C8BB0: 1 and 2) only the second tells what it makes where the target is
-			creationCoord = TheTerrainLogic->findClosestEdgePoint(&targetCoord);
-			snapEdgePlace( &creationCoord );
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord,
-				modData->m_createLoc == RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET ? nullptr : &targetCoord, angle );
-			break;
-		case RA3_OCL_CREATE_AT_EDGE_FARTHEST_FROM_TARGET:
-			creationCoord = TheTerrainLogic->findFarthestEdgePoint(&targetCoord);
-			creationCoord.z += (Real)RA3_OCL_CREATE_ABOVE_LOCATION_HEIGHT;
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
-			break;
-		case RA3_OCL_CREATE_AT_LOCATION:
-			if( ra3OffsetStart( targetCoord, &creationCoord ) )
-			{
-				RA3StrafeAreaUpdate::s_ra3SecondaryMade = TRUE;
-				RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
-				RA3StrafeAreaUpdate::s_ra3SecondaryMade = FALSE;
-				break;
-			}
-			creationCoord = targetCoord;
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
-			break;
-		case RA3_OCL_USE_OWNER_OBJECT:
-			creationCoord.set( targetCoord );
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle, false );
-			break;
-		case RA3_OCL_CREATE_ABOVE_LOCATION:
-			creationCoord = targetCoord;
-			creationCoord.z += (Real)RA3_OCL_CREATE_ABOVE_LOCATION_HEIGHT;
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
-			break;
-		case RA3_OCL_CREATE_AT_EDGE_ALONG_PATH_LINE:
-		{
-			if( ra3PathLineOn() && !s_ra3FromAI )
-			{
-				if( !s_ra3AtPoints )
-					fprintf( stderr, "[ra3power] frame %u: %s: path-line power with one point: nothing made (the original's 7C8BB0 has no case 10)\n",
-							 TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, getPowerName().str() );
-				break;
-			}
-			if( ra3PathLineOn() )
-				fprintf( stderr, "[ra3power] frame %u: %s: path-line power with one point from the AI: made as before (STAND-IN till the AI sends two places, SWP12)\n",
-						 TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, getPowerName().str() );
-			Real dirX = 1, dirY = 0;
-			if (angle != INVALID_ANGLE)
-			{
-				dirX = DETMATH_cosf(angle);
-				dirY = DETMATH_sinf(angle);
-			}
-			else
-			{
-				const Real dx = targetCoord.x - getObject()->getPosition()->x, dy = targetCoord.y - getObject()->getPosition()->y;
-				const Real len = sqrtf(dx * dx + dy * dy);
-				if (len > 1.0f)
-				{
-					dirX = dx / len;
-					dirY = dy / len;
-				}
-			}
-			Region3D ext;
-			TheTerrainLogic->getExtent(&ext);
-			Real back = 1e9f;
-			if (dirX > 0.001f) back = std::min(back, (targetCoord.x - ext.lo.x) / dirX);
-			if (dirX < -0.001f) back = std::min(back, (targetCoord.x - ext.hi.x) / dirX);
-			if (dirY > 0.001f) back = std::min(back, (targetCoord.y - ext.lo.y) / dirY);
-			if (dirY < -0.001f) back = std::min(back, (targetCoord.y - ext.hi.y) / dirY);
-			if (back > 1e8f || back < 0)
-				back = 0;
-			creationCoord.x = targetCoord.x - dirX * back;
-			creationCoord.y = targetCoord.y - dirY * back;
-			creationCoord.z = TheTerrainLogic->getGroundHeight(creationCoord.x, creationCoord.y);
-			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
-			break;
-		}
-	}
-
-	std::vector<ObjectID> ra3Made;
-	// (784940) its ability of the same power keeps them, if it has one that does; else its monitor
-	RA3OCLMonitorSpecialAbilityUpdate *const keeper = RA3OCLMonitorSpecialAbilityUpdate::of( getObject(), modData->m_specialPowerTemplate );
-	if( keeper != nullptr || RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn() || RA3OCLMonitorUpdate::ra3MonitorOn() )
-		for( ObjectID id = ra3First; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
-			if( Object *made = TheGameLogic->findObjectByID( id ) )
-			{
-				ra3Made.push_back( id );
-				if( keeper != nullptr )
-					keeper->take( made );
-				else
-					RA3OCLMonitorUpdate::ra3MonitorTake( getObject(), made );
-			}
-	const ObjectID ra3DestFirst = TheGameLogic->getObjectIDCounter();
-	if( modData->m_destinationOCL )
-		RA3ObjectCreationList::create( modData->m_destinationOCL, getObject(), &targetCoord, &targetCoord, angle );
-	if( RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn() )
-		for( ObjectID id = ra3DestFirst; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
-			if( Object *made = TheGameLogic->findObjectByID( id ) )
-				RA3InvalidTargetsDeathUpdate::ra3BeaconTake( made, ra3Made );
-}
-
-//-------------------------------------------------------------------------------------------------
 void RA3OCLSpecialPower::doSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions )
 {
 	const RA3OCLSpecialPowerModuleData *modData = getRA3OCLSpecialPowerModuleData();
+	if( modData->m_createLoc != RA3_OCL_CREATE_AT_EDGE_ALONG_PATH_LINE && ownSteps() )
+	{
+		// (709EB0, E1) used at each of them. (The data's only power with two, the satellite sweep's, is made along the line)
+		for( Int i = 0; points != nullptr && i < count; ++i )
+			doSpecialPowerAtLocation( &points[i], INVALID_ANGLE, commandOptions );
+		return;
+	}
 	if( modData->m_createLoc != RA3_OCL_CREATE_AT_EDGE_ALONG_PATH_LINE || !ra3PathLineOn() )
 	{
 		RA3SpecialPowerModule::doSpecialPowerAtPoints( points, count, commandOptions );
@@ -387,6 +276,11 @@ void RA3OCLSpecialPower::ra3SnapToPathCell( Coord3D *p )
 {
 	if( p == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr || TheTerrainLogic == nullptr )
 		return;
+	if( ra3SnapCells20() )
+	{
+		ra3SnapStartCell( p );	// (the same 6940E0)
+		return;
+	}
 	Int cx = (Int)( p->x * 0.05f ), cy = (Int)( p->y * 0.05f );
 	auto cellOf = []( Int x, Int y ) -> PathfindCell *
 	{
@@ -523,14 +417,202 @@ Bool RA3OCLSpecialPower::ra3OffsetStart( const Coord3D &target, Coord3D *start )
 	return TRUE;
 }
 
+#include "RA3OCLSpecialPowerOld.inl"
+
 //-------------------------------------------------------------------------------------------------
+Bool RA3OCLSpecialPower::ownSteps()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_OCL_POWER_OLD" );
+	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+RA3OCLSpecialPower::Place RA3OCLSpecialPower::place() const
+{
+	const RA3OCLSpecialPowerModuleData *d = getRA3OCLSpecialPowerModuleData();
+	if( d->m_place >= 0 )
+		return (Place)d->m_place;
+	static const Place OURS[RA3_OCL_CREATE_LOC_COUNT] = { EDGE_NEAR_SOURCE, EDGE_NEAR_TARGET, AT_TARGET, AT_OWNER, ABOVE_TARGET, EDGE_FARTHEST,
+		EDGE_ALONG_PATH_LINE, EDGE_NEAR_TARGET_AND_MOVE };
+	return OURS[d->m_createLoc];
+}
+
+/// (703910, 6FDF40) its list, for the object it is a module of. second: where what is made goes to, or comes from
+void RA3OCLSpecialPower::make( const Coord3D &where, const Coord3D *second )
+{
+	if( const RA3ObjectCreationList *list = getRA3OCLSpecialPowerModuleData()->m_defaultOCL )
+		RA3ObjectCreationList::create( list, getObject(), &where, second, INVALID_ANGLE );
+}
+
+/// the nearest its NearestSecondaryObjectFilter takes, on the ground; nullptr: none, or no filter
+const Object *RA3OCLSpecialPower::nearestSecondary( const Coord3D &from ) const
+{
+	const RA3ObjectFilter &takes = getRA3OCLSpecialPowerModuleData()->m_nearestSecondary;
+	const Object *nearest = nullptr;
+	Real best = 0.0f;
+	if( takes.isSet() )
+		for( const Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )
+		{
+			const Real dx = o->getPosition()->x - from.x, dy = o->getPosition()->y - from.y, off = dx * dx + dy * dy;
+			if( ( nearest != nullptr && off >= best ) || o->isEffectivelyDead() || !takes.matches( o, getObject() ) )
+				continue;
+			nearest = o;
+			best = off;
+		}
+	return nearest;
+}
+
+/// the nearest of the map's four spawn points for an army, by the longer way and a quarter of the other
+Bool RA3OCLSpecialPower::nearestSpawnPoint( const Coord3D &from, Coord3D &spot ) const
+{
+	static const char *const NAMES[] = { "TopArmySpawnPoint", "BottomArmySpawnPoint", "LeftArmySpawnPoint", "RightArmySpawnPoint" };
+	Real best = 99999.0f;
+	Bool found = FALSE;
+	for( const char *name : NAMES )
+		if( const Waypoint *point = TheTerrainLogic->getWaypointByName( name ) )
+		{
+			const Real dx = fabsf( point->getLocation()->x - from.x ), dy = fabsf( point->getLocation()->y - from.y );
+			const Real off = dx > dy ? dx + dy * 0.25f : dy + dx * 0.25f;
+			if( off >= best )
+				continue;
+			best = off;
+			found = TRUE;
+			spot = *point->getLocation();
+		}
+	return found;
+}
+
+/// (709D90) CreateLocationOffset from the target towards that place, in space; on a cell that can be stood on
+Coord3D RA3OCLSpecialPower::offsetTowards( const Coord3D &target, const Coord3D &to ) const
+{
+	const Real dx = to.x - target.x, dy = to.y - target.y, dz = to.z - target.z, len = sqrtf( dx * dx + dy * dy + dz * dz );
+	const Real by = len != 0.0f ? getRA3OCLSpecialPowerModuleData()->m_createOffset / len : 0.0f;
+	Coord3D at = target;
+	at.x += dx * by;
+	at.y += dy * by;
+	at.z += dz * by;
+	ra3SnapStartCell( &at );
+	return at;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C8BB0) where it is made, and the place it is given besides: the target, to go to; or, FROM_SECONDARY (the airstrikes), where it comes from:
+	* the nearest of its secondary objects, if there is one. The two along the map's path line and at each secondary object make nothing here */
+void RA3OCLSpecialPower::makeAt( const Coord3D &target )
+{
+	const Coord3D own = *getObject()->getPosition();
+	Coord3D start;
+	const Place where = place();
+	const Object *secondary = where == FROM_SECONDARY || where == EDGE_NEAR_SECONDARY || where == OFFSET_TO_SECONDARY_AND_MOVE ? nearestSecondary( target ) : nullptr;
+	const Coord3D other = secondary != nullptr ? *secondary->getPosition() : own;
+	switch( where )
+	{
+		case EDGE_NEAR_SOURCE:
+		case EDGE_NEAR_TARGET:
+		case EDGE_NEAR_TARGET_AND_MOVE:
+		case EDGE_NEAR_SECONDARY:
+			start = TheTerrainLogic->findClosestEdgePoint( where == EDGE_NEAR_SOURCE ? &own : where == EDGE_NEAR_SECONDARY ? &other : &target );
+			ra3SnapStartCell( &start );
+			make( start, where == EDGE_NEAR_TARGET ? nullptr : &target );
+			return;
+		case AT_TARGET:
+			make( target, nullptr );
+			return;
+		case AT_OWNER:
+			make( target, &target );
+			return;
+		case ABOVE_TARGET:
+			start = target;
+			start.z += (Real)RA3_OCL_CREATE_ABOVE_LOCATION_HEIGHT;
+			make( start, nullptr );
+			return;
+		case EDGE_FARTHEST:
+			start = TheTerrainLogic->findFarthestEdgePoint( &target );
+			start.z += (Real)RA3_OCL_CREATE_ABOVE_LOCATION_HEIGHT;
+			ra3SnapStartCell( &start );
+			make( start, &target );
+			return;
+		case NEAREST_SPAWN_POINT:
+			if( nearestSpawnPoint( target, start ) )
+			{
+				start.z += (Real)RA3_OCL_CREATE_ABOVE_LOCATION_HEIGHT;
+				make( start, &target );
+			}
+			return;
+		case FROM_SECONDARY:
+			make( target, secondary != nullptr ? &other : nullptr );
+			return;
+		case OFFSET:
+			make( offsetTowards( target, own ), nullptr );
+			return;
+		case OFFSET_AND_MOVE:
+		case OFFSET_TO_SECONDARY_AND_MOVE:
+			start = offsetTowards( target, other );
+			RA3StrafeAreaUpdate::s_ra3SecondaryMade = TRUE;		// (its squad starts where it is made)
+			make( start, &target );
+			RA3StrafeAreaUpdate::s_ra3SecondaryMade = FALSE;
+			return;
+		default:
+			return;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C8BB0; with an angle 6D74D0: it is dropped) the power goes off; what it makes there; then DestinationOCL, always at the target. The objects made
+	* are its ability's or its monitor's, the beacon's those of the first list. (Not here, for no data of Red Alert 3 has them: the upgrades given
+	* besides, +488; UpgradeOCL, which the original reads and never uses. Whether it may be used there: 736ED0 asks each thing it makes too, and for the
+	* data's one building, the nanoswarm's, that is always so: DO_NOT_TREAT_AS_STRUCTURE) */
+void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
+{
+	if( !ownSteps() )
+	{
+		doSpecialPowerAtLocationOld( loc, angle, commandOptions );
+		return;
+	}
+	if( loc == nullptr )
+		return;
+	const Coord3D target = *loc;
+	RA3SpecialPowerModule::doSpecialPowerAtLocation( &target, INVALID_ANGLE, commandOptions );
+	const ObjectID first = TheGameLogic->getObjectIDCounter();
+	makeAt( target );
+	const std::vector<ObjectID> made = keepMade( first );
+	const RA3ObjectCreationList *beacon = getRA3OCLSpecialPowerModuleData()->m_destinationOCL;
+	if( beacon == nullptr )
+		return;
+	const ObjectID second = TheGameLogic->getObjectIDCounter();
+	RA3ObjectCreationList::create( beacon, getObject(), &target, nullptr, INVALID_ANGLE );
+	if( RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn() )
+		for( ObjectID id = second; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
+			if( Object *its = TheGameLogic->findObjectByID( id ) )
+				RA3InvalidTargetsDeathUpdate::ra3BeaconTake( its, made );
+}
+
+/// (784940) what has been made since: its ability of the same power keeps it, if it has one that does; else its monitor
+std::vector<ObjectID> RA3OCLSpecialPower::keepMade( ObjectID first )
+{
+	std::vector<ObjectID> made;
+	RA3OCLMonitorSpecialAbilityUpdate *keeper = RA3OCLMonitorSpecialAbilityUpdate::of( getObject(), getRA3OCLSpecialPowerModuleData()->m_specialPowerTemplate );
+	for( ObjectID id = first; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
+		if( Object *its = TheGameLogic->findObjectByID( id ) )
+		{
+			made.push_back( id );
+			if( keeper != nullptr )
+				keeper->take( its );
+			else
+				RA3OCLMonitorUpdate::ra3MonitorTake( getObject(), its );
+		}
+	return made;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6D74F0) where that object is
 void RA3OCLSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (getObject()->isDisabled())
+	if( !ownSteps() )
+	{
+		doSpecialPowerAtObjectOld( obj, commandOptions );
 		return;
-	if( !obj )
-		return;
-	if (!ra3ConditionsAllow( obj ))
+	}
+	if( obj == nullptr )
 		return;
 	RA3ParabolicCurveUpdate::setPowerTarget( obj->getID() );
 	doSpecialPowerAtLocation( obj->getPosition(), INVALID_ANGLE, commandOptions );
@@ -538,25 +620,39 @@ void RA3OCLSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt comman
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7C92B0) at no place: it goes off where it stands, and makes things there; at the nearest secondary object with FROM_SECONDARY, 300 above the
+	* nearest spawn point with NEAREST_SPAWN_POINT. (AT_EACH_SECONDARY, NumberToSpawn at each: in no data) */
 void RA3OCLSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (getObject()->isDisabled())
+	if( !ownSteps() )
+	{
+		doSpecialPowerOld( commandOptions );
 		return;
-	if (!ra3ConditionsAllow( nullptr ))
-		return;
-
-	Coord3D creationCoord;
-	creationCoord.set( *getObject()->getPosition() );
-
-	RA3SpecialPowerModule::doSpecialPowerAtLocation( &creationCoord, INVALID_ANGLE, commandOptions );
-
-	const RA3ObjectCreationList *ocl = findOCL();
+	}
+	const Coord3D own = *getObject()->getPosition();
+	RA3SpecialPowerModule::doSpecialPowerAtLocation( &own, INVALID_ANGLE, commandOptions );
 	const ObjectID first = TheGameLogic->getObjectIDCounter();
-	RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &creationCoord, false );
-	if( RA3OCLMonitorSpecialAbilityUpdate *keeper = RA3OCLMonitorSpecialAbilityUpdate::of( getObject(), getRA3OCLSpecialPowerModuleData()->m_specialPowerTemplate ) )
-		for( ObjectID id = first; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
-			if( const Object *made = TheGameLogic->findObjectByID( id ) )
-				keeper->take( made );
+	Coord3D spot;
+	switch( place() )
+	{
+		case FROM_SECONDARY:
+			if( const Object *secondary = nearestSecondary( own ) )
+				make( *secondary->getPosition(), secondary->getPosition() );
+			break;
+		case AT_EACH_SECONDARY:
+			break;
+		case NEAREST_SPAWN_POINT:
+			if( nearestSpawnPoint( own, spot ) )
+			{
+				spot.z += (Real)RA3_OCL_CREATE_ABOVE_LOCATION_HEIGHT;
+				make( spot, &spot );
+			}
+			break;
+		default:
+			make( own, nullptr );
+			break;
+	}
+	keepMade( first );
 }
 
 //-------------------------------------------------------------------------------------------------

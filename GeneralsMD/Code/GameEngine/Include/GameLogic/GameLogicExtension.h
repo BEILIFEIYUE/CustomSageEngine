@@ -36,7 +36,9 @@ class MapObject;
 class Object;
 class PartitionFilter;
 class Player;
+class Team;
 class PlayerTemplate;
+class GameLogic;
 class ThingTemplate;
 class Weapon;
 struct BreezeInfo;
@@ -63,9 +65,15 @@ public:
 	virtual void onGameRules( Bool nothingRegistered ) { }	///< the game's rules are fixed
 	virtual Bool positionsBeforeSides() const { return FALSE; }				///< the random start positions are drawn first
 	virtual Int randomStartIndex( Int count ) const;		///< a random slot's position, side or colour: 0 .. count - 1
+	/// the start position of a slot that chose none, when others have theirs; distances: MAX_SLOTS to a row. -1: not decided here
+	virtual Int pickStartPosition( const GameInfo &game, Int slot, Int places, const Real *distances ) const { return -1; }
 	virtual void onStartDrawn( GameInfo *game ) { }			///< ... all drawn (with positionsBeforeSides)
+	virtual Int randomFactionIndex( Int slot, Int count ) const { return randomStartIndex( 1001 ) % count; }	///< of the playable ones: 0 .. count - 1
 	/// the name of a slot's player: its side's in TheSidesList (and "team" + it its default team's)
 	virtual AsciiString getSlotPlayerName( const GameInfo &game, Int slot ) const;
+	/// by which rule the sides are set up is part of the save, before the load's own start (GameStateMap, versions 3 and 4); said: the save has it
+	virtual Bool savesSideRule() const { return FALSE; }
+	virtual void xferSideRule( Xfer *xfer, Int version ) { }
 	virtual void onSidesPrepared() { }						///< the map's own sides are put aside, the slots' are not added yet
 	virtual void onSlotSidesMade() { }						///< ... added; the players and the teams are not made yet
 	virtual Bool ownsSlotTeams() const { return FALSE; }	///< a computer player keeps the teams his side has, not those of his faction's skirmish side
@@ -87,10 +95,11 @@ public:
 	virtual void onLoadedFromMap( Object *obj ) { }							///< ... placed; before its onBuildComplete
 	virtual void onStartObjectReady( Object *obj ) { }						///< ... after its onBuildComplete
 	virtual Bool countsForVictory( const Player *player ) const { return TRUE; }	///< FALSE: neither to be beaten nor one who can win
+	virtual void onMapObjectPlaced( Object *object, const MapObject *mapObject ) { }		///< where the map says, its values not read yet
 	virtual void onMapObjectsMade() { }
 	virtual void afterMapObjects( Bool loadingSaveGame ) { }
-	virtual void beforeStartingBuilding( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos ) { }
-	virtual void onStartingBuilding( Int slotNum, Object *building ) { }	///< before its construction completes
+	/// what a slot's player starts with, at that start position. FALSE: Generals' building and units
+	virtual Bool placeStart( Int slotNum, Int startPos, Player *player, const PlayerTemplate *pt ) { return FALSE; }
 	virtual void placeWithoutGameInfo() { }									///< a game without start slots
 	virtual void onStartPlaced() { }
 
@@ -99,21 +108,16 @@ public:
 	virtual void registerUpdate( UpdateModulePtr u ) { }
 	virtual void wakeUpdate( UpdateModulePtr u, UnsignedInt when, Bool registered ) { }
 	virtual void removeUpdatesOf( Object *obj ) { }
-	virtual void runUpdates( UnsignedInt now, UpdateModulePtr &current ) { }	///< current: the one that runs
-	// ... else around Generals' heap
-	virtual void beforeSleepyUpdates( UnsignedInt now ) { }
-	virtual void noteSleepyUpdate( UpdateModulePtr u, UnsignedInt now ) { }
-	virtual void afterSleepyUpdates( UnsignedInt now ) { }
 
-	// ---- GameLogic::update, in this order
-	virtual void afterCommands() { }
-	virtual void beforeUpdates( UnsignedInt now ) { }
-	virtual void afterUpdates() { }
-	virtual void afterAI() { }
-	virtual Bool checksDisabled( const Object *obj ) const { return FALSE; }	///< checkDisabledStatus though it is not disabled
-	virtual void atFrameEnd() { }
+	// ---- GameLogic::update
+	/// a frame, once the game is loaded: all of it but what every game does (GameLogic::beginFrame, noteFrameCRC, finishFrame, which it
+	/// calls itself). FALSE: Generals' frame
+	virtual Bool runFrame( GameLogic &logic ) { return FALSE; }
 
 	// ---- the players' commands (GameLogic::logicMessageDispatcher), in this order
+	enum SelectionChange { SELECT_ONLY, SELECT_TOO, DESELECT };
+	virtual Bool changeSelection( Player *player, const Object *obj, SelectionChange change ) { return FALSE; }	///< TRUE: done, no AIGroup is made
+	virtual Bool ownsSelection( GameMessage::Type type ) const { return FALSE; }	///< TRUE: it takes the selection itself, no AIGroup is made
 	virtual Bool fillGroup( AIGroupPtr &group ) { return FALSE; }			///< TRUE: with the ones a kept order is for, not the selection
 	virtual Bool carriesKeptOrder() const { return FALSE; }					///< the message is an order kept from earlier
 	virtual Bool takeMessage( GameMessage *msg, Player *player, AIGroupPtr &group ) { return FALSE; }	///< TRUE: kept, nothing done now
@@ -157,6 +161,7 @@ public:
 	virtual void beginGuardReturn( AIUpdateInterface *ai ) { }
 	virtual void endGuardReturn( AIUpdateInterface *ai ) { }
 	virtual Bool ignoresDockItself() const { return FALSE; }		///< the moves inside a dock go through it
+	virtual Bool dockBlocksAgain() const { return FALSE; }		///< each of these moves over, the dock is in its way again
 	virtual Bool drivesOnInDock( const Object *dock ) const { return FALSE; }		///< from the entry to the dock at once
 	virtual void onAIReset() { }
 	virtual Bool updatesPlayersBeforePaths() const { return FALSE; }
@@ -175,6 +180,14 @@ public:
 		ScriptedMoneyScope( const ScriptedMoneyScope & ) = delete;
 		ScriptedMoneyScope &operator=( const ScriptedMoneyScope & ) = delete;
 	};
+
+	virtual Bool keepsTreeDrawables() const { return FALSE; }		///< an optimized tree is drawn by its own drawable, not the tree buffer
+	virtual Bool waypointsHaveHeights() const { return FALSE; }		///< what the map gives a waypoint is its height over the ground
+	virtual Bool hasOneWaterLevel() const { return FALSE; }			///< the map's one level counts everywhere, not only inside its water areas
+	virtual Bool flattenGround( const Object *building ) { return FALSE; }		///< under a building put down. TRUE: done its own way
+	virtual Bool capsRoundGround() const { return FALSE; }			///< under a round building too the ground only goes down, never up
+	virtual Bool buildsOnWater() const { return FALSE; }			///< a building over water floats: the ground under it is not flattened
+	virtual void revealWithoutGameInfo( const Player *observer ) { }	///< a map without start slots begins: what its players know of it
 
 	virtual void onPaused() { }
 	virtual void onReplayEnd() { }

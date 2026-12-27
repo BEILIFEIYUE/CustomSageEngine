@@ -26,6 +26,7 @@
 
 class SageFXList;
 class WeaponTemplate;
+class RA3WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
 // RA3LinearDamageUpdate -- 1:1 module for LinearDamageUpdate.xsd (retail 0x0070E8B0)
@@ -60,13 +61,17 @@ public:
 	RA3LinearDamageUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	static void activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime);
+	static void activate(Object *shooter, const Coord3D *at, UnsignedInt lifetime, const RA3WeaponTemplate *weapon);
 
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	virtual UpdateSleepTime update() override;
 
 private:
 	Bool statusesFit() const;
 	void start(const Coord3D *at, UnsignedInt lifetime);
+	void startSteps(const Coord3D &at, UnsignedInt lifetime, const RA3WeaponTemplate *weapon);
+	void strikePoint(Real along);
+	UpdateSleepTime updateSteps();
 	void hit(Object *victim);
 	void playFront(Real reach) const;
 	static Bool sweepFXOld();
@@ -78,5 +83,6 @@ private:
 	UnsignedInt m_endFrame = 0;
 	Real m_done = 0.0f;
 	Real m_maxBlockDist = 0.0f;
+	Int m_weaponSlot = -1;		///< (+84, +88) where the weapon that fired it is; -1: not known
 	std::vector<ObjectID> m_hit;
 };

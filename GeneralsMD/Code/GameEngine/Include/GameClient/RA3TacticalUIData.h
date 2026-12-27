@@ -340,6 +340,8 @@ const MessageDisplayDataSpec &messageDisplay();
 const SubtitleDisplayDataSpec &subtitleDisplay();
 /// UIMouseTacticalCommandPlaceAIBeacon's settings for an AIBeaconType (0 Assault, 1 HoldPosition, 2 HoldObject); nullptr: none
 const BeaconTypeCursorSpec *placeAIBeacon(int type);
+/// the marks for one's allies (UIMouseTacticalCommandCommunicateWithAllies): the cursors, and what they go on
+const BeaconTypeCursorSpec &allySignal();
 const TimerDisplayDataSpec &timerDisplay();
 const RadarObjectsLayerSpec &radarObjectsLayer();
 const CoopTintingSpec &coopTinting();

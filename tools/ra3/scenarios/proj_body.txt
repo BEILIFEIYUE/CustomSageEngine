@@ -28,7 +28,8 @@ timebase: 15
 20: report s
 20: s damage 1000 UNRESISTABLE by t2
 20: ifr4new GGC_RA3_PROJ_BODY_OLD expect s alive
-20: ifr4new GGC_RA3_PROJ_BODY_OLD expect s health = 100
+20: ifr4new GGC_RA3_PROJ_BODY_OLD ifr4old GGC_RA3_PROP_HEALTH_OLD expect s health = 100
+20: ifr4new GGC_RA3_PROJ_BODY_OLD ifr4new GGC_RA3_PROP_HEALTH_OLD expect s health = 0   # (164, 12-26: a PropBody has no health, C24238)
 20: ifr4old GGC_RA3_PROJ_BODY_OLD expect s dead
 20: s kill
 20: expect s dead

@@ -72,7 +72,14 @@ public:
 	virtual UpdateSleepTime update() override;
 	/// (rules 4, E47) a structure, rules 4, GGC_RA3_STRUCT_STANCE_OLD not 1: its first update in the frame it is made
 	static Bool ra3PlacedFrame(const Object *obj);
+	/// (7F23C0) the object has a stance: it has the module, and that has given it one. GGC_RA3_STANCE_UNTOLD_OLD=1: every object has
+	static Bool hasStance(const Object *obj);
+	/// it is made: none till its first update (71D3DA: 4)
+	void waitForFirst() { m_waits = TRUE; }
+	/// (77D260) that update
+	void giveFirst() { m_waits = FALSE; }
 
 private:
+	Bool m_waits = FALSE;
 	Int m_stance;	///< (R6.3) the stance of an object without an AI (a factory)
 };

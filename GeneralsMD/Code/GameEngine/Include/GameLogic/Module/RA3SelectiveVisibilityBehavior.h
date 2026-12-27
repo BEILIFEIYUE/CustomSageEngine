@@ -57,5 +57,8 @@ public:
 	RA3SelectiveVisibilityBehavior(Thing *thing, const ModuleData *moduleData);
 
 	virtual UpdateSleepTime update() override;
+
+private:
+	UpdateSleepTime updateOld();
 };
 

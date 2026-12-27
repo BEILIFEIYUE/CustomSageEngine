@@ -13,7 +13,9 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as sub.txt); without graphics:
 #   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
 timebase: 15
-0: spawn ak me SovietAntiNavyShipTech2 near start -1100 0 facing 90
+# (172, 12-26: 61B770, E1) at the very place it had: "near start" goes by the yard, and the sides drawn give another one now, 4 off: from there the ship
+# has to turn to its target first, a frame in which it does not come up (7DB3B6 to 7DB443, E2 + E3)
+0: spawn ak me SovietAntiNavyShipTech2 at 215.4 1278.1 facing 90
 0: spawn tg enemy JapanAntiVehicleShip near ak 0 400 facing 270
 0: everyone stance HOLD_FIRE
 3: all stop

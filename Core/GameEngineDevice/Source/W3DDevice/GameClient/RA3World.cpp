@@ -157,7 +157,6 @@ public:
 		file.registerParser("MissionObjectives", AsciiString::TheEmptyString, RA3Scripts::ParseMissionObjectivesChunk );
 		file.registerParser("MissionHotSpots", AsciiString::TheEmptyString, RA3Scripts::ParseMissionHotSpotsChunk );
 		file.registerParser("NamedCameras", AsciiString::TheEmptyString, RA3Scripts::ParseNamedCamerasChunk );
-		file.registerParser("BuildLists", AsciiString::TheEmptyString, RA3Scripts::ParseBuildListsChunk );
 	}
 	virtual void finishLogicalLoad() const override { RA3Scripts::finishLogicalMapLoad(); }
 	virtual void beginLoad(DataChunkInput &file) const override

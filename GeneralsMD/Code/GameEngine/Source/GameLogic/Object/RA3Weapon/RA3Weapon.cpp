@@ -23,6 +23,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/crc.h"
@@ -66,25 +67,38 @@
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3ChargeWeaponUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
+#include "GameLogic/Module/RA3PrematureDischargeSpecialPower.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3WeaponSounds.h"
 #include <cmath>
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
+#include "GameClient/RA3ObjectScripts.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+namespace RA3FireRound	// RA3FsmTable.cpp
+{
+Bool placeSeen( const Object *obj, const Weapon *weapon, const Coord3D *pos );		// 7F7A40
+void fireNow( Object *obj, Object *victim, const Coord3D *pos );								// 759DF0 (SHOT_GOES: it asks alone)
+}
+/// UNSEEN_FIRE (7AD5F0, 79BDE0; E1): a place that has gone out of view since it was asked for: the weapon goes into its Fire all the same, its times drawn
+/// and the shot counted, but nothing is fired and no round spent. Before (=1): it waits, or, its aiming over, fires
+static Bool s_ra3Unseen = FALSE;
 
 #define RATIONALIZE_ATTACK_RANGE
 #define ATTACK_RANGE_IS_2D
@@ -106,11 +120,117 @@ RA3Weapon::RA3Weapon(const RA3WeaponTemplate *tmpl, WeaponSlotType wslot) : Weap
 	m_ra3AimedAt(INVALID_ID),
 	m_ra3FirstShotOfClip(FALSE)
 {
+	ra3Enter();
 }
 
 //-------------------------------------------------------------------------------------------------
 RA3Weapon::~RA3Weapon()
 {
+	m_ra3ReloadsFor = INVALID_ID;	// (nobody is told)
+	ra3Hold( STATE_READY, NEVER );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// FIRE_SHOWN (75A5D0, 6FBA90; E1) RevealShroudOnFire: only to a victim's player who does not see the shooter, whatever they are to each other.
+/// Before (=1): to an enemy's player, seen or not
+static Bool ra3FireShows( const Object *shooter, const Object *victim )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRE_SHOWN_OLD");
+	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return shooter->getRelationship( victim ) == ENEMIES;
+	const Player *player = victim->getControllingPlayer();
+	if (player == nullptr)
+		return FALSE;
+	const ObjectShroudStatus seen = shooter->getShroudedStatus( player->getPlayerIndex() );
+	return seen != OBJECTSHROUD_INVALID && seen != OBJECTSHROUD_CLEAR && seen != OBJECTSHROUD_PARTIAL_CLEAR;
+}
+
+//-------------------------------------------------------------------------------------------------
+// WEAPON_MACHINE (6DED70, and the states' ends 6DC1F0, 6DC270, 742510, 7AD3E0; E1)
+//-------------------------------------------------------------------------------------------------
+/// the weapons in a state that will be over; in no order: a step changes only its own weapon and draws nothing
+static std::vector<RA3Weapon *> s_ra3Waiting;
+
+/*static*/ Bool RA3Weapon::ra3MachineOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_MACHINE_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+/// (742590, E1) event 18, of a weapon with a clip
+void RA3Weapon::clipFull()
+{
+	Object *owner = TheGameLogic->findObjectByID( m_ra3ReloadsFor );
+	m_ra3ReloadsFor = INVALID_ID;
+	if (owner != nullptr)
+		RA3ObjectScripts::clipEvent( owner, TRUE );
+}
+
+void RA3Weapon::ra3Hold( MachineState state, UnsignedInt until )
+{
+	if (m_ra3ReloadsFor != INVALID_ID && state != STATE_RELOAD)
+		clipFull();
+	m_ra3State = state;
+	m_ra3StateUntil = until;
+	const Bool waits = until != NEVER;
+	if (waits && m_ra3Waiting < 0)
+	{
+		m_ra3Waiting = (Int)s_ra3Waiting.size();
+		s_ra3Waiting.push_back( this );
+	}
+	else if (!waits && m_ra3Waiting >= 0)
+	{
+		RA3Weapon *last = s_ra3Waiting.back();
+		s_ra3Waiting[m_ra3Waiting] = last;
+		last->m_ra3Waiting = m_ra3Waiting;
+		s_ra3Waiting.pop_back();
+		m_ra3Waiting = -1;
+	}
+}
+
+void RA3Weapon::ra3Enter()
+{
+	const UnsignedInt now = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0;
+	if (now < m_whenPreAttackFinished)
+		ra3Hold( STATE_PREFIRE, m_whenPreAttackFinished );
+	else if (now < m_whenWeCanFireAgain && m_status == BETWEEN_FIRING_SHOTS)
+		ra3Hold( STATE_COOLDOWN, m_whenWeCanFireAgain );
+	else if (now < m_whenWeCanFireAgain && m_status == RELOADING_CLIP)
+		ra3Hold( STATE_RELOAD, m_whenWeCanFireAgain );
+	else if (now < m_whenWeCanFireAgain && m_status == OUT_OF_AMMO)
+		ra3Hold( STATE_OUT_OF_AMMO, m_whenWeCanFireAgain );	// (NEVER, but for one that shares its reloads)
+	else
+	{
+		ra3Hold( m_ammoInClip > 0 ? STATE_READY : STATE_OUT_OF_AMMO, NEVER );
+		if (ra3MachineOn())
+			m_status = m_ammoInClip > 0 ? READY_TO_FIRE : OUT_OF_AMMO;
+	}
+}
+
+void RA3Weapon::ra3EnterFire( UnsignedInt until )
+{
+	if (TheGameLogic->getFrame() < until)
+		ra3Hold( STATE_FIRE, until );
+	else
+		ra3Enter();
+}
+
+/// one whose Fire is over goes to what its owner's update enters then (ra3EnterAfterFire, 742510); without one, to what its times say
+void RA3Weapon::ra3StepMachine( UnsignedInt now )
+{
+	if (now < m_ra3StateUntil || (m_ra3State == STATE_FIRE && m_ra3EnterDue != 0 && now <= m_ra3EnterDue))
+		return;
+	ra3Enter();
+}
+
+/*static*/ void RA3Weapon::ra3StepMachines( UnsignedInt now )
+{
+	if (!ra3MachineOn())
+		return;
+	for (size_t i = s_ra3Waiting.size(); i > 0; --i)	// (from the end: the last takes the place of one that leaves)
+		if (!s_ra3Waiting[i - 1]->m_ra3SetSteps)
+			s_ra3Waiting[i - 1]->ra3StepMachine( now );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -122,6 +242,7 @@ RA3Weapon::~RA3Weapon()
 	w->m_ra3TargetLost = FALSE;
 	w->m_ra3RequestFrame = 0;
 	w->m_ra3RequestBefore = 0;
+	w->m_ra3Asked = FALSE;
 	w->m_ra3PreFireBySet = FALSE;
 	w->m_ra3LosRefusedAt = 0;
 	return *w;
@@ -190,7 +311,7 @@ Bool RA3Weapon::ra3TempNoDraws( const Object *source, Bool detonation ) const
 	leaves +0x62 (a kept point) 0, the point -1 and +0x5C -1, E2; 79F930 / 79F9F0 call neither 747810 nor 75A070, E1; 790D80 -> 75A5D0
 	takes the victim's +0x38 (its position) and 6FEDD0 with +0x62 == 0 leaves it, E2 + E1; the projectiles 7BB870 / 7B0040 fall to the
 	victim's +56 too, E1) a temporary weapon's (not an ability's: 7CBA60 keeps its one point) projectile at an object: at the victim's
-	position, no contact point drawn (E222-RQ-AIM's STAND-IN, the projectile's own draw, made the original's). Under
+	position, no contact point drawn (before E251 the projectile drew one itself). Under
 	GGC_RA3_REACQUIRE_TEMP_OLD; GGC_RA3_TEMP_AIM_BASE_OLD=1: as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3Weapon::ra3AimsAtBase() const
@@ -208,6 +329,35 @@ static Bool ra3ReacqLog()
 	return on;
 }
 
+/// TARGET_LATCH. Before (=1, and Command & Conquer 3's and Kane's Wrath's): a change of target leaves the request, and only the first three
+/// weapons are looked at
+static Bool ra3TargetLatchOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_LATCH_OLD");
+	return RA3AIUpdateInterface::ra3WeaponRecordOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// AMMO_STATE (6F8D80, the machine's table: a PreFire that fails goes to 4 OutOfAmmo, not to Ready; a Fire with no round left does; E1). 75A540, entering it: a
+/// PER_CLIP weapon chooses its point on the target its slot has now again, then leaves for Ready when it has rounds. Before (=1, and Command & Conquer
+/// 3's): a PreFire that ends chooses none; that of a clip's end is on the target of its last shot; one that does not reload by itself is there as it
+/// fires its last round, not at that shot's end
+static Bool ammoStateOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AMMO_STATE_OLD");
+	return ra3TargetLatchOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// (747130, E1) the object its slot is at now (75A070 keeps it); nullptr: none, or a place
+Object *RA3Weapon::ra3SlotVictim() const
+{
+	return m_ra3SetKind == 1 ? TheGameLogic->findObjectByID(m_ra3SetID) : nullptr;
+}
+
+/*static*/ Bool RA3Weapon::ra3EachSlotNoted()
+{
+	return ra3ReacquireOrderOn() && ra3TargetLatchOn() && RA3WeaponSet::ra3EverySlotOn();
+}
+
 /*static*/ void RA3Weapon::ra3ReacquireStep( Object *owner )
 {
 	if (owner == nullptr || !ra3ReacquireOrderOn() || owner->isEffectivelyDead() || OpenCNCRules::ruleSetOf(owner) != OpenCNCRules::RULESET_RA3)
@@ -217,16 +367,18 @@ static Bool ra3ReacqLog()
 	if (!RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
 		return;
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
-	ObjectID id = INVALID_ID;
-	Coord3D pos = { 0.0f, 0.0f, 0.0f };
-	const Int kind = ai ? ai->ra3SyncTarget(id, pos) : 0;
-	Object *victim = kind == 1 ? TheGameLogic->findObjectByID(id) : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	const Bool latch = ra3TargetLatchOn();
+	const Int slots = latch && RA3WeaponSet::ra3EverySlotOn() ? RA3_WEAPONSLOT_COUNT : WEAPONSLOT_COUNT;
+	for (Int k = 0; k < slots; ++k)
 	{
 		RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot((WeaponSlotType)k));
-		if (w == nullptr)
+		if (w == nullptr || !RA3WeaponSet::of(owner).ra3StepTakes(k))
 			continue;
+		ObjectID id = INVALID_ID;
+		Coord3D pos = { 0.0f, 0.0f, 0.0f };
+		const Int kind = ai ? ai->ra3SlotTarget((WeaponSlotType)k, id, pos) : 0;
+		Object *victim = kind == 1 ? TheGameLogic->findObjectByID(id) : nullptr;
 		// 75A070: the target against the one stored (+32 / +48 / +36..+44): another object or another point (4FDC00) -> changed. (R50-28
 		// (2)) the cache is the slot's: a new weapon set's weapons have it carried (WeaponSet::updateWeaponSet), so nothing is chosen again
 		// for the change of set
@@ -238,16 +390,25 @@ static Bool ra3ReacqLog()
 		// the assigned target up does not choose its contact point again) not noted either: chosen when its turret takes the target
 		// back. GGC_RA3_SLOT_TURRET_DROP_OLD=1: as before
 		if (victim != nullptr && ai != nullptr && ai->ra3TurretDroppedFor((WeaponSlotType)k))
+		{
+			w->m_ra3Asked = FALSE;
 			continue;
+		}
 		w->m_ra3SetKind = kind;
 		w->m_ra3SetID = kind == 1 ? id : INVALID_ID;
 		if (kind == 2)
 			w->m_ra3SetPos = pos;
-		else
-			w->m_ra3SetPos.zero();
+		// (75A070, E1) what was asked for was for the target before: a PreFire under way at it ends at its next step (6F9100)
+		w->m_ra3Asked = FALSE;
+		if (latch)
+		{
+			w->m_ra3RequestFrame = 0;
+			w->m_ra3RequestBefore = 0;
+		}
 		if (victim != nullptr)
 		{
-			// STAND-IN: chosen on it since the change already (its shot or its PreFire came first: the reacquire at a new victim) -> not again
+			// chosen on it since the change already (its shot or its PreFire came first) -> not again: 75A070 chooses once for a change, before
+			// the slot's machine can shoot (7AD200), so one choice, and one draw, either way
 			if (w->m_ra3AimVictim == victim->getID())
 				continue;
 			w->ra3Reacquire(owner, victim);
@@ -278,6 +439,8 @@ void RA3Weapon::ra3ReacquireAtFireEnd( const Object *owner )
 		return;
 	// the shot's victim (privateFireWeapon's, as the HEAD's), still there and its target not lost (+0x5C == 0; TARGETSYNC's -1: none)
 	Object *victim = m_ra3AimedAt != INVALID_ID && !m_ra3TargetLost ? TheGameLogic->findObjectByID(m_ra3AimedAt) : nullptr;
+	if (ammoStateOn())		// (75A4C0 asks +0x5C, 75A540 does not)
+		victim = perClip || !m_ra3TargetLost ? ra3SlotVictim() : nullptr;
 	if (victim == nullptr || victim->isEffectivelyDead())
 		return;
 	ra3Reacquire(owner, victim);
@@ -297,27 +460,10 @@ static Bool ra3IncompatModOn()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags extraBonusFlags, WeaponBonus& bonus) const
+/// its owner's attribute modifiers and nothing else (6F9260, 6F8FE0, 75B330 fold them; E1): 1.12 has no weapon bonus conditions, and no data gives any
+void RA3Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags, WeaponBonus& bonus) const
 {
 	bonus.clear();
-	WeaponBonusConditionFlags flags = source->getWeaponBonusCondition();
-	//CRCDEBUG_LOG(("Weapon::computeBonus() - flags are %X for %s", flags, DescribeObject(source).str()));
-	flags |= extraBonusFlags;
-
-	if( source->getContainedBy() )
-	{
-		// We may be able to add in our container's flags
-		const ContainModuleInterface *theirContain = source->getContainedBy()->getContain();
-		if( theirContain && theirContain->isWeaponBonusPassedToPassengers() )
-			flags |= theirContain->getWeaponBonusPassedToPassengers();
-	}
-
-	if (TheGlobalData->m_weaponBonusSet)
-		TheGlobalData->m_weaponBonusSet->appendBonuses(flags, bonus);
-	const WeaponBonusSet* extra = ra3Template()->getExtraBonus();
-	if (extra)
-		extra->appendBonuses(flags, bonus);
-
 	// (OpenCNC) a Red Alert 3 object's attribute modifiers: DAMAGE_MULT, RATE_OF_FIRE (no less than 1%: delays are
 	// divided by it), RANGE
 	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(source))
@@ -368,7 +514,28 @@ Bool RA3Weapon::ra3MoveGateBlocks(const Object *owner) const
 		return FALSE;
 	if (ra3Template()->isRA3CanFireWhileMoving() || ra3Template()->isRA3MeleeWeapon())
 		return FALSE;
-	return RA3Push::stillMoving(owner, TRUE);
+	// MOVE_CARRIER (755BD0, E1): one inside something with an AI, no HORDE, asks whether that moves, a turn on the spot too; an IMMOBILE one never
+	// does. (The Sudden Transport's riders may fire.) Before (=1): whether he moves himself
+	const char *carrierOld = GGC_LOGIC_ENV("GGC_RA3_MOVE_CARRIER_OLD");
+	if (Sage::tiberiumGame() || (carrierOld != nullptr && carrierOld[0] == '1'))
+		return RA3Push::stillMoving(owner, TRUE);
+	const Object *mover = owner;
+	while (!mover->isKindOf(KINDOF_IMMOBILE))
+	{
+		const Object *carrier = mover->getContainedBy();
+		if (carrier == nullptr || carrier->getAI() == nullptr || RA3GameObjectTemplate::isNamedKindOf(carrier->getTemplate(), "HORDE"))
+			return RA3Push::stillMoving(mover, mover == owner);
+		mover = carrier;
+	}
+	return FALSE;
+}
+
+/// PRESHOT_POINT (7AD3E0, E2): a PRE_SHOT weapon's point is chosen as its aiming begins, none when that takes no time. (No weapon of the data is
+/// PRE_SHOT.) GGC_RA3_PRESHOT_POINT_OLD=1, Command & Conquer 3's: at its shot
+static Bool ra3PreShotAtAim()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PRESHOT_POINT_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -431,6 +598,12 @@ Bool RA3Weapon::ra3InterleaveFresh(const Object *owner) const
 Int RA3Weapon::ra3MachineStateNow() const
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
+	if (ra3MachineOn())
+	{
+		if (m_ra3State != STATE_FIRE && ra3PreFireUnderWay())
+			return STATE_PREFIRE;	// (aimed, its shot still to come: the original goes on to its Fire in one step)
+		return m_ra3State == STATE_OUT_OF_AMMO && !ra3RestsOutOfAmmo() ? STATE_READY : m_ra3State;
+	}
 	if (now < m_ra3FireUntil)
 		return 2;
 	if (now < m_whenPreAttackFinished || ra3PreFireUnderWay())
@@ -451,7 +624,9 @@ Int RA3Weapon::ra3MachineStateNow() const
 /// (E240, AMMO_PICK) Weapon.h: getStatus() first, as the HEAD's test (its write of m_status at the same place)
 Bool RA3Weapon::ra3PickSkipsEmpty() const
 {
-	return getStatus() == OUT_OF_AMMO && !ra3Template()->getAutoReloadsClip() && TheGameLogic->getFrame() >= m_ra3FireUntil;
+	// (79BA6E-79BA93, E2) in 4: only one whose AutoReloadsClip is AUTO and that has no IdleAfterFiringDelaySeconds is no less for it
+	return getStatus() == OUT_OF_AMMO && ( !ra3Template()->getAutoReloadsClip() || ra3Template()->getRA3IdleAfterFiring() >= 0 ) &&
+		TheGameLogic->getFrame() >= m_ra3FireUntil;
 }
 
 /*static*/ Bool RA3Weapon::ra3WeaponStateOoaOn()
@@ -488,6 +663,31 @@ Bool RA3Weapon::ra3PickSkipsEmpty() const
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+//-------------------------------------------------------------------------------------------------
+/** SHOT_RECORD (741F10, E1): whom, or what place, its last shot was at, and how many it has had at it since its unit began to aim. Its shots alone write
+	it: aiming at another in between, without a shot, leaves it as it was. GGC_RA3_SHOT_RECORD_OLD=1: aiming at another clears it */
+static Bool shotRecordOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOT_RECORD_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3Weapon::ra3ShotAtLast( const Object *victim, const Coord3D *pos ) const
+{
+	if (victim != nullptr)
+		return !m_ra3ShotAtPlace && m_ra3ShotOf == victim->getID();
+	return m_ra3ShotAtPlace && pos != nullptr && pos->x == m_ra3ShotPlace.x && pos->y == m_ra3ShotPlace.y && pos->z == m_ra3ShotPlace.z;
+}
+
+void RA3Weapon::ra3RecordShot( const Object *victim, const Coord3D *pos )
+{
+	m_ra3ShotsAtAimed = ra3ShotAtLast( victim, pos ) ? m_ra3ShotsAtAimed + 1 : 1;
+	m_ra3ShotAtPlace = victim == nullptr && pos != nullptr;
+	m_ra3ShotOf = victim != nullptr ? victim->getID() : INVALID_ID;
+	if (m_ra3ShotAtPlace)
+		m_ra3ShotPlace = *pos;
+}
+
 // OpenCNC (rules 4, E145 12-04, WPN-2) the weapon firing now (privateFireWeapon, around its fireWeaponTemplate)
 static const RA3Weapon *s_ra3FiringWeapon = nullptr;
 
@@ -506,8 +706,11 @@ void RA3Weapon::ra3Reacquire(const Object *source, const Object *victim)
 	local.zero();
 	Bool fixed = FALSE;
 	m_ra3AimVictim = victim->getID();
-	m_ra3AimValid = ra3PickContactPoint(source->getPosition(), victim, ra3Template(),
-		ra3ProjectileIgnoresContactPoints(ra3Template()->getProjectileTemplate()), local, fixed);
+	// (747810, E1) nothing is chosen with IgnoresContactPoints, a miss neither; a miss leaves no point on the victim, and draws none
+	m_ra3AimMissed = ra3Template()->ra3KeepsMisses() && !ra3Template()->isRA3IgnoresContactPoints() &&
+		ra3Template()->ra3RollMiss(source, victim, m_ra3AimLands);
+	m_ra3AimValid = !m_ra3AimMissed && ra3PickContactPoint(source->getPosition(), victim, ra3Template(),
+		FALSE, local, fixed);	// (747810 does not ask the projectile: its IGNORE_CONTACT_POINTS counts at its launch, 7B0040)
 	m_ra3AimLocal = local;
 	m_ra3AimFixed = fixed;
 	// (diagnosis, reads only) GGC_RA3_CONTACT_LOG=1: each point chosen
@@ -515,6 +718,19 @@ void RA3Weapon::ra3Reacquire(const Object *source, const Object *victim)
 		fprintf(stderr, "[contact] f%u %s (ReAcquire %d) -> %s %u: %s, local %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
 			ra3Template()->getName().str(), ra3Template()->getRA3ReAcquire(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(),
 			m_ra3AimValid ? (fixed ? "kept, fixed" : "kept") : "none", local.x, local.y, local.z);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Weapon::ra3KeptMiss(const Object *victim, Bool &missed, Coord3D &lands) const
+{
+	if (!ra3ReacquireOn() || !ra3Template()->ra3KeepsMisses())
+		return FALSE;
+	const Bool chosen = m_ra3AimVictim == victim->getID();
+	if (!chosen && !( m_ra3Temp && !m_ra3Ability ))		// (a temporary weapon chooses nothing: it does not miss, 79F930)
+		return FALSE;
+	missed = chosen && m_ra3AimMissed;
+	lands = m_ra3AimLands;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -591,12 +807,21 @@ static Bool ra3DrawEnterLog()
 	return on;
 }
 
+/// ENTER_SLOTS (7AD200, E1: every weapon of every slot goes through its states): how many of a weapon set's weapons do. Before (=1, and Command &
+/// Conquer 3's): its first three; the fourth on (the Multigunner IFV's, a Hammer Tank's stolen one) had no CoolDown and, their clip empty, no Reload
+static Int steppedWeapons()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENTER_SLOTS_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') ? RA3_WEAPONSLOT_COUNT : WEAPONSLOT_COUNT;
+}
+
 /*static*/ UnsignedInt RA3Weapon::ra3EnterPending(const Object *owner)
 {
 	if (owner == nullptr || !ra3DrawEnterOn())
 		return 0;
 	UnsignedInt soonest = 0;
-	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	const Int weapons = steppedWeapons();
+	for (Int k = 0; k < weapons; ++k)
 		if (const RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot((WeaponSlotType)k)))
 			if (w->m_ra3EnterDue != 0 && (soonest == 0 || w->m_ra3EnterDue < soonest))
 				soonest = w->m_ra3EnterDue;
@@ -615,9 +840,10 @@ static Bool ra3DrawEnterLog()
 	if (owner == nullptr || !ra3DrawEnterOn())
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	const Int weapons = steppedWeapons();
+	for (Int k = 0; k < weapons; ++k)
 		if (RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot((WeaponSlotType)k)))
-			if (w->m_ra3EnterDue != 0 && now >= w->m_ra3EnterDue)
+			if (w->m_ra3EnterDue != 0 && now >= w->m_ra3EnterDue && RA3WeaponSet::of(owner).ra3StepTakes(k))
 				w->ra3EnterAfterFire(owner);
 	// OpenCNC (rules 4, E268 12-16, PARKED_STEP: R52TB-28) the parked ones after the slots' (WeaponSet::ra3ParkedStep)
 	if (ra3ParkedStepOn())
@@ -660,7 +886,7 @@ UnsignedInt RA3Weapon::ra3ParkedReadyDueFrame() const
 
 void RA3Weapon::ra3ParkedReadyMark(const Object *owner)
 {
-	if (owner == nullptr || m_ra3MarkTo == INVALID_ID || !ra3MagnetMarkWeaponOn())
+	if (owner == nullptr || m_ra3MarkTo == INVALID_ID || !ra3MagnetMarkWeaponOn() || RA3MagneticEffectUpdate::ra3AskedWhenReady())
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_ra3EnterDue != 0 || m_whenWeCanFireAgain <= m_ra3MarkFrame || m_whenWeCanFireAgain > now || now < m_whenPreAttackFinished)
@@ -676,6 +902,14 @@ void RA3Weapon::ra3ParkedReadyMark(const Object *owner)
 		m_ra3MarkFrame = m_whenWeCanFireAgain;
 }
 
+/// REQUEST_ONLY (742510, 7AD200; E1): the request of the update before, which its slot gives only a weapon that passes all of 759DF0. Before (=1, and
+/// where the slots beside the current weapon's note none: GGC_RA3_EVERY_SLOT_OLD=1): its turret's target, or its unit's attack, too
+static Bool requestOnlyOn(const Object *owner)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REQUEST_ONLY_OLD");
+	return owner != nullptr && RA3WeaponSet::of(owner).ra3SlotsAsk() && !(old != nullptr && old[0] == '1');
+}
+
 Bool RA3Weapon::ra3RequestHeld(const Object *owner) const
 {
 	if (s_ra3ParkedEntering)	// (rules 4, E268 12-16, PARKED_STEP: a parked weapon's Fire end, Weapon::ra3ParkedEnter)
@@ -683,13 +917,15 @@ Bool RA3Weapon::ra3RequestHeld(const Object *owner) const
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_ra3RequestFrame != 0 && m_ra3RequestFrame + 1 >= now)
 		return TRUE;
+	if (requestOnlyOn(owner))
+		return FALSE;
 	AIUpdateInterface *ai = owner != nullptr ? const_cast<Object *>(owner)->getAI() : nullptr;
 	if (ai == nullptr)
 		return FALSE;
 	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": DROP / SCAN; 742510's +0x60, E1) a slot with its own
 	// slot turret is asked to fire while that turret holds a target (717480 gives each slot's turret the target, R52TB-2; the first
 	// turret may hold none now: given up, or the unit idle and the slot's own look). Before: the first turret's target, so a
-	// RELOAD_WHEN_ATTACK_STOPS clip (the Shogun's) reloaded after one shot. STAND-IN: the turret's target for the slot's request.
+	// RELOAD_WHEN_ATTACK_STOPS clip (the Shogun's) reloaded after one shot. (Red Alert 3 is through above, by the request alone: REQUEST_ONLY)
 	// GGC_RA3_SLOT_TURRET_DROP_OLD=1 and GGC_RA3_SLOT_TURRET_SCAN_OLD=1 both: as before
 	if (RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HasSlotTurretFor(m_wslot) && (RA3TurretAI::ra3DropOn() || RA3TurretAI::ra3ScanOn()))
 	{
@@ -730,10 +966,20 @@ void RA3Weapon::ra3EnterAfterFire(const Object *owner)
 			what = "OutOfAmmo";
 		}
 	}
+	else if (m_maxShotCount <= 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOTS_SPENT_OLD")))
+	{
+		// 742510 with +36 at 0 (E1): the shots its order gave it are fired: the request is dropped, 0 Ready, and no CoolDown is drawn.
+		// GGC_RA3_SHOTS_SPENT_OLD=1: the CoolDown as after any shot
+		m_ra3RequestFrame = 0;
+		m_ra3RequestBefore = 0;
+		m_status = READY_TO_FIRE;
+		m_whenWeCanFireAgain = now;
+		what = "Ready (its shots are fired)";
+	}
 	else if (ra3ReloadStopsOn() && !ra3RequestHeld(owner))
 	{
 		// 742510: rounds left, no request: RELOAD_WHEN_ATTACK_STOPS -> 5 the Reload (7BDF60 enters none with no clip), else 0 Ready
-		if (ra3Template()->isRA3ReloadWhenAttackStops() && ra3Template()->getClipSize() > 0 && ra3Template()->getAutoReloadsClip())
+		if (ra3Template()->isRA3ReloadWhenAttackStops() && ra3Template()->getClipSize() > 0 && (Sage::isRedAlert3Family() || ra3Template()->getAutoReloadsClip()))
 		{
 			reloadWithBonus(owner, bonus, FALSE);
 			what = "Reload (the attack stopped)";
@@ -749,6 +995,7 @@ void RA3Weapon::ra3EnterAfterFire(const Object *owner)
 					{
 						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 						weapon->setStatus(READY_TO_FIRE);
+						weapon->ra3Enter();
 					}
 		}
 	}
@@ -767,8 +1014,10 @@ void RA3Weapon::ra3EnterAfterFire(const Object *owner)
 				{
 					weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 					weapon->setStatus(BETWEEN_FIRING_SHOTS);
+					weapon->ra3Enter();
 				}
 	}
+	ra3Enter();
 	if (ra3DrawEnterLog())
 		fprintf(stderr, "[drawenter] f%u %u %s %s: the Fire over, %s: next shot %u (rounds %d)\n", now, (unsigned)owner->getID(),
 			owner->getTemplate()->getName().str(), getName().str(), what, m_whenWeCanFireAgain, (int)m_ammoInClip);
@@ -802,7 +1051,7 @@ void RA3Weapon::ra3EnterAfterFire(const Object *owner)
 	if (t == nullptr || obj == nullptr || s_ra3ScenarioLoadedClips || !ra3InstantClipOn() ||
 		OpenCNCRules::ruleSetOf(obj) != OpenCNCRules::RULESET_RA3 || t->isRA3InstantLoadClip() || t->getClipSize() <= 0)
 		return FALSE;
-	// (725830 reads neither AutoReloadsClip nor the aircraft, E2) GGC_RA3_BIRTH_RELOAD_ALL_OLD=1: the HEAD's STAND-IN (E145, WP17: a weapon
+	// (725830 reads neither AutoReloadsClip nor the aircraft, E2) GGC_RA3_BIRTH_RELOAD_ALL_OLD=1: as it was before that was read (a weapon
 	// not reloading by itself, NONE / RETURN_TO_BASE, and an aircraft's full and ready at once, for our aircraft went home for a weapon
 	// reloading: getRemainingAmmo 0; ra3ReadsClipRounds now)
 	if (ra3BirthReloadAllOn())
@@ -836,7 +1085,7 @@ void RA3Weapon::ra3SyncAmmoFrom(const Object *owner, const RA3Weapon &before)
 		fprintf(stderr, "[wcache] f%u %u %s: synced %s from %s: rounds %u -> %u (clip %d)\n", TheGameLogic->getFrame(), (unsigned)owner->getID(),
 			owner->getTemplate()->getName().str(), getName().str(), before.getName().str(), m_ammoInClip, n, clip);
 	if (n != m_ammoInClip)
-		m_ammoInClip = n;    // (0: out of ammo once its timer is over, getStatus; a RETURN_TO_BASE one rearms at its pad)
+		ra3RoundsNow( n );    // (0: out of ammo once its timer is over, getStatus; a RETURN_TO_BASE one rearms at its pad)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -884,7 +1133,7 @@ void RA3Weapon::ra3StartNew(const Object *sourceObj)
 {
 	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 BIRTH_RELOAD_ALL: R51-02 = R51A-8, 742470 -> 725830 -> 7BDF60, E2 + E3) whether it
 	// enters its Reload now: Weapon::ra3BirthReloads (with BIRTH_RELOAD_ALL on a RETURN_TO_BASE / NONE weapon and an aircraft's too: the
-	// E145 STAND-IN (WP17, E0: those full, for our jets and drones went home for one reloading) gone; round 47's question answered by R51-02)
+	// before that was read those were full)
 	// (TEST-ONLY: a scenario's "loadclips", ra3SetScenarioLoadedClips: its units ready from their making, as before)
 	if (!ra3BirthReloads(ra3Template(), sourceObj))
 	{
@@ -908,11 +1157,16 @@ void RA3Weapon::ra3ToggleReload(const Object *sourceObj)
 			m_ammoInClip = ra3Template()->getClipSize() > 0 ? ra3Template()->getClipSize() : 0x7fffffff;
 			if (m_whenWeCanFireAgain == 0x7fffffff)
 				m_whenWeCanFireAgain = TheGameLogic->getFrame();	// (out of ammo: ready again)
+			ra3RoundsNow( m_ammoInClip );
 		}
 		return;
 	}
-	if (ra3Template()->getClipSize() <= 0 || !ra3Template()->getAutoReloadsClip())
-		return;	// (725830: no clip, no reload; STAND-IN: a weapon rearmed at its pad, not reloaded here: see ra3StartNew)
+	// (7A8420, 725830; E1) no clip, no reload; one that does not reload by itself is reloaded all the same. (No unit of the data with such a weapon
+	// has a toggle.) GGC_RA3_TOGGLE_RELOAD_NONE_OLD=1, Command & Conquer 3's and Uprising's: it is not
+	const char *noneOld = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_RELOAD_NONE_OLD");
+	const Bool selfOnly = !Sage::isRedAlert3Family() || ra3Template()->isRA3FromUprising() || (noneOld != nullptr && noneOld[0] == '1');
+	if (ra3Template()->getClipSize() <= 0 || (selfOnly && !ra3Template()->getAutoReloadsClip()))
+		return;
 	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_FIRE_CUT: R47T-19 / R47T-17, E3: the Fire left after 3 / 7 / 1 frames, 989 f4044 / f4842 /
 	// f5004; 75A4C0 takes 14 off as the Fire is left, 7424D0 as the PreFire is, E1) the switch leaves the state it is in now: a Fire under
 	// way ends this frame and the owner's IS_FIRING_WEAPON is off now (RA3AIUpdateInterface::ra3EndPreFireFiring; a PreFire's, put on with
@@ -929,7 +1183,7 @@ void RA3Weapon::ra3ToggleReload(const Object *sourceObj)
 			if (ra3Now < m_ra3FireUntil)
 				m_ra3FireUntil = ra3Now;
 			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
-				ai->ra3EndPreFireFiring();
+				ai->ra3EndPreFireFiring( m_wslot );
 		}
 	}
 	// (6DC0A0 -> 609B20: the state it is in left for the reload: its aiming cut short)
@@ -938,8 +1192,28 @@ void RA3Weapon::ra3ToggleReload(const Object *sourceObj)
 		m_whenPreAttackFinished = 0;
 		clearRA3Aim();
 	}
-	m_ammoInClip = 0;	// (7A8420: 0, then 725830)
+	m_ammoInClip = 0;	// (7A8420: 0, then 725830: its Reload entered there)
 	reloadAmmo(sourceObj);
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3Weapon::ra3PadRoundsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PAD_ROUNDS_OLD");
+	return ra3MachineOn() && !(old != nullptr && old[0] == '1');
+}
+
+/** 7256D0 (E1), an aircraft at its pad: whole rounds, never fewer than it has; one that was out of them has some to fire now, and what else it waits
+	* for goes on. (1.12 also plays SingleAmmoReloadedNotFullSound or ClipReloadedSound here, 6FE8E0: their only two lines in Red Alert 3's data are
+	* commented out) */
+void RA3Weapon::ra3LoadTo( Real share )
+{
+	const Int rounds = REAL_TO_INT_FLOOR( ra3Template()->getClipSize() * share );
+	if (rounds <= (Int)m_ammoInClip)
+		return;
+	if (getStatus() == OUT_OF_AMMO)
+		m_whenWeCanFireAgain = TheGameLogic->getFrame();
+	ra3RoundsNow( rounds );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -958,7 +1232,7 @@ void RA3Weapon::setClipPercentFull(Real percent, Bool allowReduction)
 		m_whenLastReloadStarted = TheGameLogic->getFrame();
 		m_whenWeCanFireAgain = m_whenLastReloadStarted;
 		//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::setClipPercentFull", m_whenWeCanFireAgain));
-		rebuildScatterTargets();
+		ra3Enter();
 	}
 }
 
@@ -995,6 +1269,16 @@ void RA3Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonu
 			!sourceObj->isReloadTimeShared())
 		return;	// don't restart our reload delay.
 
+	// (7BDF60, E1) event 17 as a clip's Reload is entered, before its time is drawn; a toggle's enters it anew, so the one under way is left first. Its own
+	// weapon set's weapons alone: one made for a shot has no states
+	if (!loadInstantly && !m_ra3Temp && ra3Template()->getClipSize() > 0 && Sage::isRedAlert3Family() && ra3MachineOn())
+	{
+		if (m_ra3ReloadsFor != INVALID_ID)
+			clipFull();
+		RA3ObjectScripts::clipEvent( const_cast<Object *>(sourceObj), FALSE );
+		m_ra3ReloadsFor = sourceObj->getID();
+	}
+
 	m_ammoInClip = ra3Template()->getClipSize();
 	if (m_ammoInClip <= 0)
 		m_ammoInClip = 0x7fffffff;	// 0 == unlimited (or effectively so)
@@ -1005,13 +1289,14 @@ void RA3Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonu
 		reloadTime += m_ra3FiringBeforeReload;	// OpenCNC (S3-2): 0 but after a Red Alert 3 weapon's last shot of a clip
 	m_whenLastReloadStarted = TheGameLogic->getFrame();
 	m_whenWeCanFireAgain = m_whenLastReloadStarted + reloadTime;
+	ra3Enter();
 	//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::reloadWithBonus 1", m_whenWeCanFireAgain));
 	// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1: 7BDF60 WeaponReloadState's entry, pg28.c, E1; masks41 7BE0BF /
 	// 7425BB, E2) the original's Reload begins when the shot's Fire (its FiringDuration) is over: with R > 0 reload frames a
 	// HoldDuringReload weapon (the template's +297: the dog's maul, the terror drone's leap) disables its unit TEMPORARILY_BUSY
 	// (8) till then + R, and status 15 IS_RELOADING_WEAPON is on till the Reload's exit (742590). Ours: its unit frozen
 	// (ra3StartFreezeFrom: no AI update, commands kept, the kept one run at the end) from the Fire's end to the reload's,
-	// status 15 meanwhile. STAND-IN: status 15 only for these weapons (the original's for every Reload with R > 0). Only
+	// status 15 meanwhile (every other weapon's: RELOAD15_ALL below). Only
 	// its unit's own weapon (its slot's): not the temporary one of a projectile's detonation (WeaponStore::
 	// handleProjectileDetonation: the dog's landing fires its maul again)
 	if (!loadInstantly && ra3Template()->isRA3HoldDuringReload() && ra3HoldReloadOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
@@ -1027,7 +1312,7 @@ void RA3Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonu
 	// IS_RELOADING_WEAPON on; 742590, its exit, reacq34.c, E1: 15 off, whatever other weapon still reloads) each reload of a clip
 	// with R > 0 frames of its unit's own weapon (not a detonation's temporary one) puts 15 on from the shot's Fire's end (the
 	// Reload's start) till the reload's end, off then (RA3WeaponStatuses::setTimedStatus). A HoldDuringReload weapon's of a unit
-	// with an AI as before (above: its frozen time, 15 with it). STAND-IN: 742590's Lua event 18 not sent.
+	// with an AI as before (above: its frozen time, 15 with it). (742590's event 18: clipFull.)
 	// GGC_RA3_RELOAD15_ALL_OLD=1: not
 	if (!loadInstantly && ra3Template()->getClipSize() > 0 && ra3Reload15AllOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this &&
 	    !(ra3Template()->isRA3HoldDuringReload() && ra3HoldReloadOn() && sourceObj->getAI() != nullptr))
@@ -1052,11 +1337,10 @@ void RA3Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonu
 				weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 				//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::reloadWithBonus 2", m_whenWeCanFireAgain));
 				weapon->setStatus(RELOADING_CLIP);
+				weapon->ra3Enter();
 			}
 		}
 	}
-
-	rebuildScatterTargets();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1066,7 +1350,11 @@ void RA3Weapon::onWeaponBonusChange(const Object *source)
 	// way: its next state's draw takes the rate then; nothing set now. Never with GGC_RA3_WEAPON_DRAW_ENTER_OLD=1 (0)
 	if (m_ra3EnterDue != 0)
 		return;
-	// We are concerned with our reload times being off if our ROF just changed.
+	// ROF_CHANGE: nor a CoolDown or a Reload under way: its length is drawn at the rate it is entered at (7136A0, 7BDF60) and only waited for
+	// then (6DC1F0, 6DC270; E1). Before (=1, and a weapon without Red Alert 3's times): begun again at the new rate, its shortest
+	const char *rofOld = GGC_LOGIC_ENV("GGC_RA3_ROF_CHANGE_OLD");
+	if (ra3Template()->hasRA3Times() && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(rofOld != nullptr && rofOld[0] == '1'))
+		return;
 
 	WeaponBonus bonus;
 	computeBonus(source, 0, bonus); // The middle arg is for projectiles to inherit damage bonus from launcher
@@ -1093,6 +1381,7 @@ void RA3Weapon::onWeaponBonusChange(const Object *source)
 	{
 		m_whenLastReloadStarted = TheGameLogic->getFrame();
 		m_whenWeCanFireAgain = m_whenLastReloadStarted + newDelay;
+		ra3Enter();
 
 		if (source->isReloadTimeShared())
 		{
@@ -1103,6 +1392,7 @@ void RA3Weapon::onWeaponBonusChange(const Object *source)
 				{
 					weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 					weapon->setStatus(RELOADING_CLIP);
+					weapon->ra3Enter();
 				}
 			}
 		}
@@ -1110,8 +1400,124 @@ void RA3Weapon::onWeaponBonusChange(const Object *source)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 727E90: asked for by 786C80, for what flies only. TRUE: it is there already
+static Bool ra3ApproachPoint(const RA3Weapon *weapon, const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D &out)
+{
+	const Coord3D me = *source->getPosition();
+	const Coord3D it = target ? *target->getPosition() : *pos;
+	const GeometryInfo &myGeom = source->getGeometryInfo();
+
+	// from it to me on the map, less both radii
+	Coord3D dir;
+	dir.x = me.x - it.x;
+	dir.y = me.y - it.y;
+	dir.z = 0.0f;
+	const Real radii = myGeom.getBoundingCircleRadius() + (target ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f);
+	const Real apart = sqrtf(dir.x * dir.x + dir.y * dir.y);
+	const Real less = radii < apart ? (apart - radii) / apart : 0.0f;
+	dir.x *= less;
+	dir.y *= less;
+	const Real dist = sqrtf(dir.x * dir.x + dir.y * dir.y);
+
+	auto turn = [&dir, angleOffset]()
+	{
+		if (angleOffset != 0.0f)
+		{
+			const Real angle = DETMATH_atan2(dir.y, dir.x) + angleOffset;
+			dir.x = (Real)Cos(angle);
+			dir.y = (Real)Sin(angle);
+		}
+	};
+
+	const Real minRange = weapon->ra3Template()->getMinimumAttackRange();
+	if (minRange > 20.0f && minRange > dist)
+	{
+		// too near: to halfway between its nearest and its farthest, on the far side when that is ahead
+		dir.x = me.x - it.x;
+		dir.y = me.y - it.y;
+		dir.z = me.z - it.z;
+		dir.normalize();
+		if (source->isAboveTerrain())
+		{
+			Real off = source->getOrientation() - DETMATH_atan2(-dir.y, -dir.x);
+			if (off > 2 * PI)
+				off -= 2 * PI;
+			if (off < -2 * PI)
+				off += 2 * PI;
+			if (fabs(off) < PI / 2)
+			{
+				dir.x = -dir.x;
+				dir.y = -dir.y;
+				dir.z = -dir.z;
+			}
+		}
+		turn();
+		Real range = (weapon->getRA3Reach(source, it.z - me.z) + minRange) * 0.5f;
+		for (Int i = 0; i < 10; ++i)
+		{
+			if (target)
+				range += target->getGeometryInfo().getBoundingSphereRadius();
+			range += myGeom.getBoundingSphereRadius();
+			const Real most = weapon->getRA3Reach(source, -(dir.z * range));
+			if (range <= most)
+				break;
+			range = most;
+		}
+		out.x = dir.x * range + it.x;
+		out.y = dir.y * range + it.y;
+		out.z = dir.z * range + it.z;
+		Region3D extent;
+		TheTerrainLogic->getExtent(&extent);
+		if (extent.lo.x + 20.0f > out.x)
+			out.x = extent.lo.x + 20.0f;
+		if (extent.lo.y + 20.0f > out.y)
+			out.y = extent.lo.y + 20.0f;
+		if (out.x > extent.hi.x - 20.0f)
+			out.x = extent.hi.x - 20.0f;
+		if (out.y > extent.hi.y - 20.0f)
+			out.y = extent.hi.y - 20.0f;
+		return FALSE;
+	}
+	if (dist < 0.001f)
+	{
+		out = me;
+		return TRUE;
+	}
+	if (weapon->ra3Template()->isRA3ContactWeapon())
+	{
+		out = it;
+		return FALSE;
+	}
+	dir.x *= 1.0f / dist;
+	dir.y *= 1.0f / dist;
+	turn();
+	const Real range = weapon->getRA3Reach(source, it.z - me.z) * 0.9f;
+	out.x = dir.x * range + it.x;
+	out.y = dir.y * range + it.y;
+	out.z = it.z;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3Weapon::computeApproachTarget(const Object *source, const Object *target, const Coord3D *pos, Real angleOffset, Coord3D& approachTargetPos) const
 {
+	const char *approachOld = GGC_LOGIC_ENV("GGC_RA3_APPROACH_POINT_OLD");
+	if ((target || pos) && Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && ra3RangeRules() && !(approachOld != nullptr && approachOld[0] == '1'))
+	{
+		Coord3D at;
+		const Bool there = ra3ApproachPoint(this, source, target, pos, angleOffset, at);
+		// (786C80: 6D9430, then 690F20 with the target and the weapon)
+		if (source->getAI() && source->getAI()->isAircraftThatAdjustsDestination())
+		{
+			if (RA3Pathfinder::ra3AirAttackSpotOn())
+				RA3Pathfinder::get()->ra3AdjustAttackSpot(const_cast<Object *>(source), this, target, &at);
+			else
+				TheAI->pathfinder()->adjustTargetDestination(source, target, pos, this, &at);
+		}
+		approachTargetPos = at;
+		return there;
+	}
+
 	// compute unit direction vector from us to our victim
 	const Coord3D *targetPos;
 	Coord3D dir;
@@ -1239,88 +1645,72 @@ Bool RA3Weapon::computeApproachTarget(const Object *source, const Object *target
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3Weapon::isWithinAttackRange(const Object *source, const Coord3D* pos) const
+/// the square of the distance to the first of a bridge's two attack points within reach, else to the second; dist measures one
+template< class Measure >
+static Real bridgeDistSqr( const Object *bridge, Real reachSqr, Measure dist )
 {
-	Real distSqr = ThePartitionManager->getDistanceSquared( source, pos, ATTACK_RANGE_CALC_TYPE );
-	Real attackRangeSqr = sqr(getAttackRange(source));
-	// OpenCNC (IDA round 14, 14.1.2: 81C350, 6F7E20, 713770): Red Alert 3's range at a place is 5 less again than at an
-	// object (AttackRange - 5 there, - 10 here)
-	if (ra3RangeRules() && RA3WeaponTemplate::ra3Round14On())
-		attackRangeSqr = sqr(max(0.0f, getAttackRange(source) - 5.0f));
-	Real minAttackRangeSqr = sqr(ra3Template()->getMinimumAttackRange());
-#ifdef RATIONALIZE_ATTACK_RANGE
-	if (distSqr < minAttackRangeSqr)
-#else
-	if (distSqr < minAttackRangeSqr-0.5f)
-#endif
-	{
-		return false;
-	}
-	return (distSqr <= attackRangeSqr);
+	TBridgeAttackInfo ends;
+	TheTerrainLogic->getBridgeAttackPoints( bridge, &ends );
+	const Real first = dist( &ends.attackPoint1 );
+	return first <= reachSqr ? first : dist( &ends.attackPoint2 );
 }
 
 //-------------------------------------------------------------------------------------------------
+/** WEAPON_REACH: 725950 is asked for where the owner stands too (ra3ReachesFrom). Before (=1, Command & Conquer 3's and Kane's Wrath's):
+	the bounding circles alone, no height, no centre rule, no box's edge, no layers, no slack on the least range */
+/*static*/ Bool RA3Weapon::ra3ReachOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_REACH_OLD");
+	return ra3GoalRangeOn() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Weapon::isWithinAttackRange(const Object *source, const Coord3D* pos) const
+{
+	if (ra3ReachOn())
+		return ra3ReachesFrom( source, *source->getPosition(), nullptr, pos );
+	Real reach = getAttackRange( source );
+	if (ra3RangeRules() && RA3WeaponTemplate::ra3Round14On())	// (81C350, 6F7E20: 5 less again at a place)
+		reach = max( 0.0f, reach - 5.0f );
+	const Real distSqr = ThePartitionManager->getDistanceSquared( source, pos, ATTACK_RANGE_CALC_TYPE );
+	return distSqr <= sqr( reach ) && distSqr >= sqr( ra3Template()->getMinimumAttackRange() );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// BRIDGE_REACH: a bridge measured by its attack points, only before (=1, and Command & Conquer 3's and Kane's Wrath's). 725950 and 804620 know
+/// no bridge (E1)
+static Bool measuredAsBridge( const Object *target )
+{
+	if (target == nullptr || !target->isKindOf( KINDOF_BRIDGE ))
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_REACH_OLD");
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
+}
+
+/// a bridge (measuredAsBridge): at either of its two attack points, as the attack machine has it
 Bool RA3Weapon::isWithinAttackRange(const Object *source, const Object *target) const
 {
-	Real distSqr;
-	Real attackRangeSqr = sqr(getAttackRange(source));
+	const Bool bridge = measuredAsBridge( target );
+	if (!bridge && ra3ReachOn())
+		return ra3ReachesFrom( source, *source->getPosition(), target, nullptr );
 
-	if( !target->isKindOf(KINDOF_BRIDGE) )
-	{
-		distSqr = ThePartitionManager->getDistanceSquared( source, target, ATTACK_RANGE_CALC_TYPE );
-	}
-	else
-	{
-		// Special case - bridges have two attackable points at either end.
-		TBridgeAttackInfo info;
-		TheTerrainLogic->getBridgeAttackPoints(target, &info);
-		distSqr = ThePartitionManager->getDistanceSquared( source, &info.attackPoint1, ATTACK_RANGE_CALC_TYPE );
-		if (distSqr>attackRangeSqr)
-		{
-			// Try the other one.
-			distSqr = ThePartitionManager->getDistanceSquared( source, &info.attackPoint2, ATTACK_RANGE_CALC_TYPE );
-		}
-	}
+	const Real reachSqr = sqr( getAttackRange( source ) );
+	auto dist = [source]( const auto *to ) { return ThePartitionManager->getDistanceSquared( source, to, ATTACK_RANGE_CALC_TYPE ); };
+	const Real distSqr = bridge ? bridgeDistSqr( target, reachSqr, dist ) : dist( target );
+	if (distSqr > reachSqr || distSqr < sqr( ra3Template()->getMinimumAttackRange() ))
+		return FALSE;
 
-	Real minAttackRangeSqr = sqr(ra3Template()->getMinimumAttackRange());
-#ifdef RATIONALIZE_ATTACK_RANGE
-	if (distSqr < minAttackRangeSqr)
-#else
-	if (distSqr < minAttackRangeSqr-0.5f)
-#endif
-	{
-		// too close. can't attack.
-		return false;
-	}
-
-	if( distSqr <= attackRangeSqr )
-	{
-		// Note - only compare contact weapons with structures.  If you do the collision check
-		// against vehicles, the attacker may get close enough to the vehicle to get crushed
-		// before it fires its weapon.  jba.
-		// OpenCNC (Red Alert 3, R11.5 (3)): not in Red Alert 3, whose range check is the range plus both objects' bounding
-		// radii (the original's 0x713770 with its callers): the Kirov's bombs (AttackRange 5: a range of 0, a "contact
-		// weapon" here) drop on the building it is over, it never touches it. GGC_RA3_CONTACT_OLD=1: as before
-		const Bool contactOld = (GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD")[0] == '1');
-		const Bool ra3Range = !contactOld && TheGlobalData->m_ra3Only && Sage::sage2Game();
-		if( isContactWeapon() && target->isKindOf(KINDOF_STRUCTURE) && !ra3Range )
-		{
-			//We're close enough to fire off ranged weapons -- but in the case of contact weapons
-			//we want to do a more detailed check to see if we're actually colliding with the target.
-			ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions( source->getPosition(), source->getGeometryInfo(), 0.0f );
-			MemoryPoolObjectHolder hold( iter );
-			for( Object *them = iter->first(); them; them = iter->next() )
-			{
-				if( target == them )
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-		return true;
-	}
-	return false;
+	// GGC_RA3_CONTACT_OLD=1, and an object of Red Alert 3's in Zero Hour's game: a contact weapon must touch a building
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD");
+	const Bool rangeAlone = TheGlobalData->m_ra3Only && !( old != nullptr && old[0] == '1' );
+	if (rangeAlone || !isContactWeapon() || !target->isKindOf( KINDOF_STRUCTURE ))
+		return TRUE;
+	ObjectIterator *touching = ThePartitionManager->iteratePotentialCollisions( source->getPosition(), source->getGeometryInfo(), 0.0f );
+	MemoryPoolObjectHolder hold( touching );
+	const Object *it = touching->first();
+	while (it != nullptr && it != target)
+		it = touching->next();
+	return it != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1348,7 +1738,8 @@ Real RA3Weapon::getAttackRange(const Object *source) const
 	shooter (the target's height less the shooter's place's): AttackRange less 5; when the shooter is at least
 	RangeBonusMinHeight above it (-dz >= +12), plus RangeBonus (+16) and RangeBonusPerFoot (+20) for every foot beyond; 0
 	when RestrictedHeightRange (+168) is above 0 and |dz| beyond it, or the sum below 0; times the range bonus (6F9260:
-	ours the weapon bonus's RANGE, as getAttackRange; 7EF6F0's cap with the owner's +132 0x20000000: not ours); with
+	ours the weapon bonus's RANGE, as getAttackRange); one INSIDE_GARRISON (+132 0x20000000, status 61) with a bonus above 1 sees no
+	farther than its vision and its own circle (7EF6F0: garrisonedReach), and that is all of it, whatever its clip; with
 	ScaleAttackRangeByAmmoRemaining (+295) times the clip's share left (as getAttackRange). With none of the height
 	fields it is getAttackRange (the same arithmetic). Without Red Alert 3's range rules (ra3RangeRules: GGC_RA3_RANGE_OLD=1,
 	not Red Alert 3): getAttackRange */
@@ -1366,13 +1757,40 @@ Real RA3Weapon::getRA3Reach(const Object *source, Real dz) const
 	if ((restricted > 0.0f && fabs(dz) > restricted) || reach < 0.0f)
 		reach = 0.0f;
 	reach = reach * bonus.getField(WeaponBonus::RANGE);
-	reach = SageUnitAISettings::get().garrisonedReach(source, bonus.getField(WeaponBonus::RANGE), reach);
+	const Real capped = SageUnitAISettings::get().garrisonedReach(source, bonus.getField(WeaponBonus::RANGE), reach);
+	if (capped < reach && ra3ReachOn())
+		return capped;
+	reach = capped;
 	if (ra3Template()->isRA3ScaleRangeByAmmo() && ra3Template()->getClipSize() > 0)
 		return reach * (Real)m_ammoInClip / (Real)ra3Template()->getClipSize();
 	return reach;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (719C60, and in 725490; E1) its reach at something at height 0 (not at the ground's: the original's own), and times what lengthens it (6F9260) once more
+	* than 713770 has it already */
+Real RA3Weapon::getReachOfOwner(const Object *source) const
+{
+	WeaponBonus bonus;
+	computeBonus( source, 0, bonus );
+	return getRA3Reach( source, -source->getPosition()->z ) * bonus.getField( WeaponBonus::RANGE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7142D0 as 86D730 asks it (E1): what each of its effects would do to that one, added: each says itself whether it takes it. SHOT_AT: whether the weapon as a
+	whole may be aimed at it (RadiusDamageAffects) is not asked. GGC_RA3_SHOT_AT_OLD=1: it is, first */
+Real RA3Weapon::ra3ShotAt(const Object *source, const Object *target) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOT_AT_OLD");
+	if ((Sage::tiberiumGame() || (old != nullptr && old[0] == '1')) && ra3Template()->ra3EffectsRefuse(target, source))
+		return 0.0f;
+	WeaponBonus bonus;
+	computeBonus(source, 0, bonus);
+	return ra3Template()->estimateWeaponTemplateDamage(source, target, nullptr, bonus);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (the shared interface's: 7142D0's sum, with a weapon out of ammo and one that does nothing to it asked first. Red Alert 3's own steps do not come here)
 Real RA3Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos, Bool isForced)
 {
 	if (!m_template)
@@ -1384,6 +1802,7 @@ Real RA3Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *vict
 		return 0.0f;
 
 	// (R11.2 (3)) Red Alert 3: nothing against what all of its effects refuse
+	const RA3DrawnShot::Asks asks(ra3MarkTo(nullptr) != INVALID_ID);	// (747260 with its +60)
 	if (victimObj && ra3Template()->ra3EffectsRefuse(victimObj, sourceObj, 0, isForced))
 		return 0.0f;
 
@@ -1460,6 +1879,8 @@ Bool RA3Weapon::privateFireWeapon(
 	//USE_PERF_TIMER(fireWeapon)
 	if (projectileID)
 		*projectileID = INVALID_ID;
+	const Bool unseen = s_ra3Unseen && victimObj == nullptr;		// (UNSEEN_FIRE)
+	s_ra3Unseen = FALSE;
 
 	if (!m_template)
 		return false;
@@ -1478,93 +1899,6 @@ Bool RA3Weapon::privateFireWeapon(
 		(ra3Finishing() || m_lastFireFrame == TheGameLogic->getFrame())))
 		ignoreRanges = TRUE;
 
-
-	// If we are a networked weapon, tell everyone nearby they might want to get in on this shot
-	if( ra3Template()->getRequestAssistRange()  &&  victimObj )
-		processRequestAssistance( sourceObj, victimObj );
-
-	//For weapon templates that have the leech range weapon flag set, it essentially grants
-	//the weapon unlimited range for the remainder of the attack. While it's triggered here
-	//it's the AIAttackState machine that actually uses and resets this value.
-	//This makes the ASSUMPTION that it is IMPOSSIBLE TO FIRE A WEAPON WITHOUT BEING IN AN AIATTACKSTATE
-	//
-	// @todo srj -- this isn't a universally true assertion! eg, FireWeaponDie lets you do this easily.
-	//
-	if( ra3Template()->isLeechRangeWeapon() )
-	{
-		setLeechRangeActive( TRUE );
-	}
-
-	//Special case damage type overrides requiring special handling.
-	switch( ra3Template()->getDamageType() )
-	{
-		case DAMAGE_DEPLOY:
-		{
-			const AIUpdateInterface *ai = sourceObj->getAI();
-			if( ai )
-			{
-				const AssaultTransportAIInterface *atInterface = ai->getAssaultTransportAIInterface();
-				if( atInterface )
-				{
-					atInterface->beginAssault( victimObj );
-				}
-			}
-			break;
-		}
-
-		case DAMAGE_DISARM:
-		{
-			if (sourceObj && victimObj)
-			{
-				Bool found = false;
-				for (BehaviorModule** bmi = victimObj->getBehaviorModules(); *bmi; ++bmi)
-				{
-					LandMineInterface* lmi = (*bmi)->getLandMineInterface();
-					if (lmi)
-					{
-						VeterancyLevel v = sourceObj->getVeterancyLevel();
-						FXList::doFXPos(ra3Template()->getFireFX(v), victimObj->getPosition(), victimObj->getTransformMatrix(), 0, victimObj->getPosition(), 0);
-						lmi->disarm();
-						found = true;
-						break;
-					}
-				}
-
-				// it's a mine, but doesn't have LandMineInterface...
-				if( (!found && victimObj->isKindOf( KINDOF_MINE )) || victimObj->isKindOf( KINDOF_BOOBY_TRAP ) || victimObj->isKindOf( KINDOF_DEMOTRAP ) )
-				{
-					VeterancyLevel v = sourceObj->getVeterancyLevel();
-					FXList::doFXPos(ra3Template()->getFireFX(v), victimObj->getPosition(), victimObj->getTransformMatrix(), 0, victimObj->getPosition(), 0);
-					TheGameLogic->destroyObject( victimObj );// douse this thing before somebody gets hurt!
-					found = true;
-				}
-
-				if( found )
-				{
-					sourceObj->getControllingPlayer()->getAcademyStats()->recordMineCleared();
-				}
-			}
-
-			--m_maxShotCount;
-			--m_ammoInClip;	// so we can use the delay between shots on the mine clearing weapon
-			if (m_ammoInClip <= 0 && ra3Template()->getAutoReloadsClip())
-			{
-				reloadAmmo(sourceObj);
-				return TRUE;	// reloaded
-			}
-			else
-			{
-				return FALSE;	// did not reload
-			}
-		}
-
-		case DAMAGE_HACK:
-		{
-			//We're using a hacker unit to hack a target. Hacking has various effects and
-			//instead of inflicting damage, we are waiting for a period of time until the hack takes effect.
-			//return FALSE;
-		}
-	}
 
 	WeaponBonus bonus;
 	computeBonus(sourceObj, extraBonusFlags, bonus);
@@ -1613,7 +1947,7 @@ Bool RA3Weapon::privateFireWeapon(
 				ra3FiringEarly = ra3Template()->getRA3Frames(RA3WeaponTemplate::RA3_TIME_FIRING, bonus.getField(WeaponBonus::RATE_OF_FIRE));
 			// OpenCNC (rules 4, E222 12-12, 10'-b R47B-17: 79BDE0 / 7AD3E0 are a state machine's, E1) a temporary weapon's: none.
 			// GGC_RA3_REACQUIRE_TEMP_OLD=1: as before
-			if ((ra3When == RA3_REACQUIRE_PRE_FIRE || (ra3When == RA3_REACQUIRE_PRE_SHOT && m_ra3PreFired)) && !(m_ra3Temp && ra3ReacquireTempOn()))
+			if ((ra3When == RA3_REACQUIRE_PRE_FIRE || (ra3When == RA3_REACQUIRE_PRE_SHOT && m_ra3PreFired && !ra3PreShotAtAim())) && !(m_ra3Temp && ra3ReacquireTempOn()))
 				ra3Reacquire(sourceObj, victimObj);
 		}
 		if (ra3DrawEarly && ra3FiringEarly < 0)	// (E203: the others' here, before the shot)
@@ -1623,7 +1957,7 @@ Bool RA3Weapon::privateFireWeapon(
 		// multiplier: PREEMPT_PRE_ATTACK (a premature discharge) -> the PreFire's progress, then OVERCHARGING -> the charge (and the
 		// charge again from 0). GGC_RA3_CHARGE_SCALAR_OLD=1: none (the charge still reset unless GGC_RA3_CHARGE_WEAPON_OLD=1)
 		Real ra3Scalar = 1.0f;
-		if (!isProjectileDetonation && OpenCNCRules::ruleSetOf(sourceObj) == OpenCNCRules::RULESET_RA3)
+		if (!isProjectileDetonation && !unseen && OpenCNCRules::ruleSetOf(sourceObj) == OpenCNCRules::RULESET_RA3)
 		{
 			Object *ra3Src = const_cast<Object *>(sourceObj);
 			if (ra3ChargeScalarOn() && RA3WeaponStatuses::isOn(sourceObj, "PREEMPT_PRE_ATTACK"))
@@ -1643,7 +1977,7 @@ Bool RA3Weapon::privateFireWeapon(
 		// OpenCNC (rules 4, Phase 1B-2: WeaponTemplate::RevealShroudOnFire, 0x75A5D0 -> 0x6FBA90 -> 0x839170 -> 0x992EC0, E1/E2)
 		if (!isProjectileDetonation && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(GGC_LOGIC_ENV("GGC_RA3_REVEAL_SHROUD_FIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REVEAL_SHROUD_FIRE_OLD")[0] == '1') &&
-			ra3Template()->isRA3RevealShroudOnFire() && sourceObj && victimObj && sourceObj->getRelationship(victimObj) == ENEMIES)
+			ra3Template()->isRA3RevealShroudOnFire() && sourceObj && victimObj && ra3FireShows(sourceObj, victimObj))
 		{
 			if (Player *vp = victimObj->getControllingPlayer())
 			{
@@ -1664,7 +1998,7 @@ Bool RA3Weapon::privateFireWeapon(
 		const Bool selfAttackOld = GGC_LOGIC_ENV("GGC_RA3_SELF_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_SELF_ATTACK_OLD")[0] == '1';
 		RA3BezierProjectileUpdate *selfProjectile = TheGlobalData->m_ra3Only && ra3Template()->isRA3ProjectileSelf() && !selfAttackOld &&
 			!RA3BezierProjectileUpdate::isDetonating() ? RA3BezierProjectileUpdate::of(sourceObj) : nullptr;
-		if (selfProjectile && (victimObj || victimPos))
+		if (selfProjectile && !unseen && (victimObj || victimPos))
 		{
 			const Coord3D at = victimObj ? *victimObj->getPosition() : *victimPos;
 			const Bool ra3Flies = selfProjectile->launch(m_template, victimObj, at, FALSE);	// (E248: whether it flies)
@@ -1674,37 +2008,22 @@ Bool RA3Weapon::privateFireWeapon(
 			if (ra3Flies && RA3BezierProjectileUpdate::ra3BiteSplitOn() && ra3Template()->ra3HasSplitEffects())
 				selfProjectile->ra3FireHalf(m_template, sourceObj, victimObj, at, bonus);
 		}
-		else if( !m_scatterTargetsUnused.empty() )
-		{
-			// If I have a set scatter pattern, I need to offset the target by a random pick from that pattern
-			if( victimObj )
-			{
-				victimPos = victimObj->getPosition();
-				victimObj = nullptr;
-			}
-			Coord3D targetPos = *victimPos; // need to copy, as this pointer is actually inside somebody potentially
-			Int randomPick = GameLogicRandomValue( 0, m_scatterTargetsUnused.size() - 1 );
-			Int targetIndex = m_scatterTargetsUnused[randomPick];
-
-			Real scatterTargetScalar = getScatterTargetScalar();// essentially a radius, but operates only on this scatterTarget table
-			Coord2D scatterOffset = ra3Template()->getScatterTargetsVector().at( targetIndex );
-
-			scatterOffset.x *= scatterTargetScalar;
-			scatterOffset.y *= scatterTargetScalar;
-
-			targetPos.x += scatterOffset.x;
-			targetPos.y += scatterOffset.y;
-
-			targetPos.z = TheTerrainLogic->getGroundHeight(targetPos.x, targetPos.y);
-
-			// To erase from a vector, put the last on the one you used and pop the back.
-			m_scatterTargetsUnused[randomPick] = m_scatterTargetsUnused.back();
-			m_scatterTargetsUnused.pop_back();
-			ra3Template()->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, &targetPos, bonus, isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
-		}
 		else
 		{
-			ra3Template()->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, victimPos, bonus, isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
+			// (79BDE0, E1) at a place: PRE_FIRE strays each shot as it is fired, PER_SHOT the next one once this is fired, so the first at a new
+			// place does not; the others never. A temporary weapon has no such states (79F930, 79F9F0)
+			const Bool atPlace = victimObj == nullptr && victimPos != nullptr && !isProjectileDetonation && !m_ra3Temp && ra3Template()->ra3PlaceStrays();
+			const Int when = ra3Template()->getRA3ReAcquire();
+			if (!atPlace || m_ra3StrayOf.x != victimPos->x || m_ra3StrayOf.y != victimPos->y || m_ra3StrayOf.z != victimPos->z)
+				m_ra3StrayOn = FALSE;
+			if (atPlace && when == RA3_REACQUIRE_PRE_FIRE)
+				ra3StrayFor(*victimPos);
+			const Coord3D strayed = m_ra3StrayTo;
+			if (!unseen)
+				ra3Template()->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, m_ra3StrayOn ? &strayed : victimPos, bonus,
+					isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
+			if (atPlace && when == RA3_REACQUIRE_PER_SHOT)
+				ra3StrayFor(*victimPos);
 		}
 
 		m_lastFireFrame = now;
@@ -1712,6 +2031,9 @@ Bool RA3Weapon::privateFireWeapon(
 		s_ra3FiringWeapon = ra3FiringBefore;	// (E145 12-04, WPN-2)
 		s_ra3FireScalar = ra3ScalarBefore;	// (E145 12-04, BHR-2)
 		// (IDA round 14, 14.2.4) the shots at this target since the unit began aiming (a PER_TARGET weapon's history)
+		if (shotRecordOn())
+			ra3RecordShot(victimObj, victimPos);
+		else
 		{
 			const ObjectID shotAt = victimObj ? victimObj->getID() : INVALID_ID;
 			m_ra3ShotsAtAimed = shotAt != INVALID_ID && shotAt == m_ra3AimedAt ? m_ra3ShotsAtAimed + 1 : 1;
@@ -1738,12 +2060,15 @@ Bool RA3Weapon::privateFireWeapon(
 		// on: Red Alert 3's units never, as before)
 		if (ra3Firing > 0 && RA3AIUpdateInterface::ra3FiringStatusOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
 			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
-				ai->ra3NoteFiring(now + (UnsignedInt)ra3Firing);
-		// (IDA round 14, 14.2.1: 79BDE0) a FinishAttackOnceStarted weapon's Fire: its unit takes no targets by itself for
-		// the FiringDuration (the original's timed ObjectStatus NO_AUTO_ACQUIRE)
+				ai->ra3NoteFiring(now + (UnsignedInt)ra3Firing, m_wslot);
+		// (IDA round 14, 14.2.1: 79BDE0 -> 76CC20, E1) a FinishAttackOnceStarted weapon's Fire: its unit picks no new target by itself for the
+		// FiringDuration, unless it holds one it picked (7FE520). GGC_RA3_AI_TIMED_STATUS_OLD=1: it does
 		if (ra3Template()->isRA3FinishAttackOnceStarted() && RA3WeaponTemplate::ra3Round14On() && ra3Firing > 0)
 			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
+			{
 				ai->ra3NoAutoAcquireFor((UnsignedInt)ra3Firing);
+				ai->ra3StatusFor("NO_AUTO_ACQUIRE", (UnsignedInt)ra3Firing);
+			}
 		// OpenCNC (rules 4, result-A package 2 B; R40A-4 / R41B-2: 7AD5F0 WeaponFireState's entry, busy34.c, and 742510 its
 		// update, reacq34.c, E1; masks41 7AD659 / 74257F, E2) a FORCE_EMPTY_ENTIRE_CLIP weapon's Fire (Flags bit 9: the Century
 		// bomber's bombs, the Shogun's guns) puts 77 IGNORE_AI_COMMAND on its unit, off once the FiringDuration is over: each
@@ -1760,10 +2085,12 @@ Bool RA3Weapon::privateFireWeapon(
 			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3NoteClipBusy(now + (UnsignedInt)ra3Firing, (Int)m_wslot);
 		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
-		m_ra3FirstShotOfClip = ra3Template()->getClipSize() <= 0 || (Int)m_ammoInClip >= ra3Template()->getClipSize();
-		--m_ammoInClip;
+		// (741F10 -> 6E0230, E1: no clip, or all of it but one there after the shot; one that nobody sees takes no round, 79BDE0)
+		m_ra3FirstShotOfClip = ra3Template()->getClipSize() <= 0 || (!unseen && (Int)m_ammoInClip >= ra3Template()->getClipSize());
+		if (!unseen)
+			--m_ammoInClip;
 		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) after the shot (79BDE0 after 790D80: PER_SHOT; POST_FIRE: ours
-		// here, STAND-IN for 75A4C0's Fire state exit without a request) or the clip's last (75A540: PER_CLIP)
+		// here only when no Fire state's end follows (ra3AtEnd, below); else at that end, as 75A4C0) or the clip's last (75A540: PER_CLIP)
 		if (victimObj != nullptr && !isProjectileDetonation && ra3ReacquireOn())
 		{
 			const Int ra3When = ra3Template()->getRA3ReAcquire();
@@ -1771,15 +2098,18 @@ Bool RA3Weapon::privateFireWeapon(
 			// entered at its Fire's end (WEAPON_DRAW_ENTER's deferred entry below): then (ra3EnterAfterFire -> ra3ReacquireAtFireEnd), not now;
 			// a temporary weapon (no states): none (GGC_RA3_REACQUIRE_TEMP_OLD=1: by its type). GGC_RA3_REACQUIRE_ORDER_OLD=1: now, as before
 			const Bool ra3AtEnd = ra3ReacquireOrderOn() && ra3DrawEarly && ra3Firing > 0 && sourceObj->getAI() != nullptr &&
-				(m_ammoInClip > 0 || ra3Template()->getAutoReloadsClip());
+				(m_ammoInClip > 0 || ra3Template()->getAutoReloadsClip() || ammoStateOn());
 			const Bool ra3NoStates = m_ra3Temp && ra3ReacquireTempOn();
 			if (!ra3NoStates && (ra3When == RA3_REACQUIRE_PER_SHOT ||
 				(!ra3AtEnd && (ra3When == RA3_REACQUIRE_POST_FIRE || (ra3When == RA3_REACQUIRE_PER_CLIP && m_ammoInClip <= 0)))))
 				ra3Reacquire(sourceObj, victimObj);
 		}
-		--m_maxShotCount;
-		--m_numShotsForCurBarrel;
-		if (m_numShotsForCurBarrel <= 0)
+		if (!unseen)		// (790D80 counts them, which was not called)
+		{
+			--m_maxShotCount;
+			--m_numShotsForCurBarrel;
+		}
+		if (m_numShotsForCurBarrel <= 0 && !unseen)
 		{
 			++m_curBarrel;
 			m_numShotsForCurBarrel = ra3Template()->getShotsPerBarrel();
@@ -1793,6 +2123,7 @@ Bool RA3Weapon::privateFireWeapon(
 			m_status = m_ammoInClip > 0 ? READY_TO_FIRE : OUT_OF_AMMO;
 			m_whenLastReloadStarted = now;
 			m_whenWeCanFireAgain = now;
+			ra3Enter();
 			return reloaded;
 		}
 		// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18 / R47T3-11; 742510 -> 7136A0 / 75A540 -> 7BDF60, E1 + E2, E3) a Fire of
@@ -1800,13 +2131,14 @@ Bool RA3Weapon::privateFireWeapon(
 		// Fire ends (ra3EnterAfterFire, from its fire round's first step); till then CoolDown or Reload by status (a clip's last: its
 		// rounds 0 till then), not ready before the Fire's last frame's next. Without an AI, of 0 frames, or out of ammo for good: as
 		// before. GGC_RA3_WEAPON_DRAW_ENTER_OLD=1: as before
-		if (ra3DrawEarly && ra3Firing > 0 && sourceObj->getAI() != nullptr && (m_ammoInClip > 0 || ra3Template()->getAutoReloadsClip()))
+		const Bool forGood = m_ammoInClip <= 0 && !ra3Template()->getAutoReloadsClip();
+		if (ra3DrawEarly && ra3Firing > 0 && sourceObj->getAI() != nullptr && (!forGood || ammoStateOn()))
 		{
 			m_ra3EnterDue = now + (UnsignedInt)ra3Firing;
-			m_status = m_ammoInClip > 0 ? BETWEEN_FIRING_SHOTS : RELOADING_CLIP;
+			m_status = forGood ? OUT_OF_AMMO : m_ammoInClip > 0 ? BETWEEN_FIRING_SHOTS : RELOADING_CLIP;
 			m_whenLastReloadStarted = now;
-			m_whenWeCanFireAgain = m_ra3EnterDue + 1;
-			if (m_ammoInClip <= 0)
+			m_whenWeCanFireAgain = forGood ? 0x7fffffff : m_ra3EnterDue + 1;
+			if (m_ammoInClip <= 0 && !forGood)
 				reloaded = true;
 			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3WakeNow();	// (its update each frame till then: AIUpdateInterface::update keeps it so)
@@ -1816,6 +2148,7 @@ Bool RA3Weapon::privateFireWeapon(
 					{
 						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 						weapon->setStatus(m_status);
+						weapon->ra3Enter();
 					}
 			if (ra3DrawEnterLog())
 				fprintf(stderr, "[drawenter] f%u %u %s %s: shot, its Fire %d frames (drawn before it), its next state at %u (rounds %d)\n",
@@ -1865,16 +2198,35 @@ Bool RA3Weapon::privateFireWeapon(
 						weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
 						//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::privateFireWeapon 3", m_whenWeCanFireAgain));
 						weapon->setStatus(BETWEEN_FIRING_SHOTS);
+						weapon->ra3Enter();
 					}
 				}
 			}
 
 		}
+		ra3EnterFire( m_ra3FireUntil );
 	}
 
 	return reloaded;
 }
 
+
+//-------------------------------------------------------------------------------------------------
+/** 790F30 (E1, from 7C8940: the ram's first contact): its nuggets on that one, no more of a shot. RAM_READY (790D80): only of a weapon that is Ready or in
+	its Fire, so not while it reloads (a King Oni just built). (Not here: the clip, full before (719BF0), is a round less after; the ram's weapon is not in use
+	but for this, and has one round.) GGC_RA3_RAM_READY_OLD=1: whatever its state */
+void RA3Weapon::ra3FireStraight( const Object *source, ObjectID sourceID, ObjectID victimID, const Coord3D *victimPos ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_READY_OLD");
+	const Int state = ra3MachineStateNow();
+	if (ra3MachineOn() && state != STATE_READY && state != STATE_FIRE && !(old != nullptr && old[0] == '1'))
+		return;
+	WeaponBonus bonus;
+	computeBonus( source, 0, bonus );
+	// (790E87, 714170; E1 + E2) the weapon is asked with the shooter's FORCE_ATTACKING, as any shot's. RAM_REFUSED's switch: never forced
+	const Bool forced = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_RAM_REFUSED_OLD") ) && RA3WeaponSet::ra3IsSourceForceAttacking( source );
+	ra3Template()->ra3DealNow( sourceID, victimID, victimPos, bonus, forced );
+}
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3Weapon::hasRA3AimedAt( const Object *victim ) const
@@ -1942,7 +2294,7 @@ void RA3Weapon::ra3MarkTargetLost(const Object *owner)
 	if (!m_ra3TargetLost)
 	{
 		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
-		m_ra3SyncKind = ai ? ai->ra3SyncTarget(m_ra3SyncID, m_ra3SyncPos) : 0;
+		m_ra3SyncKind = ai ? ai->ra3SlotTarget(m_wslot, m_ra3SyncID, m_ra3SyncPos) : 0;
 		m_ra3TargetLost = TRUE;
 		if (ra3TargetSyncLog())
 			fprintf(stderr, "[tsync] f%u %u %s: %s lost (+0x5C -1), the cache %s %u\n", TheGameLogic->getFrame(), (unsigned)owner->getID(),
@@ -1953,14 +2305,17 @@ void RA3Weapon::ra3MarkTargetLost(const Object *owner)
 		ai->ra3WakeNow();
 }
 
+
 Bool RA3Weapon::ra3TargetSyncStep(Object *owner)
 {
 	if (owner == nullptr || !ra3TargetSyncOn())
 		return FALSE;
 	Bool any = FALSE;
-	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	const RA3WeaponSet &set = RA3WeaponSet::of(owner);
+	const Int weapons = steppedWeapons();
+	for (Int k = 0; k < weapons; ++k)
 		if (const RA3Weapon *c = RA3Weapon::of(owner->getWeaponInWeaponSlot((WeaponSlotType)k)))
-			if (c->m_ra3TargetLost)
+			if (c->m_ra3TargetLost && set.ra3StepTakes(k))
 				any = TRUE;
 	if (!any)
 		return FALSE;
@@ -1968,16 +2323,16 @@ Bool RA3Weapon::ra3TargetSyncStep(Object *owner)
 	if (!RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
 		return TRUE;
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
-	ObjectID id = INVALID_ID;
-	Coord3D pos = { 0.0f, 0.0f, 0.0f };
-	const Int kind = ai ? ai->ra3SyncTarget(id, pos) : 0;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Bool still = FALSE;
-	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	for (Int k = 0; k < weapons; ++k)
 	{
 		RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot((WeaponSlotType)k));
-		if (w == nullptr || !w->m_ra3TargetLost)
+		if (w == nullptr || !w->m_ra3TargetLost || !set.ra3StepTakes(k))
 			continue;
+		ObjectID id = INVALID_ID;
+		Coord3D pos = { 0.0f, 0.0f, 0.0f };
+		const Int kind = ai ? ai->ra3SlotTarget((WeaponSlotType)k, id, pos) : 0;
 		// 75A070: a target or none against the cache's, another object, or another point (4FDC00) -> synced: +0x5C from the target
 		const Bool changed = kind != w->m_ra3SyncKind || (kind == 1 && id != w->m_ra3SyncID) ||
 			(kind == 2 && (pos.x != w->m_ra3SyncPos.x || pos.y != w->m_ra3SyncPos.y || pos.z != w->m_ra3SyncPos.z));
@@ -2023,7 +2378,13 @@ void RA3Weapon::ra3CancelPreFire(const Object *owner)
 {
 	setPreAttackFinishedFrame(0);
 	clearRA3Aim();
+	ra3Enter();
 	ra3PreFireCut(owner);
+	if (owner == nullptr || !ammoStateOn() || !ra3ReacquireOrderOn() || ra3Template()->getRA3ReAcquire() != RA3_REACQUIRE_PER_CLIP)
+		return;
+	if (const Object *victim = ra3SlotVictim())
+		if (!victim->isEffectivelyDead())
+			ra3Reacquire(owner, victim);
 }
 
 void RA3Weapon::ra3PreFireCut(const Object *owner)
@@ -2031,7 +2392,7 @@ void RA3Weapon::ra3PreFireCut(const Object *owner)
 	if (owner == nullptr || !ra3Template()->hasRA3Times() || !ra3PrefireStatusOn() || owner->getWeaponInWeaponSlot(m_wslot) != this)
 		return;
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(owner)))
-		ai->ra3EndPreFireFiring();
+		ai->ra3EndPreFireFiring( m_wslot );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2085,7 +2446,7 @@ Bool RA3Weapon::ra3AimedAtPoint( const Coord3D *pos ) const
 
 void RA3Weapon::ra3AimAtPoint( const Coord3D &pos )
 {
-	if( !ra3AimedAtPoint( &pos ) )
+	if( !ra3AimedAtPoint( &pos ) && !shotRecordOn() )
 		m_ra3ShotsAtAimed = 0;	// (as an object's: another target, none at it yet)
 	m_ra3AimedAt = INVALID_ID;
 	m_ra3AimedPointOn = TRUE;
@@ -2167,6 +2528,24 @@ Bool RA3Weapon::ra3PreFireUnderWay() const
 	return ra3Template()->hasRA3Times() && m_ra3PreFired && m_ra3PreAttackTotal > 0 && m_whenPreAttackFinished != 0;
 }
 
+/// its beginning stays where it was (what a command has done since is asked from there: ra3PreFireStep), and its machine goes on to its shot
+Bool RA3Weapon::ra3LetGo()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( !ra3PreFireUnderWay() || now >= m_whenPreAttackFinished )
+		return FALSE;
+	const Int total = m_ra3PreAttackTotal, charged = max( total - (Int)( m_whenPreAttackFinished - now ), 1 );
+	m_ra3PreProgress = min( (Real)charged / (Real)total, 1.0f );
+	m_whenPreAttackFinished -= (UnsignedInt)( total - charged );
+	m_ra3PreAttackTotal = charged;
+	m_ra3LetGoOf = total;
+	m_ra3LetGo = TRUE;
+	ra3Enter();
+	if( ra3PreFireLog() )
+		fprintf( stderr, "[prefire] f%u %s: let go after %d of %d\n", now, getName().str(), (int)charged, (int)total );
+	return TRUE;
+}
+
 Bool RA3Weapon::ra3PreFireDueNow( const Object *owner ) const
 {
 	if( owner == nullptr || !ra3PreFireAbortOn() || !ra3PreFireUnderWay() || m_ra3TargetLost )
@@ -2193,7 +2572,8 @@ Int RA3Weapon::ra3AimedTargetFor( Object *owner, Object *&victim, Coord3D &pos )
 		victim = aimed;
 		return 3;	// (the turret's FIRE / a neutral attack's: its own state leaves it, and ends it, when its target goes)
 	}
-	// STAND-IN (the coordinator 12-12 (1), e221fk2: the AI's target record, ra3SyncTarget, is a point for the attack-move root and another
+	// whether the slot's record is still on it is ra3ReacquireStep's question (75A070): a change lets go of the request, which ends the
+	// PreFire. Asked here against the AI's own target it ended every PreFire (e221fk2: ra3SyncTarget is a point for the attack-move root and another
 	// z for the ground: it ended every PreFire): the object it aimed at still there, or the point; another target at the request ends it
 	// there (ra3PreFireRetarget: 75A070). An order clearing the target (R50TA-2 12096) is not followed: E221-IDA-4
 	if( aimed != nullptr )
@@ -2217,6 +2597,7 @@ void RA3Weapon::ra3PreFireRetarget( const Object *owner, const Object *victim, c
 	if( same )
 		return;
 	ra3CancelPreFire( owner );
+	m_ra3Asked = FALSE;
 	m_ra3RequestFrame = 0;	// (75A070 clears the latch: a PreFire at the new target not before the next frame)
 	m_ra3RequestBefore = 0;
 	if( ra3PreFireLog() )
@@ -2227,16 +2608,136 @@ void RA3Weapon::ra3PreFireRetarget( const Object *owner, const Object *victim, c
 /// (E221, PREFIRE_ABORT; R50TA-2 f-4) the weapon set's own PreFire due: its shot as weaponSetFireNow's (the firing condition, the shot),
 /// asked no gate of this frame (7AD200's machine step before 759DF0), the range neither (7AD5F0 -> 79BDE0 asks none: r27 D S-5b (b), E1;
 /// E232's ra3NoRange)
+Bool RA3Weapon::ra3AskedBefore() const
+{
+	return m_ra3RequestBefore != 0 && m_ra3RequestBefore + 1 == TheGameLogic->getFrame();
+}
+
+static Bool unseenFireOn()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_UNSEEN_FIRE_OLD" ) );
+}
+
 static void ra3PreFireShot( Object *owner, Object *victim, const Coord3D *pos )
 {
+	s_ra3Unseen = victim == nullptr && pos != nullptr && unseenFireOn() && !RA3FireRound::placeSeen( owner, owner->getCurrentWeapon(), pos );
 	if( !RA3Weapon::ra3FireMcAfter( owner ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
 		owner->setFiringConditionForCurrentWeapon();
 	if( victim != nullptr )
 		owner->fireCurrentWeapon( victim, TRUE );
 	else if( pos != nullptr )
 		owner->fireCurrentWeapon( pos, TRUE );
+	s_ra3Unseen = FALSE;
 	if( RA3Weapon::ra3FireMcAfter( owner ) )
 		owner->setFiringConditionForCurrentWeapon();
+}
+
+/** CLIP_STRAIGHT (79BDE0, 742510, 7136A0, 6DC1F0; E1 + E2): a shot that was asked for, and those that no time parts from it: its Fire and its CoolDown are over
+	as they begin, the request is still there, so the next one goes in the same step, at the same target, dead by now or not: the second of a clip of two (the Stingray's
+	gun, the leeched Tesla coil, the Brighton coastal gun: all there are in a unit's slots). One
+	that has to aim again first (PER_SHOT and its like) begins that, unless its target is gone (7AD3E0), and goes on when it takes no time. At most 19 states are
+	entered in a step (6016A0):
+	fromReady: the first of them is its PreFire. GGC_RA3_CLIP_STRAIGHT_OLD=1: the first shot alone, the next asked for again */
+static void ra3ShotAndItsClip( Object *owner, Object *victim, const Coord3D *pos, Bool fromReady )
+{
+	const Int DEPTH = 19;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	RA3Weapon *weapon = RA3Weapon::of( owner->getCurrentWeapon() );
+	const Int kept = weapon != nullptr ? weapon->ra3StraightFrom( now ) : 0;
+	Int entered = kept != 0 ? kept : fromReady ? 2 : 1;
+	ra3PreFireShot( owner, victim, pos );
+	if (weapon == nullptr || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CLIP_STRAIGHT_OLD" ) ))
+		return;
+	for (;;)
+	{
+		if (RA3Weapon::of( owner->getCurrentWeapon() ) != weapon || weapon->getLastShotFrame() != now || weapon->getStatus() != READY_TO_FIRE ||
+			weapon->getMaxShotCount() <= 0 || weapon->ra3TargetLost() || owner->isEffectivelyDead())
+			return;
+		const Int clip = weapon->getClipSize();
+		const UnsignedInt left = weapon->getRemainingAmmo();
+		if (left == 0 || ( clip > 0 && (Int)left >= clip ))		// (out of rounds, or loaded anew: its Reload is over, that is another round of the machine)
+			return;
+		const Bool aims = victim != nullptr ? weapon->ra3WantsPreFire( victim, owner ) : weapon->ra3WantsPreFireAt( pos, owner );
+		if (aims && victim != nullptr && ( victim->isEffectivelyDead() || victim->isDestroyed() ))
+			return;		// (7AD3E0: 747130 finds none; the request is off, the machine Ready)
+		const Int states = aims ? 3 : 2;		// (CoolDown, PreFire, Fire)
+		if (entered + states > DEPTH)
+		{
+			weapon->ra3StraightStops( now, states - ( DEPTH - entered ) );
+			return;
+		}
+		entered += states;
+		if (aims)
+		{
+			if (victim != nullptr)
+				weapon->preFireWeapon( owner, victim );
+			else
+				weapon->preFireWeaponAt( owner, pos );
+			weapon->ra3MarkPreFireBySet();
+			if (weapon->getStatus() == PRE_ATTACK)
+				return;
+		}
+		ra3PreFireShot( owner, victim, pos );
+		if (clip > 0 && weapon->getRemainingAmmo() == left)
+			return;
+	}
+}
+
+/// (75A070, 759DF0; E1) the first that asks in an update is the one (ours: a slot may be asked for more than once in it)
+void RA3Weapon::ra3Ask( const Object *victim, const Coord3D *pos )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3Asked && m_ra3AskedOn == now)
+		return;
+	m_ra3Asked = TRUE;
+	m_ra3AskedOn = now;
+	m_ra3AskedAt = victim != nullptr ? victim->getID() : INVALID_ID;
+	if (pos != nullptr)
+		m_ra3AskedPlace = *pos;
+}
+
+/** SHOT_GOES (7AD200, E1): a weapon that is Ready, a CoolDown just over too (6DC1F0), and asked for (75A460) goes on to its PreFire (7AD3E0) and, with none,
+	to its Fire (7AD5F0): 79BDE0 asks nothing of an object, of a place that it is in view (7F7A40). Whether it is still in reach, aimed at and seen
+	was asked when the shot was. Every one's asking is over then */
+void RA3Weapon::ra3ReadyStep( Object *owner )
+{
+	RA3WeaponSet &set = RA3WeaponSet::of( owner );
+	for( Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k )
+	{
+		RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot( (WeaponSlotType)k ));
+		if( w == nullptr || !w->m_ra3Asked || !set.ra3StepTakes( k ) )
+			continue;
+		w->m_ra3Asked = FALSE;
+		// (6F9100) a PreFire that is over is ra3PreFireStep's
+		if( w->getStatus() != READY_TO_FIRE || w->m_ra3TargetLost || ( ra3PreFireAbortOn() && w->m_ra3PreFireBySet && w->ra3PreFireUnderWay() ) )
+			continue;
+		Object *victim = w->m_ra3AskedAt != INVALID_ID ? TheGameLogic->findObjectByID( w->m_ra3AskedAt ) : nullptr;
+		if( w->m_ra3AskedAt != INVALID_ID && ( victim == nullptr || victim->isEffectivelyDead() ) )
+			continue;
+		const Coord3D place = w->m_ra3AskedPlace;
+		if( victim != nullptr ? w->ra3WantsPreFire( victim, owner ) : ( ra3PointPreFireOn() && w->ra3WantsPreFireAt( &place, owner ) ) )
+		{
+			if( victim != nullptr )
+				w->preFireWeapon( owner, victim );
+			else
+				w->preFireWeaponAt( owner, &place );
+			w->ra3MarkPreFireBySet();
+			if( w->getStatus() == PRE_ATTACK )
+				continue;
+		}
+		if( victim == nullptr && !unseenFireOn() && !RA3FireRound::placeSeen( owner, w, &place ) )
+			continue;
+		const WeaponLockType lock = set.ra3LockNow();
+		const Int hand = owner->getCurrentWeapon() != w ? set.ra3TakeInHand( k ) : -1;
+		ra3ShotAndItsClip( owner, victim, victim == nullptr ? &place : nullptr, TRUE );
+		if( hand >= 0 && owner->getCurrentWeapon() == w )
+		{
+			set.ra3TakeInHand( hand );
+			set.ra3LockAs( lock );
+		}
+		if( owner->isEffectivelyDead() )
+			return;
+	}
 }
 
 void RA3Weapon::ra3PreFireStep( Object *owner )
@@ -2250,10 +2751,12 @@ void RA3Weapon::ra3PreFireStep( Object *owner )
 	if( !RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled( owner ) )
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	for( Int k = 0; k < WEAPONSLOT_COUNT; ++k )
+	const Bool everySlot = RA3WeaponSet::ra3EverySlotOn();
+	const Int slots = everySlot ? RA3_WEAPONSLOT_COUNT : WEAPONSLOT_COUNT;
+	for( Int k = 0; k < slots; ++k )
 	{
 		RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot( (WeaponSlotType)k ));
-		if( w == nullptr || !w->ra3Template()->hasRA3Times() )
+		if( w == nullptr || !w->ra3Template()->hasRA3Times() || !RA3WeaponSet::of( owner ).ra3StepTakes( k ) )
 			continue;
 		const UnsignedInt marked = w->m_ra3LosRefusedAt;
 		if( marked != 0 && marked < now )
@@ -2279,7 +2782,7 @@ void RA3Weapon::ra3PreFireStep( Object *owner )
 			// weapon set's own PreFire at an object (kind 1; a point's, the turret's / a neutral FIRE's not: e221fk2): a command since it
 			// began cleared the AI's target, and neither an attack command at this object nor the chooser's scan (its timer due) gave it
 			// back: it ends now, no round spent (35860 -> 35862); given back: on (35926 -> 35928), with no request of its own asked
-			// while the scan's target stands. GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1: the E221-PA-TARGET STAND-IN (the order not followed)
+			// while the scan's target stands. GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1: the order not followed
 			if( kind == 1 && w->m_ra3PreFireBySet && ra3PreFireCmdClearOn() && ( why == nullptr || !w->ra3RequestedAt( latch ) ) )
 				if( RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(owner) )
 				{
@@ -2293,15 +2796,42 @@ void RA3Weapon::ra3PreFireStep( Object *owner )
 							ra3Cleared == 2 ? "the same one again, its PreFire goes on" : "not found again", ra3Note[0], ra3Note[2], ra3Note[3]);
 					// (837E90 wrote the record's target again: 7AD200 asks for it each frame) the scan gave it back: no request of the
 					// command's own state is needed for the rest of this PreFire (ra3OrderKeeps; till the next command)
-					if( ra3Cleared != 1 && !w->ra3RequestedAt( latch ) && ra3Ai->ra3OrderKeeps( victim->getID(), begun ) )
+					// PREFIRE_KEPT (7AD200, 759DF0; E1): its slot asks again in each update, with all that is asked of a shot (does it move, is it in
+					// reach, seen, aimed at): asked here for what no state of its AI asks for now. Before (=1): goes on, nothing asked
+					const Bool keeps = ra3Cleared != 1 && ra3Ai->ra3OrderKeeps( victim->getID(), begun );
+					const Bool asks = ra3Ai->ra3ShotsGo() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PREFIRE_KEPT_OLD" ) );
+					if( keeps && !asks && !w->ra3RequestedAt( latch ) )
 						why = w->m_ra3TargetLost ? "its target lost" : nullptr;
+					if( keeps && asks && why == nullptr && now < finish )
+					{
+						const Int held = owner->getCurrentWeapon() != w ? RA3WeaponSet::of( owner ).ra3TakeInHand( k ) : -1;
+						RA3FireRound::fireNow( owner, victim, nullptr );
+						if( held >= 0 )
+							RA3WeaponSet::of( owner ).ra3TakeInHand( held );
+					}
 				}
+			// (6F9100, 7AD5F0, E1) let go: its request still there and its target too, it fires in this step; whether its turret is on the aim now is
+			// not asked, only the request asks that. (A turret's or a neutral FIRE's else fires it itself, in the frame it is due)
+			const Bool letGo = w->m_ra3LetGo && now >= finish;
+			if( now >= finish )
+				w->m_ra3LetGo = FALSE;
+			// (6F9100, E1) how much of it was charged is reckoned in this step, not when it was told to let go (GGC_RA3_LETGO_FIRST_OLD=1: then)
+			const char *firstOld = letGo ? GGC_LOGIC_ENV("GGC_RA3_LETGO_FIRST_OLD") : nullptr;
+			if( letGo && !(firstOld != nullptr && firstOld[0] == '1') )
+				w->m_ra3PreProgress = min( (Real)( now - begun ) / (Real)max( w->m_ra3LetGoOf, 1 ), 1.0f );
 			if( why == nullptr && now >= finish )
 			{
-				if( w->m_ra3PreFireBySet && owner->getCurrentWeapon() == w && ( kind == 1 || kind == 2 ) )
+				if( letGo || ( w->m_ra3PreFireBySet && ( everySlot || owner->getCurrentWeapon() == w ) && ( kind == 1 || kind == 2 ) ) )
 				{
 					// (R50TA-2, f-4) due with the latch: the shot now, from where this frame's move put it (the round), whatever its gates
-					ra3PreFireShot( owner, victim, kind == 2 ? &pos : nullptr );
+					// (7AD200) another slot's too: put in hand for it
+					const Int hand = owner->getCurrentWeapon() != w ? RA3WeaponSet::of( owner ).ra3TakeInHand( k ) : -1;
+					if( letGo )		// (no request of its slot's)
+						ra3PreFireShot( owner, victim, kind == 2 ? &pos : w->m_ra3AimedPointOn ? &w->m_ra3AimedPoint : nullptr );
+					else
+						ra3ShotAndItsClip( owner, victim, kind == 2 ? &pos : nullptr, FALSE );
+					if( hand >= 0 )
+						RA3WeaponSet::of( owner ).ra3TakeInHand( hand );
 					if( ra3PreFireLog() )
 						fprintf(stderr, "[prefire] f%u %u %s %s: PreFire over, the request at f%u: %s from %.2f %.2f\n", now, (unsigned)owner->getID(),
 							owner->getTemplate()->getName().str(), w->getName().str(), latch, w->m_ra3PreFired ? "not fired" : "fired",
@@ -2330,7 +2860,7 @@ void RA3Weapon::ra3PreFireStep( Object *owner )
 				owner->getTemplate()->getName().str(), w->getName().str(), marked);
 	}
 	// (rules 4, E268 12-16, PREFIRE_CMD_CLEAR) the command noted is judged: through with it
-	if( abortOn && ra3PreFireCmdClearOn() )
+	if( abortOn && ra3PreFireCmdClearOn() && RA3WeaponSet::ra3StepEnds() )
 		if( RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(owner) )
 			ra3Ai->ra3OrderClearDone();
 }
@@ -2342,7 +2872,8 @@ Bool RA3Weapon::ra3PreFirePending( const Object *owner )
 	const Bool abortOn = ra3PreFireAbortOn(), losOn = ra3LosPreFireCancelOn();
 	if( !abortOn && !losOn )
 		return FALSE;
-	for( Int k = 0; k < WEAPONSLOT_COUNT; ++k )
+	const Int slots = RA3WeaponSet::ra3EverySlotOn() ? RA3_WEAPONSLOT_COUNT : WEAPONSLOT_COUNT;
+	for( Int k = 0; k < slots; ++k )
 		if( const RA3Weapon *w = RA3Weapon::of(owner->getWeaponInWeaponSlot( (WeaponSlotType)k )) )
 			if( ( abortOn && w->ra3PreFireUnderWay() ) || ( losOn && w->m_ra3LosRefusedAt != 0 ) )
 				return TRUE;
@@ -2353,6 +2884,7 @@ Bool RA3Weapon::ra3PreFirePending( const Object *owner )
 void RA3Weapon::preFireWeapon( const Object *source, const Object *victim )
 {
 	Int delay;
+	Bool overAtOnce = FALSE;
 	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2; 75A070, E1) another target: its contact point again (any
 	// ReAcquireDetailType). GGC_RA3_REACQUIRE_OLD=1: nothing
 	if( victim != nullptr && victim->getID() != m_ra3AimVictim && ra3ReacquireOn() )
@@ -2387,6 +2919,20 @@ void RA3Weapon::preFireWeapon( const Object *source, const Object *victim )
 				else if( RA3WeaponStatuses::isOn( source, "OVERCHARGING_WEAPON" ) )
 					delay = 0;
 			}
+			// (7AD3E0's last step, 6F9100; E1) told to let go before it charged: over as it is entered, nothing of it charged, so its shot, in this very step,
+			// does no harm (742380, 7AD680: its damage times 0). Before (GGC_RA3_LETGO_FIRST_OLD=1): in the next frame, with one frame's charge
+			if( delay > 0 && RA3WeaponStatuses::isOn( source, "PREEMPT_PRE_ATTACK" ) && RA3PrematureDischargeSpecialPower::ownSteps() )
+			{
+				const char *firstOld = GGC_LOGIC_ENV("GGC_RA3_LETGO_FIRST_OLD");
+				overAtOnce = !(firstOld != nullptr && firstOld[0] == '1');
+				if( overAtOnce )
+					m_ra3PreProgress = 0.0f;
+				else if( delay > 1 )
+				{
+					m_ra3PreProgress = 1.0f / (Real)delay;
+					delay = 1;
+				}
+			}
 			m_ra3PreFired = TRUE;
 			m_ra3PreAttackTotal = delay;
 			m_ra3PreFireBySet = FALSE;	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT) the weapon set's only once it says so (ra3MarkPreFireBySet)
@@ -2396,7 +2942,7 @@ void RA3Weapon::preFireWeapon( const Object *source, const Object *victim )
 		delay = getPreAttackDelay( source, victim );
 	if( victim )
 	{
-		if( m_ra3AimedAt != victim->getID() )
+		if( m_ra3AimedAt != victim->getID() && !shotRecordOn() )
 			m_ra3ShotsAtAimed = 0;	// (IDA round 14) another target: none at it yet
 		m_ra3AimedAt = victim->getID();// (OpenCNC, Red Alert 3) aimed at it: hasRA3AimedAt
 		m_ra3AimedPointOn = FALSE;	// OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) no point aimed at (read only with GGC_RA3_POINT_PREFIRE_OLD unset)
@@ -2408,17 +2954,15 @@ void RA3Weapon::preFireWeapon( const Object *source, const Object *victim )
 	{
 		setStatus( PRE_ATTACK );
 		setPreAttackFinishedFrame( TheGameLogic->getFrame() + delay );
+		ra3Enter();
+		RA3WeaponSounds::preFires( source, this );
 		// OpenCNC (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: R47A-15, 727740 puts 14 on as a PreFire of more than 0 frames begins, 7424D0
 		// takes it off at its end, 7AD5F0 puts it on again at the shot in the same update, E1; R47T3-10 61 / 61, E3) the owner's
 		// IS_FIRING_WEAPON over the PreFire: its own weapon set's weapon, Red Alert 3's times, an AI (ra3NoteFiring: off at the PreFire's
 		// end unless the shot moves it on; cut short: ra3PreFireCut). GGC_RA3_PREFIRE_STATUS_OLD=1 (or GGC_RA3_FIRING_STATUS_OLD=1): not
 		if( ra3Template()->hasRA3Times() && ra3PrefireStatusOn() && source != nullptr && source->getWeaponInWeaponSlot( m_wslot ) == this )
 			if( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( const_cast<Object *>( source ) ) )
-				ai->ra3NoteFiring( TheGameLogic->getFrame() + (UnsignedInt)delay );
-		if( ra3Template()->isLeechRangeWeapon() )
-		{
-			setLeechRangeActive( TRUE );
-		}
+				ai->ra3NoteFiring( TheGameLogic->getFrame() + (UnsignedInt)delay, m_wslot );
 		// RAU 1.0 E2 (0x007BE5C0 -> 0x007B5FA0) & RA3 1.12 E1 + E2 (E275 PREATTACK_WEAPON: WPN-8 / WC16-9, 7AD3E0 -> 79FAC0):
 		// when pre-attack delay > 0, fires PreAttackWeapon as a temporary weapon from source toward victim / target point.
 		if( ra3PreAttackWeaponOn() && ra3Template()->getRA3PreAttackWeaponName().isNotEmpty() && source != nullptr && TheRA3WeaponStore != nullptr )
@@ -2428,8 +2972,27 @@ void RA3Weapon::preFireWeapon( const Object *source, const Object *victim )
 				if( victim != nullptr )
 					TheRA3WeaponStore->createAndForceFireTempWeapon( preTmpl, source, const_cast<Object *>( victim ) );
 				else if( s_ra3PreFirePoint != nullptr )
-					TheRA3WeaponStore->createAndForceFireTempWeapon( preTmpl, source, s_ra3PreFirePoint );
+				{
+					// PREATTACK_PLACE (79FAC0, E1): at a place it goes off at the shooter's own. Before (=1), Uprising's: at that place
+					const char *placeOld = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_PLACE_OLD");
+					const Bool there = Sage::tiberiumGame() || ra3Template()->isRA3FromUprising() || ( placeOld != nullptr && placeOld[0] == '1' );
+					TheRA3WeaponStore->createAndForceFireTempWeapon( preTmpl, source, there ? s_ra3PreFirePoint : source->getPosition() );
+				}
 			}
+		}
+		// PREATTACK_FX (79FAC0's end, E2: the template's +108): PreAttackFX once, at the shooter's own drawing and as it is turned; that is its target
+		// place too, its speed the WeaponSpeed as written (the King Oni's and the Tankbuster's charge). Only drawn. GGC_RA3_PREATTACK_FX_OLD=1: not
+		const Drawable *drawn = source != nullptr ? source->getDrawable() : nullptr;
+		const char *preFXOld = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_FX_OLD");
+		if( drawn != nullptr && ra3Template()->getRA3PreAttackFX() != nullptr && !(preFXOld != nullptr && preFXOld[0] == '1') )
+			SageFXList::doFXPos( ra3Template()->getRA3PreAttackFX(), drawn->getPosition(), drawn->getTransformMatrix(), ra3Template()->getRA3SpeedAsWritten(),
+				drawn->getPosition() );
+		if( victim != nullptr && ra3Template()->hasRA3Times() && ra3Template()->getRA3ReAcquire() == RA3_REACQUIRE_PRE_SHOT && ra3PreShotAtAim() )
+			ra3Reacquire( source, victim );
+		if( overAtOnce )
+		{
+			setPreAttackFinishedFrame( TheGameLogic->getFrame() );
+			ra3Enter();
 		}
 	}
 }
@@ -2445,6 +3008,8 @@ Int RA3Weapon::ra3ShotsAtTarget( const Object *victim, const Coord3D *pos ) cons
 {
 	if (m_ra3ShotsAtAimed <= 0)
 		return 0;
+	if (shotRecordOn())
+		return ra3ShotAtLast( victim, pos ) ? m_ra3ShotsAtAimed : 0;
 	if (victim != nullptr)
 		return hasRA3AimedAt( victim ) ? m_ra3ShotsAtAimed : 0;
 	if (pos != nullptr)
@@ -2473,8 +3038,8 @@ Bool RA3Weapon::ra3WantsPreFire( const Object *victim, const Object *source ) co
 			// the original writes no new time (equal shooter position: 0; another: the field as it was, 0 in the usual run of
 			// things): it does not aim
 			// (E249 12-13, the third cycle's group 2 no. 20 L9: r50_result_D R50D-59, 711A80 -> 6F8A80 x 6, E2) "its hardpoints":
-			// the original sums the records of the weapon set's 6 slots; ours this weapon's own (m_ra3ShotsAtAimed): a STAND-IN
-			// (E221-PT-SET; its switch another package's). The point branch below (an exact compare) the original's
+			// the original sums the records of the weapon set's 6 slots: RA3WeaponSet::ra3ShotsFiredAtTarget (this weapon's own only with
+			// GGC_RA3_PREFIRE_PERTARGET_SET_OLD=1). The point branch below (an exact compare) the original's
 			if( RA3WeaponTemplate::ra3Round14On() && ra3Template()->getRA3PreAttackPer() == 4 )
 				return FALSE;
 			// OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1) a point (no victim: s_ra3PreFirePoint, set only by the point functions):
@@ -2509,7 +3074,13 @@ Bool RA3Weapon::ra3Finishing() const
 {
 	if( !ra3Template()->isRA3FinishAttackOnceStarted() || !RA3WeaponTemplate::ra3Round14On() )
 		return FALSE;
-	return getStatus() == PRE_ATTACK || m_ra3PreFired || TheGameLogic->getFrame() < m_ra3FireUntil;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( getStatus() == PRE_ATTACK || m_ra3PreFired || now < m_ra3FireUntil )
+		return TRUE;
+	// FINISH_ASKED (6FED50, E1): one that is Ready and whose shot was asked for, too, till its weapon set's next update. Before (=1): not
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FINISH_ASKED_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') && getStatus() == READY_TO_FIRE &&
+		m_ra3RequestFrame != 0 && m_ra3RequestFrame + 1 >= now;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2548,9 +3119,9 @@ Int RA3Weapon::getPreAttackDelay( const Object *source, const Object *victim ) c
 /// slot turret's logical angle where the model's state has the Turret entry of the slot's ID: the Shogun's 1 / 2, the Sickle's
 /// 1 / 2 / 3) the weapon slot's slot turret's angle and pitch instead of the old interface's (the first turret's: the importer puts
 /// every turret slot's engine slot in the first turret's ControlledWeaponSlots, and the slot turrets are not the old interface's,
-/// E254's decision 2). STAND-IN (E0, decisions 1-3): the angle's base. Ours is from the body's facing (NaturalTurretAngle in it); the
-/// bone's rest place tells which the model wants: its direction from the pivot within 90 degrees of the natural angle = modelled
-/// at its natural angle = turned by the angle less the natural; else by the angle. GGC_RA3_SLOT_TURRET_FIREPOINT_OLD=1: as before
+/// E254's decision 2). SLOT_BONE_ANGLE (8EE6F0, 8353F0; E1): by the turret's whole angle, which starts at its NaturalTurretAngle, wherever
+/// the bone rests. Uprising's own units, and all with GGC_RA3_SLOT_BONE_ANGLE_OLD=1: a bone that rests on the natural angle's side of
+/// the pivot by the angle less the natural. GGC_RA3_SLOT_TURRET_FIREPOINT_OLD=1: as before
 static void ra3SlotFirePoint( const Object *launcher, WeaponSlotType wslot, const Coord3D &pivot, const Matrix3D &bone, Real &angle, Real &pitch )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_TURRET_FIREPOINT_OLD");
@@ -2573,7 +3144,10 @@ static void ra3SlotFirePoint( const Object *launcher, WeaponSlotType wslot, cons
 		const char *rauMultiOld = GGC_LOGIC_ENV("GGC_RAU_MULTITURRET_OLD");
 		const Bool rauExactRest = slotWpn != nullptr && slotWpn->getTemplate()->isRA3FromUprising() &&
 			!(rauCompatOld != nullptr && rauCompatOld[0] == '1') && !(rauMultiOld != nullptr && rauMultiOld[0] == '1');
-		atNatural = rauExactRest ? (fabs( d ) < fabs( boneAngle )) : (fabs( d ) < PI / 2.0f);
+		const char *wholeOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BONE_ANGLE_OLD");
+		const Bool whole = !(slotWpn != nullptr && slotWpn->getTemplate()->isRA3FromUprising()) && !Sage::tiberiumGame() &&
+			!(wholeOld != nullptr && wholeOld[0] == '1');
+		atNatural = rauExactRest ? (fabs( d ) < fabs( boneAngle )) : (!whole && fabs( d ) < PI / 2.0f);
 	}
 	static const Bool s_log = getenv("GGC_RA3_SLOT_TURRET_LOG") != nullptr && getenv("GGC_RA3_SLOT_TURRET_LOG")[0] == '1';
 	if (s_log)
@@ -2637,9 +3211,9 @@ static Bool ra3LaunchTurretOn()
 	// OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0 8F425C / 8EE6F0; r45_result_B 2-(a) / (f); t24 E3: the Kirov's bombs) the original
 	// turns the launch bone only when the model's state has a Turret entry whose TurretID is the weapon's slot ID and that slot has
 	// a TurretAI (not a hardpoint): about the turret bone, R = Rz(yaw) Ry(-pitch), its place pivot + R (bone - pivot), its
-	// direction R alone (the bone's own lost); else the bone as it is. STAND-IN: the angles of our one TurretAI for this engine
-	// slot (M-06; none when it has none: R = 1); the parent turret's yaw (HierarchicalTurret) and AttachToBoneInAnotherModule not
-	// added (no faction data has them). GGC_RA3_LAUNCH_TURRET_OLD=1: as before
+	// direction R alone (the bone's own lost); else the bone as it is. The angles are its own slot's turret's (ra3SlotFirePoint). Not here, for no
+	// data has them on a drawing that fires: a parent turret's yaw (8EE6F0's last turn: only the Shogun Executioner's heads have a parent, and no
+	// weapon) and the place of AttachToBoneInAnotherModule. GGC_RA3_LAUNCH_TURRET_OLD=1: as before
 	if (ra3LaunchTurretOn() && draw)
 	{
 		Coord3D pivot = {0.0f, 0.0f, 0.0f};
@@ -2731,9 +3305,317 @@ static Bool ra3LaunchTurretOn()
 	PhysicsBehavior* missilePhys = projectile->getPhysics();
 	if (launcherPhys && missilePhys)
 	{
-		launcherPhys->transferVelocityTo(missilePhys);
+		if (!RA3PhysicsBehavior::ra3NewUpdate())	// (7AF7F0: placed and turned, the launcher's speed not given to it)
+			launcherPhys->transferVelocityTo(missilePhys);
 		missilePhys->setIgnoreCollisionsWith(launcher);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6DED70, E1) the state its machine is in, only read; a Fire as what follows it (Generals' statuses have none). Before (=1): as the frames
+	kept here say it: aiming till m_whenPreAttackFinished, then what the shot left till m_whenWeCanFireAgain, then ready while rounds are left */
+WeaponStatus RA3Weapon::getStatus() const
+{
+	if (ra3MachineOn())
+		switch (m_ra3State)
+		{
+			case STATE_PREFIRE:			return PRE_ATTACK;
+			case STATE_FIRE:			return m_status;
+			case STATE_COOLDOWN:		return BETWEEN_FIRING_SHOTS;
+			case STATE_RELOAD:			return RELOADING_CLIP;
+			case STATE_OUT_OF_AMMO:		return OUT_OF_AMMO;
+			default:					return READY_TO_FIRE;
+		}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( now < m_whenPreAttackFinished )
+		return PRE_ATTACK;
+	if( now >= m_whenWeCanFireAgain )
+		m_status = m_ammoInClip > 0 ? READY_TO_FIRE : OUT_OF_AMMO;
+	return m_status;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** how much of its CoolDown or Reload is over (1: ready). Only Generals' control bar and its weapon shortcuts ask it */
+Real RA3Weapon::getPercentReadyToFire() const
+{
+	switch (getStatus())
+	{
+		case READY_TO_FIRE:
+			return 1.0f;
+
+		case BETWEEN_FIRING_SHOTS:
+		case RELOADING_CLIP:
+		{
+			const UnsignedInt now = TheGameLogic->getFrame();
+			const UnsignedInt nextShot = getPossibleNextShotFrame();
+			if (now >= nextShot || nextShot == m_whenLastReloadStarted)
+				return 1.0f;
+			const UnsignedInt totalTime = nextShot - m_whenLastReloadStarted;
+			const UnsignedInt timeSoFar = totalTime - (nextShot - now);
+			return timeSoFar >= totalTime ? 1.0f : (Real)timeSoFar / (Real)totalTime;
+		}
+
+		default:
+			return 0.0f;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6FEA10 -> 68A450, E1) nearer than its least range (MinimumAttackRange less 5, more than 0): the 2D distance between the bounding
+	circles from the two objects' places */
+Bool RA3Weapon::isTooClose(const Object *source, const Object *target) const
+{
+	const Real minAttackRange = ra3Template()->getMinimumAttackRange();
+	return minAttackRange != 0.0f && ThePartitionManager->getDistanceSquared( source, target, ATTACK_RANGE_CALC_TYPE ) < sqr(minAttackRange);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the same for a place (nobody asks it in a SAGE 2 game)
+Bool RA3Weapon::isTooClose( const Object *source, const Coord3D *pos ) const
+{
+	const Real minAttackRange = ra3Template()->getMinimumAttackRange();
+	return minAttackRange != 0.0f && ThePartitionManager->getDistanceSquared( source, pos, ATTACK_RANGE_CALC_TYPE ) < sqr(minAttackRange);
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3Weapon::ra3GoalRangeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GOAL_RANGE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && ra3RangeRules() && !(old != nullptr && old[0] == '1');
+}
+
+/// (9860B0, E1) a geometry of one shape, a BOX
+static Bool ra3SingleBox(const GeometryInfo &g)
+{
+	return g.getShapeCount() == 1 && g.getGeomType() == GEOMETRY_BOX;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (725950's 68A3E0 / 7189B0, E1; which: 7259E9-725A44, E2) how far apart the two are in 2D, squared, 0 when they meet: their bounding
+	circles' edges; but from one that is not a single BOX to a target that is: its circle's edge to the box as the target faces */
+static Real ra3EdgeDistSqr(const Object *source, const Coord3D &from, const Object *target, const Coord3D &to)
+{
+	const GeometryInfo &g = target->getGeometryInfo();
+	const Real own = source->getGeometryInfo().getBoundingCircleRadius();
+	Real edge;
+	if (ra3SingleBox(source->getGeometryInfo()) || !ra3SingleBox(g))
+	{
+		const Real dx = from.x - to.x, dy = from.y - to.y;
+		edge = sqrtf(dx * dx + dy * dy) - own - g.getBoundingCircleRadius();
+	}
+	else
+	{
+		// (9876D0) the box's middle: its offset turned with the target
+		Real cx = to.x, cy = to.y;
+		const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
+		if (shapes != nullptr && !shapes->empty() && ((*shapes)[0].x != 0.0f || (*shapes)[0].y != 0.0f))
+		{
+			const Real c = Cos(target->getOrientation()), s = Sin(target->getOrientation());
+			cx += c * (*shapes)[0].x - s * (*shapes)[0].y;
+			cy += s * (*shapes)[0].x + c * (*shapes)[0].y;
+		}
+		const Real dx = from.x - cx, dy = from.y - cy;
+		const Vector3 ax = target->getTransformMatrix()->Get_X_Vector(), ay = target->getTransformMatrix()->Get_Y_Vector();
+		const Real x = fabs(dx * ax.X + dy * ax.Y), y = fabs(dx * ay.X + dy * ay.Y);
+		const Real major = g.getMajorRadius(), minor = g.getMinorRadius();
+		if (x < major && y < minor)
+			return 0.0f;
+		if (y < minor)
+			edge = x - major - own;
+		else if (x < major)
+			edge = y - minor - own;
+		else
+		{
+			// past a corner: less the box's reach that way
+			const Real d = sqrtf(dx * dx + dy * dy);
+			const Real nx = dx / d, ny = dy / d;
+			edge = d - (fabs(nx * ax.X + ny * ax.Y) * major + fabs(nx * ay.X + ny * ay.Y) * minor) - own;
+		}
+	}
+	return edge > 0.0f ? edge * edge : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 725950, in its order: a MeleeWeapon (+303) not between two layers more than 10 apart in height (its layer 1 against 18 and above: no
+	such layer here); the distance: with UseCenterForRangeCheck (+325) between the owner's own place (not from) and the target's, else
+	between their edges (a place: the owner's circle, 558CC0); 713770's reach with the height between them, 5 less at a place; the least
+	range, MinimumAttackRange less 5, none for one CONTESTING_BUILDING (+132 bit 7), and 1 of slack on its square; a ContactWeapon (+324) at
+	a STRUCTURE only when the two shapes touch (9881D0, the owner's as if facing 0). least (its last argument): the least range is asked */
+Bool RA3Weapon::ra3ReachesFrom(const Object *source, const Coord3D &from, const Object *target, const Coord3D *at, Bool least, const Coord3D *asIfAt, Real apart) const
+{
+	const RA3WeaponTemplate *t = ra3Template();
+	const Coord3D &own = *source->getPosition();
+	if (target != nullptr)
+		at = asIfAt != nullptr ? asIfAt : target->getPosition();
+	Real distSqr;
+	if (target != nullptr && t->isRA3MeleeWeapon() && source->getLayer() != target->getLayer() && fabs(from.z - at->z) > 10.0f)
+		return FALSE;
+	if (t->isRA3UseCenterForRangeCheck())
+	{
+		// CENTRE_ASIF (725950, E1): the target's own place, also when it is taken to stand elsewhere (asIfAt). Before (=1): there
+		const Coord3D *centre = target != nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CENTRE_ASIF_OLD")) ? target->getPosition() : at;
+		distSqr = sqr(centre->x - own.x) + sqr(centre->y - own.y);
+	}
+	else if (target != nullptr)
+		distSqr = ra3EdgeDistSqr(source, from, target, *at);
+	else
+	{
+		const Real edge = sqrtf(sqr(from.x - at->x) + sqr(from.y - at->y)) - source->getGeometryInfo().getBoundingCircleRadius();
+		distSqr = edge > 0.0f ? edge * edge : 0.0f;
+	}
+	distSqr += apart * apart;	// (its last but one argument: ToggleRangeHysteresis)
+	Real reach = getRA3Reach(source, at->z - from.z);
+	if (target == nullptr)
+		reach -= 5.0f;
+
+	const Real tooNear = RA3WeaponStatuses::isOn(source, "CONTESTING_BUILDING") ? 0.0f : t->getRA3MinimumAttackRange();
+	if (( least && tooNear * tooNear - 1.0f > distSqr ) || reach * reach < distSqr)
+		return FALSE;
+	if (!t->isRA3ContactWeapon() || target == nullptr || !target->isKindOf(KINDOF_STRUCTURE))
+		return TRUE;
+	return ThePartitionManager->geomCollidesWithGeom(&from, source->getGeometryInfo(), 0.0f, at, target->getGeometryInfo(), target->getOrientation());
+}
+
+//-------------------------------------------------------------------------------------------------
+/// whether it reaches the target from another place of its owner's (a path's end, a cell)
+// (804620: the attack's places are asked with 725950 from each. GGC_RA3_GOAL_RANGE_OLD=1, and a bridge: a quarter of a cell off either end)
+Bool RA3Weapon::isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const
+{
+	const Bool bridge = measuredAsBridge( target );
+	if (!bridge && ra3GoalRangeOn())
+		return ra3ReachesFrom( source, *goalPos, target, targetPos );
+	const Real margin = PATHFIND_CELL_SIZE_F * 0.25f;
+	const Real reachSqr = sqr( getAttackRange( source ) - margin );
+	auto dist = [source, goalPos]( const auto *to )
+	{
+		return ThePartitionManager->getGoalDistanceSquared( source, goalPos, to, ATTACK_RANGE_CALC_TYPE );
+	};
+	const Real distSqr = bridge ? bridgeDistSqr( target, reachSqr, dist ) : target != nullptr ? dist( target ) : dist( targetPos );
+	return distSqr <= reachSqr && distSqr >= sqr( ra3Template()->getMinimumAttackRange() + margin );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the same for one in a garrison, from the window it would fire at
+Bool RA3Weapon::isSourceObjectWithGoalPositionWithinAttackRange( const Object *source, const Coord3D *goalPos, const Object *target, const Coord3D *targetPos ) const
+{
+	if (ra3GoalRangeOn() && (target != nullptr || targetPos != nullptr) && !measuredAsBridge( target ))
+		return ra3ReachesFrom(source, *goalPos, target, targetPos);
+	Real distSqr;
+	if( target )
+		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, target, ATTACK_RANGE_CALC_TYPE );
+	else if( targetPos )
+		distSqr = ThePartitionManager->getGoalDistanceSquared( source, goalPos, targetPos, ATTACK_RANGE_CALC_TYPE );
+	else
+		return false;
+
+	if (distSqr < sqr(ra3Template()->getMinimumAttackRange()))
+		return false;
+	return (distSqr <= sqr( getAttackRange( source ) ));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (719CA0, E1) how far apart the two centres may be: its reach with the height between them, and both circles; at a place the reach alone, not even its
+	owner's circle (the path to an attack's place asks it: 68AAC0, 696C30). GGC_RA3_ATTACK_DISTANCE_OLD=1, Command & Conquer 3's and Kane's Wrath's: its
+	range whatever the height, and at a place 5 less, from its circle's edge */
+Real RA3Weapon::getAttackDistance(const Object *source, const Object *victimObj, const Coord3D* victimPos) const
+{
+	if (!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ATTACK_DISTANCE_OLD") ))
+	{
+		const Real range = getAttackRange( source ), own = source->getGeometryInfo().getBoundingCircleRadius();
+		if (victimObj != nullptr)
+			return range + own + victimObj->getGeometryInfo().getBoundingCircleRadius();
+		return ra3GoalRangeOn() ? max( 0.0f, range - 5.0f ) + own : range;
+	}
+	if (victimObj != nullptr)
+		return getRA3Reach( source, victimObj->getPosition()->z - source->getPosition()->z ) + source->getGeometryInfo().getBoundingCircleRadius() +
+			victimObj->getGeometryInfo().getBoundingCircleRadius();
+	return getRA3Reach( source, victimPos != nullptr ? victimPos->z - source->getPosition()->z : 0.0f );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6FEBE0 -> 987650, E1) MinTargetPitch / MaxTargetPitch: not a contact weapon, limited (6FE7D0: MinTargetPitch above -180 or
+	MaxTargetPitch below 180 degrees) and the two places 10 or more apart in height: refused when neither the lowest nor the highest
+	pitch to the target's shape is within them nor the two pitches take them both in */
+Bool RA3Weapon::isWithinTargetPitch(const Object *source, const Object *victim) const
+{
+	if (isContactWeapon() || !isPitchLimited())
+		return true;
+
+	const Coord3D* src = source->getPosition();
+	const Coord3D* dst = victim->getPosition();
+	if (fabs(dst->z - src->z) < 10.0f)
+		return true;
+
+	Real minPitch, maxPitch;
+	source->getGeometryInfo().calcPitches(*src, victim->getGeometryInfo(), *dst, minPitch, maxPitch);
+	const Real least = ra3Template()->getMinTargetPitch(), most = ra3Template()->getMaxTargetPitch();
+	return (minPitch >= least && minPitch <= most) || (maxPitch >= least && maxPitch <= most) || (minPitch <= least && maxPitch >= most);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** a weapon that hurts by itself (its damage summary more than 0): what the unit's weapon set and a transport's riders are asked */
+Bool RA3Weapon::isDamageWeapon() const
+{
+	WeaponBonus none;
+	return ra3Template()->getPrimaryDamage( none ) > 0.0f || ra3Template()->getSecondaryDamage( none ) > 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** the terrain's view from its owner's top at that place to the target's middle. The attack machine's own (719D10 / 6FECA0) is
+	RA3FsmTable.cpp's losTerrainClear; this one is for the grid's attack path and GGC_RA3_UNIT_LOS_TERRAIN_OLD=1 */
+Bool RA3Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const
+{
+	Coord3D victimPos;
+	victim->getGeometryInfo().getCenterPosition( *victim->getPosition(), victimPos );
+	return isClearGoalFiringLineOfSightTerrain( source, goalPos, victimPos );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const
+{
+	Coord3D origin = goalPos;
+	origin.z += source->getGeometryInfo().getMaxHeightAbovePosition();
+	return ThePartitionManager->isClearLineOfSightTerrain(nullptr, origin, nullptr, victimPos);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** the logic's check: these fields in this order (a change of either makes the recorded games differ) */
+void RA3Weapon::crc( Xfer *xfer )
+{
+	AsciiString tmplName = ra3Template()->getName();
+	xfer->xferAsciiString(&tmplName);
+	xfer->xferUser( &m_wslot, sizeof( WeaponSlotType ) );
+	xfer->xferUnsignedInt( &m_ammoInClip );
+	xfer->xferUnsignedInt( &m_whenWeCanFireAgain );
+	xfer->xferUnsignedInt( &m_whenPreAttackFinished );
+	xfer->xferUnsignedInt( &m_whenLastReloadStarted );
+	xfer->xferUnsignedInt( &m_lastFireFrame );
+	xfer->xferObjectID( &m_projectileStreamID );
+	ObjectID laserIDUnused = INVALID_ID;
+	xfer->xferObjectID( &laserIDUnused );
+	xfer->xferInt( &m_maxShotCount );
+	xfer->xferInt( &m_curBarrel );
+	xfer->xferInt( &m_numShotsForCurBarrel );
+	UnsignedShort scatterCount = m_scatterTargetsUnused.size();	// (always 0: Red Alert 3 has no ScatterTarget, Command & Conquer 3's is not imported)
+	xfer->xferUnsignedShort( &scatterCount );
+	for( std::vector< Int >::const_iterator it = m_scatterTargetsUnused.begin(); it != m_scatterTargetsUnused.end(); ++it )
+	{
+		Int intData = *it;
+		xfer->xferInt( &intData );
+	}
+	xfer->xferBool( &m_pitchLimited );
+	xfer->xferBool( &m_leechWeaponRangeActive );
+
+#ifdef DEBUG_CRC
+	if (g_logObjectCRCs)
+	{
+		CRCDEBUG_LOG(("CRC of weapon %s: m_wslot %d m_ammoInClip %d m_whenWeCanFireAgain %d m_whenPreAttackFinished %d m_whenLastReloadStarted %d "
+			"m_lastFireFrame %d projectileStreamID %d laserID %d m_maxShotCount %d m_curBarrel %d m_numShotsForCurBarrel %d scatterCount %d "
+			"m_pitchLimited %d m_leechWeaponRangeActive %d ", tmplName.str(), m_wslot, m_ammoInClip, m_whenWeCanFireAgain, m_whenPreAttackFinished,
+			m_whenLastReloadStarted, m_lastFireFrame, m_projectileStreamID, laserIDUnused, m_maxShotCount, m_curBarrel, m_numShotsForCurBarrel,
+			scatterCount, m_pitchLimited, m_leechWeaponRangeActive));
+	}
+#endif // DEBUG_CRC
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2748,6 +3630,23 @@ void RA3Weapon::transferNextShotStatsFrom( const Weapon &weapon )
 	m_status = weapon.getStatus();
 	if (const RA3Weapon *own = of(&weapon))
 		m_ra3EnterDue = own->m_ra3EnterDue;	// (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: its Fire's end goes on with it; 0 with it off)
+	ra3Enter();
+}
+
+/// its rounds counted anew, its times as they are; at rest it is ready or out of them at once
+void RA3Weapon::ra3RoundsNow( UnsignedInt rounds )
+{
+	m_ammoInClip = rounds;
+	if (m_ra3State != STATE_FIRE)
+		ra3Enter();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Weapon::ra3StrayFor( const Coord3D &place )
+{
+	m_ra3StrayOf = place;
+	m_ra3StrayTo = ra3Template()->ra3StrayedFrom( place );
+	m_ra3StrayOn = TRUE;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2755,6 +3654,30 @@ void RA3Weapon::transferNextShotStatsFrom( const Weapon &weapon )
 	* Version Info:
 	* 1: Initial version */
 // ------------------------------------------------------------------------------------------------
+/** Version 8, what 7910A0 (E1) keeps of a weapon and ours held in fields of its own: that it is asked for (+96) and at what (+92, +64), the point it aims at
+	(+76 to +88, +98, +99), its machine (+100: the state, since when, for how long) and its last target (+104) */
+void RA3Weapon::xferMachine( Xfer *xfer )
+{
+	for( Bool *b : { &m_ra3Asked, &m_ra3AimedPointOn, &m_ra3AimValid, &m_ra3AimFixed, &m_ra3AimMissed, &m_ra3PreFired, &m_ra3PreFireBySet, &m_ra3LetGo,
+			&m_ra3ShotAtPlace } )
+		xfer->xferBool( b );
+	for( UnsignedInt *u : { &m_ra3AskedOn, &m_ra3RequestFrame, &m_ra3RequestBefore, &m_ra3LosRefusedAt, &m_ra3PreFireStepAt, &m_ra3PreFireLatch, &m_ra3FireUntil } )
+		xfer->xferUnsignedInt( u );
+	for( ObjectID *id : { &m_ra3AskedAt, &m_ra3AimVictim, &m_ra3ShotOf, &m_ra3SetID, &m_ra3ReloadsFor } )
+		xfer->xferObjectID( id );
+	for( Coord3D *c : { &m_ra3AskedPlace, &m_ra3AimedPoint, &m_ra3AimLocal, &m_ra3AimLands, &m_ra3ShotPlace, &m_ra3SetPos } )
+		xfer->xferCoord3D( c );
+	for( Int *i : { &m_ra3PreAttackTotal, &m_ra3LetGoOf, &m_ra3ShotsAtAimed, &m_ra3SetKind } )
+		xfer->xferInt( i );
+	xfer->xferReal( &m_ra3PreProgress );
+	Int state = m_ra3State;
+	UnsignedInt until = m_ra3StateUntil;
+	xfer->xferInt( &state );
+	xfer->xferUnsignedInt( &until );
+	if( xfer->getXferMode() == XFER_LOAD )
+		ra3Hold( (MachineState)state, until );
+}
+
 void RA3Weapon::xfer( Xfer *xfer )
 {
 	// version
@@ -2768,6 +3691,12 @@ void RA3Weapon::xfer( Xfer *xfer )
 	// rules-4 game with it on (GGC_RA3_WEAPON_DRAW_ENTER_OLD unset); version 5's fields with it
 	if( xfer->getXferMode() != XFER_CRC && ra3DrawEnterOn() )
 		currentVersion = 6;
+	// version 7: and where its next shot at a place strays to, written only by a weapon whose shots at a place do; version 6's fields with it
+	if( xfer->getXferMode() != XFER_CRC && ra3Template()->ra3PlaceStrays() )
+		currentVersion = 7;
+	// version 8: and its machine (xferMachine), written by Red Alert 3's and Uprising's weapons; version 7's fields with it
+	if( xfer->getXferMode() != XFER_CRC && Sage::isRedAlert3Family() )
+		currentVersion = 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2889,5 +3818,17 @@ void RA3Weapon::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_ra3EnterDue );
 	else
 		m_ra3EnterDue = 0;
+	if( version >= 7 )
+	{
+		xfer->xferBool( &m_ra3StrayOn );
+		xfer->xferCoord3D( &m_ra3StrayOf );
+		xfer->xferCoord3D( &m_ra3StrayTo );
+	}
+	else
+		m_ra3StrayOn = FALSE;
 
+	if (version >= 8)
+		xferMachine( xfer );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		ra3Enter();
 }

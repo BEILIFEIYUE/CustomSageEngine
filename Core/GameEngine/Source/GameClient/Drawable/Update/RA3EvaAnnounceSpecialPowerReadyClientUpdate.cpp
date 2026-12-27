@@ -22,12 +22,14 @@
 #include "Common/GameUtility.h"
 #include "Common/INI.h"
 #include "Common/Player.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3Eva.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -58,11 +60,31 @@ RA3EvaAnnounceSpecialPowerReadyClientUpdate::~RA3EvaAnnounceSpecialPowerReadyCli
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EVA_POWER_READY_OLD=1 (and Command & Conquer 3, Kane's Wrath): nothing of a dead object, nothing of a neutral one, said without a place
+static Bool powerReadyAsOriginal()
+{
+	static const Bool s_old = getenv("GGC_RA3_EVA_POWER_READY_OLD") != nullptr && getenv("GGC_RA3_EVA_POWER_READY_OLD")[0] == '1';
+	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (71CF70, 71CF00, E1) a player's power is on show while he has its technology and none that takes it away; the buildings it needs are not asked
+	* for here. GGC_RA3_EVA_POWER_SHOWN_OLD=1: only while he may use it, so that a new construction yard has it announced again */
+static Bool powerShownAsOriginal()
+{
+	static const Bool s_old = getenv("GGC_RA3_EVA_POWER_SHOWN_OLD") != nullptr && getenv("GGC_RA3_EVA_POWER_SHOWN_OLD")[0] == '1';
+	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 8794A0, 878810 (E1): as its power becomes ready (it counts as ready when it is made): its owner hears AnnouncementEventOwner, his
+	* allies the Ally one, all others the Enemy one, from where the object is */
 void RA3EvaAnnounceSpecialPowerReadyClientUpdate::clientUpdate()
 {
 	const Drawable *draw = getDrawable();
 	const Object *obj = draw ? draw->getObject() : nullptr;
-	if (!obj || !TheEva || !TheGameLogic || obj->isEffectivelyDead())
+	const Bool original = powerReadyAsOriginal();
+	if (!obj || !TheEva || !TheGameLogic || (!original && obj->isEffectivelyDead()))
 		return;
 	const RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData *d = getRA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData();
 	if (!d->m_specialPower)
@@ -73,7 +95,8 @@ void RA3EvaAnnounceSpecialPowerReadyClientUpdate::clientUpdate()
 		return;
 	Bool ready = d->m_justMonitorPercentReady ? sp->getPercentReady() >= 1.0f : sp->isReady();
 	if (ready && d->m_checkPlayerPowerVisibility && TheRA3SpecialPowerStore &&
-	    !TheRA3SpecialPowerStore->canUseSpecialPower(const_cast<Object *>(obj), d->m_specialPower))
+	    !(powerShownAsOriginal() ? d->m_specialPower->playerTechAllows(obj->getControllingPlayer()) :
+	      TheRA3SpecialPowerStore->canUseSpecialPower(const_cast<Object *>(obj), d->m_specialPower)))
 		ready = FALSE;
 	const Bool say = m_wasReady == 0 && ready;
 	m_wasReady = ready ? 1 : 0;
@@ -85,9 +108,9 @@ void RA3EvaAnnounceSpecialPowerReadyClientUpdate::clientUpdate()
 	if (!local || !owner)
 		return;
 	const Relationship r = local->getRelationship(obj->getTeam());
-	const AsciiString &what = local == owner ? d->m_owner : r == ALLIES ? d->m_ally : r == ENEMIES ? d->m_enemy : AsciiString::TheEmptyString;
+	const AsciiString &what = local == owner ? d->m_owner : r == ALLIES ? d->m_ally : r == ENEMIES || original ? d->m_enemy : AsciiString::TheEmptyString;
 	if (what.isNotEmpty())
-		RA3Eva::get()->playRA3(what);
+		RA3Eva::get()->playRA3(what, original ? draw->getPosition() : nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

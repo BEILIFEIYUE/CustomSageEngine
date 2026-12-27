@@ -71,8 +71,11 @@
 1300: expect ap height < 8
 # its airfield gone while it flies back (and the Soviet one, with free pads): it circles (the other one is full), its
 # empty weapons hurt it; a new airfield: it lands there
-2050: a2 kill
-2050: sf kill
+# (1650, while it is out; at 2050 it has long fired and is on its pad again, as in the original, E3, and dies with the airfield: 7A1D20, 6E3C00, E1)
+1650: a2 kill
+1650: sf kill
+# (and the one whose pads are full: a loaded Apollo makes room for it there)
+1650: af kill
 2400: expect vi alive
 2400: expect vi height > 100
 2400: expect vi health < 340

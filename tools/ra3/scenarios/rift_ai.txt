@@ -8,20 +8,22 @@
 # own choice (any change to it may move it): the lines below are e219ck1's.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit; RA3_AI_POWERS=1
 # RA3_AI_REPORT=10 GGC_RA3_ABILITY=1.
+# (162_9, 12-26) The two squads put down at 895 only: 1.12's computer fights from its first frame on (8CC130, E1), and mine were dead by 929.
 timebase: 15
 players: 2
 ai p2: hard 1AlliedBalanced
 faction: Soviet Allies
 0: find cy AlliedConstructionYard at 0 0
-0: rankpoints 3240 enemy
+0: rankpoints 1800 enemy
 2: protocol PlayerTech_Allied_HighTechnology enemy
 3: protocol PlayerTech_Allied_ChronoSwap enemy
 4: protocol PlayerTech_Allied_SatelliteSweep enemy
 5: protocol PlayerTech_Allied_PrecisionStrike enemy
 6: protocol PlayerTech_Allied_ChronoRift_Rank1 enemy
-0: squad gd p2 AlliedAntiVehicleVehicleTech1 6 near cy 0 500 spacing 40
-0: squad hm me SovietAntiVehicleVehicleTech1 6 near cy 0 800 spacing 40
-15: expect enemyspellbook canuse RA3_SpecialPowerChronoRiftSelectLvl1
+7: protocol PlayerTech_Allied_ChronoRift_Rank2 enemy
+895: squad gd p2 AlliedAntiVehicleVehicleTech1 6 near cy 0 500 spacing 40
+895: squad hm me SovietAntiVehicleVehicleTech1 6 near cy 0 800 spacing 40
+15: expect enemyspellbook canuse RA3_SpecialPowerChronoRiftSelectLvl2
 # (e219ck1) the computer bought rank 2 at t 901 and used RA3_SpecialPowerChronoRiftSelectLvl2 at t 915 (its "uses" t=916, the pick
 # at f917) at 5481 2021 on my six: new nothing sent (they fight on, the first gone at t 945); =1 all six gone at t 930 (f932), back at
 # t 1080

@@ -33,6 +33,8 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3GlobalSettings1C.h"
+#include "GameLogic/GameLogic.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
 #include "Common/SageObjectImport.h"
@@ -69,24 +71,72 @@ const char *mapSageModelConditionToEngine(const char *sageName)
 	return sageName;
 }
 
-struct DepFilterScanCtx
+/// GGC_RA3_DEP_FILTER_SCAN_OLD=1: anything of the player's the filter takes, but nothing without power
+Bool filterScanOn()
 {
-	const RA3ObjectFilter *filter;
-	Int mineKindBit;
-	Bool found;
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEP_FILTER_SCAN_OLD"));
+}
 
-	static void visit(Object *obj, void *userData)
+/// (547260) by name; without it
+const RA3UpgradeTemplate *upgradeOf(const AsciiString &name)
+{
+	return TheRA3UpgradeCenter != nullptr ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr;
+}
+
+Bool playerHas(const Player *player, const RA3UpgradeTemplate *upgrade)
+{
+	return player != nullptr && RA3Player::of(player)->hasRA3UpgradeComplete(upgrade);		// (84A2D0)
+}
+
+Bool objectHas(const Object *obj, const RA3UpgradeTemplate *upgrade)
+{
+	return obj != nullptr && RA3ObjectExtension::hasUpgrade(obj, upgrade);					// (75D460)
+}
+
+/// one of a player's objects the filter takes
+struct FilterScan
+{
+	const RA3ObjectFilter &filter;
+	Bool found;
+	Bool whateverThePower;
+
+	/// (83B890, 6FC510, E1) a building of his (852550: no mine, no TIBERIUM, no wall), alive, not without power (unless that is not asked); one being built too
+	static void building(Object *obj, void *data)
 	{
-		DepFilterScanCtx *ctx = static_cast<DepFilterScanCtx *>(userData);
-		if (ctx->found || !obj || obj->isEffectivelyDead() || obj->getStatusBits().test(OBJECT_STATUS_DESTROYED))
+		FilterScan &scan = *static_cast<FilterScan *>(data);
+		if (scan.found || !obj->isKindOf(KINDOF_STRUCTURE) || (!scan.whateverThePower && obj->isDisabledByType(DISABLED_UNDERPOWERED)) || !there(obj))
 			return;
-		const ThingTemplate *ot = obj->getTemplate();
-		if (ot && RA3GameObjectTemplate::of(ot).hasKindOf() ? (ctx->mineKindBit >= 0 && RA3GameObjectTemplate::of(ot).hasKindOfBit(ctx->mineKindBit)) : obj->isKindOf(KINDOF_MINE))
+		static const Int s_mine = RA3GameObjectTemplate::kindOfBit("MINE"), s_tiberium = RA3GameObjectTemplate::kindOfBit("TIBERIUM"),
+			s_segment = RA3GameObjectTemplate::kindOfBit("WALL_SEGMENT"), s_hub = RA3GameObjectTemplate::kindOfBit("WALL_HUB");
+		const RA3GameObjectTemplate &kinds = RA3GameObjectTemplate::of(obj->getTemplate());
+		if (!kinds.hasKindOfBit(s_mine) && !kinds.hasKindOfBit(s_tiberium) && !kinds.hasKindOfBit(s_segment) && !kinds.hasKindOfBit(s_hub))
+			scan.found = scan.filter.matches(obj, nullptr, TRUE);
+	}
+
+	/// (845090, E1) one of his UNITS (the registered set 13), alive; no projectile, none of KindOf IGNORE_FOR_VICTORY
+	void unit(const Object *obj)
+	{
+		static const Int s_projectile = RA3GameObjectTemplate::kindOfBit("PROJECTILE"), s_ignored = RA3GameObjectTemplate::kindOfBit("IGNORE_FOR_VICTORY");
+		if (obj == nullptr || !there(obj))
 			return;
-		if (obj->isDisabledByType(DISABLED_UNDERPOWERED))
-			return;
-		if (ctx->filter->matches(obj, nullptr, TRUE))
-			ctx->found = TRUE;
+		const RA3GameObjectTemplate &kinds = RA3GameObjectTemplate::of(obj->getTemplate());
+		if (!kinds.hasKindOfBit(s_projectile) && !kinds.hasKindOfBit(s_ignored))
+			found = filter.matches(obj, nullptr, TRUE);
+	}
+
+	static Bool there(const Object *obj)
+	{
+		return !obj->isEffectivelyDead() && !obj->isDestroyed();
+	}
+
+	Bool among(const Player *player)
+	{
+		enum { UNITS = 13 };
+		player->iterateObjects(building, this);
+		for (ObjectID id : RA3GlobalSettings1C::playerObjectSet(player->getPlayerIndex(), UNITS))
+			if (!found)
+				unit(TheGameLogic->findObjectByID(id));
+		return found;
 	}
 };
 
@@ -110,6 +160,7 @@ void RA3GameDependency::clear()
 	m_forbiddenModelConditions.clear();
 	m_requiredModelConditionsAny.clear();
 	m_hasForbiddenModelConditions = FALSE;
+	m_forbidsUnpacking = FALSE;
 	m_hasRequiredModelConditionsAny = FALSE;
 	m_impossibleRequiredModelCondition = FALSE;
 	m_requiredObjectStatusAny.clear();
@@ -135,8 +186,13 @@ void RA3GameDependency::addForbiddenModelConditionName(const char *mcName)
 {
 	if (!mcName || !*mcName)
 		return;
-	const char *mapped = mapSageModelConditionToEngine(mcName);
-	const Int bit = ModelConditionFlags::getSingleBitFromName(mapped);
+	if (strcmp(mcName, "STRUCTURE_UNPACKING") == 0)		// (which of ours it is: evaluateConditions)
+	{
+		m_forbidsUnpacking = TRUE;
+		m_hasForbiddenModelConditions = TRUE;
+		return;
+	}
+	const Int bit = ModelConditionFlags::getSingleBitFromName(mcName);
 	if (bit >= 0)
 	{
 		m_forbiddenModelConditions.set((ModelConditionFlagType)bit);
@@ -191,7 +247,7 @@ void RA3GameDependency::initFromTokenObject(const Sage::TokenObject &dep, Sage::
 
 	Sage::ScopedGame sg(game);
 	const std::string prefix = Sage::definitionPrefix();
-	SageAssetManager *mgr = (game == Sage::Game::Uprising && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *mgr = SageAssetManager::forGame(game);
 	auto findAsset = [&](const char *type, uint32_t id) -> const Sage::Asset *
 	{
 		if (!id)
@@ -302,50 +358,192 @@ Bool RA3GameDependency::ra3DepObjFilterOn()
 }
 
 //-------------------------------------------------------------------------------------------------
-Int RA3GameDependency::evaluateNeededUpgrades(const Player *player, const Object *contextObj) const
+/** (4D7CC0, E1) one of ForbiddenUpgrade is there: a player's with him, an object's with it */
+Bool RA3GameDependency::hasForbiddenUpgrade(const Player *player, const Object *obj, Int levels) const
 {
-	if (m_neededUpgrades.empty() || !TheRA3UpgradeCenter)
-		return DEP_OK;
-
-	for (size_t i = 0; i < m_neededUpgrades.size(); ++i)
-	{
-		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_neededUpgrades[i]);
-		if (!u)
-			return DEP_MISSING_NEEDED_UPGRADE;
-		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
+	for (const AsciiString &name : m_forbiddenUpgrades)
+		if (const RA3UpgradeTemplate *upgrade = upgradeOf(name))
 		{
-			if (!player || !RA3Player::of(player)->hasRA3UpgradeComplete(u))
-				return DEP_MISSING_NEEDED_UPGRADE;
-			continue;
+			const Bool his = upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER;
+			if ((levels & (his ? OF_PLAYER : OF_OBJECT)) != 0 && (his ? playerHas(player, upgrade) : objectHas(obj, upgrade)))
+				return TRUE;
 		}
-		if (!contextObj || !RA3ObjectExtension::hasUpgrade(contextObj, u))
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4D7C00, E1) each of NeededUpgrade in turn: not there; or an object's that a tech building gave which is out of work (741E70) */
+Int RA3GameDependency::neededUpgradeCode(const Player *player, const Object *obj, Int levels) const
+{
+	if (TheRA3UpgradeCenter == nullptr)
+		return DEP_OK;
+	for (const AsciiString &name : m_neededUpgrades)
+	{
+		const RA3UpgradeTemplate *upgrade = upgradeOf(name);
+		if (upgrade == nullptr)
+		{
+			if ((levels & OF_PLAYER) == 0)
+				continue;		// (told with the player's)
 			return DEP_MISSING_NEEDED_UPGRADE;
-		if (RA3TechUpgradeReceiver::ra3SourceBrokenFor(contextObj, u))
+		}
+		const Bool his = upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER;
+		if ((levels & (his ? OF_PLAYER : OF_OBJECT)) == 0)
+			continue;
+		if (his ? !playerHas(player, upgrade) : !objectHas(obj, upgrade))
+			return DEP_MISSING_NEEDED_UPGRADE;
+		if (!his && RA3TechUpgradeReceiver::ra3SourceBrokenFor(obj, upgrade))
 			return DEP_TECH_SOURCE_BROKEN;
 	}
 	return DEP_OK;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3GameDependency::evaluateObjectFilter(const Player *player) const
+Int RA3GameDependency::evaluateNeededUpgrades(const Player *player, const Object *contextObj) const
+{
+	return neededUpgradeCode(player, contextObj, OF_PLAYER | OF_OBJECT);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4D7D70, 83B740, E1) he has a building of each RequiredObject, or one equivalent to it */
+Bool RA3GameDependency::hasRequiredObjects(const Player *player, Bool whateverThePower) const
+{
+	if (m_requiredObjects.empty())
+		return TRUE;
+	if (player == nullptr)
+		return FALSE;
+	for (const AsciiString &name : m_requiredObjects)
+	{
+		const ThingTemplate *what = TheThingFactory->findTemplate(name, FALSE);
+		Int count = 0;
+		if (what != nullptr)
+			RA3Player::of(player)->ra3DepCountObjects(1, &what, &count, FALSE, !TheGlobalData->m_ra3Only, whateverThePower);
+		if (count == 0)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4DB800, E1) he has a building or a unit ObjectFilter takes; with Relationship ALLIES an ally's will do */
+Bool RA3GameDependency::evaluateObjectFilter(const Player *player, Bool whateverThePower) const
+{
+	if (!m_hasObjectFilter)
+		return TRUE;
+	if (player == nullptr)
+		return FALSE;
+	if (!filterScanOn())
+		return evaluateObjectFilterOld(player);
+	FilterScan scan = { m_objectFilter, FALSE, whateverThePower };
+	if (scan.among(player))
+		return TRUE;
+	enum { WITH_ALLIES = 1 };
+	for (Int i = 0; (m_objectFilter.getRA3Relationships() & WITH_ALLIES) != 0 && i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		const Player *ally = ThePlayerList->getNthPlayer(i);
+		if (ally != nullptr && ally != player && player->getRelationship(ally->getDefaultTeam()) == ALLIES && scan.among(ally))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4D7E00, 4D7E80, E1) the object shows none of ForbiddenModelConditions; one of RequiredModelConditionsAny, when there are any; and has one of
+	* RequiredObjectStatusAny, when there are any */
+Bool RA3GameDependency::evaluateConditions(const Object *obj) const
+{
+	const Drawable *draw = obj != nullptr ? obj->getDrawable() : nullptr;
+	if (m_hasForbiddenModelConditions && draw != nullptr && draw->getModelConditionFlags().anyIntersectionWith(m_forbiddenModelConditions))
+		return FALSE;
+	// (758F70, 775270, E1: a building that unpacks shows STRUCTURE_UNPACKING, and nothing else.) GGC_RA3_DEP_UNPACKING_OLD=1: UNPACKING is looked for,
+	// which it never shows
+	if (m_forbidsUnpacking && draw != nullptr && draw->getModelConditionFlags().test(RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEP_UNPACKING_OLD"))
+		? MODELCONDITION_STRUCTURE_UNPACKING : MODELCONDITION_UNPACKING))
+		return FALSE;
+	if (m_impossibleRequiredModelCondition)		// (only such that our engine does not know)
+		return FALSE;
+	if (m_hasRequiredModelConditionsAny && (draw == nullptr || !draw->getModelConditionFlags().anyIntersectionWith(m_requiredModelConditionsAny)))
+		return FALSE;
+	if (m_requiredObjectStatusAny.empty())
+		return TRUE;
+	for (const AsciiString &status : m_requiredObjectStatusAny)
+		if (obj != nullptr && RA3WeaponStatuses::isOn(obj, status.str()))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4E2C10, 4DEA60, E1) in the original's order: what is forbidden, what is needed, whom the filter takes, which objects, how the object looks */
+Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicitPlayer, Bool whateverThePower) const
+{
+	const Player *player = explicitPlayer ? explicitPlayer : (contextObj ? contextObj->getControllingPlayer() : nullptr);
+	const Bool all = ra3DepFullOn();
+	if (all && hasForbiddenUpgrade(player, contextObj, OF_PLAYER | OF_OBJECT))
+		return DEP_FORBIDDEN_UPGRADE;
+	const Int needed = evaluateNeededUpgrades(player, contextObj);
+	if (needed != DEP_OK)
+		return needed;
+	if (!evaluateObjectFilter(player, whateverThePower))
+		return DEP_OBJECT_FILTER_FAILED;
+	if (!hasRequiredObjects(player, whateverThePower))
+		return DEP_MISSING_REQUIRED_OBJECT;
+	return !all || evaluateConditions(contextObj) ? DEP_OK : DEP_CONDITIONS_FAILED;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC: what of it is asked of the player alone (the object that would do it is not known yet)
+Bool RA3GameDependency::evaluateForPlayer(const Player *player) const
+{
+	return isEmpty() || (player != nullptr && !(ra3DepFullOn() && hasForbiddenUpgrade(player, nullptr, OF_PLAYER)) &&
+		neededUpgradeCode(player, nullptr, OF_PLAYER) == DEP_OK && evaluateObjectFilter(player) && hasRequiredObjects(player));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC: ... and of the object alone
+Bool RA3GameDependency::evaluateForProducer(const Object *producer) const
+{
+	if (neededUpgradeCode(nullptr, producer, OF_OBJECT) != DEP_OK)
+		return FALSE;
+	return !ra3DepFullOn() || (!hasForbiddenUpgrade(nullptr, producer, OF_OBJECT) && evaluateConditions(producer));
+}
+
+//-------------------------------------------------------------------------------------------------
+// before GGC_RA3_DEP_FILTER_SCAN_OLD
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+struct DepFilterScanCtx
+{
+	const RA3ObjectFilter *filter;
+	Int mineKindBit;
+	Bool found;
+
+	static void visit(Object *obj, void *userData)
+	{
+		DepFilterScanCtx *ctx = static_cast<DepFilterScanCtx *>(userData);
+		if (ctx->found || !obj || obj->isEffectivelyDead() || obj->getStatusBits().test(OBJECT_STATUS_DESTROYED))
+			return;
+		const ThingTemplate *ot = obj->getTemplate();
+		if (ot && RA3GameObjectTemplate::of(ot).hasKindOf() ? (ctx->mineKindBit >= 0 && RA3GameObjectTemplate::of(ot).hasKindOfBit(ctx->mineKindBit)) : obj->isKindOf(KINDOF_MINE))
+			return;
+		if (obj->isDisabledByType(DISABLED_UNDERPOWERED))
+			return;
+		if (ctx->filter->matches(obj, nullptr, TRUE))
+			ctx->found = TRUE;
+	}
+};
+} // namespace
+
+Bool RA3GameDependency::evaluateObjectFilterOld(const Player *player) const
 {
 	if (!m_hasObjectFilter)
 		return TRUE;
 	if (!player)
 		return FALSE;
 
-	if (!ra3DepObjFilterOn())
-	{
-		// Legacy IncludeThing template-count fallback when GGC_RA3_DEP_OBJFILTER_OLD=1
-		DepFilterScanCtx ctx = { &m_objectFilter, RA3GameObjectTemplate::kindOfBit("MINE"), FALSE };
-		player->iterateObjects(DepFilterScanCtx::visit, &ctx);
-		return ctx.found;
-	}
-
 	DepFilterScanCtx ctx = { &m_objectFilter, RA3GameObjectTemplate::kindOfBit("MINE"), FALSE };
 	player->iterateObjects(DepFilterScanCtx::visit, &ctx);
-	if (ctx.found)
-		return TRUE;
+	if (ctx.found || !ra3DepObjFilterOn())
+		return ctx.found;
 
 	if ((m_objectFilter.getRA3Relationships() & 1u) != 0 && ThePlayerList != nullptr)
 	{
@@ -357,192 +555,6 @@ Bool RA3GameDependency::evaluateObjectFilter(const Player *player) const
 		}
 	}
 	return ctx.found;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3GameDependency::evaluateConditions(const Object *obj) const
-{
-	if (!m_hasForbiddenModelConditions && !m_hasRequiredModelConditionsAny &&
-	    !m_impossibleRequiredModelCondition && m_requiredObjectStatusAny.empty())
-		return TRUE;
-
-	const Drawable *d = obj ? obj->getDrawable() : nullptr;
-	if (m_hasForbiddenModelConditions && d)
-	{
-		if (d->getModelConditionFlags().anyIntersectionWith(m_forbiddenModelConditions))
-			return FALSE;
-	}
-	if (m_impossibleRequiredModelCondition)
-		return FALSE;
-	if (m_hasRequiredModelConditionsAny)
-	{
-		if (!d || !d->getModelConditionFlags().anyIntersectionWith(m_requiredModelConditionsAny))
-			return FALSE;
-	}
-	if (!m_requiredObjectStatusAny.empty())
-	{
-		Bool anyStatus = FALSE;
-		for (size_t i = 0; i < m_requiredObjectStatusAny.size(); ++i)
-		{
-			if (obj && RA3WeaponStatuses::isOn(obj, m_requiredObjectStatusAny[i].str()))
-			{
-				anyStatus = TRUE;
-				break;
-			}
-		}
-		if (!anyStatus)
-			return FALSE;
-	}
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicitPlayer) const
-{
-	if (isEmpty())
-		return DEP_OK;
-
-	const Player *player = explicitPlayer ? explicitPlayer : (contextObj ? contextObj->getControllingPlayer() : nullptr);
-	const Bool fullOn = ra3DepFullOn();
-
-	// 1. ForbiddenUpgrade (0x004D7CC0)
-	if (fullOn && !m_forbiddenUpgrades.empty() && TheRA3UpgradeCenter)
-	{
-		for (size_t i = 0; i < m_forbiddenUpgrades.size(); ++i)
-		{
-			const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_forbiddenUpgrades[i]);
-			if (!u)
-				continue;
-			const Bool had = (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
-				? (player && RA3Player::of(player)->hasRA3UpgradeComplete(u))
-				: (contextObj && RA3ObjectExtension::hasUpgrade(contextObj, u));
-			if (had)
-				return DEP_FORBIDDEN_UPGRADE;
-		}
-	}
-
-	// 2. NeededUpgrade (0x004D7C00: returns 2 or 6)
-	const Int upgCode = evaluateNeededUpgrades(player, contextObj);
-	if (upgCode != DEP_OK)
-		return upgCode;
-
-	// 3. RequiredObject (0x004D7D70 -> 0x0083B740)
-	if (!m_requiredObjects.empty())
-	{
-		if (!player || !TheThingFactory)
-			return DEP_MISSING_REQUIRED_OBJECT;
-		for (size_t i = 0; i < m_requiredObjects.size(); ++i)
-		{
-			const ThingTemplate *tt = TheThingFactory->findTemplate(m_requiredObjects[i], FALSE);
-			Int count = 0;
-			if (tt)
-				RA3Player::of(player)->ra3DepCountObjects(1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only);
-			if (count == 0)
-				return DEP_MISSING_REQUIRED_OBJECT;
-		}
-	}
-
-	// 4. ObjectFilter (0x004DB800)
-	if (m_hasObjectFilter)
-	{
-		if (!evaluateObjectFilter(player))
-			return DEP_OBJECT_FILTER_FAILED;
-	}
-
-	// 5. ModelConditions & ObjectStatus (0x004DEA60 / 0x004D7E00 / 0x004D7E80)
-	if (fullOn && !evaluateConditions(contextObj))
-		return DEP_CONDITIONS_FAILED;
-
-	return DEP_OK;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3GameDependency::evaluateForPlayer(const Player *player) const
-{
-	if (isEmpty())
-		return TRUE;
-	if (!player)
-		return FALSE;
-
-	if (ra3DepFullOn() && !m_forbiddenUpgrades.empty() && TheRA3UpgradeCenter)
-	{
-		for (size_t i = 0; i < m_forbiddenUpgrades.size(); ++i)
-		{
-			if (const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_forbiddenUpgrades[i]))
-				if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(player)->hasRA3UpgradeComplete(u))
-					return FALSE;
-		}
-	}
-
-	if (!m_neededUpgrades.empty() && TheRA3UpgradeCenter)
-	{
-		for (size_t i = 0; i < m_neededUpgrades.size(); ++i)
-		{
-			const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_neededUpgrades[i]);
-			if (!u)
-				return FALSE;
-			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && !RA3Player::of(player)->hasRA3UpgradeComplete(u))
-				return FALSE;
-		}
-	}
-
-	if (!m_requiredObjects.empty())
-	{
-		if (!TheThingFactory)
-			return FALSE;
-		for (size_t i = 0; i < m_requiredObjects.size(); ++i)
-		{
-			const ThingTemplate *tt = TheThingFactory->findTemplate(m_requiredObjects[i], FALSE);
-			Int count = 0;
-			if (tt)
-				RA3Player::of(player)->ra3DepCountObjects(1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only);
-			if (count == 0)
-				return FALSE;
-		}
-	}
-
-	if (m_hasObjectFilter && !evaluateObjectFilter(player))
-		return FALSE;
-
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3GameDependency::evaluateForProducer(const Object *producer) const
-{
-	if (isEmpty())
-		return TRUE;
-
-	if (!m_neededUpgrades.empty() && TheRA3UpgradeCenter)
-	{
-		for (size_t i = 0; i < m_neededUpgrades.size(); ++i)
-		{
-			const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_neededUpgrades[i]);
-			if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT)
-			{
-				if (!producer || !RA3ObjectExtension::hasUpgrade(producer, u))
-					return FALSE;
-				if (RA3TechUpgradeReceiver::ra3SourceBrokenFor(producer, u))
-					return FALSE;
-			}
-		}
-	}
-
-	if (ra3DepFullOn())
-	{
-		if (!m_forbiddenUpgrades.empty() && TheRA3UpgradeCenter)
-		{
-			for (size_t i = 0; i < m_forbiddenUpgrades.size(); ++i)
-			{
-				if (const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_forbiddenUpgrades[i]))
-					if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && producer && RA3ObjectExtension::hasUpgrade(producer, u))
-						return FALSE;
-			}
-		}
-		if (!evaluateConditions(producer))
-			return FALSE;
-	}
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -25,6 +25,10 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
+#include "GameClient/ControlBar.h"
+#include "Common/SageAssetManager.h"
+#include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
+#include "GameLogic/Module/RA3FireWeaponUpdate.h"
 
 #define NO_DEBUG_CRC
 
@@ -35,6 +39,7 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageGame.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageObjectImport.h"
 #include "Common/ThingFactory.h"
@@ -66,6 +71,7 @@
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3OCL/RA3CreateObjectNugget.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
+#include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Scripts.h"
@@ -75,6 +81,7 @@
 #include <cmath>
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Orders.h"
 
 namespace
 {
@@ -82,10 +89,31 @@ Bool ra3OclMoveOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD");
 Bool ra3OclBusyOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_BUSY_OLD");     return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclInheritOn()  { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_INHERIT_OLD");  return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclAngleOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_ANGLE_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclForceOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_FORCE_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclDrawsOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_DRAWS_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclLayerOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_LAYER_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 Bool ra3OclProducerOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_PRODUCER_OLD"); return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+
+/// not Uprising's (not read)
+Bool ra3OclAsksOwner( const char *old ) { return Sage::isRedAlert3Family() && !RA3Scripts::uprisingRules() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1'); }
+
+/// REQUIRES_LIVE_PLAYER (7C0650, E1): outside a mission one with nothing left that keeps him in the game gets nothing either, so his last
+/// building leaves no survivors. GGC_RA3_OCL_OWNER_OUT_OLD=1: he does till he is declared out
+Bool ownerIsOut( const Object *source )
+{
+	if (!ra3OclAsksOwner( GGC_LOGIC_ENV("GGC_RA3_OCL_OWNER_OUT_OLD") ) || !(TheGameLogic->isInMultiplayerGame() || TheGameLogic->isInSkirmishGame()))
+		return FALSE;
+	const RA3Player *owner = RA3Player::of( static_cast<const Player *>( source->getControllingPlayer() ) );
+	return owner != nullptr && owner->hasNothingLeft();
+}
+
+/// (7C0650, 844DF0, E1) the owner has all of these he may have (MaxSimultaneousOfType). GGC_RA3_OCL_LIMIT_OLD=1: not asked
+Bool ownerHasAll( const Object *source, const ThingTemplate *what )
+{
+	if (source == nullptr || !ra3OclAsksOwner( GGC_LOGIC_ENV("GGC_RA3_OCL_LIMIT_OLD") ))
+		return FALSE;
+	const RA3Player *owner = RA3Player::of( static_cast<const Player *>( source->getControllingPlayer() ) );
+	return owner != nullptr && owner->hasAllOfType( what );
+}
 
 const char *const kRA3DispositionNames[] =
 {
@@ -98,6 +126,7 @@ const char *const kRA3DispositionNames[] =
 	"FLOATING",
 	"INHERIT_VELOCITY",
 	"WHIRLING",
+	"BUILDING_CHUNKS",
 	nullptr
 };
 
@@ -110,50 +139,39 @@ const char *const kRA3OclAngleModeNames[] =
 	nullptr
 };
 
-void adjustVector(Coord3D *vec, const Matrix3D *mtx)
+/// (9996C0, E1) a vector turned as the matrix is: its place in the matrix is left out
+Coord3D turnedBy(const Matrix3D &m, const Coord3D &v)
 {
-	if (mtx)
-	{
-		Vector3 vectmp(vec->x, vec->y, vec->z);
-		vectmp = mtx->Rotate_Vector(vectmp);
-		vec->x = vectmp.X;
-		vec->y = vectmp.Y;
-		vec->z = vectmp.Z;
-	}
+	Coord3D out;
+	out.x = m[0][1] * v.y + m[0][2] * v.z + v.x * m[0][0];
+	out.y = m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z;
+	out.z = m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z;
+	return out;
 }
 
-void calcRandomForceDefault(Real minMag, Real maxMag, Real minPitch, Real maxPitch, Coord3D *force)
+/** (70F110, E1 + E2) RANDOM_FORCE: a yaw, then a pitch, then how hard, each a draw of the logic's; an empty range is no draw and its upper
+	* end (600B10: so the data's MinForcePitch 90d, MaxForcePitch 75d is always 75d) */
+Coord3D randomThrow(Real leastMag, Real mostMag, Real leastYaw, Real mostYaw, Real leastPitch, Real mostPitch)
 {
-	const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
-	const Real pitch = GameLogicRandomValueReal(minPitch, maxPitch);
-	const Real mag = GameLogicRandomValueReal(minMag, maxMag);
-
-	Matrix3D mtx(1);
-	mtx.Scale(mag);
-	mtx.Rotate_Z(angle);
-	mtx.Rotate_Y(-pitch);
-
-	const Vector3 v = mtx.Get_X_Vector();
-	force->x = v.X;
-	force->y = v.Y;
-	force->z = v.Z;
+	const Real yaw = GameLogicRandomValueReal(leastYaw, mostYaw);
+	const Real up = -GameLogicRandomValueReal(leastPitch, mostPitch);
+	const Real mag = GameLogicRandomValueReal(leastMag, mostMag);
+	const Real flat = DETMATH_cosf(up);
+	Coord3D out;
+	out.x = flat * (DETMATH_cosf(yaw) * mag);
+	out.y = flat * (DETMATH_sinf(yaw) * mag);
+	out.z = -(DETMATH_sinf(up) * mag);
+	return out;
 }
 
-void calcRandomForceWithYaw(Real minMag, Real maxMag, Real minYaw, Real maxYaw, Real minPitch, Real maxPitch, Coord3D *force)
+/** (7BF320, E1) the draws of SEND_IT_OUT, SEND_IT_FLYING, SEND_IT_UP and RANDOM_FORCE are made for whatever is created, also for what
+	* nothing can throw (a building's collapse: DynamicsDraw, no physics). GGC_RA3_OCL_THROW_DRAWS_OLD=1, Command & Conquer 3: not for it */
+Bool ra3DrawsThrowFor(Object *obj)
 {
-	const Real angle = GameLogicRandomValueReal(minYaw, maxYaw);
-	const Real pitch = GameLogicRandomValueReal(minPitch, maxPitch);
-	const Real mag = GameLogicRandomValueReal(minMag, maxMag);
-
-	Matrix3D mtx(1);
-	mtx.Scale(mag);
-	mtx.Rotate_Z(angle);
-	mtx.Rotate_Y(-pitch);
-
-	const Vector3 v = mtx.Get_X_Vector();
-	force->x = v.X;
-	force->y = v.Y;
-	force->z = v.Z;
+	if (obj->getPhysics() != nullptr)
+		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_OCL_THROW_DRAWS_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
 
@@ -165,12 +183,15 @@ RA3CreateObjectNugget::RA3CreateObjectNugget()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 75C320, 7CFE10 (E1): none that is forbidden, and one of those required; each one is had by the object or by its player, whatever kind of upgrade it is; nobody
+/// is asked when nobody makes it. (No list of the data names an upgrade.) GGC_RA3_OCL_UPGRADE_OLD=1, Uprising's and Command & Conquer 3's: by its kind
 Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 {
 	if (m_requiredUpgrades.empty() && m_forbiddenUpgrades.empty())
 		return TRUE;
+	const Bool either = Sage::isRedAlert3Family() && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_UPGRADE_OLD"));
 	if (!sourceObj)
-		return m_requiredUpgrades.empty();
+		return either || m_requiredUpgrades.empty();
 
 	const Player *player = sourceObj->getControllingPlayer();
 	auto has = [&](const AsciiString &uName) -> Bool
@@ -178,7 +199,9 @@ Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 		const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(uName) : nullptr;
 		if (!ut)
 			return FALSE;
-		if (ut->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
+		if (either && RA3ObjectExtension::hasUpgrade(sourceObj, ut))
+			return TRUE;
+		if (either || ut->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
 			return player != nullptr && RA3Player::of(player)->hasRA3UpgradeComplete(ut);
 		return RA3ObjectExtension::hasUpgrade(sourceObj, ut);
 	};
@@ -205,6 +228,14 @@ Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_OCL_BRIDGE_AIM_OLD=1: none is
+Bool RA3CreateObjectNugget::isShotAt( const Object *target )
+{
+	return (target->isKindOf(KINDOF_BRIDGE) || target->isKindOf(KINDOF_BRIDGE_SEGMENT) || target->isKindOf(KINDOF_BRIDGE_GATEHOUSE) ||
+		target->isKindOf(KINDOF_BRIDGE_ENDCAP)) && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_BRIDGE_AIM_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
 Object *RA3CreateObjectNugget::create(const Object *primary, const Object *secondary, UnsignedInt lifetimeFrames) const
 {
 	if (!primary)
@@ -213,7 +244,7 @@ Object *RA3CreateObjectNugget::create(const Object *primary, const Object *secon
 		return nullptr;
 	}
 
-	if (m_skipIfSignificantlyAirborne && primary->isSignificantlyAboveTerrain())
+	if (m_skipIfSignificantlyAirborne && RA3ObjectExtension::isAirborne( primary ))		// (7CFBB0)
 		return nullptr;
 	if (!upgradesAllow(primary))
 		return nullptr;
@@ -226,7 +257,23 @@ Object *RA3CreateObjectNugget::create(const Object *primary, const Object *secon
 	if ((m_issueMove || firePower) && !atSecondary && ra3OclMoveOn())
 		return create(primary, primary->getPosition(), secondary ? secondary->getPosition() : nullptr, INVALID_ANGLE, lifetimeFrames);
 	if (atSecondary)
-		return reallyCreate(secondary->getPosition(), secondary->getTransformMatrix(), secondary->getOrientation(), primary, lifetimeFrames);
+	{
+		// (7CFBB0, E1) in the middle of its height. GGC_RA3_OCL_TARGET_MIDDLE_OLD=1: where it stands
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_OCL_TARGET_MIDDLE_OLD");
+		Coord3D there = *secondary->getPosition();
+		if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+			there.z += secondary->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
+		// (7CFC7F - 7CFD5D, E2) at a bridge's part: the FireWeaponUpdate and the FireWeaponWhenDead of all it makes have that one as their target
+		std::vector<Object *> made;
+		const Bool atBridge = isShotAt(secondary);
+		Object *first = reallyCreate(&there, secondary->getTransformMatrix(), secondary->getOrientation(), primary, lifetimeFrames, atBridge ? &made : nullptr);
+		for (Object *obj : made)
+		{
+			RA3FireWeaponUpdate::aimAt(obj, secondary->getID());
+			RA3FireWeaponWhenDeadBehavior::aimAt(obj, secondary->getID());
+		}
+		return first;
+	}
 
 	return reallyCreate(primary->getPosition(), primary->getTransformMatrix(), primary->getOrientation(), primary, lifetimeFrames);
 }
@@ -257,7 +304,7 @@ Object *RA3CreateObjectNugget::create(const Object *primaryObj, const Coord3D *p
 		if (m_offsetLocal)
 		{
 			Coord3D turned = m_offset;
-			adjustVector(&turned, primaryObj->getTransformMatrix());
+			turned = turnedBy(*primaryObj->getTransformMatrix(), turned);
 			at.x += turned.x - m_offset.x;
 			at.y += turned.y - m_offset.y;
 			at.z += turned.z - m_offset.z;
@@ -356,7 +403,9 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 		{
 			if (RA3SpecialPowerModule *mod = RA3ObjectExtension::specialPowerModule(obj, fireSpTmpl))
 			{
-				mod->doSpecialPowerAtLocation(&goal, INVALID_ANGLE, 0);
+				// (7CFE10 -> 7B5F30 with option 8, E1) neither its clock nor what disables it is asked. GGC_RA3_OCL_POWER_SURE_OLD=1: they are
+				mod->doSpecialPowerAtLocation(&goal, INVALID_ANGLE,
+					RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_POWER_SURE_OLD")) ? COMMAND_FIRED_BY_SCRIPT : 0);
 				if (m_orientToMoveDest)
 					obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
 				continue;
@@ -373,8 +422,12 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 				Coord3D downGoal = *obj->getPosition();
 				downGoal.z = TheTerrainLogic->getGroundHeight(downGoal.x, downGoal.y);
 				if (ai != nullptr)
-					ai->aiMoveToPosition(&downGoal, CMD_FROM_PLAYER);
-				phys->ra3StartLocomotorDescent(downGoal);
+					{
+						const RA3Orders::AsCommand asCommand;	// (7CFE10 -> 787500)
+						ai->aiMoveToPosition(&downGoal, CMD_FROM_PLAYER);
+					}
+				if (ai == nullptr || !RA3HeightDieUpdate::fallsByMover())
+					phys->ra3StartLocomotorDescent(downGoal);
 				if (m_orientToMoveDest)
 					obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
 				continue;
@@ -396,9 +449,15 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 				goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
 			}
 			if (m_evacuateAndExit)
-				ai->aiMoveToAndEvacuateAndExit(&goal, CMD_FROM_AI);
+				{
+					const RA3Orders::AsCommand asCommand;	// (7CFE10 -> 787500)
+					ai->aiMoveToAndEvacuateAndExit(&goal, CMD_FROM_AI);
+				}
 			else
-				ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
+				{
+					const RA3Orders::AsCommand asCommand;	// (7CFE10 -> 787500)
+					ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
+				}
 		}
 		if (m_orientToMoveDest)
 			obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
@@ -438,7 +497,8 @@ void RA3CreateObjectNugget::configureCreatedObject(
 
 	Coord3D offset = m_offset;
 	if (mtx)
-		adjustVector(&offset, mtx);
+		if (mtx != nullptr)
+			offset = turnedBy(*mtx, offset);
 
 	Coord3D chunkPos;
 	chunkPos.x = pos->x + offset.x;
@@ -495,15 +555,39 @@ void RA3CreateObjectNugget::configureCreatedObject(
 	if (m_invulnerableTime > 0)
 		obj->goInvulnerable(m_invulnerableTime);
 
-	const Bool ra3Force = ra3OclForceOn();
-	const Real ra3Intensity = ra3Force ? m_ra3DispositionIntensity : m_dispositionIntensity;
+	const Real ra3Intensity = m_ra3DispositionIntensity;
+	// (7BF320 -> 777400 -> 771420) the parts of its velocity, distance a frame, added up and given to it once, at the end. Not
+	// to what has no physics (the pieces drawn as rigid bodies: DynamicsDraw) or is moved by a projectile module
+	Bool ra3Throws = RA3PhysicsBehavior::of(obj) != nullptr;
+	for (BehaviorModule **m = obj->getBehaviorModules(); ra3Throws && *m; ++m)
+		if ((*m)->getProjectileUpdateInterface() != nullptr)
+			ra3Throws = FALSE;
+	Coord3D ra3Vel;
+	ra3Vel.zero();
 	if (BitIsSet(m_disposition, RA3_DISP_INHERIT_VELOCITY) && sourceObj)
 	{
-		const PhysicsBehavior *sourcePhysics = sourceObj->getPhysics();
-		PhysicsBehavior *objectPhysics = obj->getPhysics();
-		if (sourcePhysics && objectPhysics)
-			objectPhysics->applyForce(sourcePhysics->getVelocity());
-		RA3ShipSlowDeathBehavior::ra3WreckInherit(obj, sourceObj);
+		if (ra3Throws)
+		{
+			// (7BF320) along its front, VelocityScale times its locomotor's speed (0.1 when that is nothing)
+			Real scale = m_velocityScale * RA3PhysicsBehavior::ra3CarrierSpeed(sourceObj);
+			if (scale == 0.0f)
+				scale = 0.1f;
+			const Coord3D front = RA3PhysicsBehavior::ra3Facing(sourceObj);
+			ra3Vel.x += front.x * scale;
+			ra3Vel.y += front.y * scale;
+			ra3Vel.z += front.z * scale;
+		}
+		RA3ShipSlowDeathBehavior::ra3WreckInherit(obj, sourceObj, m_velocityScale);
+	}
+
+	// (7BF320, E1) BUILDING_CHUNKS: out the way its Offset points, on the level, VelocityScale times DispositionIntensity.
+	// GGC_RA3_OCL_CHUNKS_OLD=1: not
+	const char *chunksOld = GGC_LOGIC_ENV("GGC_RA3_OCL_CHUNKS_OLD");
+	const Real out = sqrtf(offset.x * offset.x + offset.y * offset.y);
+	if (BitIsSet(m_disposition, RA3_DISP_BUILDING_CHUNKS) && out > 0.0f && !(chunksOld != nullptr && chunksOld[0] == '1'))
+	{
+		ra3Vel.x += offset.x / out * (ra3Intensity * m_velocityScale);
+		ra3Vel.y += offset.y / out * (ra3Intensity * m_velocityScale);
 	}
 
 	const Bool ra3Angle = ra3OclAngleOn();
@@ -563,17 +647,11 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		obj->setOrientation(GameLogicRandomValueReal(0.0f, 2.0f * PI));
 		chunkPos.z = TheTerrainLogic->getGroundHeight(chunkPos.x, chunkPos.y);
 		obj->setPosition(&chunkPos);
-		if (PhysicsBehavior *objUp = obj->getPhysics())
+		if (ra3DrawsThrowFor(obj))
 		{
-			objUp->setExtraFriction(m_extraFriction);
-			Coord3D force;
-			const Real horizForce = 4.0f * m_dispositionIntensity;
-			force.x = GameLogicRandomValueReal(-horizForce, horizForce);
-			force.y = GameLogicRandomValueReal(-horizForce, horizForce);
-			force.z = 0.0f;
-			objUp->applyForce(&force);
-			if (m_orientInForceDirection)
-				orientation = DETMATH_atan2(force.y, force.x);
+			const Real horizForce = 4.0f * ra3Intensity;
+			ra3Vel.x += GameLogicRandomValueReal(-horizForce, horizForce);
+			ra3Vel.y += GameLogicRandomValueReal(-horizForce, horizForce);
 		}
 	}
 
@@ -582,22 +660,8 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		if (mtx)
 			obj->setTransformMatrix(mtx);
 		obj->setPosition(&chunkPos);
-		if (PhysicsBehavior *objUp = obj->getPhysics())
+		if (ra3DrawsThrowFor(obj))
 		{
-			objUp->setExtraBounciness(m_extraBounciness);
-			objUp->setExtraFriction(m_extraFriction);
-			objUp->setAllowBouncing(true);
-			objUp->setBounceSound(&m_bounceSound);
-
-			const Real spinRate = m_spinRate >= 0.0f ? m_spinRate : (PI / 32.0f) * m_dispositionIntensity;
-			const Real yawRate = m_yawRate >= 0.0f ? m_yawRate : spinRate;
-			const Real rollRate = m_rollRate >= 0.0f ? m_rollRate : spinRate;
-			const Real pitchRate = m_pitchRate >= 0.0f ? m_pitchRate : spinRate;
-
-			const Real yaw = ra3Force ? 0.0f : GameLogicRandomValueReal(-yawRate, yawRate);
-			const Real roll = ra3Force ? 0.0f : GameLogicRandomValueReal(-rollRate, rollRate);
-			const Real pitch = ra3Force ? 0.0f : GameLogicRandomValueReal(-pitchRate, pitchRate);
-
 			Coord3D force;
 			if (BitIsSet(m_disposition, RA3_DISP_SEND_IT_FLYING))
 			{
@@ -620,31 +684,19 @@ void RA3CreateObjectNugget::configureCreatedObject(
 				if (ra3OclDrawsOn())
 				{
 					const Real ra3Facing = sourceObj ? sourceObj->getOrientation() : 0.0f;
-					calcRandomForceWithYaw(m_minMag, m_maxMag, m_minForceYaw + ra3Facing, m_maxForceYaw + ra3Facing, m_minPitch, m_maxPitch, &force);
+					force = randomThrow(m_minMag, m_maxMag, m_minForceYaw + ra3Facing, m_maxForceYaw + ra3Facing, m_minPitch, m_maxPitch);
 				}
 				else
 				{
-					calcRandomForceDefault(m_minMag, m_maxMag, m_minPitch, m_maxPitch, &force);
+					force = randomThrow(m_minMag, m_maxMag, 0.0f, 2.0f * PI, m_minPitch, m_maxPitch);
 				}
 			}
 
-			objUp->applyForce(&force);
+			ra3Vel.x += force.x;
+			ra3Vel.y += force.y;
+			ra3Vel.z += force.z;
 			if (m_orientInForceDirection)
-				orientation = DETMATH_atan2(force.y, force.x);
-			objUp->setAngles(orientation, 0.0f, 0.0f);
-			objUp->setYawRate(yaw);
-			objUp->setRollRate(roll);
-			objUp->setPitchRate(pitch);
-		}
-	}
-
-	if (BitIsSet(m_disposition, RA3_DISP_WHIRLING))
-	{
-		if (PhysicsBehavior *objUp = obj->getPhysics())
-		{
-			objUp->setYawRate(GameLogicRandomValueReal(-m_dispositionIntensity, m_dispositionIntensity));
-			objUp->setRollRate(GameLogicRandomValueReal(-m_dispositionIntensity, m_dispositionIntensity));
-			objUp->setPitchRate(GameLogicRandomValueReal(-m_dispositionIntensity, m_dispositionIntensity));
+				obj->setOrientation(DETMATH_atan2(force.y, force.x));
 		}
 	}
 
@@ -670,6 +722,9 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		}
 	}
 
+	if (ra3Throws && !obj->isDestroyed() && ra3Vel.x * ra3Vel.x + ra3Vel.y * ra3Vel.y + ra3Vel.z * ra3Vel.z > 0.0f)
+		RA3PhysicsBehavior::ra3Throw(obj, ra3Vel);
+
 	if (m_diesOnBadLand && obj)
 	{
 		const Coord3D *riderPos = obj->getPosition();
@@ -690,10 +745,12 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		const Int cellY = REAL_TO_INT(obj->getPosition()->y / PATHFIND_CELL_SIZE);
 		PathfindCell *cell = TheAI->pathfinder()->getCell(obj->getLayer(), cellX, cellY);
 		const PathfindCell::CellType cellType = cell ? cell->getType() : PathfindCell::CELL_IMPASSABLE;
-		if (obj->isOffMap() ||
-		    cellType == PathfindCell::CELL_CLIFF ||
+		const Bool cells20 = RA3Pathfinder::get() != nullptr && !RA3Pathfinder::get()->ra3Map10();
+		const Int type = cells20 ? RA3Pathfinder::get()->ra3TypeAt((Int)obj->getLayer(), *obj->getPosition()) : 0;
+		if (obj->isOffMap() || (cells20 ? type < 0 || type == 1 || type == 2 || type == 5 || type == 6 || type == 7
+		    : cellType == PathfindCell::CELL_CLIFF ||
 		    cellType == PathfindCell::CELL_WATER ||
-		    cellType == PathfindCell::CELL_IMPASSABLE)
+		    cellType == PathfindCell::CELL_IMPASSABLE))
 		{
 			obj->kill();
 		}
@@ -786,14 +843,16 @@ Object *RA3CreateObjectNugget::reallyCreate(
 
 	if (m_requiresLivePlayer && (!sourceObj || !sourceObj->getControllingPlayer() || !sourceObj->getControllingPlayer()->isPlayerActive()))
 		return nullptr;
+	if (m_requiresLivePlayer && ownerIsOut(sourceObj))
+		return nullptr;
 
 	Team *ownerTeam = (ThePlayerList && ThePlayerList->getNeutralPlayer()) ? ThePlayerList->getNeutralPlayer()->getDefaultTeam() : nullptr;
 	if (sourceObj && sourceObj->getControllingPlayer())
-		ownerTeam = sourceObj->getControllingPlayer()->getDefaultTeam();
+		ownerTeam = RA3Player::madeTeam(sourceObj);
 	if (!m_destinationPlayer.isEmpty() && ThePlayerList)
 	{
 		if (Player *destP = ThePlayerList->findPlayerWithNameKey(NAMEKEY(m_destinationPlayer)))
-			ownerTeam = destP->getDefaultTeam();
+			ownerTeam = RA3Player::givenTeam(destP);
 	}
 
 	Coord3D wpPos;
@@ -805,6 +864,16 @@ Object *RA3CreateObjectNugget::reallyCreate(
 			pos = &wpPos;
 		}
 	}
+
+	// (7C087D, 7C0B72, E2) the constructor is given the place it is all about, whatever is done with what it makes afterwards
+	RA3PartitionManager *partition = RA3PartitionManager::get();
+	auto madeHere = [partition, pos](Object *obj)
+	{
+		if (partition != nullptr && pos != nullptr)
+			partition->madeAt(obj, *pos);
+		if (RA3Pathfinder::get() != nullptr && pos != nullptr)
+			RA3Pathfinder::get()->ra3ClaimBirthPlace(obj, *pos);
+	};
 
 	Object *container = nullptr;
 	Object *firstObject = nullptr;
@@ -819,6 +888,7 @@ Object *RA3CreateObjectNugget::reallyCreate(
 				return firstObject;
 			}
 			firstObject = container;
+			madeHere(container);
 			if (!(m_noProducer && ra3OclProducerOn()))
 				container->setProducer(sourceObj);
 		}
@@ -831,12 +901,15 @@ Object *RA3CreateObjectNugget::reallyCreate(
 		DEBUG_ASSERTCRASH(tmpl, ("RA3CreateObjectNugget: Object %s not found", m_names[pick].str()));
 		if (!tmpl)
 			continue;
+		if (ownerHasAll(sourceObj, tmpl))		// (and none of the rest)
+			return firstObject;
 
 		Object *created = TheThingFactory->newObject(tmpl, ownerTeam);
 		if (!created)
 			return firstObject;
 		if (!firstObject)
 			firstObject = created;
+		madeHere(created);
 		if (m_scaleTiberiumField)
 			CC3TiberiumFieldBehavior::takeMoneyFrom( created, sourceObj );
 
@@ -927,14 +1000,12 @@ void RA3CreateObjectNugget::parseFrictionPerSec(INI *ini, void * /*instance*/, v
 //-------------------------------------------------------------------------------------------------
 void RA3CreateObjectNugget::parseObjectNames(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
 {
-	RA3CreateObjectNugget *nugget = static_cast<RA3CreateObjectNugget *>(instance);
-	for (const char *token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
-	{
-		nugget->m_names.push_back(AsciiString(token));
-#if RETAIL_COMPATIBLE_CRC
-		token = ini->getNextTokenOrNull();
-#endif
-	}
+	// (one of them is drawn for each: reallyCreate)
+	std::vector<AsciiString> &names = static_cast<RA3CreateObjectNugget *>(instance)->m_names;
+	const char *name = ini->getNextToken();
+	do
+		names.push_back(AsciiString(name));
+	while ((name = ini->getNextTokenOrNull()) != nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1041,15 +1112,9 @@ void RA3CreateObjectNugget::parse(INI *ini, void *instance, void * /*store*/, co
 //-------------------------------------------------------------------------------------------------
 void RA3CreateObjectNugget::bindFromSageBinary(const Sage::BinaryOCLCreateObjectNugget &cn)
 {
-	for (size_t i = 0; i < cn.objectNames.size();)
-	{
-		m_names.push_back(AsciiString(cn.objectNames[i].c_str()));
-#if RETAIL_COMPATIBLE_CRC
-		i += 2;
-#else
-		++i;
-#endif
-	}
+	// (7C0650, E1: one of all of them is drawn. No list of the data has two)
+	for (const std::string &name : cn.objectNames)
+		m_names.push_back(AsciiString(name.c_str()));
 	if (!cn.putInContainer.empty())
 		m_putInContainer.set(cn.putInContainer.c_str());
 	if (!cn.ra3CreateFX.empty())

@@ -210,6 +210,8 @@ public:
 	Bool m_sequentialOnUnit = TRUE;
 	AsciiString m_sequentialTarget;
 	Int m_event = -1;				///< getEvent
+	UnsignedInt m_number = 0;		///< the how manieth of all that were read
+	AsciiString m_conditionTeam;	///< (its +64) a team its conditions name: they are asked for each there is of it (0x57F610, 0x594FC0)
 	std::unique_ptr<RA3ScriptOrCondition> m_or;
 	std::unique_ptr<RA3ScriptAction> m_action;
 	std::unique_ptr<RA3ScriptAction> m_falseAction;
@@ -237,6 +239,7 @@ public:
 	AsciiString m_name;
 	Bool m_active = FALSE;
 	Bool m_subroutine = FALSE;
+	Bool m_overridden = FALSE;		///< a library's, and the map has one of that name: nothing in it runs by itself (0x5ADD30)
 	std::unique_ptr<RA3Script> m_script;
 	std::unique_ptr<RA3ScriptGroup> m_firstChild;
 	std::unique_ptr<RA3ScriptGroup> m_next;
@@ -247,6 +250,14 @@ private:
 	static std::unique_ptr<RA3ScriptGroup> read(DataChunkInput &file, DataChunkInfo *info);
 };
 
+/// A script or a group in the order a saved game older than version 12 of the scripts' block has them.
+struct RA3ScriptPlace
+{
+	AsciiString name;
+	Int conditions = -1;		///< how many; -1: a group
+	bool operator==(const RA3ScriptPlace &o) const { return conditions == o.conditions && name == o.name; }
+};
+
 /// The scripts of one player of the map.
 class RA3ScriptList
 {
@@ -255,6 +266,10 @@ public:
 	RA3ScriptGroup *getScriptGroup() const { return m_group.get(); }
 	void addScript(std::unique_ptr<RA3Script> script);
 	void addGroup(std::unique_ptr<RA3ScriptGroup> group);
+	/// (5AF830, 599730) all of it once more, as it is now
+	std::unique_ptr<RA3ScriptList> copy() const;
+	/// (5AEC90, 58BB70) the other's behind its own; of two of a name, scripts or groups, wherever they are, the other's stays
+	void join(std::unique_ptr<RA3ScriptList> other);
 
 	/// PlayerScriptsList: userData is a std::vector<std::unique_ptr<RA3ScriptList>>, one per player of the map
 	static Bool ParsePlayerScriptsList(DataChunkInput &file, DataChunkInfo *info, void *userData);
@@ -262,4 +277,6 @@ public:
 
 	std::unique_ptr<RA3Script> m_script;
 	std::unique_ptr<RA3ScriptGroup> m_group;
+	std::vector<RA3ScriptPlace> m_savedBefore;		///< only if the libraries were put in another way then
+	std::vector<RA3ScriptPlace> m_savedJoined;		///< only if two sides' scripts were put together in another way before version 13
 };

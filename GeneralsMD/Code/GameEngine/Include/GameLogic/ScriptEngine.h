@@ -299,6 +299,7 @@ public:
 	virtual Bool isScienceAcquired			( Int playerIndex, ScienceType science, Bool removeFromList );
 
 	void setToppleDirection( const AsciiString& objectName, const Coord3D *direction );
+	const Coord3D *getToppleDirection( const AsciiString& objectName ) const;		///< what was set, as it is; nullptr: nothing
 	virtual void adjustToppleDirection( Object *object, Coord2D *direction);
 	virtual void adjustToppleDirection( Object *object, Coord3D *direction);
 	virtual const Script *findScriptByName(const AsciiString& scriptName) {return findScript(scriptName);} ///<  Finds a script.
@@ -347,6 +348,7 @@ public:
 	void setObjectCount(Int playerIndex, const AsciiString& objectTypeName, Int newCount);
 
 	//Kris: Moved to public... so that I can refresh it when building abilities in script dialogs.
+	friend class RA3GameLogic;	///< its own frame of it (runScriptFrame)
 	void createNamedCache();
 
 	///Begin VTUNE

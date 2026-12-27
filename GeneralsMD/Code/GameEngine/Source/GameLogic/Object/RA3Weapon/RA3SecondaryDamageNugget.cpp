@@ -31,6 +31,10 @@
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
+#include "Common/Player.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
@@ -64,13 +68,39 @@ void RA3SecondaryDamageNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 		m_invalidStatus.parseString(spec.secondFilter.c_str());
 }
 
+/** 7DACC0, 6E6B40, 7245A0 (E1): one IN_SHIELD_SPHERE takes no cold from a shot straight at it, unless the first of those that protect it is a
+	* black hole armor that is on (the table of 789F80 / 747D80), not a shield. GGC_RA3_COLD_SHIELD_OLD=1: it does, as before */
+static Bool underShield(const Object *victim)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_SHIELD_OLD");
+	if (!RA3WeaponEffectNugget::landsOwn() || (old != nullptr && old[0] == '1') || !RA3WeaponStatuses::isOn(victim, "IN_SHIELD_SPHERE"))
+		return FALSE;
+	const std::vector<ObjectID> *by = RA3WeaponStatuses::protectors(victim);
+	const Object *first = by != nullptr && !by->empty() ? TheGameLogic->findObjectByID(by->front()) : nullptr;
+	return !RA3MagneticEffectUpdate::isOnAt(first);
+}
+
+/** 6F9CD0, 778D00 (E1): a record with the Amount as its damage, which hurts nothing: 538C50 alone reads it.
+	* GGC_RA3_COLD_SAYS_OLD=1 (display only): nothing is said of cold */
+void RA3SecondaryDamageNugget::noteAttack(const RA3WeaponHitContext &hit, Object *victim, Real amount)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_SAYS_OLD");
+	const Object *shooter = attackerOf(hit);
+	if (!landsOwn() || (old != nullptr && old[0] == '1') || shooter == nullptr || shooter->getControllingPlayer() == nullptr)
+		return;
+	DamageInfo record;
+	record.in.m_sourceID = shooter->getID();
+	record.in.m_sourcePlayerMask = shooter->getControllingPlayer()->getPlayerMask();
+	record.out.m_actualDamageDealt = amount;
+	RA3ObjectExtension::warnOfAttack(victim, &record);
+}
+
 void RA3SecondaryDamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	// (rules 4, e11_dmg / e13_dmgc; IDA round 31 C p1 1-3, E2: 7DADD0 / 7DACC0, SecondaryDamageNugget) GGC_RA3_TAPER_OLD=0:
 	// the taper of 7DADD0: 6F9FC0 with MinRadius 0 and R' = max(Radius x the source's AREA_OF_EFFECT (743400), 1), the
 	// amount added as an integer (toward 0); the target of a direct hit in full (7DACC0). GGC_RA3_RADIUS_TEST_OLD=0: whom
-	// it reaches (ra3SecondaryVictims). STAND-INs: the direct hit's exception for an IN_SHIELD_SPHERE target (7245A0's
-	// table) and the 0-damage DamageInfo 778D00 gives each victim with a source are not mapped (DEFERRED)
+	// it reaches (ra3SecondaryVictims). (Not in the data: PercentDamageToContained, 7D8400)
 	const Bool rules4 = ra3DamageRules4();
 	const Bool taperNew = rules4 && ra3TaperNew();
 	Real rr = m_radius;
@@ -116,8 +146,11 @@ void RA3SecondaryDamageNugget::reachExact(const RA3WeaponHitContext &hit, Real r
 	if (hit.primaryVictimID != INVALID_ID)
 	{
 		Object *target = TheGameLogic->findObjectByID(hit.primaryVictimID);
-		if (target && m_specialObjectFilter.matches(target, source))
+		if (target && m_specialObjectFilter.matches(target, source) && !underShield(target))
+		{
 			RA3SecondaryDamageTracker::add(target, m_amount);
+			noteAttack(hit, target, m_amount);
+		}
 		return;
 	}
 	const Coord3D *pos = hit.impactPos;
@@ -137,7 +170,7 @@ void RA3SecondaryDamageNugget::reachExact(const RA3WeaponHitContext &hit, Real r
 			continue;
 		if (m_arc < 0.99f * 360.0f && !ra3DamageInArc(source, pos, victim, 0.5f * m_arc, m_arcInverted))
 			continue;
-		if (!weaponAffects(hit, source, victim, intended) || !m_specialObjectFilter.matches(victim, source))
+		if (landsOwn() ? !takes(hit, victim) : !weaponAffects(hit, source, victim, intended) || !m_specialObjectFilter.matches(victim, source))
 			continue;
 		Real amount = m_amount;
 		if (taperNew)
@@ -153,5 +186,6 @@ void RA3SecondaryDamageNugget::reachExact(const RA3WeaponHitContext &hit, Real r
 			amount += (m_taperOff - m_amount) * f;
 		}
 		RA3SecondaryDamageTracker::add(victim, amount);
+		noteAttack(hit, victim, m_amount);
 	}
 }

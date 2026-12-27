@@ -46,7 +46,29 @@
 
 // (R11.2 (8)) the projectile going off
 const RA3ProjectileEnd *RA3ProjectileEnd::s_current = nullptr;
+const RA3WeaponTemplate *RA3DrawnShot::s_weapon = nullptr;
+Bool RA3DrawnShot::Asks::s_asks = FALSE;
+
+Bool RA3DrawnShot::isOf( const RA3WeaponTemplate *weapon )
+{
+	if (weapon == nullptr || weapon != s_weapon)
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRAWN_HITS_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3DrawnShot::Asks::now()
+{
+	if (!s_asks)
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRAWN_WARHEAD_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3ProjectileEnd::s_restLost = FALSE;
 const WeaponTemplate *RA3DamageWeaponScope::s_current = nullptr;
+const WeaponTemplate *RA3DamageWeaponScope::s_fired = nullptr;
+const DamageInfo *RA3DamageWeaponScope::s_of = nullptr;
 
 // OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header
 Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
@@ -58,6 +80,30 @@ Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
 		return FALSE;
 	return victim->isKindOf(KINDOF_BRIDGE) || victim->isKindOf(KINDOF_BRIDGE_SEGMENT) || victim->isKindOf(KINDOF_BRIDGE_ENDCAP)
 		|| victim->isKindOf(KINDOF_BRIDGE_GATEHOUSE);
+}
+
+/// (prints only)
+Bool RA3ProjectileEnd::logOn()
+{
+	static const Bool on = getenv("GGC_RA3_EFFECTS") != nullptr && getenv("GGC_RA3_EFFECTS")[0] == '2';
+	return on;
+}
+
+void RA3ProjectileEnd::log( const Object *projectile, const char *why, const Object *other )
+{
+	if (!logOn() || projectile == nullptr)
+		return;
+	auto line = [](const char *head, const Object *obj, const char *tail)
+	{
+		const Coord3D &at = *obj->getPosition();
+		fprintf(stderr, "[ra3projectile] %s%s %u%s at %.1f %.1f %.1f\n", head, obj->getTemplate()->getName().str(), (unsigned)obj->getID(), tail, at.x, at.y, at.z);
+	};
+	AsciiString head, tail;
+	head.format("frame %u ", TheGameLogic->getFrame());
+	tail.format(" goes off (%s%s%s)", why, other != nullptr ? ": " : "", other != nullptr ? other->getTemplate()->getName().str() : "");
+	line(head.str(), projectile, tail.str());
+	if (other != nullptr)
+		line("  ", other, "");
 }
 
 // OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE): see the header

@@ -24,6 +24,7 @@
 
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+#include <functional>
 
 class SageFXList;
 class RA3Weapon;
@@ -47,7 +48,7 @@ enum RA3WeaponAntiMask CPP_11(: Int)
 };
 
 /// OpenCNC (rules 4; round 24 D 24.8 (b) change 1; test16-8 case D, E3): the point a projectile fired at an object with
-/// Red Alert 3 shapes goes to (the stand-in for its geometry's contact point: the shape's centre); FALSE: aim as Generals
+/// Red Alert 3 shapes goes to (the shape's centre; only the old flights ask: ra3PickContactPoint); FALSE: aim as Generals
 /// does. GGC_RA3_V4AIM_OLD=1: always FALSE (Weapon.cpp)
 Bool ra3AimAtGeometry( const Object *victim, Coord3D &out );
 /// OpenCNC (rules 4; round 24 D 24.8 (b) change 2): GGC_RA3_V4AIM_OLD=1 off; Red Alert 3's game in rules 4
@@ -59,9 +60,6 @@ Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const RA3We
 	Coord3D &local, Bool &fixed );
 /// a point in the victim's frame where it is now
 void ra3ContactLocalToWorld( const Object *victim, const Coord3D &local, Coord3D &world );
-/// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-2) a projectile template whose DumbProjectileBehavior has
-/// IGNORE_CONTACT_POINTS (DumbProjectileBehavior.cpp)
-Bool ra3ProjectileIgnoresContactPoints( const ThingTemplate *projectile );
 /// OpenCNC (rules 4, E145 12-04, WPN-2) the original's ReAcquireDetailType (WeaponTemplate::getRA3ReAcquire)
 enum { RA3_REACQUIRE_PRE_SHOT = 0, RA3_REACQUIRE_PER_SHOT = 1, RA3_REACQUIRE_PER_CLIP = 2, RA3_REACQUIRE_PER_ATTACK = 3,
 	RA3_REACQUIRE_PRE_FIRE = 4, RA3_REACQUIRE_POST_FIRE = 5 };
@@ -86,6 +84,8 @@ public:
 	RA3WeaponTemplate();
 
 	virtual Int getTemplateClass() const override { return TEMPLATE_CLASS; }
+	virtual void reset() override {}	///< nothing kept from game to game (no historic damage in SAGE 2's WeaponTemplate)
+	virtual void postProcessLoad() override;
 	virtual Weapon *createWeapon(WeaponSlotType wslot) const override;
 	virtual WeaponTemplate *createCopy() const override;
 
@@ -115,13 +115,42 @@ public:
 	virtual Real getMinimumAttackRange() const override;
 	virtual Int getDelayBetweenShots(const WeaponBonus& bonus) const override;
 	virtual Int getClipReloadTime(const WeaponBonus& bonus) const override;
+	virtual Int getPreAttackDelay(const WeaponBonus& bonus) const override;
+	/// (725950, 6FEBE0, the template's +324, E1) its ContactWeapon. GGC_RA3_CONTACT_FLAG_OLD=1: a range less than a cell
+	virtual Bool isContactWeapon() const override;
+	/// the damage expected on a target (0: none), from the summary of its nuggets the import made (its direct damage)
+	virtual Real estimateWeaponTemplateDamage(
+		const Object *sourceObj,
+		const Object *victimObj,
+		const Coord3D* victimPos,
+		const WeaponBonus& bonus
+	) const override;
+	/// the Effect blocks (SageWeaponEffects.cpp) of a weapon without RA3 nuggets; none: its standard damage
+	virtual void applyEffects(const struct WeaponHit &hit) const override {}		///< none: its nuggets (applyNuggets) are all it does
+	/// WeaponCollideType's bits
+	enum RA3CollideBits CPP_11(: Int)
+	{
+		RA3_COLLIDE_ALLIES = 1 << 0,
+		RA3_COLLIDE_ENEMIES = 1 << 1,
+		RA3_COLLIDE_NEUTRAL = 1 << 2,
+		RA3_COLLIDE_STRUCTURES = 1 << 3,							///< not the projectile's own player's
+		RA3_COLLIDE_SHRUBBERY = 1 << 4,
+		RA3_COLLIDE_PROJECTILES = 1 << 5,
+		RA3_COLLIDE_WALLS = 1 << 6,
+		RA3_COLLIDE_SMALL_MISSILES = 1 << 7,
+		RA3_COLLIDE_BALLISTIC_MISSILES = 1 << 8,
+		RA3_COLLIDE_CONTROLLED_STRUCTURES = 1 << 9,		///< its own player's
+		RA3_COLLIDE_MONSTERS = 1 << 10,
+	};
+	Int collideBitsOf( const Object *projectile, const Object *other ) const;		///< all that other counts as for it
 	virtual Bool shouldProjectileCollideWith(
 		const Object* projectileLauncher,
 		const Object* projectile,
 		const Object* thingWeCollidedWith,
 		ObjectID intendedVictimID	// could be INVALID_ID for a position-shot
 	) const override;
-	virtual void dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const override;
+	virtual void dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const override {}	///< none (75A5D0)
+	void standardDamageOld(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const;	///< (RA3WeaponTemplateOld.inl)
 
 	/// OpenCNC: the time a reload takes this time: random between the shortest and the longest (ClipReloadTime =
 	/// Min:<ms> Max:<ms>, Red Alert 3's weapons); logic only (it draws a random number when they differ)
@@ -150,6 +179,7 @@ public:
 	/// PER_ATTACK stands for (0: neither)
 	Int getRA3PreAttackPer() const { return m_ra3PreAttackPer; }
 	const AsciiString& getRA3PreAttackWeaponName() const { return m_ra3PreAttackWeaponName; }
+	const SageFXList* getRA3PreAttackFX() const { return m_ra3PreAttackFX; }
 	const AsciiString& getRA3PreferredTargetBone() const { return m_ra3PreferredTargetBone; }
 	Bool isRA3IgnoreTargetAsObstacle() const { return m_ra3IgnoreTargetAsObstacle; }
 	Bool ra3FiringStatusAllows( const Object *source ) const;
@@ -176,6 +206,11 @@ public:
 	/// OpenCNC (rules 4, r28 B 8.10): Flags IGNORE_WALL_RELATIONSHIP (the template's +172 bit 10): 713950 item 4 lets a wall
 	/// victim through whatever the relationship (RA3CrushRules.cpp, ra3WeaponAffectsVictim)
 	Bool isRA3IgnoreWallRelationship() const { return m_ra3IgnoreWallRelationship; }
+	/// Flags IGNORE_ENCLOSURE_CHECK (the template's +172 bit 11; 7D7B30 E1): its shots at a place pass the domes
+	Bool isRA3IgnoreEnclosure() const { return m_ra3IgnoreEnclosure; }
+	/// (7142D0, E1) what its nuggets would do to that object now, each by its own filters, added up; RA3WeaponEffectNugget::estimateAll
+	void ra3ExpectNuggets(const RA3WeaponHitContext &hit, const Object *victim, ObjectID shot) const;	///< (7147A0) each of its effects is on its way
+	Real ra3EstimateNuggets(const Object *source, const Object *victim, const WeaponBonus &bonus) const;
 	/// OpenCNC (rules 4, result-A package 2 A; R40A-2 / R41B-1, E1 + E2): HoldDuringReload (the template's +297): its unit
 	/// frozen while it reloads (7BDF60; Weapon::reloadWithBonus, AIUpdateInterface::ra3StartFreezeFrom)
 	Bool isRA3HoldDuringReload() const { return m_ra3HoldDuringReload; }
@@ -188,11 +223,11 @@ public:
 	/// OpenCNC (rules 4, E178 12-06, WPN-19 / MCB1-5: Flags bit 7 NOT_ATTRACTED_BY_MAGNETS, the template's +172 & 0x80, 757060 E1): a black
 	/// hole armor does not turn the unit firing it on itself (RA3MagneticEffectUpdate, GGC_RA3_MAGNET_PULL_OLD)
 	Bool isRA3NotAttractedByMagnets() const { return m_ra3NotAttracted; }
-	/// OpenCNC (round 24 B 24.3.1): 836700's weapon test reads the template's byte +304 (its name not pinned: a STAND-IN,
-	/// CapableOfFollowingWaypoints, the XSD's neighbour; default false): only such a weapon's chase is leashed by its path
+	/// CapableOfFollowingWaypoints (+307); read only with the old switches of the chase, which now asks isRA3ChaseWeapon
 	Bool isRA3CapableOfFollowingWaypoints() const { return m_ra3FollowsWaypoints; }
-	/// OpenCNC (F10 third, IDA round 25 B 25.4.1): the template's +304 is ChaseWeapon (836700's weapon test; the stand-in
-	/// above was +307, CapableOfFollowingWaypoints' own place)
+	Int getRA3IdleAfterFiring() const { return m_ra3IdleAfterFiring; }		///< (6DC930) below 0: none
+	Bool isRA3BombardType() const { return m_ra3BombardType; }		///< (79B8D0) never chosen for a target, only as its slot's first
+	/// ChaseWeapon (+304): 836700 asks it: only such a weapon's chase is leashed by its path
 	Bool isRA3ChaseWeapon() const { return m_ra3ChaseWeapon; }
 	/// OpenCNC (rules 4, E145 12-04, the weapon package one: WPN-3; 742470 E1): InstantLoadClipOnActivate (the template's +319): a
 	/// new weapon of it (Weapon::ra3StartNew), or one its unit's toggle reloads (Weapon::ra3ToggleReload), is full at once
@@ -218,6 +253,7 @@ public:
 	Int getRA3VirtualDamage() const { return m_ra3VirtualDamage; }
 	Bool isRA3ContactWeapon() const { return m_ra3ContactWeapon; }
 	Bool isRA3CheckStatusFlagsInRangeChecks() const { return m_ra3CheckStatusFlagsInRangeChecks; }
+	Real getRA3AimAside() const { return m_ra3AimAside; }	///< AimDirection: how far round from its front it aims (712EE0)
 	Bool hasRA3AimDirection() const { return m_ra3HasAimDirection; }
 	const Coord3D& getRA3AimDirection() const { return m_ra3AimDirection; }
 	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
@@ -250,6 +286,10 @@ public:
 	/// OpenCNC (R11.2 (4)): Red Alert 3's weapons: whether one of its nuggets is legal against the object and counts as an
 	/// attack (WeaponNuggetCheck; one without nuggets: always)
 	Bool ra3NuggetsAllow(const Object *victim, const Object *source, Int depth = 0, Bool isForced = FALSE) const;
+	/// (725BA0, E1) as the computer's units ask it: whoever's the target is, the weapon takes its class and does something to it
+	Bool ra3WouldDo(const Object *victim, const Object *source) const;
+	/// its nuggets in the data's order (not owned)
+	const std::vector<const class RA3WeaponEffectNugget*> &getNuggets() const { return m_nuggets; }
 	/// whether the importer gave its nuggets (RA3Nuggets = Yes, then an RA3Nugget block for each)
 	Bool hasRA3Nuggets() const { return m_ra3NuggetsGiven; }
 	/// OpenCNC (R11.2 (5)): Red Alert 3's minimum range as its slots choose by it (MinimumAttackRange - 5, at least 0)
@@ -264,16 +304,27 @@ public:
 	void applyNuggets(const RA3WeaponHitContext &hit) const;
 	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: NUGGET_FRAMES) its effects now, as WeaponStore::update runs a delayed one (a
 	/// Delayed effect of 0 frames: 75B78B, none later)
-	void ra3DealNow(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus &bonus) const { dealDamageInternal(sourceID, victimID, pos, bonus, FALSE); }
+	void ra3DealNow(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus &bonus, Bool forced = FALSE) const { dealDamageInternal(sourceID, victimID, pos, bonus, FALSE, INVALID_ID, forced); }
 	/// OpenCNC (rules 4, E248 12-13, BITE_SPLIT) no projectile object, a Warhead effect and another that acts where it hits (not Warhead, not
 	/// InformTarget): a ProjectileSelf weapon whose nuggets RA3SelfProjectileUpdate splits (the others at the fire, the warheads at the landing)
 	Bool ra3HasSplitEffects() const;
+	/// the warhead its projectile carries (its first ProjectileNugget's WarheadTemplate; the original launches one for each); nullptr: none
+	const RA3WeaponTemplate *ra3Warhead() const;
+	/// (77B6C0) MinWeaponSpeed and MaxWeaponSpeed, a frame's; a projectile's speed is drawn between them when WeaponSpeed is 0
+	Real getRA3SpeedLow() const { return m_ra3SpeedLow; }
+	Real getRA3SpeedHigh() const { return m_ra3SpeedHigh; }
+	/// WeaponSpeed as the data has it, a frame's (getWeaponSpeed: its projectile's own)
+	Real getRA3SpeedAsWritten() const { return m_ra3SpeedAsWritten; }
+	Bool isRA3SpeedDrawn() const { return m_ra3SpeedDrawn; }
 	/// (8f-1: VET_PROJECTILE) the projectile its shot `index` (0: ProjectileObject's) makes from that shooter: a veteran one or `normal`
 	const ThingTemplate *ra3VetProjectile(const Object *sourceObj, Int index, const ThingTemplate *normal) const;
 	/// (8f-1: VET_PROJECTILE) every RA3VetProjectile object named (RA3Game::prepareMap imports those the engine has not got, last)
 	static const std::vector<AsciiString> &ra3VetProjectileNames();
 
 private:
+	const SageFXList* m_ra3FireVeteranFX = nullptr;	///< (+100) in place of m_ra3FireFX from a HEROIC shooter
+	const SageFXList* m_ra3PreAttackFX = nullptr;		///< (+108) as its PreFire begins (79FAC0)
+	AsciiString m_ra3CountsAsName;	///< (+252 -> +4) UseAsWarheadForDamageCalculations: its damage is counted with this one's (7142D0)
 	const SageFXList* m_ra3FireFX = nullptr;														///< Red Alert 3 / Uprising standalone FireFX (Stage 8 -> RA3WeaponTemplate)
 	Int m_clipReloadTimeMax;								///< OpenCNC: the longest reload (frames); the same as m_clipReloadTime but for Red Alert 3's weapons
 	Int m_forbiddenAntiMask;								///< OpenCNC (R11.2 (3)): Red Alert 3's ForbiddenAntiMask
@@ -322,9 +373,15 @@ private:
 	Bool m_ra3IgnoresContactPoints = FALSE;
 	Bool m_ra3PlayTargetDeadEva = TRUE;	///< (E272, DEATH_EVA) ShouldPlayTargetDeadEvaEvent (RA3PlayTargetDeadEva)
 	Bool m_ra3CheckStatusFlagsInRangeChecks = TRUE;
+	Real m_ra3AimAside = 0.0f;
 	Bool m_ra3HasAimDirection = FALSE;
 	Coord3D m_ra3AimDirection = {0.0f, 0.0f, 0.0f};
 	Bool m_ra3RevealShroudOnFire = FALSE;	///< RevealShroudOnFire (0x75A5D0 -> 0x6FBA90 -> 0x992EC0)
+	Real m_ra3SpeedLow = 0.0f;		///< MinWeaponSpeed
+	Real m_ra3SpeedHigh = 0.0f;		///< MaxWeaponSpeed
+	Real m_ra3SpeedAsWritten = 0.0f;	///< WeaponSpeed
+	Bool m_ra3SpeedDrawn = FALSE;	///< WeaponSpeed is 0
+	Int m_ra3CollidesWith = -1;	///< ProjectileCollidesWith, a RA3CollideBits; -1: by m_collideMask
 	Int m_ra3VirtualDamage = 0;	///< VirtualDamage (0=NONE, 1=SOLO, 2=SHARE)
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
 	/// RA3SelfProjectileUpdate flies it, RA3SpecialAbilityUpdate)
@@ -338,6 +395,34 @@ private:
 	AudioEventRTS m_ra3FireSoundPerClip;
 	UnsignedInt m_ra3FiringDuration = 0;
 	UnsignedInt m_ra3Times[RA3_TIME_COUNT][2] = {};	///< (S3-2) frames: hasRA3Times
+	struct Shot;		///< (fireWeaponTemplate) one shot and its steps
+public:
+	/// its shots at a place stray by the weapon's own memory (RA3Weapon::ra3StrayFor), not in fireWeaponTemplate: a Red Alert 3 weapon, not
+	/// Uprising's (its executable not read for this), unless GGC_RA3_SCATTER_PLACE_OLD=1
+	Bool ra3PlaceStrays() const;
+	/// (713BD0 with no object) a place within ScatterRadius of it, all round, as high as it: the way drawn when there is a radius, the angle always
+	Coord3D ra3StrayedFrom( const Coord3D &place ) const;
+	/// its misses at an object are settled when the weapon chooses its aim point (RA3Weapon::ra3Reacquire), not as it fires: MISS_KEPT, a
+	/// Red Alert 3 weapon, not Uprising's; GGC_RA3_MISS_KEPT_OLD=1: as it fires
+	Bool ra3KeepsMisses() const;
+	/// (6F9550, 713BD0) a miss of that object now, and where it lands: at a scatter radius against it always, else by HitPercentage
+	Bool ra3RollMiss( const Object *source, const Object *victim, Coord3D &lands ) const;
+	/// (6F9460) the radius it scatters in against that object
+	Real ra3ScatterAt( const Object *source, const Object *victim ) const;
+private:
+	Real aimShot( Shot &shot ) const;
+	Bool shotReaches( const Shot &shot, Real distSqr, Bool ignoreRanges ) const;
+	void drawShot( const Shot &shot, const Weapon *weapon ) const;
+	void strayShot( Shot &shot ) const;
+	void logMiss( const Shot &shot, Real dx, Real dy ) const;
+	UnsignedInt strikeShot( const Shot &shot, Bool inflictDamage ) const;
+	void launchShot( const Shot &shot, ObjectID *projectileID ) const;
+	void fireNuggets( const Shot &shot, ObjectID *projectileID ) const;
+	Object *launchNugget( const Shot &shot, size_t which, Object *victim, const Coord3D &place ) const;
+	Bool hasAttackOffset( size_t which ) const;	///< (6F9C30) that ProjectileNugget has an AttackOffset
+	Bool ra3ShotNuggetsOn() const;
+	Bool ra3HitsWithFlame( const Object *holder, Int depth = 0 ) const;	///< (78C800, 4)
+	void ra3NoteOnItsWay( const Shot &shot, size_t which, ObjectID projectile ) const;	///< (776A20) which: of its ProjectileNuggets
 	Bool m_ra3TimesGiven = FALSE;
 	Int m_ra3PreAttackPer = 0;				///< (IDA round 14) getRA3PreAttackPer
 	const RA3ObjectFilter *m_combinedAttackFilter = nullptr;	///< getCombinedAttackFilter
@@ -345,11 +430,14 @@ private:
 	Bool m_ra3NeedsLineOfSight = FALSE;	///< (F3-3) isRA3AttackNeedsLineOfSight
 	Bool m_ra3LineOfSightFlag = FALSE;	///< (E89) isRA3LineOfSightFlag
 	std::vector<AsciiString> m_ra3IncompatibleModifiers;	///< (E101) getRA3IncompatibleModifiers
+	Bool m_ra3IgnoreEnclosure = FALSE;		///< isRA3IgnoreEnclosure
 	Bool m_ra3IgnoreWallRelationship = FALSE;	///< (r28 B 8.10) isRA3IgnoreWallRelationship
 	Bool m_ra3HoldDuringReload = FALSE;	///< (result-A package 2 A) isRA3HoldDuringReload
 	Bool m_ra3ForceEmptyClip = FALSE;	///< (result-A package 2 B) isRA3ForceEmptyEntireClip
 	Bool m_ra3ReloadWhenStops = FALSE;	///< (E203 12-07, 8c RELOAD_STOPS) isRA3ReloadWhenAttackStops
 	Bool m_ra3NotAttracted = FALSE;	///< (E178 12-06, WPN-19) isRA3NotAttractedByMagnets
+	Bool m_ra3BombardType = FALSE;		///< (+321)
+	Int m_ra3IdleAfterFiring = -1;		///< (+56) IdleAfterFiringDelaySeconds, in frames
 	Bool m_ra3FollowsWaypoints = FALSE;	///< (round 24 B) isRA3CapableOfFollowingWaypoints
 	Bool m_ra3ChaseWeapon = FALSE;		///< (round 25 B) isRA3ChaseWeapon
 	Bool m_ra3InstantLoadClip = FALSE;	///< (E145 12-04, WPN-3) isRA3InstantLoadClip
@@ -364,7 +452,7 @@ private:
 	Bool m_ra3ContactWeapon = FALSE;		///< (f3d) isRA3ContactWeapon
 	AudioEventRTS m_ra3FiringLoopSound;
 	Bool m_ra3FiringLoopSoundStopsOnReload;
-	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
+	void launchRA3Projectiles( const Shot &shot, const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
 		WeaponSlotType wslot, Int specificBarrelToUse, const Object *victimObj ) const;
 
 protected:
@@ -392,11 +480,13 @@ public:
 	void createAndForceFireTempWeapon(const WeaponTemplate* w, const Object *source, const Coord3D* pos);
 	void bindFromSageBinary(const Sage::BinaryWeaponItem &item);
 
-	/// the delayed damage just set is one nugget's alone (its DelayTimeSeconds)
-	void ra3SetLastDelayedNugget(const RA3WeaponEffectNugget *nugget)
+	/// the delayed damage just set is one nugget's alone (its DelayTimeSeconds); fired: RA3WeaponHitContext::firedWeapon
+	void ra3SetLastDelayedNugget(const RA3WeaponEffectNugget *nugget, const RA3WeaponTemplate *fired)
 	{
-		if (!m_delayed.empty())
-			m_delayed.back().m_ra3Nugget = nugget;
+		if (m_delayed.empty())
+			return;
+		m_delayed.back().m_ra3Nugget = nugget;
+		m_delayed.back().m_ra3Fired = fired;
 	}
 	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) the delayed damage just set, its victims fixed (the Delayed effect)
 	void ra3FixLastDelayed(const std::vector<RA3FixedVictim> &fixed)
@@ -410,9 +500,20 @@ public:
 	/// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) the delayed damage just set has its records whole (the Delayed effect):
 	/// delivered at F+T+1's segment 1 by ra3DeliverRecords, not by update
 	void ra3MarkLastRecord();
+	/// the last record as one for each number of frames its victims have it later
+	void ra3SpreadLastRecord(const std::function<UnsignedInt(const RA3FixedVictim &)> &later);
 	/// (E222, DELAY_RECORD: R49-14, 78E560 Object_onFrame at segment 1's end, E1 + E2; t50e LD, E3) the records due (their frame passed:
-	/// F+T+1) delivered: GameLogic::update before the objects' frame start. STAND-IN: in the records' order, not the objects'
+	/// F+T+1) delivered: GameLogic::update before the objects' frame start, in the records' order: 78E360 gives each object its own
+	/// (ra3TakeDueRecords, ra3DeliverRecordsTo), this only with that one's old switch
 	void ra3DeliverRecords( UnsignedInt now );
+	/// (78E360, E1: each object has its own records) the ones due are set aside, then each object gets its own in the order they were made, last
+	/// those of the kinds that fix no victims. All inside one step of a frame: nothing of it is saved
+	void ra3TakeDueRecords( UnsignedInt now );
+	/// those made after the `after`th thing kept (0: from the first) and up to the `upTo`th
+	void ra3DeliverRecordsTo( const Object *victim, UnsignedInt after = 0, UnsignedInt upTo = 0xFFFFFFFF );
+	/// the number of the next thing kept for an object: a record's, or a kill's (RA3ObjectExtension::killNow)
+	UnsignedInt ra3TakeOrder() { return ++m_ra3LastOrder; }
+	void ra3DeliverOtherRecords();
 	/// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1) while one is alive the next weapon createAndFireTempWeapon /
 	/// createAndForceFireTempWeapon makes is a state weapon (StrafeAreaUpdate's: 6FE970 makes it in the original, it draws), that one only
 	struct RA3StateWeaponScope
@@ -480,13 +581,18 @@ private:
 		Bool m_ra3HasFixed = FALSE;
 		Bool m_ra3Record = FALSE;	///< OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) delivered by ra3DeliverRecords (F+T+1)
 		const RA3WeaponEffectNugget *m_ra3Nugget = nullptr;	///< that nugget's alone (not owned), else the weapon's whole damage
+		const RA3WeaponTemplate *m_ra3Fired = nullptr;	///< (the record keeps it, 75B330) RA3WeaponHitContext::firedWeapon
 		UnsignedInt m_ra3HitFrame = 0;	///< (E222, DELAY_RECORD) the hit's frame F
+		UnsignedInt m_ra3Order = 0;		///< ra3TakeOrder; 0: from a save without them, before all others
 		Bool m_ra3Forced = FALSE;	///< (rules 4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x790D80 -> 0x6FB7D0) force-attack flag at shot/detonation
 	};
 
 	static void ra3DealDelayed(const DelayedDamage &d);
+	void dealUnrecorded( UnsignedInt now );		///< (RA3WeaponTemplateOld.inl)
 
 	std::list<DelayedDamage> m_delayed;
+	std::list<DelayedDamage> m_due;		///< ra3TakeDueRecords'
+	UnsignedInt m_ra3LastOrder = 0;
 };
 
 extern RA3WeaponTemplateStore *TheRA3WeaponStore;

@@ -29,7 +29,7 @@
 #pragma once
 
 #include "Common/StateMachine.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 
 #include <vector>
 
@@ -200,7 +200,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class SupplyTruckAIUpdate : public AIUpdateInterface, public SupplyTruckAIInterface
+class SupplyTruckAIUpdate : public ZHAIUpdateInterface, public SupplyTruckAIInterface
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SupplyTruckAIUpdate, "SupplyTruckAIUpdate" )

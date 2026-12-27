@@ -48,7 +48,9 @@ every 15: report vi tw kv wf tg bk
 148: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi shots = 0
 every 10: within 20 140 ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi attacking wf   # (not home for its weapon reloading: 7251E0)
 151: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi shots >= 1
-68: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect tw shots >= 1
+# (172, 12-26: 82B930, E1 + E3) the 85 of an attack answers "go on" at every exit: its way is taken a frame later, so it sets out a frame later
+68: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4old GGC_RA3_START_FACING_OLD expect tw shots >= 1
+71: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_START_FACING_OLD expect tw shots >= 1
 163: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD expect kv shots >= 1
 64: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD expect vi shots >= 1
 67: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD expect tw shots >= 1

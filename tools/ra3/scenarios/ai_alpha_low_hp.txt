@@ -1,38 +1,34 @@
-# The skirmish AI's team micromanager, ALPHA_STRIKE's health rule and the query (rules 4, package 8B; claude_docs/aicombat_los_1205.md):
-# - GGC_RA3_AI_MICRO_ALPHA_OLD (8A4A20, R43C-5, E2 + E1): ALPHA_STRIKE (0) when the team's target has health ratio <=
-#   AlphaStrikeTargetHealthPct, that ratio x the army's time to kill it < AlphaStrikeTargetTimeToKill and a member is in range of it
-#   (or flat nearer than 100); =1: only the engineer rule.
-# - GGC_RA3_AI_MICRO_QUERY_OLD (8C6780 / 888930, R43C-8, E2 + E1): the query's distance with the target's bounding circle, only what
-#   the player sees; =1: as before.
-# A hard Soviet computer (6 Hammers given) and an enemy oil derrick at 3800 1700 at 30 % health. Expectations: ours (cal3
-# e152calcmb3, each switch alone and all): the team (BalancedCleanup) opens the derrick at t 2487 (QUERY new; 2495 =1) and strikes
-# it at t 2503 (ALPHA new; none =1).
-# (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
-# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
-# RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states; GGC_DIAG_AIMICRO=1: each team's update.
+# The skirmish AI's team, ALPHA_STRIKE (8A4A20, E1): its target's part of its health is AlphaStrikeTargetHealthPct at most, it is destroyed soon enough
+# (AlphaStrikeTargetTimeToKill) and a member is near. Old rules: GGC_RA3_AI_MICRO_ALPHA_OLD, only with GGC_RA3_AI_TEAM_MICRO_OLD=1.
+# (182, 12-26) Rewritten: three programs in a day had moved the old lines, which asked at what moment one course of the match got there. Everybody is healed all
+# the time now, so nobody falls and the team's state stands still; then one thing is changed and the state has to follow at its next thought (UpdateTime 0.5 s).
+# When the team arrives is drawn (t 2080 to 2260); all lines are well after it. The same for the seeds 1234 and 1 to 5 (-skirmishSeed).
+# (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# Six Hammers at an enemy's oil derrick that stays whole: OPEN_TARGET. From t 3000 on it is kept at 25 %: ALPHA_STRIKE.
 players: 2
 observe: on
 ai p2: hard 1SovietBalanced
 faction: Soviet Allies
-0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
-0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
-0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
-0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
-0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
-0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1900
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1900
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1900
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1900
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1960
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1960
 0: spawn tc p3 OilDerrick at 3800 1700 facing 0
-1: tc damage 1050 UNRESISTABLE
+every 2: tc heal
+every 2: within 6000 99999 tc health 25
+every 2: h1 heal
+every 2: h2 heal
+every 2: h3 heal
+every 2: h4 heal
+every 2: h5 heal
+every 2: h6 heal
 every 600: report h1 tc
-4980: ifr4new GGC_RA3_AI_MICRO_QUERY_OLD expect h3 teamseen OPEN_TARGET
-4980: ifr4old GGC_RA3_AI_MICRO_QUERY_OLD expect h3 teamnotseen OPEN_TARGET
-# (E169 12-06, the start power package GGC_RA3_START_YARD_POWER_OLD; the coordinator 12-06 (ii)) the start construction yard's
-# power counted once, as the original (50, not 100): the computer builds its power plants at other times, its teams change. The
-# team that opens and strikes the derrick is h3's (open by t 2500, strike by t 2525, as before); h1's is another one, striking
-# by t 3150 now (=1: t 2975; e169cpw). The new way checks h3's team at t 3000; the start power's old way (=1) h1's as before.
-6000: ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamseen ALPHA_STRIKE
-6000: ifr4old GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h1 teamnotseen ALPHA_STRIKE
-6000: ifr4old GGC_RA3_START_YARD_POWER_OLD expect h1 teamseen OPEN_TARGET
-6000: ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4new GGC_RA3_AI_MICRO_ALPHA_OLD expect h3 teamseen ALPHA_STRIKE
-6000: ifr4new GGC_RA3_START_YARD_POWER_OLD ifr4old GGC_RA3_AI_MICRO_ALPHA_OLD expect h3 teamnotseen ALPHA_STRIKE
-6000: ifr4new GGC_RA3_START_YARD_POWER_OLD expect h3 teamseen OPEN_TARGET
-6010: quit
+5990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate OPEN_TARGET
+5990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamnotseen ALPHA_STRIKE
+6040: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate ALPHA_STRIKE
+5990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamstate OPEN_TARGET
+5990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamnotseen ALPHA_STRIKE
+6040: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamstate ALPHA_STRIKE
+6050: quit

@@ -34,8 +34,9 @@ every 15: within 10 200 report sn h1 c1
 100: expect sn shots = 1
 100: expect sn shotframe = 15
 100: expect h1 shots = 6
-100: expect h1 shotframe = 93
+# (172, 12-26) which shot is the last goes by the draws of the reloads (9..15 frames, 3 of its Fire, 1 more: 78B5F0): one within 19 frames
+100: expect h1 shotframe > 80
 200: expect sn shots = 1
 200: expect h1 shots = 12
-200: expect h1 shotframe = 188
+200: expect h1 shotframe > 180
 201: quit

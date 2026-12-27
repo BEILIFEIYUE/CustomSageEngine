@@ -30,13 +30,6 @@
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "WW3D2/gfxwrapper.h"
 
-static Real getMapHeight(WorldHeightMap& map, Int x, Int y)
-{
-	x += map.getBorderSizeInline();
-	y += map.getBorderSizeInline();
-	return map.getDataPtr()[x + y * map.getXExtent()] * MAP_HEIGHT_SCALE;
-}
-
 /** OpenCNC (1.1): the scorches of a SAGE game: the same marks (its Texture:EXScorch01 has the engine's layout, 3 by 3
 	spaced by 1.5) laid on the terrain cells as the engine lays them, drawn with Red Alert 3's terrain effect, technique
 	Scorch (blended, lit with the terrain lights; its vertices: normal, tangent and binormal packed as (n + 1) * 100, the

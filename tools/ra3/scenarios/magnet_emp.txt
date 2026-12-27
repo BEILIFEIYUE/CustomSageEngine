@@ -7,6 +7,8 @@
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the
 # Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Expectations filled by the calibration e190ca1 (E190 12-07; the probes below:
 # each frame's count of pulls).
+# (164, 12-26) The original switches the armor off as the EMP comes on (7AE860, 6DD630, 7570F0: one of the kinds of 73D490 while it is on -> 6FBC10, 7CBA40,
+# the ability back to its first state; E2): the rocket it was pulling goes off where it is (7AB430) and hurts neither. GGC_RA3_DISABLED_TELLS_OLD=1: as above.
 faction: Allies Soviet
 timebase: 15
 0: anchor at 1520 1980
@@ -25,9 +27,12 @@ every 10: report ad gd v4
 every 1: within 150 189 expect ad disabled EMP
 every 1: within 150 220 ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 0
 220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct = 100
-220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad healthpct < 100
+152: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad nostatus GENERIC_TOGGLE_STATE
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4old GGC_RA3_DISABLED_TELLS_OLD expect ad healthpct < 100
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad healthpct = 100
 # (cal e190ca1, o: the armor update skipped while the destroyer is disabled, the rocket not turned: it goes off at the tank, 1520 2100)
 220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad healthpct = 100
-220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4old GGC_RA3_DISABLED_TELLS_OLD expect ad magnetreached >= 1
+220: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad magnetreached = 0
 220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
 221: quit

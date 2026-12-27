@@ -45,6 +45,12 @@ public:
 	RA3RecallUnitsSpecialPower( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
+	virtual Bool ra3CanUse( const Coord3D *at ) const override;
+
+private:
+	std::vector<Object *> outside( Int most ) const;
+
 protected:
 	virtual void onTriggerSpecialPower( const Coord3D *location ) override;
 };

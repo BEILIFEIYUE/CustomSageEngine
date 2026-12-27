@@ -29,4 +29,10 @@ class RA3GrapplingHookNugget : public RA3DamageNugget
 public:
 	virtual const char *getTypeName() const override { return "GrapplingHook"; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
+	/// (7BEE40) its damage alone
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override { RA3DamageNugget::executeOnImpact(hit); }
+
+protected:
+	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
 };

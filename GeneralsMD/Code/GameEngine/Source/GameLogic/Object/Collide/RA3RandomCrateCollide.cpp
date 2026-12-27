@@ -26,6 +26,7 @@
 #include "Common/INI.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
@@ -57,6 +58,8 @@ void RA3RandomCrateCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 	p.add(dataFieldParse);
 }
 
+#include "RA3RandomCrateCollideOld.inl"
+
 //-------------------------------------------------------------------------------------------------
 RA3RandomCrateCollide::RA3RandomCrateCollide(Thing *thing, const ModuleData *moduleData)
 	: RA3CrateCollide(thing, moduleData)
@@ -69,77 +72,66 @@ RA3RandomCrateCollide::~RA3RandomCrateCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (C40578, slot 22 = 6E6D30) as any crate: 1.12 never looks at AllowAIPickup here, though the data writes it
 Bool RA3RandomCrateCollide::isValidToExecute(const Object *other) const
 {
-	if (!RA3CrateCollide::isValidToExecute(other))
-		return FALSE;
+	return ownPickup() ? RA3CrateCollide::isValidToExecute(other) : isValidToExecuteOld(other);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7B20C0, E1) a crate of the kind chosen comes for the collector's player, where this one is, does what it does for him, and dies:
+/// its death modules go off (the bomb, the shroud's revealer)
+Bool RA3RandomCrateCollide::executeCrateBehavior(Object *other)
+{
+	if (!ownEffect())
+		return executeCrateBehaviorOld(other);
+	if (other == nullptr)
+		return TRUE;
+
 	const RA3RandomCrateCollideModuleData *d = getRA3RandomCrateCollideModuleData();
-	if (!d->m_allowAIPickup && other->getControllingPlayer() && other->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN)
-		return FALSE;
+	const size_t kind = (size_t)chooseKind();
+	const ThingTemplate *tmpl = kind < d->m_randomTemplates.size() ? TheThingFactory->findTemplate(d->m_randomTemplates[kind]) : nullptr;
+	Player *player = other->getControllingPlayer();
+	Object *crate = tmpl != nullptr && player != nullptr ? TheThingFactory->newObject(tmpl, RA3Player::givenTeam(player)) : nullptr;
+	if (crate == nullptr)
+		return TRUE;
+
+	crate->setPosition(getObject()->getPosition());
+	for (BehaviorModule **m = crate->getBehaviorModules(); m != nullptr && *m != nullptr; ++m)
+	{
+		if (RA3CrateCollide *collide = dynamic_cast<RA3CrateCollide *>(*m))
+		{
+			collide->executeDirect(other);
+			break;
+		}
+	}
+	crate->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3RandomCrateCollide::executeCrateBehavior(Object *other)
+/// (6D5D80, E1) one draw over the sum of the seven chances; the kinds in turn, those with no chance passed over. None hit (the
+/// data's are all 0, a map gives them): the unit crate 7B20C0 began with
+Int RA3RandomCrateCollide::chooseKind() const
 {
+	enum { UNIT_CRATE = 1, KINDS = 7 };
 	const RA3RandomCrateCollideModuleData *d = getRA3RandomCrateCollideModuleData();
-	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
-	const Bool ra3Crate = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
-	const Real chances[7] = {
-		d->m_attrChance, d->m_unitChance, d->m_bombChance, d->m_healChance,
-		d->m_moneyChance, d->m_shroudChance, d->m_vetChance
-	};
-	Real total = 0.0f;
-	for (int i = 0; i < 7; ++i)
-		total += std::max(0.0f, chances[i]);
-	int chosen = ra3Crate ? 1 : 4; // 7B20C0: default UnitCrate (1) when all weights are 0; old: MoneyCrate (4)
-	if (total > 0.0f)
+	const Real chance[KINDS] = { d->m_attrChance, d->m_unitChance, d->m_bombChance, d->m_healChance, d->m_moneyChance,
+		d->m_shroudChance, d->m_vetChance };
+	const Real sum = d->m_vetChance + d->m_moneyChance + d->m_healChance + d->m_bombChance + d->m_unitChance + d->m_attrChance +
+		d->m_shroudChance;		// in 1.12's order
+	const Real draw = GameLogicRandomValueReal(0.0f, sum);
+	Real from = 0.0f;
+	for (Int kind = 0; kind < KINDS; ++kind)
 	{
-		Real roll = GameLogicRandomValueReal(0.0f, total);
-		for (int i = 0; i < 7; ++i)
-		{
-			roll -= std::max(0.0f, chances[i]);
-			if (ra3Crate ? (roll < 0.0f) : (roll <= 0.0f))
-			{
-				chosen = i;
-				break;
-			}
-		}
+		if (chance[kind] <= 0.0f)
+			continue;
+		const Real to = chance[kind] + from;
+		if (draw >= from && draw < to)
+			return kind;
+		from = to;
 	}
-	if (chosen >= 0 && (size_t)chosen < d->m_randomTemplates.size())
-	{
-		if (const ThingTemplate *tmpl = TheThingFactory->findTemplate(d->m_randomTemplates[chosen]))
-		{
-			Team *spawnTeam = (ra3Crate && other && other->getControllingPlayer())
-				? other->getControllingPlayer()->getDefaultTeam()
-				: getObject()->getTeam();
-			if (Object *spawned = TheThingFactory->newObject(tmpl, spawnTeam))
-			{
-				spawned->setPosition(getObject()->getPosition());
-				if (ra3Crate)
-				{
-					for (BehaviorModule **m = spawned->getBehaviorModules(); m && *m; ++m)
-					{
-						if (CollideModuleInterface *cm = (*m)->getCollide())
-						{
-							if (RA3CrateCollide *cc = dynamic_cast<RA3CrateCollide *>(*m))
-							{
-								cc->executeDirect(other);
-								break;
-							}
-							(void)cm;
-						}
-					}
-					TheGameLogic->destroyObject(spawned);
-				}
-				else
-				{
-					spawned->onCollide(other, getObject()->getPosition(), nullptr);
-				}
-			}
-		}
-	}
-	return TRUE;
+	return UNIT_CRATE;
 }
 
 //-------------------------------------------------------------------------------------------------

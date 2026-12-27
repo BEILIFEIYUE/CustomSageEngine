@@ -33,11 +33,14 @@
 #include "Common/MapReaderWriterInfo.h"
 #include "Common/Xfer.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "GameLogic/TerrainLogic.h"
 
 /* ********* PolygonTrigger class ****************************/
 PolygonTrigger *PolygonTrigger::ThePolygonTriggerListPtr = nullptr;
 Int PolygonTrigger::s_currentID = 1;
+Int PolygonTrigger::s_waterLevel = 0;
 /**
  PolygonTrigger - Constructor.
 */
@@ -260,6 +263,7 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 	}
 	Int maxTriggerId = s_currentID;
 	Int count = file.readInt();
+	Bool first = true;
 	while (count-- > 0 && !file.atEndOfChunk()) {
 		Int id = file.readInt();
 		AsciiString name = file.readAsciiString();
@@ -278,6 +282,9 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 			outline[i].y = file.readReal();
 		}
 		Int height = file.readInt();
+		if (first)
+			s_waterLevel = height;	// (861E80: whatever its outline)
+		first = false;
 		look.shader = file.readAsciiString();
 		look.depthColors = file.readAsciiString();
 		// GGC_RA3_WATER=1: every water area (name, height, outline's extent, look)
@@ -472,6 +479,7 @@ void PolygonTrigger::deleteTriggers()
 	PolygonTrigger *pList = ThePolygonTriggerListPtr;
 	ThePolygonTriggerListPtr = nullptr;
 	s_currentID = 1;
+	s_waterLevel = 0;
 	deleteInstance(pList);
 }
 
@@ -594,6 +602,8 @@ Bool PolygonTrigger::pointInTrigger(ICoord3D &point) const
 	if (point.x > m_bounds.hi.x) return false;
 	if (point.y > m_bounds.hi.y) return false;
 
+	const char *edgeOld = GGC_LOGIC_ENV("GGC_RA3_AREA_EDGE_OLD");
+	const Bool exactEdges = Sage::isRedAlert3Family() && !(edgeOld != nullptr && edgeOld[0] == '1');	// (999230)
 	Bool inside = false;
 	Int i;
 	for (i=0; i<m_numPoints; i++) {
@@ -610,6 +620,13 @@ Bool PolygonTrigger::pointInTrigger(ICoord3D &point) const
 		if (pt1.y < point.y && pt2.y < point.y) continue;
 		if (pt1.y >= point.y && pt2.y >= point.y) continue;
 		if (pt1.x<point.x && pt2.x < point.x) continue;
+		if (exactEdges)
+		{
+			const ICoord3D &low = pt1.y > pt2.y ? pt2 : pt1, &high = pt1.y > pt2.y ? pt1 : pt2;
+			if ((Real)(point.y - low.y) * (Real)(high.x - low.x) >= (Real)(point.x - low.x) * (Real)(high.y - low.y))
+				inside = !inside;
+			continue;
+		}
 		// Line segment crosses ray from point x->infinity.
 		Int dy = pt2.y-pt1.y;
 		Int dx = pt2.x-pt1.x;

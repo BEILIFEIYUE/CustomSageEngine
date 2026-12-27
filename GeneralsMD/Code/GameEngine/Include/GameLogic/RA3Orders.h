@@ -35,8 +35,11 @@
 #include "Lib/BaseType.h"
 #include "GameLogic/AI.h"
 
+#include <vector>
+
 class AIUpdateInterface;
 class Object;
+class Player;
 class RA3SpecialPowerModule;
 class RA3UpgradeTemplate;
 class ThingTemplate;	// (S-C2)
@@ -68,9 +71,33 @@ const char *originName(Origin origin);
 /// a C&C 3 transport power): not one of the unit's commands, so AIUpdateInterface does not take it as its current
 /// command (the AI player's and a squad's orders are)
 Bool givingModuleOrder();
+/// TRUE while the computer's order to use a power is carried out: that waits for its unit (81D5E0), what else starts a power does not
+Bool givingPowerOrder();
 /// (S-B = SM-04 W-3a step 1) TRUE while the drones give their own order here (ORIGIN_SLAVE: RA3Drones): the orders the
 /// repeated-command filter drops in its first step (AIUpdateInterface::ra3DupDrops)
 Bool givingSlaveOrder();
+/// TRUE while a unit's ability gives it an order (ORIGIN_ABILITY), but not its approach, which is no command (73F6E0)
+Bool givingAbilityOrder();
+/// While one is there, an order given is one of those the original builds and hands to 787500 (54B0A0, 571D90 and the like): 6EFC50 looks at
+/// it, and it is the unit's last command. GGC_RA3_DUPCMD_SITES_OLD=1: not
+class AsCommand
+{
+public:
+	AsCommand();
+	~AsCommand();
+	AsCommand( const AsCommand & ) = delete;
+	AsCommand &operator=( const AsCommand & ) = delete;
+};
+Bool givingCommand();
+/// While one is there, an order is OpenCNC's own means, and none of the original's
+class NoCommand
+{
+public:
+	NoCommand();
+	~NoCommand();
+	NoCommand( const NoCommand & ) = delete;
+	NoCommand &operator=( const NoCommand & ) = delete;
+};
 Bool givingAttachOrSlaveOrder();
 /// OpenCNC (Red Alert 3, 2026-11-04): TRUE while the skirmish AI player (RA3AIPlayer / RA3AIStrategy) gives an order here
 /// (ORIGIN_AI_PLAYER): AIUpdateInterface::privateMoveToPosition takes its move as an order, not as a state's own move
@@ -103,7 +130,18 @@ void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *po
 void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource);
 void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Int maxShotsToFire,
 	CommandSourceType cmdSource);
-void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
+void aiHuntOld(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
+/// the computer's orders to several units at once, as a player's messages: 532 a move, 556 a move in formation to face an angle, 528 getting in
+void aiGroupMove(const std::vector<ObjectID> &units, const Coord3D &to, const Player *by);
+/// 556; attack: fighting on the way; formation: the selection template (RA3Formation), -1: the one for so many. No units: those the player selected last (aiSelected, or an order to a group), as a message without a 501 before it
+void aiGroupForm(const std::vector<ObjectID> &units, const Coord3D &to, Real facing, const Player *by, Bool attack = FALSE, Int formation = -1);
+void aiSelected(const std::vector<ObjectID> &units, const Player *by);		///< 501 by itself
+void aiGroupAttack(const std::vector<ObjectID> &units, const Object *target, const Player *by);	///< 525
+void aiGroupCollect(const std::vector<ObjectID> &units, const Object *crate, const Player *by);	///< 529: they go and fetch it
+void aiGroupReverse(const std::vector<ObjectID> &units, const Coord3D &to, const Player *by);	///< 566: there backwards
+void aiGroupStop(const std::vector<ObjectID> &units, const Player *by);		///< 538
+void aiGroupDock(const std::vector<ObjectID> &units, const Object *dock, const Player *by);	///< 530, 584
+void aiGroupEnter(const std::vector<ObjectID> &units, const Object *target, const Player *by);
 void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource);
 void aiExit(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource);
 void aiExitInstantly(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource);
@@ -118,9 +156,9 @@ void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Co
 /// commands ([CE2FBC]; 4F23E0 from 4F862C), so its path request goes into that frame's first batch after the players'.
 /// Ours: each such order kept, in the order given, and carried out by runAIPlayerOrders (GameLogic::update, after
 /// processCommandList, before the first batch); a unit or a target gone by then: dropped. Rules 4 only (a rules-4 game,
-/// RA3Pathfinder::ra3Rules4Game); GGC_RA3_AI_ORDERLIST_OLD=1: at once, as before. STAND-IN: only the unit orders given here
-/// wait (the AI player's production and building go at once: the original's message types 516 / 518 / 522 / 556 ... not
-/// known; its powers wait too: aiPowerListOn); no AIGroup (the original's 501 select + 532 move, its group helpers 82AD10 / 82B180): unit by unit
+/// RA3Pathfinder::ra3Rules4Game); GGC_RA3_AI_ORDERLIST_OLD=1: at once, as before. (Its other messages, 4F23E0,
+/// E1: 515 / 516 upgrades, 517 / 518 units, 519 to 521 buildings, 510 to 513 and 562 powers wait here too: aiOtherListOn, aiPowerListOn; its orders to
+/// several units, 501 and then 532, 556, 525, 528, 530, 538: the aiGroup functions)
 Bool aiOrderListOn();
 /// carries out the AI players' waiting orders in the order given, then empties the list
 void runAIPlayerOrders();
@@ -142,16 +180,15 @@ struct AIOrderNow
 };
 /// (the AI timing continuation, item 2; t33c-new 1-6, E3: the source goes by the command's kind, not by human or computer:
 /// 532 / 556 move, 525 attack, 528 enter, 524 exit all 0; 510 / 512 abilities, 521 placing a building 2) the list's
-/// orders run with the player's source (CMD_FROM_PLAYER) instead of CMD_FROM_AI. STAND-IN: attack move, guard, hunt, idle,
-/// busy, face, evacuate, move and evacuate have no message seen in the trace: 0 as the moves; what the source changes in
-/// our checks is Generals' (setGoalPositionClipped, ForbidPlayerCommands, surrendered units, WeaponSet's AI / player rules,
-/// ActionManager's enter checks): the AI's orders get the player's result there; and they call off an ability going on as a
+/// orders run with the player's source (CMD_FROM_PLAYER) instead of CMD_FROM_AI. Every case of 4F23E0 that tells units gives them 0, whoever's
+/// message it is (E1: 82B180, 82AD10, 82A740, 82AA10, 82CB60, 82CE80, 82CFC0, 82D110, 82C830, 82C320, the attack move with the moves). None of its
+/// cases tells anybody to move and evacuate (commands 3 and 4), to hunt, to be busy or to face: those are ours. The AI's orders get the player's
+/// result where the source is asked, and they call off an ability going on as a
 /// player's command does (AIUpdate's S3-3, RA3SpecialAbilityUpdate::onCommand; e6v2c: 110 times in an ai6v6 game, ai2's
 /// Sputnik unpacking), right only with aiPowerListOn (the abilities in the list in the order given, not before the moves
 /// decided ahead of them). GGC_RA3_AI_SOURCE_OLD=1: CMD_FROM_AI, as 3515d0a7c; rules 4 only (a rules-4 game)
 /// (SM-18; r34 R34-45, E1) 787500's two branches by source (6D9920 for the sources 0 / 1 / 3, 7562A0 for 0 only; see the
-/// note in AIUpdateInterface::aiDoCommand) do not change this STAND-IN's result: we have neither the pending root machine
-/// nor combined units
+/// note in AIUpdateInterface::aiDoCommand) change nothing here: we have neither the pending root machine nor combined units
 Bool aiSourceOld();
 /// (the AI timing continuation, item 2b; the coordinator 11-18 after e6v2c; t33c-new 1-6, E3: the original's abilities
 /// 510 / 512 are GameMessages as the moves are, run in the next frame's segment 1 in the order made, source 2) the AI
@@ -159,8 +196,8 @@ Bool aiSourceOld();
 /// its own powers: what RA3AI* gave by doSpecialPower / AtObject / AtLocation) wait in the list too, in the order given
 /// among its unit orders: a move decided before an ability no longer calls the ability off a frame later (e6v2c: 36 of 110
 /// in an ai6v6 game, both in ai2). Carried out as before (the module's call; the ability's own commands CMD_FROM_AI,
-/// ORIGIN_ABILITY); its object or target gone by then: dropped. STAND-IN: placing a building, production, upgrades,
-/// selection still go at once (the original's 521 / 517 / 519 / 501 ...: a later package). Rules 4 with the list on;
+/// ORIGIN_ABILITY); its object or target gone by then: dropped. (81D5E0, E1) one not ready, or whose unit takes no orders, waits as at the head of its
+/// unit's chain (RA3Orders.cpp powerWaits). Rules 4 with the list on;
 /// GGC_RA3_AI_POWERLIST_OLD=1: at once, as 3515d0a7c
 Bool aiPowerListOn();
 /// the AI player's power orders (aiPowerListOn: kept; otherwise the module's call at once)
@@ -182,8 +219,8 @@ Bool aiSweepTwoPointOn();
 /// frames, till cmd 50) the AI player gives no unit order (move, attack, enter, crushing, dodging: none of the list's
 /// kinds) to a unit that unpacks into a building (RA3AI::unpacksOf: an MCV, an expander, a nanocore) while that ability
 /// goes on, or while its unpack waits in the list: dropped, not kept (e6v2c: 74 of 110 ability call-offs in an ai6v6 game
-/// were such orders to MCVs unpacking: crushing, dodging). STAND-IN: the original's own rule for it is not known (only that
-/// it gave none in that game); the other abilities (toggles, Kamikaze, Bonzai...) are not held (no sample). Rules 4 with
+/// were such orders to MCVs unpacking: crushing, dodging). Open: where the original's computer passes over such a unit was not found (its messages'
+/// makers, 883210, 896980, 8BA820, 8BC2C0, do not ask; whoever picks the units before them was not read); the other abilities are not held. Rules 4 with
 /// the list on; GGC_RA3_AI_DEPLOYBUSY_OLD=1: given, as 3515d0a7c
 Bool aiDeployBusyOn();
 /// (S-C2 = SM-06; the user's t33c-new and t33cE, E3: the original's computer's production, upgrades, building and
@@ -194,8 +231,8 @@ Bool aiDeployBusyOn();
 /// (TheBuildAssistant's canMakeUnit; the upgrade's; the yard's whyNot / whyNotHere, with what already waits): the AI
 /// takes it as done then (its spending, its notes); the call itself runs from the list; its producer gone or dead, or
 /// the call failing by then: dropped. While one waits, the AI's own checks count its producer busy and its thing on
-/// the way (aiPendingAt / aiPendingQueued / aiPendingThingAt). STAND-IN: the check now for the call's result (the
-/// original computer's own bookkeeping between giving and running is not known); which message is which is not known;
+/// the way (aiPendingAt / aiPendingQueued / aiPendingThingAt). (The check now stands for the call's result: what the original's computer
+/// notes between giving and running was not read.)
 /// selling, the repair switch, rally points and the sciences still go at once (no message seen for them); the miner's
 /// wake too. Rules 4 with the list on (aiOrderListOn); GGC_RA3_AI_OTHERLIST_OLD=1: at once, as before
 Bool aiOtherListOn();
@@ -204,7 +241,8 @@ Bool aiQueueUnit(Object *factory, const ThingTemplate *t);
 /// (S-C2) RA3ProductionUpdate::queueRA3Upgrade at the building, or kept: TRUE for either
 Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u);
 /// (S-C2) RA3ConstructionQueue::start at the yard, or kept: nullptr for either, else why not
-const char *aiYardStart(Object *yard, const ThingTemplate *t);
+/// (paidLater: the whole price need not be there, it is paid as it is built)
+const char *aiYardStart(Object *yard, const ThingTemplate *t, Bool paidLater = FALSE);
 /// (S-C2) RA3ConstructionQueue::place of the built one at the yard, or kept: nullptr for either, else why not
 const char *aiYardPlace(Object *yard, const ThingTemplate *t, const Coord3D &pos, Real angle);
 /// (S-C2) RA3ConstructionQueue::cancel at the yard, or kept

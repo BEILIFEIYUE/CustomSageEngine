@@ -39,11 +39,16 @@ public:
 		EVENT_ON_DEATH = 0,
 		EVENT_ON_DAMAGED = 1,
 		EVENT_ON_CREATE = 2,
+		EVENT_ON_TRANSITION_TO_DAMAGED = 3,		///< and 4, 5: to REALLYDAMAGED, to RUBBLE
 		// (Command & Conquer 3, 5E349E..5E34F8: mind control)
 		EVENT_ON_BECOMING_TEMPORARY_SLAVE = 6,
 		EVENT_ON_BECOMING_TEMPORARY_OWNER = 7,
 		EVENT_ON_ENDING_TEMPORARY_SLAVE = 8,
 		EVENT_ON_ENDING_TEMPORARY_OWNER = 9,
+		EVENT_ON_TERRAIN_COLLISION = 10,
+		EVENT_ON_SHIELD_SPHERE_COLLISION = 11,
+		EVENT_ON_SURFACING = 12,
+		EVENT_ON_SUBMERGING = 13,
 	};
 
 	struct Event
@@ -53,6 +58,7 @@ public:
 		Bool orientToObject = TRUE;
 		Real minThreshold = 0.0f;
 		Real maxThreshold = 0.0f;
+		Bool forceObject = FALSE; ///< ForceUseDoFXObj
 		Int direction = 4; ///< 0=Front, 1=Back, 2=Side, 3=Top, 4=Default
 	};
 
@@ -82,11 +88,18 @@ public:
 	// DamageModuleInterface
 	virtual void onDamage( DamageInfo *damageInfo ) override;
 	virtual void onHealing( DamageInfo * ) override {}
-	virtual void onBodyDamageStateChange( const DamageInfo *, BodyDamageType, BodyDamageType ) override {}
+	virtual void onBodyDamageStateChange( const DamageInfo *damageInfo, BodyDamageType oldState, BodyDamageType newState ) override;
 
 	/// Plays all onCreate (Index == 2) events across all RA3FXListBehavior modules on obj (called once after placement).
 	/// Returns 2 if any FX played, 1 otherwise.
 	static Int playCreateFX( const Object *obj );
 	/// (Command & Conquer 3) the effects of that event on obj
 	static void playEventFX( const Object *obj, Int index );
+	/// (6E2F00, E1) a shot has gone off: its onTerrainCollision
+	static void playImpactFX( const Object *shot );
+	/// (6E2FB0, E1) a shield has caught it: its onShieldSphereCollision; without one its onDamaged, else its onDeath
+	static void playShieldFX( const Object *shot );
+	static Bool playFirst( const Object *obj, Int index );
+	/// (744630 -> 6E30B0, 6E3130, E1) before its SURFACED or SUBMERGED goes on: its onSurfacing, its onSubmerging. GGC_RA3_SEA_FX_OLD=1: none
+	static void playSeaFX( const Object *obj, Bool under );
 };

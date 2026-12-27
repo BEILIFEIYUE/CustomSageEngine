@@ -35,6 +35,10 @@ players: 1
 # (rules 4, E91 11-29, GD-5: as the original's 741E70, a factory's clearance without a source is code 6 and the carrier is not
 # made; the cheat names an object it is noted as handed on from (p1; a test's cheat: any of the player's not EMP'd or paralysed);
 # GGC_RA3_DEP_TECH_SOURCE_OLD=1 and the HEAD: not read)
+# (12-26) the player's own construction yard stands on the Dreadnought's way (it used to go through it): the ship would have to go round it, its rally point
+# not to be reached, and its way made longer again and again (698960, 6988B0, 6B4830, E1). So: gone
+0: find cy AlliedConstructionYard near start 0 0
+1: cy kill
 1: ay upgrade RA3_Upgrade_AlliedTech3 from p1
 1: jy upgrade RA3_Upgrade_JapanNavalYardTech3
 2: ay produce AlliedAntiStructureShip

@@ -29,15 +29,16 @@ every 30: report ath ath2 gd hm
 150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath shieldabsorbed > 933.3
 150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath shieldabsorbed < 933.4
 150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius < 115
-150: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed > 1200
-150: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed > 1178.3
-150: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed < 1178.4
+# (172, 12-26) 35 a hit besides the 6.67 a frame; the Hammer's reload is drawn, 0.6 to 1.0 s: 6 to 8 hits by 150
+150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed > 1143
+150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed < 1214
 150: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius > 129.99
 250: expect ath2 status GENERIC_TOGGLE_STATE
-255: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
-255: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
-255: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
-270: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
+# (172, 12-26) the tank it protects is hit 9 to 11 times before it dies, by those draws: 2000 taken, and down, at 253 to 263 (u25: 263; 253, 258 with other draws).
+# INTERLEAVE_NEXTFRAME and TEMP_WEAPON_DRAWS only shift the draws here
+264: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
+264: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed >= 2000
+264: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
 255: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
 # (down: activated at 10, the new way on the 301st update, the frame after the old way's Duration (cal: up to 310 / 309))
 309: expect ath status GENERIC_TOGGLE_STATE

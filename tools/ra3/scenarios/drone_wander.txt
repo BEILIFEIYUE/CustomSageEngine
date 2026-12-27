@@ -20,7 +20,9 @@ timebase: 15
 200: measure dr#3
 every 50: report dr
 # by their factory either way
-250: expect dr#1 distance near wf 0 0 < 120
+# (12-26: one point at a look, not two; slave_once)
+250: ifr4new GGC_RA3_SLAVE_TWICE_OLD expect dr#1 distance near wf 0 0 < 120
+250: ifr4old GGC_RA3_SLAVE_TWICE_OLD expect dr#1 distance near wf 0 0 < 140
 250: expect dr#2 distance near wf 0 0 < 120
 250: expect dr#3 distance near wf 0 0 < 120
 325: expect dr#1 distance near wf 0 0 < 120

@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include "GameLogic/Module/RA3UpgradeModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
@@ -43,12 +44,15 @@ public:
 	UnsignedInt m_ra3AntiCategory = 0;    ///< AntiCategory, bit c: category c (GGC_RA3_AURA_COND_OLD)
 	Real m_ra3RefreshSeconds = -1.0f;     ///< RefreshDelay in seconds as the data holds it, -1: not given (GGC_RA3_AURA_STAGGER_OLD)
 	Bool m_ra3ShowDebugCircle = FALSE;    ///< ShowDebugCircle
+	Bool m_startsActive = TRUE;           ///< (+97) InitiallyActive
+	RA3UpgradeMuxData m_upgradeMuxData;   ///< what starts it otherwise
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3AttributeModifierAuraUpdate : public UpdateModule
+class RA3AttributeModifierAuraUpdate : public UpdateModule,
+                                       public RA3UpgradeMux
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AttributeModifierAuraUpdate, "RA3AttributeModifierAuraUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3AttributeModifierAuraUpdate, RA3AttributeModifierAuraUpdateModuleData )
@@ -58,6 +62,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+	virtual void takeBack() override { setUpgradeExecuted( FALSE ); }		///< (70DB90) all its undoing: the next look finds it off
 
 	/// (rules 4, E101 11-30, the garrison aura package) its parts: the new way in a Red Alert 3 game of rules 4 unless their
 	/// _OLD switch is 1
@@ -71,4 +76,13 @@ private:
 	static void ra3AffectRider(Object *rider, void *aura);   ///< (CONTAINED) ra3Affect for each rider
 	/// (rules 4, E101 11-30: 6D9C10) the sleep till the next refresh
 	UpdateSleepTime ra3AuraSleep() const;
+
+	virtual void upgradeImplementation() override { setWakeFrame( getObject(), UPDATE_SLEEP( 1 ) ); }		///< (6F0C00)
+	virtual void performUpgradeFX() override { }
+	virtual void processUpgradeRemoval() override { }
+	virtual Bool requiresAllActivationUpgrades() const override { return getRA3AttributeModifierAuraUpdateModuleData()->m_upgradeMuxData.m_requiresAllTriggers; }
+	virtual void getUpgradeActivationMasks( RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting ) const override
+	{
+		getRA3AttributeModifierAuraUpdateModuleData()->m_upgradeMuxData.getUpgradeActivationMasks( activation, conflicting );
+	}
 };

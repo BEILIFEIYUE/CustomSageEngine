@@ -45,6 +45,7 @@
 #include "GameClient/Eva.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/InGameUIExtension.h"
 #include "GameClient/ControlBar.h"
 
 #include "GameLogic/GameLogic.h"
@@ -1180,7 +1181,8 @@ Bool Radar::tryEvent( RadarEventType event, const Coord3D *pos )
 
 	// see if there was an event of this type within the given range within the given time
 	UnsignedInt currentFrame = TheGameLogic->getFrame();
-	const Real closeEnoughDistanceSq = 250.0f * 250.0f;
+	const Real ownRange = event == RADAR_EVENT_UNDER_ATTACK ? InGameUIExtension::get().underAttackEventRange() : 0.0f;	// OpenCNC
+	const Real closeEnoughDistanceSq = ownRange > 0.0f ? sqr(ownRange) : 250.0f * 250.0f;
 	const UnsignedInt framesBetweenEvents = LOGICFRAMES_PER_SECOND * 10;
 	//
 
@@ -1201,7 +1203,7 @@ Bool Radar::tryEvent( RadarEventType event, const Coord3D *pos )
 			#if PRESERVE_RADAR_WARNING_SUPPRESSION
 				// TheSuperHackers @tweak Preserve retail map-wide suppression for under attack events
 				// because otherwise they trigger way too frequent from cargo planes.
-				isClose |= (event == RADAR_EVENT_UNDER_ATTACK);
+				isClose |= (event == RADAR_EVENT_UNDER_ATTACK && ownRange <= 0.0f);
 			#endif
 
 			if( isClose )

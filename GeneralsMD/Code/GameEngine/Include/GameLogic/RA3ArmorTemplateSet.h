@@ -26,7 +26,6 @@
 
 #include "Common/BitFlags.h"
 #include "Common/GameType.h"
-#include "Common/SparseMatchFinder.h"
 
 #include <vector>
 
@@ -87,11 +86,7 @@ public:
 	const RA3ArmorTemplate *getArmorTemplate() const { return m_template; }
 	UnsignedInt getDamageFX() const { return m_damageFX; }
 
-	Int getConditionsYesCount() const { return 1; }
-	const RA3ArmorSetFlags &getNthConditionsYes(Int /*i*/) const { return m_types; }
-#if defined(RTS_DEBUG)
-	inline AsciiString getDescription() const { return "RA3ArmorTemplateSet"; }
-#endif
+	const RA3ArmorSetFlags &getConditions() const { return m_types; }
 
 	/// Resolves an RA3 ArmorSet condition name ("PLAYER_UPGRADE", "IN_SPIDER_HOLE", etc.) -> RA3ArmorSetType, or -1
 	static Int flagFromName(const char *name);
@@ -106,4 +101,3 @@ private:
 };
 
 typedef std::vector<RA3ArmorTemplateSet> RA3ArmorTemplateSetVector;
-typedef SparseMatchFinder<RA3ArmorTemplateSet, RA3ArmorSetFlags, SparseMatchFinderFlags_NoCopy> RA3ArmorTemplateSetFinder;

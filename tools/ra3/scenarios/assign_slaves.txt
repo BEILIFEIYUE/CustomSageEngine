@@ -11,7 +11,7 @@
 #  - 750: the button at tc (whole): tc TARGETED_FOR_REPAIR at once (T_AS_C), the drones turn it down at their next update (whole) and
 #    leave the status on (B-ASL-1); hurt at 800 it is never repaired.
 #  =1 (the HEAD: no module, no power of that name): ta repaired whole; tb repaired by one drone; tc repaired after 800.
-# ta's health from the click on (d, e215kc3): 330.7. The click at 200 is carried out at 201 (a message: a frame later): the two idle drones
+# ta's health from the click on (d, 12-26): 304.0. The click at 200 is carried out at 201 (a message: a frame later): the two idle drones
 # pick at once there (ra3AssignAtOnce: [ra3asl] "picks at once: chosen"), the one on ta at its update of that frame; they fly (the
 # reports: 5-7 a frame, not put there).
 # Map: -ra3skirmish map_mp_2_feasel1 (as drone_repair.txt); without graphics: -headless -noFPSLimit.
@@ -41,11 +41,20 @@ every 1: within 198 230 report dr tb
 # ta keeps its statuses (B-ASL-3) and is repaired no more
 300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta status UNDERGOING_REPAIR
 300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta status TARGETED_FOR_REPAIR
-300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 330.6
-300: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 330.8
+# (d, 12-26: six repairs of 26.7, every 20 frames, 763BA0: 144 + 160 = 304. GGC_RA3_DRONE_CARRY_OLD=1 or GGC_RA3_PASSIVE_HEAL_OLD=1: 330.7)
+300: ifr4new GGC_RA3_PASSIVE_HEAL_OLD ifr4new GGC_RA3_DRONE_CARRY_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 303.9
+300: ifr4new GGC_RA3_PASSIVE_HEAL_OLD ifr4new GGC_RA3_DRONE_CARRY_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 304.1
+300: ifr4new GGC_RA3_PASSIVE_HEAL_OLD ifr4old GGC_RA3_DRONE_CARRY_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 330.6
+300: ifr4old GGC_RA3_PASSIVE_HEAL_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 330.6
+300: ifr4new GGC_RA3_PASSIVE_HEAL_OLD ifr4old GGC_RA3_DRONE_CARRY_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 330.8
+300: ifr4old GGC_RA3_PASSIVE_HEAL_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 330.8
 500: expect tb health = 480
-700: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 330.6
-700: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 330.8
+700: ifr4new GGC_RA3_PASSIVE_HEAL_OLD ifr4new GGC_RA3_DRONE_CARRY_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 303.9
+700: ifr4new GGC_RA3_PASSIVE_HEAL_OLD ifr4new GGC_RA3_DRONE_CARRY_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 304.1
+700: ifr4new GGC_RA3_PASSIVE_HEAL_OLD ifr4old GGC_RA3_DRONE_CARRY_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 330.6
+700: ifr4old GGC_RA3_PASSIVE_HEAL_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health > 330.6
+700: ifr4new GGC_RA3_PASSIVE_HEAL_OLD ifr4old GGC_RA3_DRONE_CARRY_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 330.8
+700: ifr4old GGC_RA3_PASSIVE_HEAL_OLD ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta health < 330.8
 700: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta status UNDERGOING_REPAIR
 700: ifr4new GGC_RA3_ASSIGN_SLAVES_OLD expect ta status TARGETED_FOR_REPAIR
 700: ifr4old GGC_RA3_ASSIGN_SLAVES_OLD expect ta health = 480

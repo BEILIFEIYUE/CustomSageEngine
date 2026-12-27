@@ -5,6 +5,8 @@
 # three victims new, two old).
 # The helpers attached (SovietProductionKickbackHelper): 3 new, 2 old (e204ca2). GGC_RA3_NUGGET_TESTTYPE_OLD. Rules 4. Places as powers2.txt.
 # The process: GGC_RA3_EFFECTS=2 lists who each effect reaches. Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (164, 12-26) y1 made a frame before the power: an aircraft goes up at once, 10 a frame, and the power's weapon takes nothing in the air (RequiredAntiMask
+# ANTI_GROUND ANTI_STRUCTURE: 7138F0).
 timebase: 15
 faction: Soviet Allies
 0: anchor at 1520 1980
@@ -14,8 +16,9 @@ faction: Soviet Allies
 4: expect spellbook canuse RA3_SpecialPower_ProductionKickbacks
 10: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near start 620 300 facing 180
 10: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near start 730 300 facing 180
-10: spawn y1 enemy AlliedSupportAircraft near start 620 400 facing 180
+19: spawn y1 enemy AlliedSupportAircraft near start 620 400 facing 180
 10: everyone stance HOLD_FIRE
+19: everyone stance HOLD_FIRE
 20: spellbook ability RA3_SpecialPower_ProductionKickbacks near start 620 300
 40: ifr4new GGC_RA3_NUGGET_TESTTYPE_OLD expect objects SovietProductionKickbackHelper = 3
 40: ifr4old GGC_RA3_NUGGET_TESTTYPE_OLD expect objects SovietProductionKickbackHelper = 2

@@ -45,10 +45,16 @@ public:
 	/// it is being sold (BuildAssistant::sellObject: the player's sell command); FALSE when it already is
 	Bool begin();
 	Bool isSelling() const { return m_doneFrame != 0; }
+	static UnsignedInt refundOf(const Object *obj);	///< (544D10) what its sale would bring now
+	static Bool diesAtOrder();	///< the sale is a death as it is ordered (GGC_RA3_SELL_STEPS_OLD=1: at its end)
 
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 
 private:
+	// RA3StructureSellUpdateOld.inl
+	Bool beginOld();
+	UpdateSleepTime updateOld();
+
 	UnsignedInt m_doneFrame;	///< when it is gone (0: not being sold)
 };
