@@ -21,15 +21,20 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3FXListBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstdlib>
 
@@ -53,10 +58,26 @@ void parseEvent(INI *ini, void *, void *store, const void *)
 		{
 			ev.maxThreshold = INI::scanReal(maxTok);
 			if (const char *dirTok = INI::getNextTokenOrNull())
+			{
 				ev.direction = INI::scanInt(dirTok);
+				if (const char *forceTok = INI::getNextTokenOrNull())
+					ev.forceObject = INI::scanBool(forceTok);
+			}
 		}
 	}
 	list.push_back(ev);
+}
+
+/// (6E2AA0 E1) an event's effect is played on the object when the data forces it, or when it is oriented and there is an object it came
+/// from; else at the object's place, turned as it is. GGC_RA3_FXEVENT_PLACE_OLD=1: on the object whenever oriented, as before
+void playEvent(const RA3FXListBehaviorModuleData::Event &ev, const Object *obj, const Object *from)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FXEVENT_PLACE_OLD");
+	const Bool original = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+	if (original ? ev.forceObject || (ev.orientToObject && from != nullptr) : ev.orientToObject)
+		SageFXList::doFXObj(ev.fx, obj, from);
+	else
+		SageFXList::doFXPos(ev.fx, obj->getPosition(), original ? obj->getTransformMatrix() : nullptr);
 }
 } // namespace
 
@@ -93,12 +114,9 @@ void RA3FXListBehavior::onDie( const DamageInfo *damageInfo )
 	Object *damageDealer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
 	for (const RA3FXListBehaviorModuleData::Event &ev : d->m_events)
 	{
-		if (ev.index != RA3FXListBehaviorModuleData::EVENT_ON_DEATH || ev.fx == nullptr)
-			continue;
-		if (ev.orientToObject)
-			SageFXList::doFXObj(ev.fx, obj, damageDealer);
-		else
-			SageFXList::doFXPos(ev.fx, obj->getPosition());
+		// (74BAF0 E1) every death event in the data's order. (Its Direction: in no Red Alert 3 data, not looked at)
+		if (ev.index == RA3FXListBehaviorModuleData::EVENT_ON_DEATH && ev.fx != nullptr)
+			playEvent(ev, obj, damageDealer);
 	}
 }
 
@@ -127,6 +145,23 @@ void RA3FXListBehavior::onDamage( DamageInfo *damageInfo )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6E2B50, 6E2B10, E1) worse off than before: the first event for the state it is in now. GGC_RA3_STATE_FX_OLD=1: nothing to see
+void RA3FXListBehavior::onBodyDamageStateChange( const DamageInfo *, BodyDamageType oldState, BodyDamageType newState )
+{
+	if (newState <= oldState || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STATE_FX_OLD")))
+		return;
+	const Int index = RA3FXListBehaviorModuleData::EVENT_ON_TRANSITION_TO_DAMAGED + (newState - BODY_DAMAGED);
+	for (const RA3FXListBehaviorModuleData::Event &ev : getRA3FXListBehaviorModuleData()->m_events)
+	{
+		if (ev.index != index)
+			continue;
+		if (ev.fx != nullptr)
+			playEvent(ev, getObject(), nullptr);
+		return;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Int RA3FXListBehavior::playCreateFX( const Object *obj )
 {
 	static const Bool s_old = getenv("GGC_RA3_CREATE_FX_OLD") != nullptr && getenv("GGC_RA3_CREATE_FX_OLD")[0] == '1';
@@ -142,13 +177,12 @@ Int RA3FXListBehavior::playCreateFX( const Object *obj )
 		const RA3FXListBehaviorModuleData *d = fxb->getRA3FXListBehaviorModuleData();
 		for (const RA3FXListBehaviorModuleData::Event &ev : d->m_events)
 		{
+			// (6E2BA0 E1) the module's first one for the birth, as any other without an object it came from
 			if (ev.index != RA3FXListBehaviorModuleData::EVENT_ON_CREATE || ev.fx == nullptr)
 				continue;
-			if (ev.orientToObject)
-				SageFXList::doFXObj(ev.fx, obj);
-			else
-				SageFXList::doFXPos(ev.fx, obj->getPosition());
+			playEvent(ev, obj, nullptr);
 			played = 2;
+			break;
 		}
 	}
 	return played;
@@ -193,4 +227,45 @@ void RA3FXListBehavior::xfer( Xfer *xfer )
 void RA3FXListBehavior::loadPostProcess()
 {
 	RA3DieModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the first of an object's events of that kind is played where it is; whether it has one
+Bool RA3FXListBehavior::playFirst( const Object *obj, Int index )
+{
+	static const NameKeyType key = NAMEKEY("RA3FXListBehavior");
+	BehaviorModule **m = obj != nullptr ? obj->getBehaviorModules() : nullptr;
+	while (m != nullptr && *m != nullptr && (*m)->getModuleNameKey() != key)
+		++m;
+	if (m == nullptr || *m == nullptr)
+		return FALSE;
+	for (const RA3FXListBehaviorModuleData::Event &ev : static_cast<const RA3FXListBehavior *>(*m)->getRA3FXListBehaviorModuleData()->m_events)
+		if (ev.index == index)
+		{
+			if (ev.fx != nullptr)
+				playEvent( ev, obj, nullptr );
+			return TRUE;
+		}
+	return FALSE;
+}
+
+void RA3FXListBehavior::playImpactFX( const Object *shot )
+{
+	playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_TERRAIN_COLLISION );
+}
+
+void RA3FXListBehavior::playSeaFX( const Object *obj, Bool under )
+{
+	static const Bool s_old = getenv("GGC_RA3_SEA_FX_OLD") != nullptr && getenv("GGC_RA3_SEA_FX_OLD")[0] == '1';
+	static const Int s_submerged = RA3WeaponStatuses::statusIndex( "SUBMERGED" ), s_surfaced = RA3WeaponStatuses::statusIndex( "SURFACED" );
+	const Int status = under ? s_submerged : s_surfaced;
+	if (!s_old && Sage::isRedAlert3Family() && status >= 0 && !RA3WeaponStatuses::isOn( obj, status ))
+		playFirst( obj, under ? RA3FXListBehaviorModuleData::EVENT_ON_SUBMERGING : RA3FXListBehaviorModuleData::EVENT_ON_SURFACING );
+}
+
+void RA3FXListBehavior::playShieldFX( const Object *shot )
+{
+	if (!playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_SHIELD_SPHERE_COLLISION ) &&
+			!playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_DAMAGED ))
+		playFirst( shot, RA3FXListBehaviorModuleData::EVENT_ON_DEATH );
 }

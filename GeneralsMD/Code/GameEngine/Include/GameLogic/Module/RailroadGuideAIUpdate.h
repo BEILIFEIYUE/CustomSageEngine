@@ -31,7 +31,7 @@
 
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/ZHPhysicsBehavior.h"
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class Waypoint;
@@ -40,7 +40,7 @@ typedef std::vector<AsciiString> TemplateNameList;
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-class RailroadBehaviorModuleData : public PhysicsBehaviorModuleData
+class RailroadBehaviorModuleData : public ZHPhysicsBehaviorModuleData
 {
 
 public:
@@ -48,7 +48,7 @@ public:
 	RailroadBehaviorModuleData();
 	static void buildFieldParse( MultiIniFieldParse &p )
 	{
-		PhysicsBehaviorModuleData::buildFieldParse( p );
+		ZHPhysicsBehaviorModuleData::buildFieldParse( p );
 
 		static const FieldParse dataFieldParse[] =
 		{
@@ -183,7 +183,7 @@ private:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RailroadBehavior	: public PhysicsBehavior
+class RailroadBehavior	: public ZHPhysicsBehavior
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RailroadBehavior, "RailroadBehavior" )

@@ -28,7 +28,11 @@ every 1: within 10 60 report ko t0
 35: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_CONTACT_PAIR_OLD expect t0 healthpct < 100
 35: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_CONTACT_PAIR_OLD expect ko distance t0 > 36
 35: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_CONTACT_PAIR_OLD expect ko distance t0 < 48
-37: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko distance t0 < 36
+# (the same steps, each a frame sooner than before: 27.4 at 36; at 37 it goes back already)
+36: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_MOVE_POWER_OLD expect ko distance t0 < 28
+# (GGC_RA3_RAM_MOVE_OBJECT_OLD is read by the movement power of before alone, GGC_RA3_MOVE_POWER_OLD=1)
+37: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4old GGC_RA3_MOVE_POWER_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko distance t0 < 36
+37: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4old GGC_RA3_MOVE_POWER_OLD ifr4old GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko distance t0 > 38
 60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko nostatus SPECIALABILITY_ACTIVE
 60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect t0 healthpct < 100
 60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect t0 moved = 0

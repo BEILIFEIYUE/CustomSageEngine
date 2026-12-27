@@ -19,6 +19,8 @@
 #include "GameClient/RA3FXList/RA3ParticleSystemFXNugget.h"
 
 #include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+#include "Common/SageGame.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleSystem.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
@@ -73,15 +75,144 @@ void RA3ParticleSystemFXNugget::initFromAsset(const Sage::Asset &a, uint32_t off
 	m_onlyIfOnWater = (offset + 146 <= a.size) && (a.data[offset + 145] != 0);
 }
 
+/// GGC_RA3_FX_PLACE_OLD=1 (drawing only): the particle systems and attached models of the effect lists as before 533400, 5364A0 and 521060 were read
+static bool placesOwn()
+{
+	static const bool old = getenv("GGC_RA3_FX_PLACE_OLD") != nullptr && getenv("GGC_RA3_FX_PLACE_OLD")[0] == '1';
+	return !old && Sage::isRedAlert3Family();
+}
+
+/// FX_LAND_BRIDGE (520BA0, 533400; E1 + E2): what every effect is asked first has no word of land or water; each particle system asks where it is, and on a bridge
+/// it is on land. GGC_RA3_FX_LAND_BRIDGE_OLD=1: OnlyIfOnLand asked of the ground under the effect first, so none over a bridge's water
+bool RA3ParticleSystemFXNugget::asksLandItself() const
+{
+	static const bool old = getenv("GGC_RA3_FX_LAND_BRIDGE_OLD") != nullptr && getenv("GGC_RA3_FX_LAND_BRIDGE_OLD")[0] == '1';
+	return !old && placesOwn();
+}
+
 bool RA3ParticleSystemFXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 {
 	static const bool waterLandOff = getenv("GGC_RA3_FX_WATERLAND") && getenv("GGC_RA3_FX_WATERLAND")[0] == '0';
-	if (!waterLandOff && m_onlyIfOnWater && !ctx.isOnWater())
+	if (!placesOwn() && !waterLandOff && m_onlyIfOnWater && !ctx.isOnWater())	// (533400: each system by its own place)
 		return false;
 	return RA3FXNugget::passesFilter(ctx);
 }
 
+/** 536480 (at a place), 5364A0 (on an object), 533400 (E1): each of Count systems. At CreateOverrideBone of the object (UseTarget: of the other
+	* one), just there; without one, or at a place, at the place and Offset, turned as the effect is, Radius off it to any side and Height up,
+	* or on the ground (CreateAtGroundHeight: neither Offset's z nor Height then). Its axes are the effect's only with OrientToObject; Ricochet
+	* on an object turns the effect away from the other one. Then Rotate, about x, y and z. OnlyIfOnLand and OnlyIfOnWater ask where this
+	* system is. It aims at TargetBone of the other one (or at that one), at the place an effect at a place was given, at TargetOffset from
+	* itself: the last of them. (An object without the bone: the original makes it at the map's corner, so it is not seen) */
 void RA3ParticleSystemFXNugget::doFX(const RA3FXPlayContext &ctx) const
+{
+	if (!placesOwn())
+	{
+		doFXOld(ctx);
+		return;
+	}
+	if (!ctx.where || !m_particleTemplateId)
+		return;
+	const RA3Particles::Template *t = RA3Particles::findTemplate(m_particleTemplateId);
+	if (!t || !t->drawn)
+		return;
+
+	const RA3Render::Xform &where = *ctx.where;
+	const Object *on = ctx.isOnObject() ? ctx.primary : nullptr, *other = on != nullptr ? ctx.secondaryObj : nullptr;
+	float turn[4];
+	memcpy(turn, where.q, sizeof(turn));
+	if (m_ricochet && other != nullptr)
+		RA3Render::qaxis(0.0f, 0.0f, 1.0f, atan2f(on->getPosition()->y - other->getPosition()->y, on->getPosition()->x - other->getPosition()->x), turn);
+	float offset[3];
+	RA3Render::qrot(turn, m_offset, offset);
+	auto sample = [](const RandVar &v) -> float
+	{
+		return v.type == RA3_FXDIST_CONSTANT ? v.low : v.low >= v.high ? v.high : v.low + (v.high - v.low) * RA3FXUtil::rand01();
+	};
+
+	for (int i = 0; i < m_count; ++i)
+	{
+		RA3Render::Xform x;
+		if (on != nullptr && !m_createBone.empty())
+		{
+			if (!RA3FXUtil::lookupObjectBoneWorld(m_useTarget && other != nullptr ? other : on, m_createBone, x))
+				continue;
+		}
+		else
+		{
+			const float r = sample(m_radius), side = r != 0.0f ? 6.2831853f * RA3FXUtil::rand01() : 0.0f;
+			x.t[0] = where.t[0] + offset[0] + (r != 0.0f ? r * cosf(side) : 0.0f);
+			x.t[1] = where.t[1] + offset[1] + (r != 0.0f ? r * sinf(side) : 0.0f);
+			x.t[2] = where.t[2] + offset[2];
+			const Coord3D at = {x.t[0], x.t[1], x.t[2]};
+			if (m_createAtGroundHeight && TheTerrainLogic != nullptr)
+				x.t[2] = TheTerrainLogic->getLayerHeight(at.x, at.y, TheTerrainLogic->getLayerForDestination(&at));
+			else
+				x.t[2] += sample(m_height);
+		}
+		if (m_onlyIfOnLand || m_onlyIfOnWater)
+		{
+			const Coord3D at = {x.t[0], x.t[1], x.t[2]};
+			const bool water = TheTerrainLogic != nullptr && TheTerrainLogic->isUnderwater(at.x, at.y) &&
+				TheTerrainLogic->getLayerForDestination(&at) == LAYER_GROUND && (on == nullptr || on->getLayer() == LAYER_GROUND);
+			if (water ? m_onlyIfOnLand : m_onlyIfOnWater)
+				continue;
+		}
+		x.q[0] = x.q[1] = x.q[2] = 0.0f;
+		x.q[3] = 1.0f;
+		if (m_orientToObject)
+		{
+			memcpy(x.q, turn, sizeof(x.q));
+			if (m_setTargetMatrix && other != nullptr)
+			{
+				const Coord3D &to = *other->getPosition();
+				const float dx = to.x - x.t[0], dy = to.y - x.t[1], dz = to.z - x.t[2];
+				float up[4];
+				RA3Render::qaxis(0.0f, 1.0f, 0.0f, 3.1415927f - atan2f(dz + 10.0f, sqrtf(dx * dx + dy * dy)), up);
+				RA3Render::qmul(turn, up, x.q);
+			}
+		}
+		for (int axis = 0; axis < 3; ++axis)
+			if (m_rotAngles[axis] != 0.0f)
+			{
+				float one[4], was[4];
+				memcpy(was, x.q, sizeof(was));
+				RA3Render::qaxis(axis == 0 ? 1.0f : 0.0f, axis == 1 ? 1.0f : 0.0f, axis == 2 ? 1.0f : 0.0f, m_rotAngles[axis], one);
+				RA3Render::qmul(was, one, x.q);
+			}
+
+		const RA3Particles::SystemId id = RA3Particles::create(t, x, std::max(0.0f, sample(m_delay)), m_systemLifeFrames);
+		if (!id)
+			continue;
+		float target[3] = {0.0f, 0.0f, 0.0f};
+		bool aims = false;
+		if (!m_targetBone.empty() && other != nullptr)
+		{
+			RA3Render::Xform bone;
+			const Coord3D &there = *other->getPosition();
+			const bool found = RA3FXUtil::lookupObjectBoneWorld(other, m_targetBone, bone);
+			target[0] = found ? bone.t[0] : there.x;
+			target[1] = found ? bone.t[1] : there.y;
+			target[2] = found ? bone.t[2] : there.z;
+			aims = true;
+		}
+		if (on == nullptr && ctx.target != nullptr)
+		{
+			memcpy(target, ctx.target, sizeof(target));
+			aims = true;
+		}
+		if (m_hasTargetOffset)
+		{
+			for (int k = 0; k < 3; ++k)
+				target[k] = x.t[k] + m_targetOffset[k];
+			aims = true;
+		}
+		if (aims)
+			RA3FXParticleSystemManager::instance().setSystemTarget(id, target);
+	}
+}
+
+void RA3ParticleSystemFXNugget::doFXOld(const RA3FXPlayContext &ctx) const
 {
 	if (!ctx.where || !m_particleTemplateId)
 		return;

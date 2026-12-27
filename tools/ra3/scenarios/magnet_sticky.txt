@@ -32,19 +32,21 @@ every 10: report ad gd cs
 20: cs attack gd
 every 1: within 20 98 expect cs attacking gd
 every 1: within 20 180 expect cs nostatus MAGNETIZED   # (out of the armor's 200: never drawn)
-every 10: within 20 98 expect gd healthpct = 100   # (both ways: negated, or turned on ad)
+every 10: within 20 94 expect gd healthpct = 100   # (both ways: negated, or turned on ad)
 every 1: within 24 100 ifr4new GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto ad   # (new: held from its first negation)
 90: ifr4new GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated = 1
 90: ifr4old GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated >= 9
 98: ifr4new GGC_RA3_MAGNET_STICKY_OLD expect ad healthpct < 100   # (new: cs's shots on ad, out of its range)
 98: ifr4old GGC_RA3_MAGNET_STICKY_OLD expect ad healthpct = 100   # (=1: each of cs's shots on gd, negated)
-100: ad ability RA3_SpecialPower_ToggleMagneticArmor
-102: expect ad nostatus GENERIC_TOGGLE_STATE
-102: expect gd nostatus IN_SHIELD_SPHERE
+95: ad ability RA3_SpecialPower_ToggleMagneticArmor
+97: expect ad nostatus GENERIC_TOGGLE_STATE
+97: expect gd nostatus IN_SHIELD_SPHERE
 # (the armor off: the mark is the weapon's, not the armor's; 75A5D0 asks only that ad is there)
-every 1: within 101 123 ifr4new GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto ad   # (new: held till its next clip's head)
-every 1: within 124 180 expect cs turnedto none
-every 1: within 101 180 ifr4old GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto none
+# (12-26) The armor goes off at 95, between two clip's heads, so with the armor off (97 to 100) cs is still turned on ad: above. The next head lets it go: at 101
+# or at 120 so far, by the reloads that are drawn (0.3 to 0.5 s, 75A460); asked from 130. Should this go red
+# with another program, look first where the clip's shots fall: "report cs" with RA3_REPORT_AI=1, AMMO
+every 1: within 130 180 expect cs turnedto none
+every 1: within 98 180 ifr4old GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto none
 180: expect gd healthpct < 100
 180: expect cs attacking gd
 181: quit

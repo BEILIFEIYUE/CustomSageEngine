@@ -34,6 +34,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameLogic/CC3Stealth.h"
+#include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/RA3ExperienceTracker.h"
@@ -46,10 +48,12 @@
 #include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3NameIndex.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 #include <cmath>
@@ -64,7 +68,9 @@ enum DerivedStatus
 	DERIVED_NONE,
 	DERIVED_PARKED_AT_AIRFIELD,
 	DERIVED_IN_NANOHIVE,
+	DERIVED_DAMAGED,
 	DERIVED_REALLYDAMAGED,
+	DERIVED_RUBBLE,
 	DERIVED_INVISIBLE_DETECTED,
 	DERIVED_SURFACED_IMMOBILE,
 	DERIVED_GARRISONED,
@@ -89,9 +95,16 @@ static const Sage::EnumName RAU_EXTRA_OBJECT_STATUSES[] =
 	{ 0, nullptr }
 };
 
+/// Red Alert 3's numbers in its own games and for the second game of a dual load (its names are looked up while it is the
+/// current game, the statuses are read while Red Alert 3 is)
+static Bool ra3StatusNumbers()
+{
+	return Sage::isRedAlert3Family() || Sage::inDualGame();
+}
+
 static const Sage::EnumName *canonicalObjectStatusTable()
 {
-	return Sage::isRedAlert3Family() ? Sage::Enums::RedAlert3::ObjectStatusNames : Sage::ObjectStatusNames;
+	return ra3StatusNumbers() ? Sage::Enums::RedAlert3::ObjectStatusNames : Sage::ObjectStatusNames;
 }
 
 struct StatusTables
@@ -109,7 +122,7 @@ struct StatusTables
 		for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
 			if (e->value >= 0 && e->value < MAX_STATUSES)
 				engineBit[e->value] = ObjectStatusMaskType::getSingleBitFromName(e->name);
-		if (Sage::isRedAlert3Family())
+		if (ra3StatusNumbers())
 		{
 			for (const Sage::EnumName *e = RAU_EXTRA_OBJECT_STATUSES; e->name; ++e)
 				engineBit[e->value] = ObjectStatusMaskType::getSingleBitFromName(e->name);
@@ -119,7 +132,9 @@ struct StatusTables
 		{
 			{ "PARKED_AT_AIRFIELD", DERIVED_PARKED_AT_AIRFIELD },
 			{ "IN_NANOHIVE", DERIVED_IN_NANOHIVE },
+			{ "DAMAGED", DERIVED_DAMAGED },
 			{ "REALLYDAMAGED", DERIVED_REALLYDAMAGED },
+			{ "RUBBLE", DERIVED_RUBBLE },
 			{ "INVISIBLE_DETECTED", DERIVED_INVISIBLE_DETECTED },
 			{ "SURFACED_IMMOBILE", DERIVED_SURFACED_IMMOBILE },
 			{ "GARRISONED", DERIVED_GARRISONED },
@@ -139,6 +154,9 @@ const StatusTables &tables()
 	return s_tables;
 }
 
+/// what 1.12 sets when it happens, and ours asks when it is read: PARKED_AT_AIRFIELD (727CF0, off 746AA0), IN_NANOHIVE (72F390, the
+/// body's), the three of its damage (75CEA0), INVISIBLE_DETECTED (4D8AF0, off 4D8BC0), SURFACED_IMMOBILE (746B40: IMMOBILE and
+/// at the water's height), GARRISONED (734070, off 7B3C00), E1
 Bool derivedOn(const Object *obj, Int kind)
 {
 	switch (kind)
@@ -150,12 +168,24 @@ Bool derivedOn(const Object *obj, Int kind)
 		}
 		case DERIVED_IN_NANOHIVE:
 			return RA3EncloseUpdate::encloses(obj);
+		// (75CEA0 with its table C40EA0, E2) the one status of the body's state; none while it is pristine
+		case DERIVED_DAMAGED:
 		case DERIVED_REALLYDAMAGED:
+		case DERIVED_RUBBLE:
 		{
 			const BodyModuleInterface *body = obj->getBodyModule();
-			return body && body->getDamageState() >= BODY_REALLYDAMAGED;
+			if (!body)
+				return FALSE;
+			const BodyDamageType state = body->getDamageState();
+			if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DAMAGE_STATUS_OLD")))
+				return kind == DERIVED_REALLYDAMAGED && state >= BODY_REALLYDAMAGED;
+			return state == (kind == DERIVED_DAMAGED ? BODY_DAMAGED : kind == DERIVED_RUBBLE ? BODY_RUBBLE : BODY_REALLYDAMAGED);
 		}
+		// (4D8AF0, E1) by an enemy; by a friend it is another status, 99. RA3InvisibilityManager sets the two as they are, and the engine's for both.
+		// GGC_RA3_SEEN_BY_FRIEND_OLD=1: the engine's is enough
 		case DERIVED_INVISIBLE_DETECTED:
+			if (RA3InvisibilityManager::on() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SEEN_BY_FRIEND_OLD")))
+				return FALSE;
 			return obj->testStatus(OBJECT_STATUS_DETECTED);
 		case DERIVED_SURFACED_IMMOBILE:
 		{
@@ -163,7 +193,9 @@ Bool derivedOn(const Object *obj, Int kind)
 				return FALSE;
 			const Coord3D *pos = obj->getPosition();
 			Real waterZ = 0.0f;
-			return TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ) && fabs(pos->z - waterZ) <= 1.0f;
+			if (!TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ))
+				return FALSE;
+			return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SURFACED_EXACT_OLD")) ? pos->z == waterZ : fabs(pos->z - waterZ) <= 1.0f;
 		}
 		case DERIVED_GARRISONED:
 		{
@@ -183,7 +215,7 @@ static Bool abilityWeaponSetOn()
 
 static const char *statusNameOf(Int index)
 {
-	if (Sage::isRedAlert3Family())
+	if (ra3StatusNumbers())
 	{
 		if (index == RAU_STATUS_IS_FLEEING)
 			return "IS_FLEEING";
@@ -357,11 +389,17 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 {
 	if (!status)
 		return -1;
-	for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
-		if (stricmp(e->name, status) == 0)
-			return e->value;
-	if (Sage::isRedAlert3Family())
+	if (!ra3StatusNumbers())
 	{
+		for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
+			if (stricmp(e->name, status) == 0)
+				return e->value;
+	}
+	else
+	{
+		static const RA3NameIndex s_names( Sage::Enums::RedAlert3::ObjectStatusNames, true );
+		if (const Sage::EnumName *e = s_names.find( status ))
+			return e->value;
 		if (stricmp(status, "IS_FLEEING") == 0)
 			return RAU_STATUS_IS_FLEEING;
 		for (const Sage::EnumName *e = RAU_EXTRA_OBJECT_STATUSES; e->name; ++e)
@@ -378,6 +416,7 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (765470, E1) once each, in the order they came; IN_SHIELD_SPHERE (174) */
 void RA3WeaponStatuses::protectorAdd(Object *obj, ObjectID protector)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -389,6 +428,7 @@ void RA3WeaponStatuses::protectorAdd(Object *obj, ObjectID protector)
 	set(obj, "IN_SHIELD_SPHERE", TRUE);
 }
 
+/** (72F4D0, E1) the status goes with the last one */
 void RA3WeaponStatuses::protectorRemove(Object *obj, ObjectID protector)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -408,6 +448,7 @@ const std::vector<ObjectID> *RA3WeaponStatuses::protectors(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (765410, E1) once each, not itself */
 void RA3WeaponStatuses::ra3LeecherAdd(Object *obj, ObjectID leecher)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -417,6 +458,7 @@ void RA3WeaponStatuses::ra3LeecherAdd(Object *obj, ObjectID leecher)
 		ws->m_ra3Leechers.push_back(leecher);
 }
 
+/** (74DC80, E1) */
 void RA3WeaponStatuses::ra3LeecherRemove(Object *obj, ObjectID leecher)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -441,6 +483,8 @@ void RA3WeaponStatuses::ra3LeechQueue(Object *obj, const DamageInfoInput &in, Un
 	RA3LeechHit hit;
 	hit.due = due;
 	hit.in = in;
+	if (TheRA3WeaponStore)
+		hit.place = TheRA3WeaponStore->ra3TakeOrder();
 	ws->m_ra3LeechHits.push_back(hit);
 	ws->registerActive();
 }
@@ -458,11 +502,43 @@ void RA3WeaponStatuses::ra3LeechDeliver(UnsignedInt now)
 		}
 		++i;
 	}
-	static const bool log = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
 	for (const DamageInfoInput &in : due)
+		ra3LeechDeal(in, now);
+}
+
+/*static*/ void RA3WeaponStatuses::ra3DueLeeched(const Object *obj, UnsignedInt now, std::vector<UnsignedInt> &places)
+{
+	if (const RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj))
+		for (const RA3LeechHit &hit : ws->m_ra3LeechHits)
+			if (hit.due <= now)
+				places.push_back(hit.place);
+}
+
+/*static*/ void RA3WeaponStatuses::ra3LeechDeliverOne(Object *obj, UnsignedInt place, UnsignedInt now)
+{
+	RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
+	if (!ws)
+		return;
+	std::vector<DamageInfoInput> dealt;
+	std::vector<RA3LeechHit> &hits = ws->m_ra3LeechHits;
+	for (size_t i = 0; i < hits.size();)
+		if (hits[i].place == place && hits[i].due <= now)
+		{
+			dealt.push_back(hits[i].in);
+			hits.erase(hits.begin() + i);
+		}
+		else
+			++i;
+	for (const DamageInfoInput &in : dealt)
+		ws->ra3LeechDeal(in, now);
+}
+
+void RA3WeaponStatuses::ra3LeechDeal(const DamageInfoInput &in, UnsignedInt now)
+{
+	static const bool log = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
 	{
 		if (!m_obj || m_obj->isDestroyed())
-			break;
+			return;
 		DamageInfo hit;
 		hit.in = in;
 		const Real before = m_obj->getBodyModule() ? m_obj->getBodyModule()->getHealth() : 0.0f;
@@ -493,6 +569,17 @@ ObjectID RA3WeaponStatuses::turnedTo(const Object *obj, UnsignedInt *frame)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7274C0, E1) one status, by its number in 1.12's own table (SageEnums; the SDK's ObjectStatus.xsd has one more, TAKEOFF_IN_PROGRESS, from 207 on) */
+/** 1.12 has one word for a status (727530, 7274C0: +128). GGC_RA3_STATUS_ONE_OLD=1: set only wrote this one, and what asks the engine
+	* (testStatus) did not see it; what the engine took off stayed on here */
+Int RA3WeaponStatuses::onlyInEngine(Int index)
+{
+	if (index < 0 || index >= MAX_STATUSES || !engineStatuses() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STATUS_ONE_OLD")))
+		return -1;
+	const Int bit = tables().engineBit[index];
+	return mirrorsToEngine(bit) ? bit : -1;
+}
+
 Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -503,10 +590,13 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 	{
 		if (on && RA3Game::gapLogging())
 			RA3Game::gapStatusSet(index);
-		if (on)
+		const Int engineBit = onlyInEngine(index);
+		if (on && engineBit < 0)
 			ws->m_on[index >> 5] |= 1u << (index & 31);
 		else
 			ws->m_on[index >> 5] &= ~(1u << (index & 31));
+		if (engineBit >= 0)
+			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)engineBit), on);
 	}
 	const Int slot = ws->slotOf(status);
 	if (slot >= 0)
@@ -514,6 +604,17 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 	else
 		RA3ObjectExtension::refreshNativeWeaponSet(obj);
 	return index >= 0 || slot >= 0;
+}
+
+void RA3WeaponStatuses::takeAllOff(Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
+	if (ws == nullptr)
+		return;
+	for (Int i = 0; i < STATUS_WORDS * 32; ++i)
+		if (onlyInEngine(i) >= 0 ? isOn(obj, i) : (ws->m_on[i >> 5] & (1u << (i & 31))) != 0)
+			if (const char *name = statusNameOf(i))
+				set(obj, name, FALSE);
 }
 
 void RA3WeaponStatuses::setRA3PowersOnlyLow(Object *obj, Bool low)
@@ -619,11 +720,15 @@ Bool RA3WeaponStatuses::isOnForWeaponSlot(const Object *obj, const char *status)
 	return isOn(obj, status);
 }
 
+/** the bit (object +128); else what the engine keeps under its own name, or what derivedOn asks */
 Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 {
 	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || index < 0 || index >= STATUS_WORDS * 32)
 		return FALSE;
+	const Int engineBit = onlyInEngine(index);
+	if (engineBit >= 0)
+		return obj->getStatusBits().test((ObjectStatusTypes)engineBit);
 	if ((ws->m_on[index >> 5] >> (index & 31) & 1) != 0)
 		return TRUE;
 	if (!engineStatuses() || index >= MAX_STATUSES)
@@ -638,12 +743,16 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 	return FALSE;
 }
 
+/** (734FC0, E1) a model condition for a time; one that is timed already: the later end of the two, and it is not put on again, were it off by now.
+	* GGC_RA3_TIMED_CONDITION_OLD=1: it is */
 Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedInt until)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || condition < 0 || condition >= MODELCONDITION_COUNT)
 		return FALSE;
-	obj->setModelConditionState((ModelConditionFlagType)condition);
+	const Bool putAgain = !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TIMED_CONDITION_OLD"));
+	if (putAgain)
+		obj->setModelConditionState((ModelConditionFlagType)condition);
 	Bool found = FALSE;
 	for (std::pair<Int, UnsignedInt> &t : ws->m_timedConditions)
 	{
@@ -655,7 +764,11 @@ Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedIn
 		}
 	}
 	if (!found)
+	{
 		ws->m_timedConditions.push_back(std::make_pair(condition, until));
+		if (!putAgain)
+			obj->setModelConditionState((ModelConditionFlagType)condition);
+	}
 	ws->registerActive();
 	return TRUE;
 }
@@ -681,11 +794,19 @@ Bool RA3WeaponStatuses::setTimedStatus(Object *obj, Int index, UnsignedInt from,
 
 void RA3WeaponStatuses::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 4;	// 3: its InvisibilityManager's record; 4: the leeched hits' places
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	for (Int i = 0; i < STATUS_WORDS; ++i)
 		xfer->xferUnsignedInt(&m_on[i]);
+	// (a save with two places) what was on here only is on in the one place now; the object has read its own already
+	if (xfer->getXferMode() == XFER_LOAD && m_obj)
+		for (Int i = 0; i < STATUS_WORDS * 32; ++i)
+			if ((m_on[i >> 5] & (1u << (i & 31))) != 0 && onlyInEngine(i) >= 0)
+			{
+				RA3ObjectExtension::loadStatus(m_obj, onlyInEngine(i));
+				m_on[i >> 5] &= ~(1u << (i & 31));
+			}
 	{
 		UnsignedShort count = (UnsignedShort)m_timedConditions.size();
 		xfer->xferUnsignedShort(&count);
@@ -737,6 +858,8 @@ void RA3WeaponStatuses::xfer(Xfer *xfer)
 		{
 			xfer->xferUnsignedInt(&h.due);
 			xfer->xferSnapshot(&h.in);
+			if (version >= 4)
+				xfer->xferUnsignedInt(&h.place);
 		}
 	}
 	if (version >= 2)
@@ -747,6 +870,8 @@ void RA3WeaponStatuses::xfer(Xfer *xfer)
 		xfer->xferUnsignedInt(&m_fieldInvisDetectionExpiresFrame);
 		xfer->xferReal(&m_fieldInvisPulsePhase);
 	}
+	if (version >= 3 && m_obj)
+		RA3InvisibilityManager::xfer(xfer, m_obj);
 	if (xfer->getXferMode() == XFER_LOAD && hasActiveTimers())
 		registerActive();
 }
@@ -835,10 +960,9 @@ void RA3WeaponStatuses::grantFieldInvisibility(Object *obj, UnsignedInt frames)
 		return;
 	if (RA3SpecialDisguiseUpdate::of(obj) != nullptr)
 		return;
-	if (StealthUpdate *stealth = obj->getStealth())
+	if (CC3Stealth::has(obj))
 	{
-		if (stealth->isGrantedBySpecialPower())
-			stealth->receiveGrant(TRUE, frames);
+		CC3Stealth::grant(obj, frames);
 		return;
 	}
 	RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
@@ -883,6 +1007,11 @@ void RA3WeaponStatuses::revokeFieldInvisibility(Object *obj)
 
 void RA3WeaponStatuses::markFieldInvisibilityDetected(Object *obj, UnsignedInt numFrames)
 {
+	if (RA3InvisibilityManager::on())
+	{
+		RA3InvisibilityManager::detect(obj, nullptr, numFrames);
+		return;
+	}
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || !ws->m_fieldInvisEnabled || !TheGameLogic)
 		return;
@@ -893,6 +1022,8 @@ void RA3WeaponStatuses::markFieldInvisibilityDetected(Object *obj, UnsignedInt n
 
 Bool RA3WeaponStatuses::hasFieldInvisibilityGrant(const Object *obj)
 {
+	if (RA3InvisibilityManager::on())
+		return RA3InvisibilityManager::isInvisible(obj) || RA3InvisibilityManager::isDetected(obj);
 	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	return ws != nullptr && ws->m_fieldInvisEnabled;
 }

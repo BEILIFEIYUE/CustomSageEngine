@@ -16,7 +16,9 @@ timebase: 15
 5: tk stop
 6: tk stance HOLD_FIRE
 10: measure wt vs tk
-150: tk move near start -420 380
+# (172, 12-26: 836A80 -> 9977E0 with way 1, 9946B0; 6FCA80; E1) the tower takes by itself what is in its vision, 350 to the edge of the target's circle, not in its
+# weapon's reach: 380 stopped short of that. So 50 nearer, and the checks later
+150: tk move near start -420 330
 every 30: report wt tk
 # charging, then overcharging
 12: expect wt nostatus CHARGING_WEAPON
@@ -27,18 +29,18 @@ every 30: report wt tk
 95: expect wt nostatus CHARGING_WEAPON
 95: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect wt nostatus OVERCHARGING_WEAPON
 # the first shot: at once and 1.4 times
-442: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 1
+470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 1
 442: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 0
-442: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt nostatus OVERCHARGING_WEAPON
-442: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health < 1800
-442: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 1700
-442: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4old GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 2100
+470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt nostatus OVERCHARGING_WEAPON
+470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health < 1800
+470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 1700
+470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4old GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 2100
 # (the old way: the first after the PreAttackDelay, 875)
-490: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 1
-490: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect tk health > 2100
-490: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect tk health < 2200
+505: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 1
+505: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect tk health > 2100
+505: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect tk health < 2200
 # the second: 1 x (the new way)
-490: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 2
-490: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health < 950
-490: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 850
-500: quit
+520: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 2
+520: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health < 950
+520: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 850
+530: quit

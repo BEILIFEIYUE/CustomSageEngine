@@ -33,26 +33,36 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3FXList/SageFXList.h"
-#include "GameClient/Module/SwayClientUpdate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/Module/RA3ToppleUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PartitionManager.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/RA3Scripts.h"
 #include "WWMath/DetMath.h"
 
 namespace
 {
 const Real ANGULAR_LIMIT = PI / 2 - PI / 64;
 
-Real angleClosestTo(Real a1, Real a2, Real desired)
+/// (6DB3F0, E1) of two angles the one nearer to a third; the second when both are as near
+Real nearerAngle(Real one, Real two, Real to)
 {
-	a1 = normalizeAngle(a1);
-	a2 = normalizeAngle(a2);
-	return (fabs(stdAngleDiff(desired, a1)) < fabs(stdAngleDiff(desired, a2))) ? a1 : a2;
+	one = normalizeAngle(one);
+	two = normalizeAngle(two);
+	const Real offOne = fabs(stdAngleDiff(to, one)), offTwo = fabs(stdAngleDiff(to, two));
+	return offOne < offTwo ? one : two;
 }
 
 Bool ra3ToppleParityOn()
@@ -61,14 +71,23 @@ Bool ra3ToppleParityOn()
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
-void deathByToppling(Object *obj)
+/// (7AC690, E1) dead by the fall: a TOPPLED death that nothing resists and nobody made
+void toppledDeath(Object *obj)
 {
-	DamageInfo damageInfo;
-	damageInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
-	damageInfo.in.m_deathType = DEATH_TOPPLED;
-	damageInfo.in.m_sourceID = INVALID_ID;
-	damageInfo.in.m_amount = HUGE_DAMAGE_AMOUNT;
-	obj->attemptDamage(&damageInfo);
+	DamageInfo fall;
+	fall.in.m_sourceID = INVALID_ID;
+	fall.in.m_damageType = DAMAGE_UNRESISTABLE;
+	fall.in.m_deathType = DEATH_TOPPLED;
+	fall.in.m_amount = HUGE_DAMAGE_AMOUNT;
+	fall.in.m_kill = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_KILL_OLD"));	// (+129 of the record, E2)
+	obj->attemptDamage(&fall);
+}
+
+/// (7AC320 sets it, 7BC990 takes it off, E1)
+void showToppling(Object *obj, Bool on)
+{
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLING_OLD")))
+		RA3WeaponStatuses::set(obj, "TOPPLING", on);
 }
 } // namespace
 
@@ -149,93 +168,124 @@ RA3ToppleUpdate::~RA3ToppleUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7AE580, 7AC320, E1) it begins to fall: off the path grid; dead at once with KillWhenStartToppled; else how fast and which
+	* way, how it turns to lie across that way while it falls, its look, its effect and its stump */
 void RA3ToppleUpdate::applyTopplingForce(const Coord3D *toppleDirection, Real toppleSpeed, UnsignedInt options)
 {
-	if (getObject()->isEffectivelyDead())
-		return;
-
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
-
+	Object *obj = getObject();
 	const RA3ToppleUpdateModuleData *d = getRA3ToppleUpdateModuleData();
-
+	const Bool parity = ra3ToppleParityOn();
+	const Bool gridFirst = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_GRID_OLD"));
+	Pathfinder *grid = TheAI ? TheAI->pathfinder() : nullptr;
+	if (gridFirst && grid && !RA3BuildabilityGrid::keepsClassifiedWhenDead(obj))
+		grid->removeObjectFromPathfindMap(obj);
+	if (obj->isEffectivelyDead())		// (7AC320; off the grid it is by then, 7AE580)
+		return;
 	if (d->m_killWhenStartToppled)
 	{
-		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
-		getObject()->kill();
+		setWakeFrame(obj, UPDATE_SLEEP_FOREVER);
+		obj->kill();
 		return;
 	}
-
-	if (ra3ToppleParityOn())
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	if (parity)
 	{
 		m_bounceReduction = 0.0f;
-		if (toppleSpeed < d->m_minimumToppleSpeed)
-			toppleSpeed = d->m_minimumToppleSpeed;
-		if (!d->m_toppleLeftOrRightOnly && !getObject()->isKindOf(KINDOF_PROP) && TheAI && TheAI->pathfinder())
-			TheAI->pathfinder()->removeObjectFromPathfindMap(getObject());
+		toppleSpeed = max(toppleSpeed, d->m_minimumToppleSpeed);
+		if (!gridFirst && grid && !d->m_toppleLeftOrRightOnly && !obj->isKindOf(KINDOF_PROP))
+			grid->removeObjectFromPathfindMap(obj);
 	}
 
+	m_options = options;
+	m_toppleState = TOPPLE_FALLING;
+	m_angularVelocity = d->m_initialVelocityPercent * toppleSpeed;
+	m_angularAcceleration = d->m_initialAccelPercent * toppleSpeed;
 	m_toppleDirection = *toppleDirection;
 	m_toppleDirection.normalize();
-	TheScriptEngine->adjustToppleDirection(getObject(), &m_toppleDirection);
+	if (RA3Scripts::ownsTeamScripts())
+		RA3Scripts::turnToppling(*obj, m_toppleDirection);
+	else
+		TheScriptEngine->adjustToppleDirection(obj, &m_toppleDirection);
 
-	m_angularVelocity = toppleSpeed * d->m_initialVelocityPercent;
-	m_angularAcceleration = toppleSpeed * d->m_initialAccelPercent;
-	m_toppleState = TOPPLE_FALLING;
-	m_options = options;
-
-	Drawable *draw = getObject()->getDrawable();
-	static NameKeyType nameKeySwayUpdate = NAMEKEY("SwayClientUpdate");
-	if (draw)
-	{
-		ClientUpdateModule **clientModules = draw->getClientUpdateModules();
-		if (clientModules)
-		{
-			while (*clientModules)
-			{
-				if ((*clientModules)->getModuleNameKey() == nameKeySwayUpdate)
-					(*reinterpret_cast<SwayClientUpdate **>(clientModules))->stopSway();
-				++clientModules;
-			}
-		}
-	}
-
-	Real curAngleX = normalizeAngle(getObject()->getOrientation());
-	Real toppleAngle = normalizeAngle(DETMATH_atan2(m_toppleDirection.y, m_toppleDirection.x));
+	const Real facing = normalizeAngle(obj->getOrientation());
+	Real way = normalizeAngle(DETMATH_atan2(m_toppleDirection.y, m_toppleDirection.x));
 	if (d->m_toppleLeftOrRightOnly)
 	{
-		toppleAngle = angleClosestTo(curAngleX + PI / 2, curAngleX - PI / 2, toppleAngle);
-		m_toppleDirection.x = Cos(toppleAngle);
-		m_toppleDirection.y = Sin(toppleAngle);
-		TheAI->pathfinder()->removeObjectFromPathfindMap(getObject());
+		way = nearerAngle(facing + PI / 2, facing - PI / 2, way);
+		m_toppleDirection.x = Cos(way);
+		m_toppleDirection.y = Sin(way);
+		if (grid)
+			grid->removeObjectFromPathfindMap(obj);
 	}
-	Real desiredAngleX = angleClosestTo(toppleAngle + PI / 2, toppleAngle - PI / 2, curAngleX);
-	m_numAngleDeltaX = REAL_TO_INT_FLOOR(ANGULAR_LIMIT / (m_angularVelocity * 2));
-	if (m_numAngleDeltaX < 1)
-		m_numAngleDeltaX = 1;
-	m_angleDeltaX = (desiredAngleX - curAngleX) / m_numAngleDeltaX;
+	const Real across = nearerAngle(way + PI / 2, way - PI / 2, facing);
+	m_numAngleDeltaX = max(1, (Int)REAL_TO_INT_FLOOR(ANGULAR_LIMIT / (m_angularVelocity * 2)));
+	m_angleDeltaX = (across - facing) / m_numAngleDeltaX;
 
+	if (RA3PartitionManager *partition = RA3PartitionManager::get())
+		partition->touchesNothing(obj);		// (7AC320 -> 998670)
+	Drawable *draw = obj->getDrawable();
 	if (draw)
 		draw->setModelConditionState(MODELCONDITION_TOPPLED);
-	SageFXList::doFXObj(d->m_toppleFX, getObject());
+	showToppling(obj, TRUE);
+	SageFXList::doFXObj(d->m_toppleFX, obj);
 
-	if (!d->m_stumpName.isEmpty())
+	Object *stump = d->m_stumpName.isEmpty() ? nullptr : TheThingFactory->newObject(TheThingFactory->findTemplate(d->m_stumpName), nullptr);
+	if (!stump)
+		return;
+	m_stumpID = stump->getID();
+	stump->setPosition(obj->getPosition());
+	stump->setOrientation(obj->getOrientation());
+	Drawable *left = stump->getDrawable();
+	if (left && draw && draw->getModelConditionFlags().test(MODELCONDITION_BURNED))
+		left->setModelConditionState(MODELCONDITION_BURNED);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7BC990, E1) it lies: dead with KillWhenToppled, its place then where its top is with ReorientToppledRubble; its stump dead
+	* with KillStumpWhenToppled */
+void RA3ToppleUpdate::layDown()
+{
+	const RA3ToppleUpdateModuleData *d = getRA3ToppleUpdateModuleData();
+	Object *obj = getObject();
+	m_angularVelocity = 0;
+	m_toppleState = TOPPLE_DOWN;
+	showToppling(obj, FALSE);
+	if (d->m_killWhenToppled)
 	{
-		const ThingTemplate *ttn = TheThingFactory->findTemplate(d->m_stumpName);
-		Object *stump = TheThingFactory->newObject(ttn, nullptr);
-		if (stump)
+		toppledDeath(obj);
+		if (d->m_reorientToppledRubble)
 		{
-			stump->setPosition(getObject()->getPosition());
-			stump->setOrientation(getObject()->getOrientation());
-			m_stumpID = stump->getID();
-
-			if (draw && draw->getModelConditionFlags().test(MODELCONDITION_BURNED) == TRUE)
-			{
-				Drawable *stumpDraw = stump->getDrawable();
-				if (stumpDraw)
-					stumpDraw->setModelConditionState(MODELCONDITION_BURNED);
-			}
+			Vector3 top(0, 0, obj->getGeometryInfo().getMaxHeightAbovePosition());
+			Matrix3D::Transform_Vector(*obj->getTransformMatrix(), top, &top);
+			Coord3D there;
+			there.set(top.X, top.Y, top.Z);
+			obj->setPosition(&there);
+			obj->setOrientation(obj->getOrientation());
 		}
 	}
+	Object *stump = d->m_killStumpWhenToppled ? TheGameLogic->findObjectByID(m_stumpID) : nullptr;
+	if (stump)
+		toppledDeath(stump);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7BC990, E1) at the ground: back up by BounceVelocityPercent, 2.5% less at each bounce and 5% at least; it lies when that is
+	* slower than 0.01 or it may not bounce, and sounds when it is 0.03 or more */
+void RA3ToppleUpdate::hitGround()
+{
+	const RA3ToppleUpdateModuleData *d = getRA3ToppleUpdateModuleData();
+	Real back = d->m_bounceVelocityPercent;
+	if (ra3ToppleParityOn())
+	{
+		back = max(back - m_bounceReduction, 0.05f);
+		m_bounceReduction += 0.025f;
+	}
+	m_angularVelocity *= -back;
+	const Real speed = fabs(m_angularVelocity);
+	if (speed < 0.01f || BitIsSet(m_options, TOPPLE_OPTIONS_NO_BOUNCE))
+		layDown();
+	else if (speed >= 0.03f && !BitIsSet(m_options, TOPPLE_OPTIONS_NO_FX))
+		SageFXList::doFXObj(d->m_bounceFX, getObject());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -245,130 +295,80 @@ Bool RA3ToppleUpdate::isAbleToBeToppled() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7BC990, E1) a frame of its fall: a step of its turn, a step of its lean, never past the ground; faster, or the bounce */
 UpdateSleepTime RA3ToppleUpdate::update()
 {
-	DEBUG_ASSERTCRASH(m_toppleState != TOPPLE_UPRIGHT, ("hmm, we should be sleeping here"));
-	if ((m_toppleState == TOPPLE_UPRIGHT) || (m_toppleState == TOPPLE_DOWN))
+	if (m_toppleState != TOPPLE_FALLING)
 		return UPDATE_SLEEP_FOREVER;
-
-	const RA3ToppleUpdateModuleData *d = getRA3ToppleUpdateModuleData();
-	const Real VELOCITY_BOUNCE_LIMIT = 0.01f;
-	const Real VELOCITY_BOUNCE_SOUND_LIMIT = 0.03f;
-
 	Object *obj = getObject();
 	if (m_numAngleDeltaX)
 	{
-		Matrix3D xfrm = *obj->getTransformMatrix();
-		xfrm.In_Place_Pre_Rotate_Z(m_angleDeltaX);
-		obj->setTransformMatrix(&xfrm);
+		Matrix3D turned = *obj->getTransformMatrix();
+		turned.In_Place_Pre_Rotate_Z(m_angleDeltaX);
+		obj->setTransformMatrix(&turned);
 		--m_numAngleDeltaX;
 	}
+	Real step = m_angularVelocity;
+	if (m_angularAccumulation + step > ANGULAR_LIMIT)
+		step = ANGULAR_LIMIT - m_angularAccumulation;
+	Matrix3D leant = *obj->getTransformMatrix();
+	leant.In_Place_Pre_Rotate_X(-step * m_toppleDirection.y);
+	leant.In_Place_Pre_Rotate_Y(step * m_toppleDirection.x);
+	obj->setTransformMatrix(&leant);
+	m_angularAccumulation += step;
 
-	Real curVelToUse = m_angularVelocity;
-	if (m_angularAccumulation + curVelToUse > ANGULAR_LIMIT)
-		curVelToUse = ANGULAR_LIMIT - m_angularAccumulation;
-
-	Matrix3D xfrm = *obj->getTransformMatrix();
-	xfrm.In_Place_Pre_Rotate_X(-curVelToUse * m_toppleDirection.y);
-	xfrm.In_Place_Pre_Rotate_Y(curVelToUse * m_toppleDirection.x);
-	obj->setTransformMatrix(&xfrm);
-
-	m_angularAccumulation += curVelToUse;
-	if ((m_angularAccumulation >= ANGULAR_LIMIT) && (m_angularVelocity > 0))
-	{
-		if (ra3ToppleParityOn())
-		{
-			Real bouncePct = d->m_bounceVelocityPercent - m_bounceReduction;
-			if (bouncePct < 0.05f)
-				bouncePct = 0.05f;
-			m_bounceReduction += 0.025f;
-			m_angularVelocity *= -bouncePct;
-		}
-		else
-		{
-			m_angularVelocity *= -d->m_bounceVelocityPercent;
-		}
-
-		if (BitIsSet(m_options, TOPPLE_OPTIONS_NO_BOUNCE) == TRUE ||
-			fabs(m_angularVelocity) < VELOCITY_BOUNCE_LIMIT)
-		{
-			m_angularVelocity = 0;
-			m_toppleState = TOPPLE_DOWN;
-
-			if (d->m_killWhenToppled)
-			{
-				deathByToppling(obj);
-				if (d->m_reorientToppledRubble)
-				{
-					Vector3 pos;
-					pos.X = 0;
-					pos.Y = 0;
-					pos.Z = obj->getGeometryInfo().getMaxHeightAbovePosition();
-					Matrix3D::Transform_Vector(*obj->getTransformMatrix(), pos, &pos);
-
-					Coord3D tmp;
-					tmp.x = pos.X;
-					tmp.y = pos.Y;
-					tmp.z = pos.Z;
-					obj->setPosition(&tmp);
-					obj->setOrientation(obj->getOrientation());
-				}
-			}
-
-			if (d->m_killStumpWhenToppled)
-			{
-				Object *stump = TheGameLogic->findObjectByID(m_stumpID);
-				if (stump)
-					deathByToppling(stump);
-			}
-		}
-		else if (fabs(m_angularVelocity) >= VELOCITY_BOUNCE_SOUND_LIMIT)
-		{
-			if (BitIsSet(m_options, TOPPLE_OPTIONS_NO_FX) == FALSE)
-				SageFXList::doFXObj(d->m_bounceFX, obj);
-		}
-	}
+	if (m_angularVelocity > 0 && m_angularAccumulation >= ANGULAR_LIMIT)
+		hitGround();
 	else
-	{
 		m_angularVelocity += m_angularAcceleration;
-	}
-
-	Drawable *draw = obj->getDrawable();
-	if (draw)
+	if (Drawable *draw = obj->getDrawable())
 		draw->setShadowsEnabled(false);
-
 	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7BCC70, 6FB430, E1) whether what runs into it topples it: a crusher of a higher level; one of its own level too, unless it
+/// is a CRUSHABLE_OBSTACLE. That one, a SIMPLE_OBJECT_PROP, needs the crusher's CrushEqualLevelProps, and, where the crusher has
+/// an AI, a locomotor set that goes over CRUSHABLE_OBSTACLE (its surfaces, AI+528, bit 9)
+static Bool topples(const Object *other, const Object *me, const RA3ToppleUpdateModuleData *d)
+{
+	const Int level = other->getCrusherLevel(), mine = me->getCrushableLevel();
+	if (!ra3ToppleParityOn())
+		return level > 1;
+	if (level != mine)
+		return level > mine;
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_LEVEL_OLD")) &&
+	    !RA3GameObjectTemplate::of(me->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_OBSTACLE))
+		return TRUE;
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_OBSTACLE_OLD")))
+		return d->m_crushEqualLevelProps && level > 0;
+	if (!RA3Crush::crushesEqualLevelProps(other) ||
+	    !RA3GameObjectTemplate::of(me->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP))
+		return FALSE;
+	const RA3AIUpdateInterface *ai = other->getAI() ? RA3AIUpdateInterface::fromAI(other->getAI()) : nullptr;
+	return !ai || (ai->getRA3LocomotorSet().getValidRA3Surfaces() & (1u << 9)) != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7BCC70, E1) away from what runs into it, as fast as that one's locomotor goes, or the one's that carries it */
 void RA3ToppleUpdate::onCollide(Object *other, const Coord3D * /*loc*/, const Coord3D * /*normal*/)
 {
-	if (other == nullptr)
+	Object *me = getObject();
+	if (!other || !topples(other, me, getRA3ToppleUpdateModuleData()))
 		return;
-
-	const RA3ToppleUpdateModuleData *d = getRA3ToppleUpdateModuleData();
-	Bool canCrush = (other->getCrusherLevel() > 1);
-	if (ra3ToppleParityOn())
+	const Coord3D *at = me->getPosition(), *from = other->getPosition();
+	Coord3D away;
+	away.set(at->x - from->x, at->y - from->y, 0);
+	Real speed = 0.0f;
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_SPEED_OLD")))
 	{
-		const Int cl = other->getCrusherLevel();
-		const Int myCl = getObject()->getCrushableLevel();
-		canCrush = (cl > myCl) || (d->m_crushEqualLevelProps && cl > 0 && cl == myCl);
+		speed = RA3PhysicsBehavior::ra3CarrierSpeed(other);
+		if (speed <= 0.0f)
+			speed = RA3PhysicsBehavior::ra3CarrierSpeed(other->getContainedBy());
 	}
-	if (canCrush)
-	{
-		Coord3D toppleVector = *getObject()->getPosition();
-		toppleVector.x -= other->getPosition()->x;
-		toppleVector.y -= other->getPosition()->y;
-		toppleVector.z = 0;
-
-		Coord3D vel;
-		PhysicsBehavior *phys = other->getPhysics();
-		if (phys)
-			vel = *phys->getVelocity();
-		else
-			vel.zero();
-		getObject()->topple(&toppleVector, vel.length(), TOPPLE_OPTIONS_NONE);
-	}
+	else if (PhysicsBehavior *physics = other->getPhysics())
+		speed = physics->getVelocity()->length();
+	me->topple(&away, speed, TOPPLE_OPTIONS_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------

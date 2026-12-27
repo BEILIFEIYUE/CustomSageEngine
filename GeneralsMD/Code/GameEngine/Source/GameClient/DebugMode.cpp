@@ -37,6 +37,7 @@
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -228,7 +229,9 @@ std::wstring describe(const Object *o, int number)
 		else
 			s += L"    \u8DEF\u5F84: \u65E0";
 		s += L"\r\n";
-		const ICoord2D *cur = ai->getCurPathfindCell(), *goal = ai->getPathfindGoalCell();
+		ICoord2D atCell, toCell;
+		RA3PathGrid::cellsOfTen(o, atCell, toCell);
+		const ICoord2D *cur = &atCell, *goal = &toCell;
 		s += format(L"    \u5BFB\u8DEF\u683C: \u5F53\u524D (%d, %d)  \u76EE\u6807 (%d, %d)\r\n", cur->x, cur->y, goal->x, goal->y);
 	}
 	const GeometryInfo &g = o->getGeometryInfo();
@@ -547,31 +550,47 @@ void geometry(const Object *o, Real width)
 		line3(ring[k], ring[(k + 1) % ring.size()], width, WHITE);
 }
 
+/// the unit has that cell (of 10) by its claim on Red Alert 3's cell of 20 under it, or in the 10-unit cells themselves
+bool holds(const Object *o, Int x, Int y, bool goal)
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	if (grid != nullptr && !grid->ra3Claims10())
+	{
+		if (x < 0 || y < 0)
+			return false;
+		const Int L = (Int)o->getLayer() >= 2 ? (Int)o->getLayer() : 1;
+		for (const RA3PathGrid::Claim *c = grid->firstClaim(L, x / 2, y / 2, goal ? RA3PathGrid::CLAIM_GOAL : RA3PathGrid::CLAIM_POS); c != nullptr; c = c->next)
+			if (c->obj == o)
+				return true;
+		return false;
+	}
+	const PathfindCell *c = TheAI->pathfinder()->getCell(o->getLayer(), x, y);
+	return c != nullptr && (goal ? c->getGoalUnit() : c->getPosUnit()) == o->getID();
+}
+
 void unitCells(const Object *o, const AIUpdateInterface *ai, Real width)
 {
-	Pathfinder *pf = TheAI->pathfinder();
-	const ObjectID id = o->getID();
 	const PathfindLayerEnum layer = o->getLayer();
-	const ICoord2D *cur = ai->getCurPathfindCell();
+	ICoord2D atCell, toCell;
+	RA3PathGrid::cellsOfTen(o, atCell, toCell);
+	const ICoord2D *cur = &atCell;
 	const Int R = 4;
 	for (Int y = cur->y - R; y <= cur->y + R; ++y)
 		for (Int x = cur->x - R; x <= cur->x + R; ++x)
 		{
-			const PathfindCell *c = pf->getCell(layer, x, y);
-			if (c && c->getPosUnit() == id)
+			if (holds(o, x, y, false))
 			{
 				cell(x, y, o->getPosition()->z, width, YELLOW);
 				++s_drawn.cells;
 			}
 		}
-	const ICoord2D *goal = ai->getPathfindGoalCell();
+	const ICoord2D *goal = &toCell;
 	if (goal->x < 0 || goal->y < 0)
 		return;
 	for (Int y = goal->y - R; y <= goal->y + R; ++y)
 		for (Int x = goal->x - R; x <= goal->x + R; ++x)
 		{
-			const PathfindCell *c = pf->getCell(layer, x, y);
-			if (c && c->getGoalUnit() == id)
+			if (holds(o, x, y, true))
 			{
 				const Real mx = (x + 0.5f) * PATHFIND_CELL_SIZE_F, my = (y + 0.5f) * PATHFIND_CELL_SIZE_F;
 				cell(x, y, TheTerrainLogic->getLayerHeight(mx, my, layer), width, CYAN);
@@ -637,7 +656,9 @@ void buildingCells(const Object *o, Real width)
 		for (Int x = x0; x <= x1; ++x)
 		{
 			const PathfindCell *c = pf->getCell(o->getLayer(), x, y);
-			if (c && c->getObstacleID() == id)
+			const RA3Pathfinder *grid = RA3Pathfinder::get();
+			const RA3PathGrid::RA3Cell *c20 = grid != nullptr && !grid->ra3Map10() && x >= 0 && y >= 0 ? grid->ra3Cell(x / 2, y / 2) : nullptr;
+			if (c20 != nullptr ? c20->owner == id : c && c->getObstacleID() == id)
 			{
 				cell(x, y, at->z, width, RED);
 				++s_drawn.buildingCells;
@@ -883,14 +904,15 @@ void DebugMode::drawOverlay()
 		static unsigned drawnFrames = 0;
 		if (log && picked && ++drawnFrames % 60 == 0)
 		{
-			const ICoord2D *cur = ai->getCurPathfindCell(), *goal = ai->getPathfindGoalCell();
+			ICoord2D atCell, toCell;
+			RA3PathGrid::cellsOfTen(o, atCell, toCell);
+			const ICoord2D *cur = &atCell, *goal = &toCell;
 			int pos = 0, goals = 0, nodes = 0;
 			for (Int y = cur->y - 10; y <= cur->y + 10; ++y)
 				for (Int x = cur->x - 10; x <= cur->x + 10; ++x)
-					if (const PathfindCell *c = TheAI->pathfinder()->getCell(o->getLayer(), x, y))
 					{
-						pos += c->getPosUnit() == o->getID();
-						goals += c->getGoalUnit() == o->getID();
+						pos += holds(o, x, y, false);
+						goals += holds(o, x, y, true);
 					}
 			if (const Path *p = ai->getPath())
 				for (const PathNode *n = const_cast<Path *>(p)->getFirstNode(); n; n = n->getNext())

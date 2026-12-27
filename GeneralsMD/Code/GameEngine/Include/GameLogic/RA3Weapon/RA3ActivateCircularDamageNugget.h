@@ -28,6 +28,7 @@ class RA3ActivateCircularDamageNugget : public RA3WeaponEffectNugget
 public:
 	virtual const char *getTypeName() const override { return "ActivateCircularDamage"; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual Real reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const override;
 	
 	UnsignedInt m_lifetime = 30;	///< Lifetime, logic frames
 

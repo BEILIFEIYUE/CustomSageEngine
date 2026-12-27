@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// ElimVictoryConditions.h -- the victory conditions of a multiplayer game (VictoryConditionsInterface): the last alliance left wins.
+// ElimVictoryConditions.h -- Generals' and Zero Hour's victory conditions of a multiplayer game: the last alliance left wins.
 
 #pragma once
 
@@ -28,7 +28,6 @@ class VictoryConditions : public VictoryConditionsInterface
 {
 public:
 	VictoryConditions();
-	static VictoryConditions *create();		///< OpenCNC: the current game's
 
 	virtual void init() override;
 	virtual void reset() override;
@@ -49,7 +48,6 @@ private:
 	Player* findFirstUndefeatedPlayer(); ///< Find the first player that has not been defeated.
 	void markAllianceVictorious(Player* victoriousPlayer); ///< Mark the victorious player and his allies as victorious.
 	Bool multipleAlliancesExist(); ///< Are there multiple alliances still alive?
-	Bool multipleAlliancesAtAll(); ///< (OpenCNC) are there multiple alliances, alive or not?
 
 	Player*				m_players[MAX_PLAYER_COUNT];
 	Int						m_localSlotNum;
@@ -59,14 +57,4 @@ private:
 	Bool					m_localPlayerDefeated;												///< prevents condition from being signaled each frame
 	Bool					m_singleAllianceRemaining;										///< prevents condition from being signaled each frame
 	Bool					m_isObserver;
-	Bool					m_alliancesCounted;										///< (OpenCNC) m_oneAllianceAtStart is known
-	Bool					m_oneAllianceAtStart;									///< (OpenCNC) one side only (needsOpponent): nobody to beat
-
-protected:
-
-	// OpenCNC: what a game changes; Zero Hour's here
-	virtual Bool areScriptsDeciding() const { return FALSE; }		///< the map's scripts end the game, not these rules
-	virtual Bool needsOpponent() const { return FALSE; }			///< a game begun with one alliance is not won for being the last one
-	virtual Bool showsDefeatMessage() const { return TRUE; }
-	virtual void announce(Player *player, Bool won) { }				///< a player is out, or his side has won
 };

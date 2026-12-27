@@ -58,6 +58,14 @@ void parseWeaponFilter(INI *ini, void *, void *store, const void *)
 {
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
 }
+
+/// Uprising's steps (its 1.0: 0x7AAF80, 0x7AB070, 0x6E6630, 0x6E65A0, E2). GGC_RAU_REACTION_FX_OLD=1: PercentDamagedThreshold taken as a share, not a percentage
+/// (so none was ever crossed), whoever is unknown passes a SourceFilter, and that is not found in the data
+Bool ownSteps()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_REACTION_FX_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
 } // namespace
 
 // =================================================================================================
@@ -100,7 +108,8 @@ void RA3ReactionFXOnDamageModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3ReactionFXOnDamage::RA3ReactionFXOnDamage(Thing *thing, const ModuleData *moduleData)
 	: DamageModule(thing, moduleData)
 {
-	m_readyFrames.assign(getRA3ReactionFXOnDamageModuleData()->m_triggers.size(), 0);
+	for (const RA3ReactionFXOnDamageModuleData::TriggerEntry &t : getRA3ReactionFXOnDamageModuleData()->m_triggers)
+		m_readyFrames.push_back(ownSteps() ? t.cooldownFrames : 0);	// (0x6E65A0: the last time was frame 0)
 }
 
 RA3ReactionFXOnDamage::~RA3ReactionFXOnDamage() {}
@@ -128,8 +137,17 @@ void RA3ReactionFXOnDamage::evaluate(Bool healing, const DamageInfo *damageInfo)
 		const RA3ReactionFXOnDamageModuleData::TriggerEntry &t = d->m_triggers[i];
 		if (t.isHealing != healing)
 			continue;
+		const Bool own = ownSteps();
+		if (own)
+		{
+			const Real line = t.percentDamagedThreshold * 0.01f;
+			if (line != 0.0f && !(healing ? curPct > line && prevPct <= line : curPct < line && prevPct >= line))
+				continue;
+			if (t.sourceFilter.isSet() && (src == nullptr || !t.sourceFilter.matches(src, owner)))
+				continue;
+		}
 		// RAU 0x006E6630: threshold 0 fires on any damage/heal; > 0 fires when health ratio crosses PercentDamagedThreshold
-		if (t.percentDamagedThreshold > 0.0f)
+		else if (t.percentDamagedThreshold > 0.0f)
 		{
 			if (!healing)
 			{
@@ -144,7 +162,7 @@ void RA3ReactionFXOnDamage::evaluate(Bool healing, const DamageInfo *damageInfo)
 		}
 		if (t.sourceFilter.isSet() && src && !t.sourceFilter.matches(src, owner))
 			continue;
-		if (now < m_readyFrames[i])
+		if (own ? t.cooldownFrames != 0 && now <= m_readyFrames[i] : now < m_readyFrames[i])
 		{
 			if (t.resetTimerWhenBlocked)
 				m_readyFrames[i] = now + t.cooldownFrames;

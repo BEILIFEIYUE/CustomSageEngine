@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include <vector>
 
@@ -33,7 +34,7 @@ public:
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
-class RA3OCLMonitorUpdate : public UpdateModule
+class RA3OCLMonitorUpdate : public UpdateModule, public DieModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3OCLMonitorUpdate, "RA3OCLMonitorUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3OCLMonitorUpdate, RA3OCLMonitorUpdateModuleData )
@@ -43,15 +44,26 @@ public:
 	/// let go: OCLMONITOR_MONITOR_RELEASED; dead at once if its own monitor has KILL_WHEN_RELEASED
 	static void ra3Release( Object *o );
 
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_DIE); }
+
+	virtual DieModuleInterface *getDie() override { return this; }
+	virtual void onDie( const DamageInfo *damageInfo ) override;		///< (7576B0)
+	virtual void onDisabledEdge( Bool nowDisabled ) override;			///< (771250)
+	virtual void onDelete() override;									///< (7576D0)
+
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 	static Bool ra3MonitorTake(Object *owner, Object *made);
 	static void ra3MonitorFiringOff(Object *master);
+	/// (771250) obj begins to be TEMPORARILY_BUSY, which is none of the engine's types
+	static void ra3NoteBusy( Object *obj );
 	static Bool ra3MonitorOn();
 
 private:
 	UnsignedInt monitorStep();
+	void ra3ReleaseAll();
+	Bool ra3DisabledNow() const;
 
 	std::vector<ObjectID> m_watched;
 	ObjectID m_watchedTarget = INVALID_ID;

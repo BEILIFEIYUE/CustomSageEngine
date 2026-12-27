@@ -55,7 +55,8 @@ timebase: 15
 10: bd ability RA3_SpecialPower_JapanScoutInfantryAttachWeapon g3
 10: sk ability RA3_SpecialPower_TriggerLeap near sk 0 250
 10: sp ability RA3_SpecialPower_Bribe
-10: ac ability RA3_SpecialPower_SuperTorpedos e2
+# (174: at no target: it has none (TargetType NONE, StartAbilityRange 0); sent at one it would swim up to it first (73FB70, 81F990; E1). e2 is right ahead)
+10: ac ability RA3_SpecialPower_SuperTorpedos
 10: dp ability RA3_SpecialPower_TriggerJump near dp 0 150
 10: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle e3
 14: dg move near dg 300 0
@@ -134,7 +135,10 @@ every 1: report a2
 # torpedoes triggered at logic 108, busy till 123; the moves (logic 111 / 113 / 115) kept, the torpedoes (118) kept over
 # them; at 124 the busy time over, the torpedoes given and triggered (busy till 139), nothing given at 140: a2 stays.
 # With KEEPPOWER_OLD=1: the second torpedoes at once (119, busy till 134), the last move given at 135, a2 off at t=141
-120: ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 ready RA3_SpecialPower_SuperTorpedos
+# (174) a power begun straight at its module, as here, begins at once: 73F6E0 asks for none of 77, 93 and TEMPORARILY_BUSY (E1); it is an order that waits, before
+# it comes there (81D5E0)
+120: ifr4new GGC_RA3_ABILITY_HELD_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
+120: ifr4old GGC_RA3_ABILITY_HELD_OLD ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 ready RA3_SpecialPower_SuperTorpedos
 126: ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
 170: ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 distance at 330 2150 < 1
 120: ifr4old GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos

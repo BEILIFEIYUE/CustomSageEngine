@@ -14,7 +14,9 @@ faction: Allies Soviet
 0: area Guarded 1700 2080 1820 2200
 0: spawn mine me AlliedAntiVehicleVehicleTech1 at 1460 1960 facing 0
 0: spawn far me AlliedPowerPlant at 1000 1600 facing 0
-0: spawn tank enemy SovietAntiVehicleVehicleTech1 at 1760 1960 facing 180
+# (153, 12-25: a Bullfrog in place of a Hammer. A guard's place opens its looks whatever its stance (7F6200 -> 7053A0, E1), so a Hammer shot at mine from the area:
+# its turret looks anew every frame (IdleScanDelay 0, E2) and stays aimed though its AI drops the target each frame (717480, 838150). A Bullfrog's guns take the air alone)
+0: spawn tank enemy SovietAntiAirShip at 1760 1960 facing 180
 0: everyone stance HOLD_FIRE
 3: campaign5 scripts_on
 3: campaign5 ai_init_campaign @enemy 1 SovietBalanced

@@ -28,6 +28,7 @@
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3EngineAIPlayer.h"
+#include "GameLogic/RA3EngineAIPlayerOld.h"
 #include "GameLogic/SkirmishAI.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -40,6 +41,12 @@ SkirmishAI::~SkirmishAI()
 AIPlayer *SkirmishAI::createEngineAI( Player *p, Bool skirmish )
 {
 	const Bool ra3 = TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
+	if (ra3 && RA3EngineAIPlayerOld::wanted())
+	{
+		if (skirmish)
+			return newInstance(RA3EngineSkirmishPlayerOld)( p );
+		return newInstance(RA3EngineAIPlayerOld)( p );
+	}
 	if (skirmish)
 	{
 		if (ra3)
@@ -48,7 +55,7 @@ AIPlayer *SkirmishAI::createEngineAI( Player *p, Bool skirmish )
 	}
 	if (ra3)
 		return newInstance(RA3EngineAIPlayer)( p );
-	return newInstance(AIPlayer)( p );
+	return newInstance(ZHAIPlayer)( p );
 }
 
 //-------------------------------------------------------------------------------------------------

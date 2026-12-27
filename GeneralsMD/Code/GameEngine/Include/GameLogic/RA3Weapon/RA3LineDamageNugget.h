@@ -30,6 +30,7 @@ public:
 	virtual const char *getTypeName() const override { return "LineDamage"; }
 	virtual Bool fixesVictims() const override { return FALSE; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual const Object *scalarsAsk(const RA3WeaponHitContext &hit, const Object *victim) const override;
 	
 	Real m_width = 0.0f;		///< LineWidth
 	Bool m_dynamic = FALSE;	///< UseDynamicLineLength: as long as the distance to the target (and OverShoot beyond); else Radius long

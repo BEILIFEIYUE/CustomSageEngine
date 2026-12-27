@@ -24,7 +24,9 @@
 
 #include "Common/BuildAssistant.h"
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -173,6 +175,10 @@ void RA3ReplaceSelfUpgrade::replace( Bool skipIllegal )
 			n->setPosition( &ground );
 			TheAI->pathfinder()->addObjectToPathfindMap( n );
 			player->onStructureCreated( obj, n );
+			// (7BD650, E1: 839AF0 off while it works, then as it was) not one he has built: taken off now, for what its completion adds.
+			// GGC_RA3_REPLACE_SCORED_OLD=1: it counts
+			if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_REPLACE_SCORED_OLD") ))
+				player->getScoreKeeper()->removeObjectBuilt( n );
 		}
 		if (d->m_copyUpgrades && TheRA3UpgradeCenter)
 			for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
@@ -183,7 +189,10 @@ void RA3ReplaceSelfUpgrade::replace( Bool skipIllegal )
 			RA3Scripts::transferObjectName( obj->getName(), n );
 		if (RA3Scripts::hasRA3Scripts())
 			RA3Scripts::notifyObjectReplaced( obj, n );
-		if (RA3ObjectExtension::experienceTracker( n ) && RA3ObjectExtension::experienceTracker( obj ))
+		// (7BD650, E2: nothing in it reads a tracker) in Red Alert 3 the new one begins with no experience; Uprising's (0x7F8A10) has the
+		// old one's. GGC_RA3_REPLACE_XP_OLD=1: in both
+		const Bool keepsExperience = Sage::isUprisingData() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_REPLACE_XP_OLD") );
+		if (keepsExperience && RA3ObjectExtension::experienceTracker( n ) && RA3ObjectExtension::experienceTracker( obj ))
 			RA3ObjectExtension::experienceTracker( n )->transferExperienceFrom( RA3ObjectExtension::experienceTracker( obj ), FALSE );
 		if (structure)
 		{

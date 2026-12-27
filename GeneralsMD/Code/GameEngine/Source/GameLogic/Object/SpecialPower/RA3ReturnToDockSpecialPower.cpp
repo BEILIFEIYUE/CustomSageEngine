@@ -26,6 +26,7 @@
 #include "GameLogic/Module/DockUpdate.h"
 #include "GameLogic/Module/RA3ReturnToDockSpecialPower.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Orders.h"
 
@@ -58,14 +59,25 @@ void RA3ReturnToDockSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 		return;
 	if (loaded)
 	{
-		ai->aiDock( to, ai->getLastCommandSource() );
+		{
+			const RA3Orders::AsCommand asCommand;	// (7C9EB0 -> 787500)
+			ai->aiDock( to, ai->getLastCommandSource() );
+		}
 		return;
 	}
 	Coord3D at;
-	if (DockUpdateInterface *dock = to->getDockUpdateInterface())
+	RA3QueueDockBehavior *queueDock = RA3QueueDockBehavior::isOld() ? nullptr : RA3QueueDockBehavior::of( to );
+	DockUpdateInterface *dock = to->getDockUpdateInterface();
+	if (queueDock != nullptr || dock != nullptr)
 	{
-		dock->getEnterPosition( getObject(), &at );
-		RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_EFFECT, &at, ai->getLastCommandSource() );
+		if (queueDock != nullptr)
+			queueDock->getPlace( RA3QueueDockBehavior::PLACE_ENTER, at );
+		else
+			dock->getEnterPosition( getObject(), &at );
+		{
+			const RA3Orders::AsCommand asCommand;	// (7C9EB0 -> 787500)
+			RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_EFFECT, &at, ai->getLastCommandSource() );
+		}
 	}
 }
 

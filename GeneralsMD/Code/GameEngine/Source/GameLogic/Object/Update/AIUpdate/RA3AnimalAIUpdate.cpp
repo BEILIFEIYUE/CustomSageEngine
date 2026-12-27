@@ -21,12 +21,18 @@
 #include "GameLogic/Module/RA3AnimalAIUpdate.h"
 
 #include "Common/LogicSwitch.h"
+#include "Common/Player.h"
 #include "Common/RandomValue.h"
+#include "Common/SageGame.h"
+#include "Common/SageSettings/SagePathfindSettings.h"
 #include "Common/Xfer.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
 
 #include <algorithm>
@@ -64,7 +70,225 @@ RA3AnimalAIUpdate::~RA3AnimalAIUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+//--- 7DBD90 (E1 + E2)
+//-------------------------------------------------------------------------------------------------
+
+/// GGC_RA3_ANIMAL_OLD=1: updateOld. Red Alert 3 and Uprising alone have the module
+static Bool animal112()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ANIMAL_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && RA3Pathfinder::get() != nullptr && !(old != nullptr && old[0] == '1');
+}
+
+static Real flatDistance2( const Coord3D &a, const Coord3D &b )
+{
+	return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
+}
+
+/** (694200, 692F80, 68E630) to the free cell nearest to it, 2 past that cell's corner, on the ground: its own when that is free, else lap by lap round it, the
+	first of the nearest of a lap; beyond the grid counts as free. Off the grid itself: as it is */
+static void putInFreeCell( Coord3D &at )
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	const Int x0 = (Int)(at.x * 0.05f), y0 = (Int)(at.y * 0.05f);
+	if (!grid->ra3In( x0, y0 ))
+		return;
+	const auto isFree = [grid]( Int x, Int y ) {
+		const RA3Pathfinder::RA3Cell *cell = grid->ra3Cell( x, y );
+		return cell == nullptr || (cell->type == 0 && (cell->flags & (RA3Pathfinder::RA3_CELL_HUMAN_CLOSED | RA3Pathfinder::RA3_CELL_PINCHED)) == 0);
+	};
+	Int best = 0, bestX = x0, bestY = y0;
+	if (!isFree( x0, y0 ))
+	{
+		Int left = SagePathfindSettings::get().m_maxCellsAdjustToNearestValidCell, dx = 0, dy = 0;
+		const auto look = [&]() {
+			const Int d2 = dx * dx + dy * dy;
+			if ((best == 0 || d2 < best) && isFree( x0 + dx, y0 + dy ))
+			{
+				best = d2;
+				bestX = x0 + dx;
+				bestY = y0 + dy;
+			}
+		};
+		for (Int side = 1; best == 0; side += 2)
+		{
+			if (left <= 0)
+				return;
+			left -= 2 + 4 * side;
+			for (Int i = 0; i < side; ++i)
+				++dx, look();
+			for (Int i = 0; i < side; ++i)
+				++dy, look();
+			for (Int i = 0; i <= side; ++i)
+				--dx, look();
+			for (Int i = 0; i <= side; ++i)
+				--dy, look();
+		}
+	}
+	at.x = 20.0f * bestX + 2.0f;
+	at.y = 20.0f * bestY + 2.0f;
+	at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+}
+
+/// 54B0A0, 6D9380: it stands, its NORMAL locomotors again
+void RA3AnimalAIUpdate::standStill()
+{
+	aiIdle( CMD_FROM_AI );
+	chooseLocomotorSet( LOCOMOTORSET_NORMAL );
+}
+
+/// one that got onto a bridge goes home, and one on its way there stands when it is within three quarters of its Radius. TRUE: just sent
+Bool RA3AnimalAIUpdate::goHomeWhenOff()
+{
+	const Coord3D *me = getObject()->getPosition();
+	if (!m_goesHome)
+	{
+		if (RA3Pathfinder::get()->ra3LayerOfPoint( *me ) <= 1)
+			return FALSE;
+		putInFreeCell( m_homePos );
+		aiIdle( CMD_FROM_AI );
+		aiMoveToPosition( &m_homePos, CMD_FROM_AI );
+		chooseLocomotorSet( LOCOMOTORSET_NORMAL );
+		m_goesHome = TRUE;
+		return TRUE;
+	}
+	const StateID state = getMachineStateID();
+	const Real back = (Real)getRA3AnimalAIUpdateModuleData()->m_radius * 0.75f;
+	if (state != RA3States::MOVE_AWAY_PANIC && state != RA3States::PANIC && back * back > flatDistance2( m_homePos, *me ))
+	{
+		m_goesHome = FALSE;
+		standStill();
+	}
+	return FALSE;
+}
+
+/// the nearest within FleeRadius, from middle to middle, that is no friend, and an infantry, a vehicle, a machine, cavalry or a monster
+Object *RA3AnimalAIUpdate::nearestThreat() const
+{
+	static const Int kinds[] = {RA3GameObjectTemplate::kindOfBit( "INFANTRY" ), RA3GameObjectTemplate::kindOfBit( "VEHICLE" ),
+		RA3GameObjectTemplate::kindOfBit( "CAVALRY" ), RA3GameObjectTemplate::kindOfBit( "MONSTER" ), RA3GameObjectTemplate::kindOfBit( "MACHINE" )};
+	const Object *obj = getObject();
+	const Player *player = obj->getControllingPlayer();
+	const Coord3D *me = obj->getPosition();
+	Object *best = nullptr;
+	Real least = 0.0f;
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &alive, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, (Real)getRA3AnimalAIUpdateModuleData()->m_fleeRadius, FROM_CENTER_2D, filters );
+	MemoryPoolObjectHolder hold( iter );
+	for (Object *o = iter->first(); o != nullptr; o = iter->next())
+	{
+		const RA3GameObjectTemplate &data = RA3GameObjectTemplate::of( o->getTemplate() );
+		if (o == obj || obj->getRelationship( o ) == ALLIES || (player != nullptr && o->getTeam() != nullptr && player->getRelationship( o->getTeam() ) == ALLIES) ||
+			std::none_of( std::begin( kinds ), std::end( kinds ), [&data]( Int kind ) { return data.hasKindOfBit( kind ); } ))
+			continue;
+		const Real away = flatDistance2( *o->getPosition(), *me );
+		if (best != nullptr && away > least)
+			continue;
+		best = o;
+		least = away;
+	}
+	return best;
+}
+
+/// each FleeUpdateTimer: away from it; not anew while it runs from the same one, or is not InitialFleeBlindlyRadius from where it took fright. FALSE: from nobody
+Bool RA3AnimalAIUpdate::runs()
+{
+	const RA3AnimalAIUpdateModuleData *d = getRA3AnimalAIUpdateModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_nextFleeFrame || d->m_fleeUpdateFrames == 0)
+		return FALSE;
+	m_nextFleeFrame = now + d->m_fleeUpdateFrames;
+	Object *threat = nearestThreat();
+	if (threat == nullptr)
+		return FALSE;
+	const Coord3D me = *getObject()->getPosition();
+	const StateID state = getMachineStateID();
+	if ((state == RA3States::MOVE_AWAY_PANIC || state == RA3States::PANIC) && (threat->getID() == m_fearedLast ||
+		(m_fearedLast != INVALID_ID && d->m_initialFleeBlindlyRadius * d->m_initialFleeBlindlyRadius > flatDistance2( m_fearedAt, me ))))
+		return TRUE;
+	m_fleeNow = d->m_fleeDistance;
+	ra3PanicFrom( threat, CMD_FROM_SCRIPT );
+	m_fearedLast = threat->getID();
+	m_fearedAt = me;
+	return TRUE;
+}
+
+/// (6D7D00) on the ground, in a free cell, with a way there
+Bool RA3AnimalAIUpdate::mayGoTo( const Coord3D &to ) const
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	if (grid->ra3LayerOfPoint( to ) > 1)
+		return FALSE;
+	Coord3D spot = to;
+	grid->ra3SnapToCell( getObject(), &spot );
+	const RA3Pathfinder::RA3Cell *cell = grid->ra3Cell( (Int)(spot.x * 0.05f), (Int)(spot.y * 0.05f) );
+	return cell != nullptr && cell->type == 0 && (cell->flags & RA3Pathfinder::RA3_CELL_PINCHED) == 0 &&
+		grid->ra3SurfacesReach( getRA3LocomotorSet().getValidRA3Surfaces(), *getObject()->getPosition(), to, INVALID_ID );
+}
+
+/** each WanderUpdateTimer, WanderPercentage of the times: MinDistance to MaxDistance on; farther than Radius from home to a place within three quarters of that
+	round it. (The turn that is drawn is added as its cosine and sine, 1 at most: it goes straight on. The original's bug, kept) */
+void RA3AnimalAIUpdate::wander()
+{
+	const RA3AnimalAIUpdateModuleData *d = getRA3AnimalAIUpdateModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_fearedLast = INVALID_ID;
+	if (now < m_nextWanderFrame || d->m_wanderUpdateFrames == 0)
+		return;
+	m_nextWanderFrame = now + d->m_wanderUpdateFrames;
+	if (GameLogicRandomValue( 0, 100 ) >= d->m_wanderPercentage)
+		return;
+	chooseLocomotorSet( LOCOMOTORSET_NORMAL );
+	const Coord3D me = *getObject()->getPosition();
+	const Bool isFar = flatDistance2( m_homePos, me ) > (Real)(d->m_radius * d->m_radius);
+	Coord3D to;
+	if (isFar)
+	{
+		putInFreeCell( m_homePos );
+		const Real out = (Real)GameLogicRandomValue( 0, (Int)((Real)d->m_radius * 0.75f) ), angle = (Real)GameLogicRandomValue( 0, 359 ) * 0.017453292f;
+		to.x = DETMATH_cosf( angle ) * out + m_homePos.x;
+		to.y = DETMATH_sinf( angle ) * out + m_homePos.y;
+	}
+	else
+	{
+		const Coord3D *ahead = getObject()->getUnitDirectionVector2D();
+		const Real turn = (Real)GameLogicRandomValue( -120, 120 ) * 0.017453292f;
+		const Real on = (Real)GameLogicRandomValue( d->m_minDistance, d->m_maxDistance );
+		to.x = DETMATH_cosf( turn ) + ahead->x * on + me.x;
+		to.y = me.y + ahead->y * on + DETMATH_sinf( turn );
+	}
+	to.z = TheTerrainLogic->getGroundHeight( to.x, to.y );
+	if (!mayGoTo( to ))
+		return;
+	aiMoveToPosition( &to, CMD_FROM_AI );
+	m_goesHome = m_goesHome || isFar;
+}
+
 UpdateSleepTime RA3AnimalAIUpdate::update()
+{
+	if (!animal112())
+		return updateOld();
+	Object *obj = getObject();
+	const StateID before = getMachineStateID();
+	RA3AIUpdateInterface::update();
+	if (obj->isDestroyed() || obj->isEffectivelyDead())
+		return UPDATE_SLEEP_NONE;
+	if (!m_hasHome)
+	{
+		m_homePos = *obj->getPosition();
+		putInFreeCell( m_homePos );
+		m_hasHome = TRUE;
+		m_nextFleeFrame = TheGameLogic->getFrame() + (UnsignedInt)obj->getID() % 16;
+		m_nextWanderFrame = m_nextFleeFrame + 1;
+	}
+	if (!obj->isOffMap() && !goHomeWhenOff() && !runs() && before == RA3States::IDLE)
+		wander();
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AnimalAIUpdate::updateOld()
 {
 	Object *obj = getObject();
 	const Bool fsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1';
@@ -194,7 +418,8 @@ void RA3AnimalAIUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3AnimalAIUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// 2: what it ran from
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	RA3AIUpdateInterface::xfer(xfer);
@@ -203,6 +428,13 @@ void RA3AnimalAIUpdate::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt(&m_nextFleeFrame);
 	xfer->xferUnsignedInt(&m_nextWanderFrame);
 	xfer->xferBool(&m_fleeing);
+	if (version >= 2)
+	{
+		xfer->xferObjectID(&m_fearedLast);
+		xfer->xferCoord3D(&m_fearedAt);
+		xfer->xferInt(&m_fleeNow);
+		xfer->xferBool(&m_goesHome);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

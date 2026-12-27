@@ -22,7 +22,7 @@
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIStateMachine.h"
+#include "GameLogic/SageAIStates.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -123,48 +123,48 @@ CC3UnDeployState::~CC3UnDeployState() { }
 //-------------------------------------------------------------------------------------------------
 /// AttackDeployMachine (59C537): 100 / 101 the way there, 102 it unpacks, 104 it fires (its AIAimFireState is our aim and fire),
 /// 106 it packs up. Its shots over, or its target out of reach (59104B): 106
-class CC3AttackDeployMachine : public AttackStateMachine
+class CC3AttackDeployMachine : public SageAttackStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3AttackDeployMachine, "CC3AttackDeployMachine" )
 public:
 	enum { DEPLOY = 102, UNDEPLOY = 106 };
-	CC3AttackDeployMachine( Object *owner, AIAttackState *attack, Bool follow, Bool attackingObject, Bool forceAttacking ) :
-		AttackStateMachine( owner, "AIAttackDeployMachine" )
+	CC3AttackDeployMachine( Object *owner, SageAIAttackState *attack, Bool follow, Bool attackingObject, Bool forceAttacking ) :
+		SageAttackStateMachine( owner, "AIAttackDeployMachine" )
 	{
 		static const StateConditionInfo OBJECT_CONDITIONS[] =	// (A71F2C)
 		{
-			StateConditionInfo( outOfWeaponRangeObject, UNDEPLOY, nullptr ),
-			StateConditionInfo( wantToSquishTarget, CHASE_TARGET, nullptr ),
-			StateConditionInfo( cannotPossiblyAttackObject, EXIT_MACHINE_WITH_FAILURE, (void *)ATTACK_CONTINUED_TARGET ),
+			StateConditionInfo( sageOutOfWeaponRangeObject, UNDEPLOY, nullptr ),
+			StateConditionInfo( sageWantToSquishTarget, CHASE_TARGET, nullptr ),
+			StateConditionInfo( sageCannotPossiblyAttackObject, EXIT_MACHINE_WITH_FAILURE, (void *)ATTACK_CONTINUED_TARGET ),
 			StateConditionInfo( nullptr, INVALID_STATE_ID, nullptr )
 		};
 		static const StateConditionInfo FORCED_CONDITIONS[] =	// (A71F5C)
 		{
-			StateConditionInfo( outOfWeaponRangeObject, UNDEPLOY, nullptr ),
-			StateConditionInfo( cannotPossiblyAttackObject, EXIT_MACHINE_WITH_FAILURE, (void *)ATTACK_CONTINUED_TARGET_FORCED ),
-			StateConditionInfo( wantToSquishTarget, CHASE_TARGET, nullptr ),
+			StateConditionInfo( sageOutOfWeaponRangeObject, UNDEPLOY, nullptr ),
+			StateConditionInfo( sageCannotPossiblyAttackObject, EXIT_MACHINE_WITH_FAILURE, (void *)ATTACK_CONTINUED_TARGET_FORCED ),
+			StateConditionInfo( sageWantToSquishTarget, CHASE_TARGET, nullptr ),
 			StateConditionInfo( nullptr, INVALID_STATE_ID, nullptr )
 		};
 		static const StateConditionInfo POSITION_CONDITIONS[] =	// (A71F14)
 		{
-			StateConditionInfo( outOfWeaponRangePosition, UNDEPLOY, nullptr ),
+			StateConditionInfo( sageOutOfWeaponRangePosition, UNDEPLOY, nullptr ),
 			StateConditionInfo( nullptr, INVALID_STATE_ID, nullptr )
 		};
 		const StateConditionInfo *conditions = !attackingObject ? POSITION_CONDITIONS : forceAttacking ? FORCED_CONDITIONS : OBJECT_CONDITIONS;
 		if (attackingObject)
 		{
-			defineState( CHASE_TARGET, newInstance(AIAttackPursueTargetState)( this, follow, attackingObject, forceAttacking ),
+			defineState( CHASE_TARGET, newInstance(SageAIAttackPursueTargetState)( this, follow, attackingObject, forceAttacking ),
 				APPROACH_TARGET, APPROACH_TARGET );
-			defineState( APPROACH_TARGET, newInstance(AIAttackApproachTargetState)( this, follow, attackingObject, forceAttacking ),
+			defineState( APPROACH_TARGET, newInstance(SageAIAttackApproachTargetState)( this, follow, attackingObject, forceAttacking ),
 				DEPLOY, UNDEPLOY );
 		}
 		else
-			defineState( CHASE_TARGET, newInstance(AIAttackApproachTargetState)( this, follow, attackingObject, forceAttacking ),
+			defineState( CHASE_TARGET, newInstance(SageAIAttackApproachTargetState)( this, follow, attackingObject, forceAttacking ),
 				DEPLOY, UNDEPLOY );
 		defineState( DEPLOY, newInstance(CC3DeployState)( this ), AIM_AT_TARGET, UNDEPLOY );
-		defineState( AIM_AT_TARGET, newInstance(AIAttackAimAtTargetState)( this, attackingObject, forceAttacking ), FIRE_WEAPON, UNDEPLOY,
+		defineState( AIM_AT_TARGET, newInstance(SageAIAttackAimAtTargetState)( this, attackingObject, forceAttacking ), FIRE_WEAPON, UNDEPLOY,
 			conditions );
-		defineState( FIRE_WEAPON, newInstance(AIAttackFireWeaponState)( this, attack ), AIM_AT_TARGET, AIM_AT_TARGET, conditions );
+		defineState( FIRE_WEAPON, newInstance(SageAIAttackFireWeaponState)( this, attack ), AIM_AT_TARGET, AIM_AT_TARGET, conditions );
 		defineState( UNDEPLOY, newInstance(CC3UnDeployState)( this ), EXIT_MACHINE_WITH_FAILURE, EXIT_MACHINE_WITH_FAILURE );
 	}
 };
@@ -181,7 +181,7 @@ CC3DeployStyleAIUpdate *CC3DeployStyleAIUpdate::of( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
-AttackStateMachine *CC3DeployStyleAIUpdate::makeAttackMachine( Object *owner, AIAttackState *attack, Bool follow, Bool attackingObject,
+SageAttackStateMachine *CC3DeployStyleAIUpdate::makeAttackMachine( Object *owner, SageAIAttackState *attack, Bool follow, Bool attackingObject,
 	Bool forceAttacking )
 {
 	if (of( owner ) == nullptr)
@@ -189,7 +189,7 @@ AttackStateMachine *CC3DeployStyleAIUpdate::makeAttackMachine( Object *owner, AI
 	return newInstance(CC3AttackDeployMachine)( owner, attack, follow, attackingObject, forceAttacking );
 }
 
-Bool CC3DeployStyleAIUpdate::packsUpAfter( const AttackStateMachine *machine )
+Bool CC3DeployStyleAIUpdate::packsUpAfter( const SageAttackStateMachine *machine )
 {
 	return dynamic_cast<const CC3AttackDeployMachine *>( machine ) != nullptr;
 }

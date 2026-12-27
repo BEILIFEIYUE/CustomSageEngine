@@ -40,6 +40,8 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
+#include "GameLogic/Module/RA3AddToLiftSpecialPower.h"
+#include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Object.h"
@@ -120,24 +122,61 @@ void RA3AddToLureSpecialPower::executeAt(const Coord3D &center, Object *explicit
 	}
 }
 
+/// (7FA760 -> 6E9DF0, 7FA460)
+void RA3AddToLureSpecialPower::take(Object *obj)
+{
+	if (RA3LureObjectsUpdate *lure = RA3LureObjectsUpdate::ofLink(getObject(), getRA3AddToLureSpecialPowerModuleData()->m_lureLinkId))
+		lure->addLuredVictim(obj);
+}
+
+void RA3AddToLureSpecialPower::giveUp()
+{
+	RA3StoreObjectsSpecialPower::readyAgain(getObject(), this);
+}
+
 void RA3AddToLureSpecialPower::doSpecialPower(UnsignedInt commandOptions)
 {
+	if (RA3AddToLiftSpecialPower::ownSteps())
+	{
+		RA3SpecialPowerModule::doSpecialPower(commandOptions);		// (nobody is taken)
+		return;
+	}
 	if (getObject()->isDisabled())
 		return;
 	RA3SpecialPowerModule::doSpecialPower(commandOptions);
 	executeAt(*getObject()->getPosition(), nullptr);
 }
 
+/// (7C5990) that one, not looked at
 void RA3AddToLureSpecialPower::doSpecialPowerAtObject(Object *obj, UnsignedInt commandOptions)
 {
+	if (RA3AddToLiftSpecialPower::ownSteps())
+	{
+		if (obj == nullptr)
+			return;
+		RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
+		take(obj);
+		return;
+	}
 	if (getObject()->isDisabled())
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
 	executeAt(obj ? *obj->getPosition() : *getObject()->getPosition(), obj);
 }
 
+/// (7C5A20, 769C20)
 void RA3AddToLureSpecialPower::doSpecialPowerAtLocation(const Coord3D *loc, Real angle, UnsignedInt commandOptions)
 {
+	if (RA3AddToLiftSpecialPower::ownSteps())
+	{
+		if (loc == nullptr)
+			return;
+		const Coord3D at = *loc;
+		RA3SpecialPowerModule::doSpecialPowerAtLocation(&at, angle, commandOptions);
+		for (Object *o : RA3StoreObjectsSpecialPower::takenRound(getObject(), getSpecialPowerTemplate(), at, getRA3AddToLureSpecialPowerModuleData()->m_radius))
+			take(o);
+		return;
+	}
 	if (getObject()->isDisabled())
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);

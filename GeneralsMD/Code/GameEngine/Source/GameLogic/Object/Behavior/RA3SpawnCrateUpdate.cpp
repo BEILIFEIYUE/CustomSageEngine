@@ -46,6 +46,8 @@
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameNetwork/GameInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
@@ -86,10 +88,53 @@ RA3SpawnCrateUpdate::RA3SpawnCrateUpdate(Thing *thing, const ModuleData *moduleD
 	: UpdateModule(thing, moduleData)
 {
 	const UnsignedInt freq = std::max<UnsignedInt>(1, getRA3SpawnCrateUpdateModuleData()->m_createFrequency);
-	setWakeFrame(getObject(), UPDATE_SLEEP(freq));
+	// (7734D0, E1) in a match without random crates it does nothing, ever. GGC_RA3_CRATE_PLACE_OLD=1: not asked
+	const Bool wanted = TheGameInfo != nullptr && TheGameInfo->hasRandomCrates();
+	if (!wanted && !Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_PLACE_OLD")))
+		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	else
+		setWakeFrame(getObject(), UPDATE_SLEEP(freq));
 }
 
 RA3SpawnCrateUpdate::~RA3SpawnCrateUpdate() {}
+
+/// (6F5E30, 758310, E1) the dying are in nobody's way, and a crate counts till it is gone. GGC_RA3_CRATE_LIVING_OLD=1: they are, and it does till it dies
+static Bool livingBlock()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_LIVING_OLD"));
+}
+
+/** (773890, 690AD0, 6F5DB0, 6F5E30, 7734D0; E1) whether a crate may fall there: the ground's cell is open ground; it is not nearer than
+	* BlockingStartPositionRange to one of the six players' starts, measured from height 0; and none of BlockingUnits reaches into BlockingUnitRange.
+	* With no BlockingUnits nobody is in the way */
+static Bool mayFallAt( const RA3SpawnCrateUpdateModuleData *d, const Object *spawner, const Coord3D &where )
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	if (grid == nullptr || !grid->ra3OpenGroundAt( where ))
+		return FALSE;
+	const Coord3D at = { where.x, where.y, 0.0f };
+	const Int STARTS = 6;
+	for (Int player = 1; player <= STARTS; ++player)
+	{
+		AsciiString name;
+		name.format( "Player_%d_Start", player );
+		const Waypoint *start = TheTerrainLogic->getWaypointByName( name );
+		if (start == nullptr)
+			continue;
+		Coord3D away = *start->getLocation();
+		away.sub( at );
+		if (away.lengthSqr() < d->m_blockingStartRange * d->m_blockingStartRange)
+			return FALSE;
+	}
+	if (!d->m_blockingFilter.isSet() || d->m_blockingUnitRange <= 0.0f)
+		return TRUE;
+	SimpleObjectIterator *found = ThePartitionManager->iterateObjectsInRange( &at, d->m_blockingUnitRange, FROM_BOUNDINGSPHERE_2D );
+	MemoryPoolObjectHolder hold( found );
+	for (Object *one = found->first(); one != nullptr; one = found->next())
+		if (!(livingBlock() && one->isEffectivelyDead()) && d->m_blockingFilter.matches( one, spawner ))
+			return FALSE;
+	return TRUE;
+}
 
 UpdateSleepTime RA3SpawnCrateUpdate::update()
 {
@@ -102,7 +147,7 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 	for (size_t i = 0; i < m_crates.size();)
 	{
 		Object *c = TheGameLogic->findObjectByID(m_crates[i].id);
-		if (!c || c->isEffectivelyDead())
+		if (!c || (!livingBlock() && c->isEffectivelyDead()))
 		{
 			m_crates.erase(m_crates.begin() + i);
 			continue;
@@ -136,7 +181,11 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 				pos.y = GameLogicRandomValueReal(minY, maxY);
 				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 				Bool blocked = FALSE;
-				if (TheAI && TheAI->pathfinder())
+				// GGC_RA3_CRATE_PLACE_OLD=1: the tests below
+				const Bool asked = !Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_PLACE_OLD"));
+				if (asked)
+					blocked = !mayFallAt(d, getObject(), pos);
+				else if (TheAI && TheAI->pathfinder())
 				{
 					Coord3D cellCtr;
 					if (!RA3Pathfinder::get()->ra3NearestStand20(LOCOMOTORSURFACE_GROUND, 1u, pos, 0.0f, cellCtr))
@@ -146,7 +195,7 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 				{
 					blocked = TRUE;
 				}
-				if (!blocked && d->m_blockingStartRange > 0.0f)
+				if (!asked && !blocked && d->m_blockingStartRange > 0.0f)
 				{
 					const Real minSq = d->m_blockingStartRange * d->m_blockingStartRange;
 					for (Int sp = 1; sp <= 16; ++sp)
@@ -165,7 +214,7 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 						}
 					}
 				}
-				if (!blocked && d->m_blockingUnitRange > 0.0f)
+				if (!asked && !blocked && d->m_blockingUnitRange > 0.0f)
 				{
 					PartitionFilterAlive filterAlive;
 					PartitionFilter *filters[] = { &filterAlive, nullptr };

@@ -23,7 +23,9 @@ faction: Allies Soviet
 0: spawn ep1 enemy SovietPowerPlant near start 1100 0 facing 180
 0: spawn eic enemy SovietSuperWeapon near start 900 300 facing 180
 # the enemy's superweapon announced; none ready yet
-10: expect eva WarnIronCurtainDetected = 1
+# (174) 877550 (E1): two frames after it was made and not before frame 7; and nothing is said in the first half second (539510)
+10: ifr4old GGC_RA3_EVA_ANNOUNCE_CREATE_OLD expect eva WarnIronCurtainDetected = 1
+20: ifr4new GGC_RA3_EVA_ANNOUNCE_CREATE_OLD expect eva WarnIronCurtainDetected = 1
 10: expect ic nocondition SPECIALPOWER1_READY
 10: expect ic charged RA3_SpecialPowerIronCurtain < 1
 # low on power (the plants gone, the two superweapons need 150): the charge stops

@@ -118,10 +118,14 @@ protected:
 		SLOW_DEATH_ACTIVATED,
 		MIDPOINT_EXECUTED,
 		FLUNG_INTO_AIR,
-		BOUNCED
+		BOUNCED,
+		FADING
 	};
 
 	void doPhaseStuff(SlowDeathPhaseType sdphase);
+	void flungStep();
+	void sinkStep();
+	void fadeStep(UnsignedInt now);
 	Bool isSlowDeathActivated() const { return (m_flags & (1 << SLOW_DEATH_ACTIVATED)) != 0; }
 	UnsignedInt getDestructionFrame() const { return m_destructionFrame; }
 

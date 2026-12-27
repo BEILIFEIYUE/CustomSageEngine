@@ -26,6 +26,8 @@
 #include "GameLogic/Module/ObjectHelper.h"
 
 //-------------------------------------------------------------------------------------------------
+class AudioEventRTS;
+
 class RA3ObjectDefectionHelperModuleData : public UpdateModuleData
 {
 public:
@@ -44,9 +46,15 @@ public:
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
+	/// (6EA1B0) it passes for nobody's that long (Object's flag is set already); show: it flashes meanwhile
+	void start( UnsignedInt frames, Bool show );
 
 private:
+	void playSound( AudioEventRTS sound );
+
 	UnsignedInt m_defectionStartFrame = 0;
 	UnsignedInt m_defectionEndFrame = 0;
 	Bool m_isDefected = FALSE;
+	Real m_phase = 0.0f;			///< the flashing, quicker and quicker
+	Bool m_show = FALSE;
 };

@@ -61,4 +61,9 @@ public:
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return getRA3PassiveAreaEffectModuleData()->m_disabledTypesToProcess; }
 	virtual UpdateSleepTime update() override;
+
+private:
+	Bool isOn() const;		///< its object is built and in the state the data asks for
+	void findPatients( std::vector<Object *> &patients ) const;
+	void healOne( Object *patient, UnsignedInt pulse ) const;
 };

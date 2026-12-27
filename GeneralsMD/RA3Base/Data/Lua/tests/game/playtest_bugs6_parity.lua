@@ -270,7 +270,31 @@ local steps = {
         bar.update(0)
         local pkCnt = queueInfo(bar1.id, "AlliedAntiInfantryInfantry")
         local tanyaCnt, tanyaHeld = queueInfo(bar1.id, "AlliedCommandoTech1")
-        -- new: Shift+RMB batch-cancels 5 from tail (7 - 5 = 2); OLD=1: single RMB puts front entry on hold (stays 3)
+        -- (12-26) 4F23E0's 518 (E1) goes to 6DA800, not to 6DA780: SHIFT and the right button first hold all seven, and nothing is taken off; the second
+        -- time, none left to hold, all of them go (6DA780, as many as MaxQueueEntries). GGC_RA3_SHIFT_CANCEL_ALL_OLD=1: five go at once, as below
+        if swNew("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD") and swNew("GGC_RA3_SHIFT_CANCEL_ALL_OLD") then
+          local _, pkHeld = queueInfo(bar1.id, "AlliedAntiInfantryInfantry")
+          if not memo.b3Held then
+            if not (pkCnt == 7 and pkHeld == true and tanyaCnt == 1 and tanyaHeld == false) then
+              memo.log = string.format("Bug 3 stage3 pk=%d(want 7, held=%s) tanya=%d(held=%s)", pkCnt, tostring(pkHeld), tanyaCnt, tostring(tanyaHeld))
+              return false
+            end
+            memo.b3Held = true
+            ui.input.key("LSHIFT", true)
+            clickClip(bar.button("AlliedAntiInfantryInfantry"), true)
+            ui.input.key("LSHIFT", false)
+            return false
+          end
+          if not (pkCnt == 0 and tanyaCnt == 1 and tanyaHeld == false) then
+            memo.log = string.format("Bug 3 stage4 pk=%d(want 0) tanya=%d(held=%s)", pkCnt, tanyaCnt, tostring(tanyaHeld))
+            return false
+          end
+          game.select({}, true)
+          bar.update(0)
+          scenario.log("bugs6 #3 ok: shift+LMB=5 tanyaCap=1 unholdOnly=true shift+RMB holds 7, then none left")
+          return true
+        end
+        -- Shift+RMB batch-cancels 5 from tail (7 - 5 = 2); OLD=1: single RMB puts front entry on hold (stays 3)
         local wantPk = swNew("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD") and 2 or 3
         if not (pkCnt == wantPk and tanyaCnt == 1 and tanyaHeld == false) then
           memo.log = string.format("Bug 3 stage3 pk=%d(want %d) tanya=%d(held=%s)", pkCnt, wantPk, tanyaCnt, tostring(tanyaHeld))

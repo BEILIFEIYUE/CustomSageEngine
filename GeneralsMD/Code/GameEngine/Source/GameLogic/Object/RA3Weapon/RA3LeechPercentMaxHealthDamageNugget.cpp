@@ -30,6 +30,7 @@
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 
@@ -56,11 +57,20 @@ void RA3LeechPercentMaxHealthDamageNugget::executeOnImpact(const RA3WeaponHitCon
 		RA3DamageNugget::executeOnImpact(hit);
 }
 
+/// 7BEEB0 (E1): of the object the shot was on, PercentMaxHealthToTake of its full health, at the hit, whatever the damage does and when it comes
+void RA3LeechPercentMaxHealthDamageNugget::afterStrike(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	Object *shooter = const_cast<Object *>(attackerOf(hit));
+	if (leechesAtHit() && leechCrushOn() && shooter != nullptr && victim->getBodyModule() != nullptr)
+		shooter->attemptHealing(victim->getBodyModule()->getMaxHealth() * m_percentMaxHealthToTake, shooter);
+}
+
 /** (NUG-3 / M-47; 7BEEB0, E1 r30 C p1 + the XSD) after the damage the shooter gets the victim's full health times PercentMaxHealthToTake.
-	* STAND-IN: healed as attemptHealing heals (its HEALING armour step), each victim, dead or alive (7BEEB0 asks neither, E1) */
+	* 7BEEB0 heals through 6FBB50: a HEALING damage to the shooter's body, as attemptHealing. Here only with GGC_RA3_LEECH_AT_HIT_OLD=1:
+	* 1.12 heals at the hit (afterStrike) */
 void RA3LeechPercentMaxHealthDamageNugget::onDealt(ObjectID creditID, Real, Real victimMaxHealth) const
 {
-	if (m_percentMaxHealthToTake <= 0.0f || victimMaxHealth <= 0.0f)
+	if (leechesAtHit() || m_percentMaxHealthToTake <= 0.0f || victimMaxHealth <= 0.0f)
 		return;
 	Object *shooter = TheGameLogic->findObjectByID(creditID);
 	if (shooter != nullptr && !shooter->isEffectivelyDead())

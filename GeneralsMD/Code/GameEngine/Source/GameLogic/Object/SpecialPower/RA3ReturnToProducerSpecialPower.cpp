@@ -19,6 +19,12 @@
 // RA3ReturnToProducerSpecialPower.cpp -- 1:1 module for ReturnToProducerSpecialPower.xsd
 
 #include "PreRTS.h"
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Orders.h"
+#include "GameLogic/GameLogic.h"
 
 #include "Common/Xfer.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -39,8 +45,50 @@ RA3ReturnToProducerSpecialPower::~RA3ReturnToProducerSpecialPower()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_RECALL_POWER_OLD=1, and Command & Conquer 3's games: it returns by itself, once the power goes off
+static Bool ownSteps()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_RECALL_POWER_OLD" );
+	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+/// (7550B0) the airfield it landed at last, or the nearest that takes it; nullptr: none, or it is at one. GGC_RA3_JET_FIELD_OLD=1: what made it
+static Object *homeOf( const Object *aircraft )
+{
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( aircraft );
+	if( jet != nullptr && RA3JetAIUpdate::ra3OwnFields() )
+		return jet->ra3Home();
+	AIUpdateInterface *ai = const_cast<AIUpdateInterface *>( aircraft->getAI() );
+	const Bool flies = ai != nullptr && RA3AIUpdateInterface::fromAI( ai )->getRA3JetAIUpdate() != nullptr;
+	return flies ? TheGameLogic->findObjectByID( aircraft->getProducerID() ) : nullptr;
+}
+
+/// (737850) only with an airfield to return to
+Bool RA3ReturnToProducerSpecialPower::ra3CanUse( const Coord3D *at ) const
+{
+	return RA3SpecialPowerModule::ra3CanUse( at ) && ( !ownSteps() || homeOf( getObject() ) != nullptr );
+}
+
+/// (7CA050) it is told to go into its airfield, the machine's order; then the power goes off. Without an airfield neither
+void RA3ReturnToProducerSpecialPower::doSpecialPower( UnsignedInt commandOptions )
+{
+	if( ownSteps() )
+	{
+		Object *home = homeOf( getObject() );
+		if( home == nullptr )
+			return;
+		{
+			const RA3Orders::AsCommand asCommand;	// (7CA050 -> 787500)
+			RA3Orders::aiEnter( getObject()->getAI(), RA3Orders::ORIGIN_EFFECT, home, CMD_FROM_AI );
+		}
+	}
+	RA3SpecialPowerModule::doSpecialPower( commandOptions );
+}
+
 void RA3ReturnToProducerSpecialPower::onTriggerSpecialPower( const Coord3D * )
 {
+	if( ownSteps() )
+		return;
 	if (AIUpdateInterface *ai = getObject()->getAI())
 		if (RA3JetAIUpdate *jet = RA3AIUpdateInterface::fromAI(ai)->getRA3JetAIUpdate())
 			jet->ra3ReturnToBase();

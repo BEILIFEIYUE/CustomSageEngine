@@ -22,6 +22,8 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
+#include "Common/SageGame.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
@@ -63,6 +65,15 @@ RA3StancesBehavior *RA3StancesBehavior::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3StancesBehavior::hasStance(const Object *obj)
+{
+	if (Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STANCE_UNTOLD_OLD")))
+		return TRUE;
+	const RA3StancesBehavior *module = of(obj);
+	return module != nullptr && !module->m_waits;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3StancesBehavior::allows(Int stance) const
 {
 	for (const AsciiString &s : getRA3StancesBehaviorModuleData()->m_stances)
@@ -79,8 +90,9 @@ Int RA3StancesBehavior::initialStance() const
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_STANCE_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && !list.empty())
 	{
+		// (77D260 E2) a template of all four stances starts on GUARD, any other on the first it lists
 		const Int first = RA3AIUpdateInterface::ra3StanceByName(list.front().str());
-		return allows(RA3AIUpdateInterface::RA3_STANCE_GUARD) || first < 0 ? (Int)RA3AIUpdateInterface::RA3_STANCE_GUARD : first;
+		return list.size() == RA3AIUpdateInterface::RA3_STANCE_COUNT || first < 0 ? (Int)RA3AIUpdateInterface::RA3_STANCE_GUARD : first;
 	}
 	if (list.empty() || list.size() >= RA3AIUpdateInterface::RA3_STANCE_COUNT)
 		return RA3AIUpdateInterface::RA3_STANCE_GUARD;
@@ -98,6 +110,7 @@ Bool RA3StancesBehavior::setStance(Int s)
 	if (s < 0 || s >= RA3AIUpdateInterface::RA3_STANCE_COUNT || !allows(s))
 		return FALSE;
 	m_stance = s;
+	m_waits = FALSE;	// (7640F0: whatever it had)
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(getObject()))
 		ai->ra3OrderStance(s);
 	return TRUE;
@@ -116,8 +129,8 @@ Int RA3StancesBehavior::currentStance() const
 	structure's StancesBehavior wakes in the frame it is made (ra3PlacedFrame) and there, its root idle (0) on a stance whose
 	root its machine has (ra3StanceRootNative: mode 5's 94 / 95; mode 6 none: the airfield, the naval yard stay in 0 as
 	978 / 991), gives it that idle through the filter: 0 entered again, its stance condition (structStanceIs) holds, 94.
-	Units: nothing (their 771F65 / the AI's first update, round 26). STAND-IN: the idle's root path (0 -> - -> 0 -> 94) for
-	the original's 0 -> 94. GGC_RA3_STRUCT_STANCE_OLD=1 (or not rules 4): never woken, as before */
+	Units: nothing (their 771F65 / the AI's first update, round 26). The root goes 0 -> none -> 0 -> 94 in the original too (command 5,
+	721AD0: its vt+56, then its vt+32 with 0; E1). GGC_RA3_STRUCT_STANCE_OLD=1 (or not rules 4): never woken, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3StancesBehavior::ra3PlacedFrame(const Object *obj)
 {
@@ -153,14 +166,17 @@ void RA3StancesBehavior::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the stance (AIUpdateInterface keeps it, unsaved) */
+	* 1: Initial version: the stance (AIUpdateInterface keeps it, unsaved)
+	* 2: whether it still waits for its first one */
 //-------------------------------------------------------------------------------------------------
 void RA3StancesBehavior::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
+	if (version >= 2)
+		xfer->xferBool( &m_waits );
 	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(getObject());
 	Int stance = currentStance();
 	xfer->xferInt( &stance );
@@ -176,4 +192,6 @@ void RA3StancesBehavior::xfer( Xfer *xfer )
 void RA3StancesBehavior::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+	if (m_waits)
+		RA3AIUpdateInterface::ra3NoteNewborn(getObject());
 }

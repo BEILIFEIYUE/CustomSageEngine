@@ -53,6 +53,10 @@ Path::~Path()
 	}
 }
 
+ZHPath::~ZHPath()
+{
+}
+
 // ------------------------------------------------------------------------------------------------
 /** CRC */
 // ------------------------------------------------------------------------------------------------
@@ -261,7 +265,7 @@ void Path::updateLastNode( const Coord3D *pos )
 /**
  * Optimize the path by checking line of sight
  */
-void Path::optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, Bool blocked )
+void ZHPath::optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, Bool blocked )
 {
 	PathNode *node, *anchor;
 
@@ -543,7 +547,7 @@ inline Bool isReallyClose(const Coord3D& a, const Coord3D& b)
  *
  * return along-path distance to the end will be returned as function result
  */
-void Path::computePointOnPath(
+void ZHPath::computePointOnPath(
 	const Object* obj,
 	const PathfindLocoProps& locomotorSet,
 	const Coord3D& pos,
@@ -823,7 +827,7 @@ void Path::computePointOnPath(
 	Returns the goal position in goalPos.  This is intended for use with flying paths, that go
 	directly to the goal and don't consider obstacles.  jba.
  */
-Real Path::computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
+Real ZHPath::computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
 {
 	if (m_path == nullptr)
 	{

@@ -98,7 +98,7 @@ void RA3ObjectFilterAssetStore::loadFromAssetManager(SageAssetManager *mgr)
 		if (!entry.initFromAsset(*a, mgr->game()))
 			continue;
 		const std::string keyName = isDualSecondary
-			? (std::string("RAU:") + a->instanceName())
+			? (std::string(Sage::dualTag()) + ":" + a->instanceName())
 			: std::string(a->instanceName());
 		const NameKeyType key = TheNameKeyGenerator->nameToKey(keyName.c_str());
 		m_byKey[key] = entry;

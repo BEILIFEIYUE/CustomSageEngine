@@ -36,6 +36,7 @@ public:
 	const SageFXList *m_sweepFX = nullptr;
 	const SageFXList *m_veteranSweepFX = nullptr;
 	UnsignedInt m_sweepFXTimeout = 0;
+	UnsignedInt m_sweepFXTimeoutMs = 0;	///< as it is written: 703F40 cuts its frames off, it does not round them up
 	const WeaponTemplate *m_sweepWeapon = nullptr;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -55,5 +56,10 @@ public:
 	virtual UpdateSleepTime update() override;
 
 private:
+	Bool sparks();	///< 7C3E10 (E1): its frame of the sweep; FALSE: it is over
+
 	UnsignedInt m_lastLaserFireFrame = ~0u;
+	// (seen only, so not saved)
+	Bool m_fromLeft = FALSE;	///< (+188) which end it begins at
+	Int m_sparkWait = 0;		///< (+180)
 };

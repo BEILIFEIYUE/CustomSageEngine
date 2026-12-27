@@ -85,9 +85,9 @@ const uint32_t TARGET_MARKER_FX = 32;       // (E121 11-30) its TargetMarkerFXLi
 
 Sage::Game gameForDefName(const char *name)
 {
-	if (Sage::isDualRauEngineName(name))
-		return Sage::Game::Uprising;
-	if (Sage::isDualRauMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
+	if (Sage::isDualEngineName(name))
+		return Sage::dualGame();
+	if (Sage::isDualMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
 		return TheSageAssetManager->game();
 	return Sage::currentGame();
 }
@@ -371,7 +371,7 @@ const Asset *aimButton(const char *power)
 		static std::map<uint32_t, uint32_t> abilityButtons[2];	// LogicCommand -> its UnitAbilityButtonTemplate
 		static bool madeAbility[2] = {false, false};
 		const std::map<uint32_t, uint32_t> &abilities = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", abilityButtons, madeAbility);
-		if (TheRA3LogicCommandStore && Sage::sage2Game())
+		if (TheRA3LogicCommandStore)
 		{
 			std::vector<const RA3LogicCommand *> cmdsForPower;
 			TheRA3LogicCommandStore->findCommandsForSpecialPower(powerId, mgr->game(), cmdsForPower);
@@ -559,7 +559,7 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 	SageAssetManager *mgr = SageAssetManager::active();
 	uint32_t cmdInstanceId = 0;
 
-	if (TheRA3LogicCommandStore && Sage::sage2Game())
+	if (TheRA3LogicCommandStore)
 	{
 		const Sage::Game wantGame = mgr ? mgr->game() : Sage::currentGame();
 		const RA3LogicCommand *ra3Cmd = TheRA3LogicCommandStore->findLogicCommand(logicCommand, wantGame);
@@ -680,7 +680,7 @@ std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
 	if (!go || !go->data)
 		return out;
 	const uint32_t slot = Sage::TokenObject::root(*go).offset("CommandSet");
-	if (TheRA3LogicCommandSetStore && Sage::sage2Game())
+	if (TheRA3LogicCommandSetStore)
 	{
 		const uint32_t setId = slot ? refId(*go, slot, "LogicCommandSet") : 0;
 		if (const RA3LogicCommandSet *ra3Set = setId ? TheRA3LogicCommandSetStore->findLogicCommandSetById(setId, game) : nullptr)
@@ -698,11 +698,11 @@ std::vector<RA3UIData::Command> RA3UIData::commandSetByName(const char *commandS
 {
 	if (commandSetName && *commandSetName)
 	{
-		const Sage::Game game = Sage::isDualRauEngineName(commandSetName)
-			? Sage::Game::Uprising
+		const Sage::Game game = Sage::isDualEngineName(commandSetName)
+			? Sage::dualGame()
 			: gameForDefName(fallbackGameObject ? fallbackGameObject : commandSetName);
 		Sage::ScopedGame sg(game);
-		if (TheRA3LogicCommandSetStore && Sage::sage2Game())
+		if (TheRA3LogicCommandSetStore)
 		{
 			if (const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore->findLogicCommandSet(commandSetName, game))
 			{
@@ -773,6 +773,8 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		h->displayNameTransformed = t.getString("DisplayNameTransformed");
 		h->typeDescriptionTransformed = t.getString("TypeDescriptionTransformed");
 		h->descriptionTransformed = t.getString("DescriptionTransformed");
+		h->invisibilityOpacityMin = t.getFloat("InvisibilityOpacityMin", 0.4f);
+		h->invisibilityOpacityMax = t.getFloat("InvisibilityOpacityMax", 0.9f);
 		auto weakImg = [&](const char *field) -> std::string
 		{
 			const uint32_t imgId = t.has(field) ? t.getU32(field) : 0;
@@ -939,7 +941,8 @@ float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQue
 			return true;
 		};
 		const ProductionEntry *fallbackHeld = nullptr;
-		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction(e))
+		for (const RA3ProductionUpdate *each : RA3ProductionUpdate::queuesOf(o))
+		for (const ProductionEntry *e = each->firstProduction(); e != nullptr; e = each->nextProduction(e))
 		{
 			if (!matchesRow(e))
 				continue;
@@ -1122,6 +1125,14 @@ const char *RA3UIData::queueTypeName(int queue)
 {
 	static const char *const NAMES[] = {"MAIN_STRUCTURE", "OTHER_STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "UPGRADE", "WATERCRAFT"};
 	return queue >= 0 && queue <= 6 ? NAMES[queue] : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UIData::invisibilityOpacity(const ThingTemplate *what, float &low, float &high)
+{
+	const ObjectHelp *h = what ? helpOf(what->getName().str()) : nullptr;
+	low = h ? h->invisibilityOpacityMin : 0.4f;
+	high = h ? h->invisibilityOpacityMax : 0.9f;
 }
 
 //-------------------------------------------------------------------------------------------------

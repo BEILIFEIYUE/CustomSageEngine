@@ -83,6 +83,8 @@ public:
 	static Bool mouseOverInterface();
 	/// whether a world mouse capture (ui.capture: building placement, aiming, sell/repair) is active
 	static Bool worldCaptured();
+	/// a map's script keeps the radar from use
+	static Bool isRadarDisabled();
 	/// TacticalHUD.apt main.messageSurface window coordinates for bottom-left UIMessageDisplay
 	static Bool tacticalMessagePosition(Int &outX, Int &outY, Bool &outHidden);
 

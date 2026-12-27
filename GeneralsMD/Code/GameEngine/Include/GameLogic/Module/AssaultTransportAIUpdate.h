@@ -31,7 +31,7 @@
 #pragma once
 
 #include "Common/StateMachine.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 
 //-------------------------------------------------------------------------------------------------
 enum AssaultStateTypes CPP_11(: Int)
@@ -77,7 +77,7 @@ public:
 
 
 //-------------------------------------------------------------------------------------------------
-class AssaultTransportAIUpdate : public AIUpdateInterface, public AssaultTransportAIInterface
+class AssaultTransportAIUpdate : public ZHAIUpdateInterface, public AssaultTransportAIInterface
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( AssaultTransportAIUpdate, "AssaultTransportAIUpdate" )

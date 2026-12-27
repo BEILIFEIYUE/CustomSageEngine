@@ -45,6 +45,8 @@ public:
 	AsciiString m_evaInfiltrating;
 	AsciiString m_evaInfiltrated;
 	std::vector<AsciiString> m_infiltrateStatus;
+	AsciiString m_leaves;			///< ObjectRef: what he leaves (an observer, what cuts the energy)
+	AsciiString m_deathVoice;		///< NameOfVoiceToUseForInfiltrationDeath, as the importer names it
 
 	RA3InfiltratorContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -62,6 +64,8 @@ public:
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
 	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
+	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
+	virtual void addToContain( Object *spy ) override;
 	virtual Bool isInfiltratorContain() const override { return TRUE; }
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 	virtual Bool isKickOutOnCapture() override { return FALSE; }
@@ -69,9 +73,23 @@ public:
 
 	Int getInfiltratorEffectFor( const Object *obj ) const;
 	static Bool ra3InfiltrateContainExactOn();
+	static DisabledType stoppedBy();		///< what stops those a spy stops
 
 private:
+	static Bool atOnceOn();
+	void take( Object *spy );
+	Object *leave( Player *owner, UnsignedInt frames, Bool forever ) const;
+	void watchBuilding( Player *thief );
+	void watchUnits( Player *thief, const Player *victim );
+	void cutEnergy( Player *victim );
+	void stopAll( const Object *spy, const WeaponObjectFilter &filter );
+	void killSpy( Object *spy );
+	static void killBy( Object *who, const Object *killer );
+
+	// as before GGC_RA3_SPY_OLD (RA3InfiltratorContainOld.inl)
 	Bool isInfiltrator( const Object *obj ) const;
+	Bool isValidContainerForOld( const Object *obj, Bool checkCapacity ) const;
+	void updateOld();
 	Bool infiltrate( Object *spy, Bool playSharedFeedback );
 	Bool applySingleEffect( Object *spy, Bool &spyFlungKilled );
 	void updateInfiltrations();

@@ -198,6 +198,7 @@ static Bool kindOfUnitSelection( Drawable *test, void *userData )
 struct MatchingUnitSelectionData
 {
 	const ThingTemplate *templateToSelect;
+	Int kindToSelect;	// OpenCNC (InGameUIExtension::matchingKind)
 	DrawableList newlySelectedDrawables;
 	Bool isCarBomb;
 };
@@ -223,6 +224,7 @@ static Bool similarUnitSelection( Drawable *test, void *userData )
 
 		// only select objects if not already selected
 		if( object && isEquivalent &&
+				InGameUIExtension::get().matchingKind( object ) == data->kindToSelect &&
 			  object->isLocallyControlled() &&
 				!object->isContained() &&
 				!( object->getDrawable()->isSelected() ) &&
@@ -1875,20 +1877,21 @@ void InGameUI::update()
 	//
 	UnsignedInt currLogicFrame = TheGameLogic->getFrame();
 	// TheSuperHackers @bugfix bobtista 13/08/2026 Convert milliseconds to logic frames
-	const int messageTimeout = REAL_TO_INT_CEIL( ConvertDurationFromMsecsToFrames( (Real)m_messageDelayMS ) );
+	const int messageTimeout = InGameUIExtension::get().messageFrames( REAL_TO_INT_CEIL( ConvertDurationFromMsecsToFrames( (Real)m_messageDelayMS ) ) );
+	const UnsignedInt messageNow = InGameUIExtension::get().textFrame( currLogicFrame );
 	UnsignedByte r, g, b, a;
 	Int amount;
 	for( i = MAX_UI_MESSAGES - 1; i >= 0; i-- )
 	{
 
-		if( currLogicFrame - m_uiMessages[ i ].timestamp > messageTimeout )
+		if( messageNow - m_uiMessages[ i ].timestamp > messageTimeout )
 		{
 
 			// get the current color of this text
 			GameGetColorComponents( m_uiMessages[ i ].color, &r, &g, &b, &a );
 
 			// start fading the alpha on this color down
-			amount = REAL_TO_INT( ((currLogicFrame - m_uiMessages[ i ].timestamp) * 0.01f) );
+			amount = REAL_TO_INT( ((messageNow - m_uiMessages[ i ].timestamp) * 0.01f) );
 			if( a - amount < 0 )
 				a = 0;
 			else
@@ -2111,7 +2114,10 @@ void InGameUI::update()
 			TheTacticalView->userSetAngle( TheTacticalView->getAngle() + rotateAngle );
 		}
 
-		if( m_cameraZoomingIn && !m_cameraZoomingOut )
+		if( m_cameraZoomingIn != m_cameraZoomingOut && CommandXlatExtension::get().zoomsBy( m_cameraZoomingIn ? fpsRatio : -fpsRatio ) )
+		{
+		}
+		else if( m_cameraZoomingIn && !m_cameraZoomingOut )
 		{
 			TheTacticalView->userZoom( -zoomHeight );
 		}
@@ -2425,7 +2431,7 @@ void InGameUI::addMessageText( const UnicodeString& formattedMessage, const RGBC
 	// "up" an index
 	//
 	m_uiMessages[ 0 ].fullText = formattedMessage;
-	m_uiMessages[ 0 ].timestamp = TheGameLogic->getFrame();
+	m_uiMessages[ 0 ].timestamp = InGameUIExtension::get().textFrame( TheGameLogic->getFrame() );
 	m_uiMessages[ 0 ].displayString = TheDisplayStringManager->newDisplayString();
 	m_uiMessages[ 0 ].displayString->setFont( TheFontLibrary->getFont( fontName, pointSize, bold ) );
 	m_uiMessages[ 0 ].displayString->setText( m_uiMessages[ 0 ].fullText );
@@ -5142,7 +5148,7 @@ Int InGameUI::selectMatchingAcrossRegion( IRegion2D *region )
 	const Drawable *draw;
 
 	//std::set<AsciiString> drawableList;
-	std::set<const ThingTemplate*> drawableList;
+	std::set< std::pair<const ThingTemplate*, Int> > drawableList;
 	Bool carBomb = FALSE;
 
 	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
@@ -5152,7 +5158,7 @@ Int InGameUI::selectMatchingAcrossRegion( IRegion2D *region )
 		if( draw && draw->getObject() && draw->getObject()->isLocallyControlled() )
 		{
 			// Use the Object's thing template, doing so will prevent weirdness for disguised vehicles.
-			drawableList.insert( draw->getObject()->getTemplate() );
+			drawableList.insert( std::make_pair( draw->getObject()->getTemplate(), InGameUIExtension::get().matchingKind( draw->getObject() ) ) );
 			if( draw->getObject()->testStatus( OBJECT_STATUS_IS_CARBOMB ) )
 			{
 				carBomb = TRUE;
@@ -5163,7 +5169,7 @@ Int InGameUI::selectMatchingAcrossRegion( IRegion2D *region )
 	if (drawableList.empty())
 		return -1; // nothing useful selected to begin with - don't bother iterating
 
-	std::set<const ThingTemplate*>::iterator iter;
+	std::set< std::pair<const ThingTemplate*, Int> >::iterator iter;
 	const ThingTemplate *templateName;
 
 	// now use the list to select across screen
@@ -5173,9 +5179,10 @@ Int InGameUI::selectMatchingAcrossRegion( IRegion2D *region )
 	for( iter = drawableList.begin(); iter != drawableList.end(); ++iter )
 	{
 		// get this drawable
-		templateName = *iter;
+		templateName = iter->first;
 
 		data.templateToSelect = templateName;
+		data.kindToSelect = iter->second;
 		data.isCarBomb        = carBomb;
 		if (region)
 			newSelectionCount +=TheTacticalView->iterateDrawablesInRegion(region, similarUnitSelection, (void *)&data);
@@ -5430,7 +5437,7 @@ void InGameUI::addFloatingText(const UnicodeString& text,const Coord3D *pos, Col
 
 		Int timeoutFrames = m_floatingTextTimeOut <= 0 ? DEFAULT_FLOATING_TEXT_TIMEOUT : m_floatingTextTimeOut;
 		InGameUIExtension::get().styleFloatingText( *newFTD->m_dString, timeoutFrames );
-		newFTD->m_frameTimeOut = TheGameLogic->getFrame() + timeoutFrames;
+		newFTD->m_frameTimeOut = InGameUIExtension::get().textFrame( TheGameLogic->getFrame() ) + timeoutFrames;
 
 		m_floatingTextList.push_front( newFTD ); // add to the list
 	}
@@ -5491,7 +5498,7 @@ try_again:
 void InGameUI::updateFloatingText()
 {
 	FloatingTextData *ftd;		// pointer to our floating point data
-	UnsignedInt currLogicFrame = TheGameLogic->getFrame();			// the current logic frame
+	UnsignedInt currLogicFrame = InGameUIExtension::get().textFrame( TheGameLogic->getFrame() );			// the current logic frame
 	UnsignedByte r, g, b, a;	// we'll need to break apart our color so we can modify the alpha
 	Int amount;								// The amount we'll change the alpha
 	static UnsignedInt lastLogicFrameUpdate = currLogicFrame;		// We need to make sure our current frame is different then our last frame we updated.
@@ -5515,7 +5522,7 @@ void InGameUI::updateFloatingText()
 		{
 			// modify the color
 			GameGetColorComponents(ftd->m_color, &r, &g, &b, &a);
-			amount = REAL_TO_INT( (currLogicFrame - ftd->m_frameTimeOut) * m_floatingTextMoveVanishRate);
+			amount = REAL_TO_INT( (currLogicFrame - ftd->m_frameTimeOut) * InGameUIExtension::get().floatingTextVanish( m_floatingTextMoveVanishRate ));
 			if(a - amount < 0)
 				a = 0;
 			else

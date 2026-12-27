@@ -57,6 +57,13 @@ public:
 	virtual Object *create(const Object *primary, const Object *secondary, UnsignedInt lifetimeFrames = 0) const;
 	virtual Object *create(const Object *primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool createOwner, UnsignedInt lifetimeFrames = 0) const;
 
+	/// (714970, 6FDF40, E2) a weapon's shot at a place: the original hands over that place alone. from: where one that does not make its objects at the
+	/// target makes them, the shooter's place (7CFE10)
+	virtual Object *createForShotAt(const Object *shooter, const Coord3D &from, const Coord3D &place, Real angle) const
+	{
+		return create(shooter, &from, &place, angle);
+	}
+
 	virtual Int orderKind() const { return RA3_OCNUGGET_CREATE_OBJECT; }
 	virtual void collectLaterObjects(std::vector<AsciiString> &out) const { (void)out; }
 };

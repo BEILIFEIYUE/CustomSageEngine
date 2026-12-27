@@ -36,4 +36,6 @@ class RA3AssembleStructureSpecialAbilityUpdate : public RA3SpecialAbilityUpdate
 
 public:
 	RA3AssembleStructureSpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData );
+
+	virtual void trigger() override;
 };

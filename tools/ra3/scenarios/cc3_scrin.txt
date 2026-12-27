@@ -11,7 +11,8 @@
 30: t1 attack g1
 every 150: report g1 g2 t1
 300: expect t1 health < 7500
-600: expect t1 dead
-600: expect g1 dead
-600: expect g2 alive
+# (12-24) asked when the fight is over: at 600 (logic 300) who had fallen hung on a few frames
+1200: expect t1 gone
+1200: expect g1 gone
+1200: expect g2 alive
 1800: quit

@@ -10,6 +10,9 @@
 # Calibrated: e244gk1.
 # Map: -ra3skirmish map_mp_2_feasel1 (shock_arc's K ground, 40 south: all at z 210 but rb, on the slope west at 195.6, 61.7 from the King
 # Oni in 3-D); without graphics: -headless -noFPSLimit.
+# (164, 12-26) As the original's ram fires it ("straight": 790F30, 714170: each nugget at the target anew). A plain shot (75A5D0) hands the last one its first
+# blast came to on to the next nugget, so the 500 went to a39 and the wave to nobody; t50e's 1039 lived (E3), for its shot was a ram's. Not a recording's: rb,
+# 92 from t, is not asked (SHOCK_QUERY: 7BEEF0, 7BEF50 round the target within 75, E1 + E2).
 timebase: 15
 faction: Allies Soviet
 0: spawn ko me JapanAntiVehicleVehicleTech3 at 1100 2240 facing 0
@@ -38,28 +41,30 @@ faction: Allies Soviet
 3: measure a17
 3: measure rb
 4: report ko t a13 a38 a35 a31 a39 a17 rb
-5: ko fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t
+5: ko fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t straight
 6: report a13 a38 a35 a31 a39 a17 rb
 15: expect a13 moved > 1
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect rb moved > 1
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect rb moved > 1
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect rb moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a31 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a39 moved = 0
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a17 moved = 0
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a31 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a39 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a17 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a31 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a39 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect a17 moved > 1
 15: expect a38 alive
 15: expect a35 alive
 15: expect a13 alive
 40: expect a13 moved > 1
-40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect rb moved > 1
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect rb moved > 1
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect rb moved = 0
 40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a38 moved = 0
 40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect a35 moved = 0
-40: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
+40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect rb moved = 0
 40: report ko a13 a38 a35 a31 a39 a17 rb
 41: quit

@@ -23,6 +23,14 @@
 #include "GameLogic/Module/CC3PhysicsBehavior.h"
 
 //-------------------------------------------------------------------------------------------------
+CC3PhysicsBehaviorModuleData::CC3PhysicsBehaviorModuleData()
+{
+	m_shockStunnedTimeLow = 5;
+	m_shockStunnedTimeHigh = 10;
+	m_shockStandingTime = 5;
+}
+
+//-------------------------------------------------------------------------------------------------
 CC3PhysicsBehavior::CC3PhysicsBehavior( Thing *thing, const ModuleData *moduleData )
 	: RA3PhysicsBehavior( thing, moduleData )
 {

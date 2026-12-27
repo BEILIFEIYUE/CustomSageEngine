@@ -14,7 +14,7 @@
 /// 0x594290: a reference to nothing is one too
 void setReference(const RA3ScriptAction *a, const Object *obj)
 {
-	state().unitRefs[normalizeScriptKey(actStr(a, 0))] = obj ? obj->getID() : INVALID_ID;
+	setUnitReference(actStr(a, 0), obj);
 }
 
 /// 0x59B3D0: what the last script list made (0x5A1970; 0x57C550 forgets it after every list); nothing when there is none

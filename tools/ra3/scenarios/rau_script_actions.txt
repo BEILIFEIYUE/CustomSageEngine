@@ -21,15 +21,17 @@ faction: Allies Soviet
 14: expect campaign5 cond OBJECT_IS_DISGUISED_AS_TYPE Mover AlliedAntiVehicleVehicleTech1 = 0
 # 0x597380
 15: campaign5 act MOVE_NAMED_UNIT_TO_UNIT Mover Place 0
+# (12-26, 186) a team by its player and its name (1.12's 573F90, 85D2A0, 8431E0, E1; 57C88B, E2): one without a player is one of the player's whose
+# script runs, and here no player's runs
 # 0x5A5820, 0x5A1970, 0x59B3D0: what a script made last; a list of scripts later there is none and the reference stays
-16: campaign5 act CREATE_UNNAMED_ON_TEAM_AT_NAMED_OBJECT_LOCATION SovietScoutInfantry teamPlayer_2 Place
+16: campaign5 act CREATE_UNNAMED_ON_TEAM_AT_NAMED_OBJECT_LOCATION SovietScoutInfantry Player_2/teamPlayer_2 Place
 16: campaign5 act SET_LAST_CREATED_UNIT_TO_REFERENCE Bear
 18: campaign5 act SET_LAST_CREATED_UNIT_TO_REFERENCE Mover
 18: expect campaign5 cond IS_OBJECT_OF_TYPE Bear SovietScoutInfantry = 1
 18: expect campaign5 cond NAMED_OWNED_BY_PLAYER Player_2 Bear = 1
 18: expect campaign5 cond IS_OBJECT_OF_TYPE Mover AlliedAntiVehicleVehicleTech1 = 1
 # 0x59B460: one of the team; of a team that is not there: nothing
-20: campaign5 act SET_REFERENCE_TO_RANDOM_TEAM_MEMBER Somebody teamPlayer_2
+20: campaign5 act SET_REFERENCE_TO_RANDOM_TEAM_MEMBER Somebody Player_2/teamPlayer_2
 20: expect campaign5 cond NAMED_OWNED_BY_PLAYER Player_2 Somebody = 1
 20: campaign5 act SET_REFERENCE_TO_RANDOM_TEAM_MEMBER Bear Player_2/no~such~team
 20: expect campaign5 cond NAMED_OWNED_BY_PLAYER Player_2 Bear = 0
@@ -41,16 +43,16 @@ faction: Allies Soviet
 30: campaign5 act PLAYER_SET_DISABLED Player_1 HELD 0
 31: expect a2 enabled HELD
 # 0x587540
-32: campaign5 act TEAM_SET_DISABLED teamPlayer_1 EMP 1
+32: campaign5 act TEAM_SET_DISABLED Player_1/teamPlayer_1 EMP 1
 33: expect a2 disabled EMP
-34: campaign5 act TEAM_SET_DISABLED teamPlayer_1 EMP 0
+34: campaign5 act TEAM_SET_DISABLED Player_1/teamPlayer_1 EMP 0
 35: expect a2 enabled EMP
 # the move was given before the player was held: it goes on
 36: campaign5 act MOVE_NAMED_UNIT_TO_UNIT Mover Place 0
 150: expect a1 distance near b1 0 0 < 90
 150: expect a2 distance near b1 0 0 > 200
 # 0x597130
-150: campaign5 act MOVE_TEAM_TO_UNIT teamPlayer_1 Place
+150: campaign5 act MOVE_TEAM_TO_UNIT Player_1/teamPlayer_1 Place
 260: expect a2 distance near b1 0 0 < 120
 # 0x59C270: to the waypoint; a given angle to the nearest of 45 + 90 k degrees (0.6 = 34 degrees: 45), or its own
 262: spawn c1 me SovietPowerPlant near start 600 0 facing 0

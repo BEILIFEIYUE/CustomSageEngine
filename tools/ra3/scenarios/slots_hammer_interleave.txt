@@ -34,15 +34,18 @@ every 15: within 10 300 report h1 g1
 100: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
 100: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 95
 100: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 91
-100: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 88
+# (172, 12-26) which shot is the last goes by the draws of the reloads (9..15 frames, 3 of its Fire, 1 more: 78B5F0): one within 19 frames
+100: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe > 80
 100: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 90
 300: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
 300: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
 300: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 290
 300: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 291
-300: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 293
+300: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe > 280
 300: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 286
 300: expect h1 shots >= 10
 300: expect g1 shots = 10   # (not interleaved: alike in d and o)
-300: expect g1 shotframe = 283
+# (172, 12-26: 831410, 6FEDD0, E1) its turret turns to the point chosen on the yard first: a frame later at most
+300: expect g1 shotframe > 282
+300: expect g1 shotframe < 285
 301: quit

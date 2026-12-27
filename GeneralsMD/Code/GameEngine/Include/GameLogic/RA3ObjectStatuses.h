@@ -44,6 +44,7 @@ public:
 	static void clearActive();
 
 	static Bool set(Object *obj, const char *status, Bool on);
+	static void takeAllOff(Object *obj);	///< (727530 with the object's own statuses) each it has, off
 	/// a status the data names, on or off: its bit here and, where the engine does not keep it itself (mirrorsToEngine), the
 	/// engine's of that name
 	static void setByData(Object *obj, const char *status, Bool on);
@@ -57,6 +58,8 @@ public:
 	static void setByEngine(Object *obj, const char *status, Bool on);
 	static Bool engineStatuses();
 	static Bool mirrorsToEngine(Int engineBit);
+	/// the engine's bit that is all there is of a status, -1: it is kept here (or in both places, as before)
+	static Int onlyInEngine(Int index);
 	static Int statusIndex(const char *status);
 
 	Int slotOf(const char *status) const;
@@ -78,6 +81,9 @@ public:
 	static void ra3LeecherRemove(Object *obj, ObjectID leecher);
 	static const std::vector<ObjectID> *ra3Leechers(const Object *obj);
 	static void ra3LeechQueue(Object *obj, const DamageInfoInput &in, UnsignedInt due);
+	/// (78E360) the places (RA3WeaponTemplateStore::ra3TakeOrder) of its leeched hits that are due; those of one place dealt
+	static void ra3DueLeeched(const Object *obj, UnsignedInt now, std::vector<UnsignedInt> &places);
+	static void ra3LeechDeliverOne(Object *obj, UnsignedInt place, UnsignedInt now);
 
 	// Non-module Mirage-field / InvisibilityBroadcast per-object state (replaces synthetic StealthUpdate)
 	static void grantFieldInvisibility(Object *obj, UnsignedInt frames);
@@ -93,6 +99,7 @@ private:
 	Bool hasActiveTimers() const;
 	void tickOne(UnsignedInt now);
 	void ra3LeechDeliver(UnsignedInt now);
+	void ra3LeechDeal(const DamageInfoInput &in, UnsignedInt now);
 	void tickFieldInvisibility(UnsignedInt now);
 	Bool allowedToFieldStealth() const;
 	void noteFieldSeen(UnsignedInt now);
@@ -109,7 +116,7 @@ private:
 	ObjectID m_ra3TurnedTo = INVALID_ID;
 	UnsignedInt m_ra3TurnedFrame = 0;
 	std::vector<ObjectID> m_ra3Leechers;
-	struct RA3LeechHit { UnsignedInt due = 0; DamageInfoInput in; };
+	struct RA3LeechHit { UnsignedInt due = 0; DamageInfoInput in; UnsignedInt place = 1; };
 	std::vector<RA3LeechHit> m_ra3LeechHits;
 	Bool m_fieldInvisEnabled = FALSE;
 	UnsignedInt m_fieldInvisFrames = 0;

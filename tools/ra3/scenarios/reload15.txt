@@ -24,6 +24,7 @@ timebase: 15
 3: t1 stop
 3: t1 health 100000
 3: e1 health 100000
+14: measure sg
 15: sg attack e1
 15: gd attack t1
 15: jv attack t1
@@ -41,5 +42,7 @@ every 30: report sg gd
 100: ifr4old GGC_RA3_RELOAD15_ALL_OLD expect sg nostatus IS_RELOADING_WEAPON
 # (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: the Shogun's next reload from 147 (status 15 off 135-146): checked at 140; the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
 150: ifr4old GGC_RA3_REACQUIRE_OLD expect sg nostatus IS_RELOADING_WEAPON
-140: ifr4new GGC_RA3_REACQUIRE_OLD expect sg nostatus IS_RELOADING_WEAPON
-151: quit
+# (172, 12-26) its reload is drawn (7 to 8 seconds: 105 to 120 frames): from 30 it ends at 135 to 150. No frame is free of a reload whatever is drawn: that it was over
+# shows in the fourth shot
+152: ifr4new GGC_RA3_REACQUIRE_OLD expect sg shots > 3
+153: quit

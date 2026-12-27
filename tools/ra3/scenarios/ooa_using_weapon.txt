@@ -21,5 +21,6 @@ every 2: within 24 120 report d1
 71: ifr4old GGC_RA3_WEAPON_STATE_OOA_OLD expect d1 nocondition USING_WEAPON_A
 99: ifr4new GGC_RA3_WEAPON_STATE_OOA_OLD expect d1 condition USING_WEAPON_A
 99: ifr4old GGC_RA3_WEAPON_STATE_OOA_OLD expect d1 nocondition USING_WEAPON_A
-71: expect d1 nocondition FIRING_A|RELOADING_A|PREATTACK_A|BETWEEN_FIRING_SHOTS_A
+# (172, 12-26: 82B930, E1 + E3) its shot some frames later: an attack takes its way a frame later than before. Its Fire is 4 frames as it was
+74: expect d1 nocondition FIRING_A|RELOADING_A|PREATTACK_A|BETWEEN_FIRING_SHOTS_A
 200: quit

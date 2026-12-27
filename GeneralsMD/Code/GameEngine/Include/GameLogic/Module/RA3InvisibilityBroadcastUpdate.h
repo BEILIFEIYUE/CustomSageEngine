@@ -21,7 +21,7 @@
 // Mirage tank's field). Every UpdatePeriod while it has all of RequiredStatus (Red Alert 3's statuses), the objects
 // within BroadcastRange that Filter takes (itself too if AffectsSelf) are stealthed till a little after the next time:
 // the stealth the importer gives every Red Alert 3 infantryman and vehicle (a StealthUpdate GrantedBySpecialPower, kept on
-// commands; it goes while they fire).
+// commands; it goes while they fire). Red Alert 3's give its InvisibilityTemplate to the InvisibilityManager (RA3Invisibility.h).
 //
 //   Behavior = RA3InvisibilityBroadcastUpdate ModuleTag_RA3InvisibilityBroadcast
 //     BroadcastRange = 175
@@ -49,6 +49,7 @@ public:
 	Bool m_affectsSelf = TRUE;
 	WeaponObjectFilter m_filter;
 	std::vector<AsciiString> m_requiredStatus;
+	AsciiString m_invisibilityTemplate;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -64,5 +65,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	Real getBroadcastRange() const { return getRA3InvisibilityBroadcastUpdateModuleData()->m_range; }
+	Bool takes( const Object *o ) const;		///< (6F2690) within its range as the data have it, and one its filter takes
 };

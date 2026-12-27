@@ -22,8 +22,23 @@ faction: Allies Soviet
 0: spawn p3 me SovietPowerPlantAdvanced at 1100 2560 facing 90
 
 0: find ne OreNode at 1662 1456
-0: spawn em1 enemy SovietMiner at 1662 1456 facing 180
+0: spawn em1 enemy SovietMiner at 1628.5 1492.5 facing 135
 0: spawn con1 me SovietAntiInfantryInfantry at 1540 1456 facing 0
+# (12-26, item 2) a miner that works: a refinery's free one, broken down as it is loaded in its place in the ore node, its goal the node still. The Conscript con2
+# beside it is told to get in (0x7F5850: he may go through the node's cells)
+0: find nw OreNode at 984 1477
+0: spawn er2 enemy SovietRefinery at 1100 1720 facing 270
+0: spawn con2 me SovietAntiInfantryInfantry at 1070 1430 facing 180
+0: con2 stance HOLD_FIRE
+30: find em2 SovietMiner near er2 0 0
+88: em2 disable UNMANNED 1000
+89: expect em2 still
+89: expect em2 distance nw < 40
+90: con2 enter em2
+140: ifr4new GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect con2 gone
+140: ifr4new GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect em2 enabled
+140: ifr4old GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect con2 distance em2 > 40
+140: ifr4old GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect em2 disabled UNMANNED
 
 0: spawn af001 me AlliedSupportAircraft at 1961 2761 facing 0
 0: spawn af002 me AlliedSupportAircraft at 1961 2801 facing 0
@@ -340,7 +355,7 @@ faction: Allies Soviet
 2: sw2 produce SovietAntiVehicleVehicleTech1
 10: cv1 attack e1
 10: cv2 attack e2
-20: em1 disable UNMANNED 1000
+1: em1 disable UNMANNED 1000
 21: expect em1 disabled UNMANNED
 22: con1 enter em1
 25: af001 move at 2761 2761
@@ -498,7 +513,10 @@ faction: Allies Soviet
 58: cv1 disable HELD 15
 60: probe1 move at 3005 3005
 66: report cv1 cv2 cv3
-66: ifr4new GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD expect cv1 attacking none
+# (12-26) the end of 96 takes no target away (7EEA00, 7EEA40, E1: it calls off the power's modules and nothing else), and one that is HELD keeps the one it
+# has (746380, all that 837E90 asks of it, does not ask that). That it had none was our reading of 830470
+66: ifr4new GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD ifr4old GGC_RA3_ABILITY_END_LEAVES_OLD expect cv1 attacking none
+66: ifr4new GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD ifr4new GGC_RA3_ABILITY_END_LEAVES_OLD expect cv1 attacking e1
 66: ifr4old GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD expect cv1 attacking e1
 66: expect cv2 attacking e2
 66: expect cv3 attacking none
@@ -507,8 +525,10 @@ faction: Allies Soviet
 210: report bd1 probe1 con1 em1
 210: ifr4new GGC_RA3_AIR_SPREAD_FALLBACK_OLD expect probe1 distance at 3001 3041 < 5
 210: ifr4old GGC_RA3_AIR_SPREAD_FALLBACK_OLD expect probe1 distance at 3001 3001 < 5
-210: ifr4new GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect con1 distance at 1628.5 1492.5 < 6
-210: ifr4old GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect con1 distance at 1628.5 1492.5 > 40
+# (12-26) the miner beside the node, where it docks: put in the middle of it, as before, it has no way to it and no goal, so there is nothing for him to pass
+# by. The Conscript gets in and it is his, whatever the switch (the switch: con2 and em2, above)
+210: expect con1 gone
+210: expect em1 enabled
 220: expect e3 healthpct = 100
 360: report hm1 hm2
 360: expect hm1 distance at 1620 1720 < 130

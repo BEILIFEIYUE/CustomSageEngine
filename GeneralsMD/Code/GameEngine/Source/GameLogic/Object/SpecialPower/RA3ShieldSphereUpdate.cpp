@@ -29,6 +29,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -39,12 +40,15 @@
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 
 #include <algorithm>
 #include <cmath>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+#include "Common/SageGame.h"
 
 namespace
 {
@@ -115,6 +119,12 @@ Bool ra3LogShield()
 void parseFilter(INI *ini, void *, void *store, const void *)
 {
 	static_cast<RA3ObjectFilter *>(store)->parse(ini);
+}
+
+/// GGC_RA3_SHIELD_START_OLD=1: one that is up is not put up again; the unit's attack is ended as its shield goes up; TEMPORARILY_BUSY does not end it
+Bool startsAsOriginal()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIELD_START_OLD"));
 }
 
 RA3ShieldSphereUpdate *findActiveShieldOn(Object *owner)
@@ -257,7 +267,7 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 	// ra3SelectionDugIn's cursor: test10's status 52 taken for 51 too, E0). (E255 12-13, the fourth cycle's no. 5: R51-86, R51C-86-1 /
 	// -2, r51_result_C-cont2, E2: 727370's jump table has a branch for the messages 2 / 90 / 122 / 190 only, and the command gate 717410
 	// reads KindOf 4, not status 51; R47B-10's "717410 drops it for IMMOBILE" was the KindOf) the message 51 not sent: the original's goes
-	// to nothing, so ours is the same: no longer a STAND-IN (the comment only). A move under way: held from the next frame, on after it
+	// to nothing, so ours is the same: settled. A move under way: held from the next frame, on after it
 	// is down (R51C-86-4: doLocomotor's gate). GGC_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
 	if (isYurikoReflectShield())
 		RA3WeaponStatuses::set(obj, "SHIELDED", on);
@@ -298,8 +308,15 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowe
 {
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
 	Object *obj = getObject();
-	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || obj->isEffectivelyDead() || m_until != 0)
+	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || obj->isEffectivelyDead())
 		return FALSE;
+	const Bool asOriginal = startsAsOriginal();
+	if (m_until != 0)
+	{
+		if (!asOriginal)
+			return FALSE;
+		down();		// (78A050, E1: down first, then up anew; its power is ready a frame before it ends)
+	}
 	m_started = TheGameLogic->getFrame();
 	m_until = m_started + std::max<UnsignedInt>(d->m_duration, 1);
 	m_absorbed = 0.0f;
@@ -307,7 +324,9 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowe
 	// (V3 of the comparison with the original) the shield's order replaces what the Athena was doing: an attack stops (the
 	// original's test2: one beam at the ground, none once the shield was up; ours fired 7 more, one every 110 frames).
 	// GGC_RA3_SHIELDFIRE=1: as before
-	const Bool shieldFire = GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE") && GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE")[0] == '1';
+	// (78A050, 76B600; E1) not so: nothing there tells its AI anything (IdleWhenStartingPower is false in its data). It holds its fire because its weapon
+	// has ForbiddenObjectStatus GENERIC_TOGGLE_STATE, which the shield sets, and goes on with its order after it
+	const Bool shieldFire = asOriginal || (GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE") && GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE")[0] == '1');
 	if (AIUpdateInterface *ai = obj->getAI())
 		if (!shieldFire && ai->isAttacking())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
@@ -341,7 +360,9 @@ UpdateSleepTime RA3ShieldSphereUpdate::update()
 			down();
 			return UPDATE_SLEEP_FOREVER;
 		}
-		if (obj->isDisabled())
+		// (each of the 12 types; TEMPORARILY_BUSY is its AI's freeze)
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+		if (obj->isDisabled() || (ai != nullptr && ai->ra3FrozenNow() && startsAsOriginal()))
 			m_absorbed = top;
 		else
 			m_absorbed = ra3Rate() + m_absorbed;
@@ -444,15 +465,26 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 	where it went in and goes off there. STAND-IN: the sphere's middle the owner's position (no PositionOffset), its radius ours
 	(getRadius), a step that starts inside not caught (6F5930's case not read); used by the falling bombs only (DumbProjectileBehavior) */
 // (E249 12-13, the third cycle's group 2 no. 20 L9: t50a s = r50_t50a_result_B R50TB-21, E3: the shield on in its frame; 1379, inside
-// the sphere as it went up, not caught, 1380-1384 caught) a step that starts inside not caught: the original's, no longer a STAND-IN
+// the sphere as it went up, not caught, 1380-1384 caught) a step that starts inside not caught: the original's, settled
 // (the comment only); (E255 12-13, the fourth cycle's no. 5: R51-33 / R51TA-10 / R51TA-11, r51_result_C, r51_trace_a s, E2 + E3: t51a's
 // Athena 1376 stood still, the fit takes only its own z 210; R = 50 + 150 x (2000 - taken) / 2000) the middle (the owner's position, the
-// Athena's data has no PositionOffset) and the radius' rule (getRadius' ra3AbsorbOn way) are the original's too: no longer STAND-INs (the
+// Athena's data has no PositionOffset) and the radius' rule (getRadius' ra3AbsorbOn way) are the original's too: settled (the
 // comment only; the falling bombs' sweep here is BOMB-9's ra3SweepShot's stand-in all the same)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::rauSurfaceHit(const Coord3D &from, const Coord3D &to, Coord3D &hit) const
 {
 	return ra3SegmentSphere(ra3Middle(), getRadius(), from, to, hit);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ShieldSphereUpdate::ra3EndsOnShield(const Object *target, const Coord3D &from, const Coord3D &to, Coord3D &hit)
+{
+	// (6DD5C0 -> 6E6B40, E1) its first protector; a black hole armor is in no table of spheres
+	const std::vector<ObjectID> *protectors = RA3WeaponStatuses::protectors(target);
+	if (protectors == nullptr || protectors->empty())
+		return FALSE;
+	const RA3ShieldSphereUpdate *shield = findActiveShieldOn(TheGameLogic->findObjectByID((*protectors)[0]));
+	return shield != nullptr && ra3SegmentSphere(shield->ra3Middle(), shield->getRadius(), from, to, hit);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -563,15 +595,17 @@ Coord3D RA3ShieldSphereUpdate::ra3Middle() const
 
 //-------------------------------------------------------------------------------------------------
 /** (R44C-7: 7731D0, E1 + E2) the ones within its radius now (from its owner's position, 2D; its ObjectFilter; not a PROJECTILE): a new
-	one gets it as a protector (IN_SHIELD_SPHERE), one not seen this time is let go. STAND-IN: our partition's order */
+	one gets it as a protector (IN_SHIELD_SPHERE), one not seen this time is let go. In whatever order: each has its own list of protectors */
 //-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::ra3Scan()
 {
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
-	// (Uprising 0x785420, as 7731D0: round the place, its owner too. Red Alert 3's own shields here still leave the owner out)
-	SimpleObjectIterator *iter = isYurikoReflectShield()
+	// (7731D0, Uprising 0x785420; E1) round the place, and no one is left out: its owner too, whose shield takes what the shots it stops do to him
+	// (742A60, 73EAE0). GGC_RA3_SHIELD_BLAST_OLD=1: Red Alert 3's leaves its owner out, as before
+	const char *blastOld = GGC_LOGIC_ENV("GGC_RA3_SHIELD_BLAST_OLD");
+	SimpleObjectIterator *iter = isYurikoReflectShield() || !(blastOld != nullptr && blastOld[0] == '1')
 		? ThePartitionManager->iterateObjectsInRange(obj->getPosition(), getRadius(), FROM_CENTER_2D, nullptr)
 		: ThePartitionManager->iterateObjectsInRange(obj, getRadius(), FROM_CENTER_2D, nullptr);
 	MemoryPoolObjectHolder hold(iter);
@@ -618,8 +652,8 @@ void RA3ShieldSphereUpdate::ra3DropProtected()
 	IgnoreInsideToInsideCheck takes the source (the Athena's satellite strike): brought by a projectile (75B330's +12) -> taken only when
 	a shield caught it (+132), else a source within its radius now (3D, from its middle) -> not taken; with ALLOW_ALLIES_PROJECTTILE_GOTHROUGH
 	and not caught: the projectile's or the source's an ally of its owner -> not taken; taken: what it has taken + the damage (at most
-	MaxDamage), the damage what was over (+133: a blast that does not reach its owner, nothing over: STAND-IN not done); TRUE when
-	nothing was over */
+	MaxDamage), the damage what was over (+133: a blast that does not reach the owner of the shield that caught it: nothing over,
+	ra3StopsShortOfOwner); TRUE when nothing was over */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, ObjectID shot, Bool shotHitShield)
 {
@@ -668,6 +702,10 @@ Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, 
 		over = 0.0f;
 	if (taken > top)
 		m_absorbed = top;
+	if (shotHitShield && ra3StopsShortOfOwner(TheGameLogic->findObjectByID(shot)))
+		over = 0.0f;
+	if (RA3ProjectileEnd::isRestLost() && !damage->in.m_kill)	// (73EAE0, the damage's +133; 79EA50 leaves it 0)
+		over = 0.0f;
 	if (damage->in.m_amount > over)
 		damage->in.m_amount = over;
 	// (Uprising 0x7CAC80: only a hit it took whole; no longer the amount left)
@@ -679,18 +717,19 @@ Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, 
 
 //-------------------------------------------------------------------------------------------------
 /** (R44C-7 / NBM-11: 7D2310's protector list, E1) each protector of the victim in order: its shield (73EAE0) takes it whole -> done; its
-	black hole armor (770CC0) negates it -> done (not when the victim protects itself). STAND-IN: a kill (our Object::kill, m_kill)
-	not offered (the original's 79EA50 goes through it too; our kills are not its) */
+	black hole armor (770CC0) negates it -> done (not when the victim protects itself). A kill (79EA50: its maximum health, UNRESISTABLE) is
+	a damage as any other here, from no projectile: a shield with room for that much takes it, and the victim lives (the original's error, kept).
+	GGC_RA3_SHIELD_KILL_OLD=1: a kill is not offered, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3Protect(Object *victim, DamageInfo *damage)
 {
 	const Bool absorb = ra3AbsorbOn(), negate = RA3MagneticEffectUpdate::ra3PullOn();
-	if ((!absorb && !negate) || !victim || !damage || damage->in.m_kill)
+	if ((!absorb && !negate) || !victim || !damage || (damage->in.m_kill && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIELD_KILL_OLD"))))
 		return FALSE;
 	const std::vector<ObjectID> *list = RA3WeaponStatuses::protectors(victim);
 	if (!list || list->empty())
 		return FALSE;
-	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
+	const RA3ProjectileEnd *end = damage->in.m_kill ? nullptr : RA3ProjectileEnd::current();
 	const ObjectID shot = end ? end->m_ra3Shot : INVALID_ID;
 	const Bool hit = end ? end->m_ra3ShotHitShield : FALSE;
 	const std::vector<ObjectID> ids = *list;
@@ -734,15 +773,29 @@ Bool RA3ShieldSphereUpdate::ra3RegisterShot(const Object *projectile)
 	then table A's gone owners out (772840, the last in their place); each shot in the table (a gone one out the same way, looked at
 	again): swept against the shields up (772EB0 / 772C40), or none up (772A30) */
 //-------------------------------------------------------------------------------------------------
-void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
+void RA3ShieldSphereUpdate::ra3SavePoses(UnsignedInt now)
 {
-	const Bool sweep = ra3SweepOn();
-	if (!sweep && !RA3MagneticEffectUpdate::ra3PullOn())
+	if (!ra3SweepOn() && !RA3MagneticEffectUpdate::ra3PullOn() && !RA3PhysicsBehavior::ra3NewUpdate())	// (6FD340: every speed is read from it)
 		return;
 	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
 		if (!o->isKindOf(KINDOF_IMMOBILE) && !(RA3ObjectExtension::poseHasSaved(o) && RA3ObjectExtension::poseStamp(o) == now))
 			RA3ObjectExtension::savePose(o, now);
-	if (!sweep)
+}
+
+/// (78E560's last step)
+void RA3ShieldSphereUpdate::ra3SavePose(Object *obj, UnsignedInt now)
+{
+	if (!ra3SweepOn() && !RA3MagneticEffectUpdate::ra3PullOn() && !RA3PhysicsBehavior::ra3NewUpdate())
+		return;
+	const Bool hasThisFrames = RA3ObjectExtension::poseHasSaved(obj) && RA3ObjectExtension::poseStamp(obj) == now;
+	if (!obj->isKindOf(KINDOF_IMMOBILE) && !hasThisFrames)
+		RA3ObjectExtension::savePose(obj, now);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ShieldSphereUpdate::ra3SweepShots()
+{
+	if (!ra3SweepOn())
 		return;
 	for (size_t i = 0; i < s_up.size(); )
 	{
@@ -832,10 +885,31 @@ void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj
 			(unsigned)shot->getID(), at.x, at.y, at.z, middle.x, middle.y, middle.z, radius, gap, from.x, from.y, from.z, to.x, to.y, to.z);
 	if (caught->onShieldCaughtShot(shot, at))
 		return;
+	const ObjectID outer = s_caughtFor;
+	s_caughtFor = owner->getID();
 	if (bezier != nullptr)
 		bezier->ra3ShieldGoOff(at, owner->getID());
 	else if (proj != nullptr)
 		proj->ra3ShieldGoOff(at, owner->getID());
+	s_caughtFor = outer;
+}
+
+//-------------------------------------------------------------------------------------------------
+ObjectID RA3ShieldSphereUpdate::s_caughtFor = INVALID_ID;
+Real RA3ShieldSphereUpdate::s_blastRadius = 0.0f;
+Int RA3ShieldSphereUpdate::s_blastType = 0;
+
+/** (75B330, 995290; E1 + E2) SHIELD_WHOLE: from where the shot is, at least 1 wide. A damage that comes later (a nugget's delay): not asked.
+	Before (=1): what the shield has no room for goes through whatever the blast reaches */
+Bool RA3ShieldSphereUpdate::ra3StopsShortOfOwner(const Object *shot)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_WHOLE_OLD");
+	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	const Object *owner = s_caughtFor != INVALID_ID ? TheGameLogic->findObjectByID(s_caughtFor) : nullptr;
+	if (owner == nullptr || shot == nullptr)
+		return FALSE;
+	return !RA3WeaponVictims::ra3BlastReaches(s_blastType, owner, *shot->getPosition(), s_blastRadius > 1.0f ? s_blastRadius : 1.0f);
 }
 
 //-------------------------------------------------------------------------------------------------

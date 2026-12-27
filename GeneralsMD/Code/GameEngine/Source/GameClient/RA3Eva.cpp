@@ -31,24 +31,37 @@
 #include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/PartitionManager.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3Pathfinder.h"	// OpenCNC (E260 12-14, EVA_DETECTED) RA3Pathfinder::ra3Rules4Game
 #include "Common/BuildAssistant.h"
+#include "Common/AudioHandleSpecialValues.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
 #include "Common/Upgrade.h"
 #include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameClient/RA3AudioSettings4.h"
+#include "GameClient/DrawableExtension.h"
+#include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3UIData.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3PlayerPowerManagerBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3GameDependency.h"
+#include "GameLogic/RA3LogicCommand.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Visibility.h"
 
 void (*TheRA3EvaObserver)(const AsciiString &name, Bool played) = nullptr;
 
@@ -67,9 +80,12 @@ RA3Eva *RA3Eva::get()
 }
 
 //-------------------------------------------------------------------------------------------------
+static void drawableSeen(Drawable *draw);
+
 RA3Eva::RA3Eva()
 {
 	m_quietUntil = 0;
+	DrawableExtension::setSeenHook(drawableSeen);
 
 	// OpenCNC (Red Alert 3, R6.10 (3))
 	m_ra3AvailableEvaKnown = FALSE;
@@ -93,12 +109,23 @@ void RA3Eva::reset()
 {
 	Eva::reset();
 	m_quietUntil = 0;
+	for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
+		e->second->forget();
+	m_ra3Later.clear();
+	m_ra3EndLines.clear();
+	m_ra3QuietAfterEnd = FALSE;
+	m_ra3Asked = 0;
+	m_ra3ClockFrame = 0;
 
 	// OpenCNC (Red Alert 3, R6.10 (3))
 	m_ra3Sighted.clear();
 	m_ra3Detected.clear();
 	m_ra3Available.clear();
 	m_ra3AvailablePowers.clear();
+	m_ra3PowersFor = nullptr;
+	m_ra3BuildListNext = 0;
+	m_ra3BuildListSkip = 0;
+	m_ra3BuildListAnew = TRUE;
 	m_ra3AvailableEva.clear();
 	m_ra3AvailableEvaKnown = FALSE;
 	m_ra3LastLook = 0;
@@ -106,6 +133,7 @@ void RA3Eva::reset()
 	m_ra3FirstDamagePos.zero();
 	m_ra3FirstDamageFrame = 0;
 	m_ra3HasFirstDamage = FALSE;
+	m_ra3HurtUntil.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -117,131 +145,116 @@ void RA3Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EVA_QUEUE_OLD=1 (and Command & Conquer 3, Kane's Wrath): the announcements wait and are blocked as before
+static Bool evaQueueOn()
+{
+	static const Bool s_old = getenv("GGC_RA3_EVA_QUEUE_OLD") != nullptr && getenv("GGC_RA3_EVA_QUEUE_OLD")[0] == '1';
+	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 539760 (E1), each time the client is updated: one is said when nothing is being said, then every announcement's two clocks run (the
+	* original's in client frames, 1000 / 30 ms; ours by the logic frames since the last time), then those whose TimeToWaitBeforePlaying is
+	* over begin to wait. Nothing is said in the first half second (539510) */
 void RA3Eva::processPlayingMessages(UnsignedInt currentFrame)
 {
-	// First pass, remove all the objects that can check after this frame.
-	EvaCheckVecIt it;
-	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
-	const Bool ra3EvaFix = RA3Pathfinder::ra3Rules4Game() &&
-		!(evaFixOld != nullptr && evaFixOld[0] == '1');
-	for (it = m_checks.begin(); it != m_checks.end(); /* empty */) {
-		// These are requests that will be available next frame because they've played.
-		if (it->m_timeForNextCheck <= currentFrame + 1 && it->m_alreadyPlayed) {
-			it = m_checks.erase(it);
+	if (!evaQueueOn())
+	{
+		processPlayingMessagesOld(currentFrame);
+		return;
+	}
+	if (m_ra3QuietAfterEnd && !m_evaSpeech.isCurrentlyPlaying() && !endLineWaits())
+	{
+		m_ra3QuietAfterEnd = FALSE;
+		setEvaEnabled(FALSE);
+		dropWaiting();		// (529CF0)
+		return;
+	}
+	if (!m_evaSpeech.isCurrentlyPlaying() && !RA3Scripts::speaking() && currentFrame > (UnsignedInt)LOGICFRAMES_PER_SECOND / 2)
+		sayNext();
+
+	const Real passed = currentFrame > m_ra3ClockFrame ? (currentFrame - m_ra3ClockFrame) * 1000.0f / LOGICFRAMES_PER_SECOND : 0.0f;
+	m_ra3ClockFrame = currentFrame;
+	for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
+	{
+		e->second->m_untilAgain -= passed;
+		e->second->m_waitsFor -= passed;
+	}
+	while (!m_ra3Later.empty() && m_ra3Later.begin()->first <= currentFrame)
+	{
+		const Later later = m_ra3Later.begin()->second;
+		m_ra3Later.erase(m_ra3Later.begin());
+		beginToWait(later.event, later.hasPlace ? &later.place : nullptr);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5390C0 (E1): the one that waits with the highest Priority, of the same the one asked for first. One whose side has no sound, or whose
+	* sound is not played, counts as said all the same and the next one is tried. (Its first part, the lines the scripts say: RA3Scripts) */
+void RA3Eva::sayNext()
+{
+	const Player *listener = rts::getObservedOrLocalPlayer();
+	if (listener == nullptr)
+		return;
+	for (;;)
+	{
+		RA3EvaCheckInfo *next = nullptr;
+		for (std::map<AsciiString, RA3EvaCheckInfo *>::iterator e = m_ra3Events.begin(); e != m_ra3Events.end(); ++e)
+		{
+			RA3EvaCheckInfo *event = e->second;
+			if (event->m_waitsFor >= 0.0f && (next == nullptr || event->m_priority > next->m_priority ||
+				(event->m_priority == next->m_priority && event->m_askedAs < next->m_askedAs)))
+				next = event;
+		}
+		if (next == nullptr)
+			return;
+		said(next);
+
+		const AsciiString side = listener->getSide();
+		const EvaSideSounds *sounds = next->soundsOf(side);
+		if (sounds == nullptr && _strnicmp(side.str(), "RAU", 3) == 0)	// (Uprising's sides beside Red Alert 3's: its own of that name)
+			sounds = next->soundsOf(AsciiString(side.str() + 3));
+		if (sounds == nullptr)
 			continue;
-		}
-
-		// These are requests that never got a chance to play and have since expired.
-		// (IDA 0x00539760: play-before-expire so ExpirationTime=0 events queued on GameLogic frame F survive Eva::update on F+1)
-		const UnsignedInt expireAt = it->m_triggeredOnFrame + it->m_evaInfo->m_framesToExpire;
-		const Bool expired = ra3EvaFix ? (expireAt < currentFrame) : (expireAt <= currentFrame);
-		if (expired && !it->m_alreadyPlayed) {
-			it = m_checks.erase(it);
+		if (TheRA3EvaObserver)
+			TheRA3EvaObserver(next->m_ra3Name, TRUE);
+		m_evaSpeech.setEventName(sounds->m_soundNames[0]);
+		m_evaSpeech.setPlayerIndex(listener->getPlayerIndex());
+		m_evaSpeech.setPlayingHandle(TheAudio->addAudioEvent(&m_evaSpeech));
+		if (m_evaSpeech.getPlayingHandle() < AHSV_FirstHandle)
 			continue;
-		}
-
-		++it;
-	}
-
-	// It's possible, although unlikely, that we removed everything in the list.
-	if (m_checks.begin() == m_checks.end()) {
+		RA3AudioSettings4::notifyEvaEventPlayed(next->m_ra3Name.str(), next->m_hasPlace ? &next->m_place : nullptr);
 		return;
 	}
+}
 
-	// If we're currently playing some audio, we're done.
-	if (m_evaSpeech.isCurrentlyPlaying()) {
-		return;
+//-------------------------------------------------------------------------------------------------
+/** 52F840 (E1): it waits no more, and is not to be asked for again before the longer of its QuietTime and TimeBetweenEvents; no more so
+	* are the ones it blocks (OtherEvaEventsToBlock), each for its own */
+void RA3Eva::said(RA3EvaCheckInfo *event)
+{
+	event->rest();
+	for (size_t i = 0; i < event->m_ra3Blocks.size(); ++i)
+		if (RA3EvaCheckInfo *blocked = findRA3Event(event->m_ra3Blocks[i]))
+			blocked->rest();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 529E40 with 520880 (E1): asked for, it waits for ExpirationTime from now, anew when it waits already. Before its time it is not to be:
+	* its rest is then QuietTime long again if that is the longer (the original compares its seconds with the milliseconds left) */
+void RA3Eva::beginToWait(RA3EvaCheckInfo *event, const Coord3D *place)
+{
+	if (event->m_untilAgain <= 0.0f)
+	{
+		event->m_waitsFor = event->m_expiration * 1000.0f;
+		event->m_hasPlace = place != nullptr;
+		if (place != nullptr)
+			event->m_place = *place;
+		event->m_askedAs = m_ra3Asked;
 	}
-
-	// OpenCNC (Red Alert 3): nor while a line of the map scripts' is
-	if (RA3Scripts::speaking()) {
-		return;
-	}
-
-	// OpenCNC (Red Alert 3, R6.8 (2)): nor while it is quiet after one (QuietTime)
-	if (m_quietUntil > currentFrame) {
-		return;
-	}
-
-	// Okay. No one is currently playing anything, so lets find an event and trigger it.
-	EvaCheckVecIt storedIt = m_checks.end();
-
-	UnsignedInt highestPriority = 0;
-	for (it = m_checks.begin(); it != m_checks.end(); ++it) {
-		// (OpenCNC: not before its time, TimeToWaitBeforePlaying)
-		if (it->m_evaInfo->m_priority > highestPriority && !it->m_alreadyPlayed && it->m_triggeredOnFrame <= currentFrame) {
-			storedIt = it;
-			highestPriority = it->m_evaInfo->m_priority;
-		}
-	}
-
-	// There wasn't anything waiting to play.
-	if (storedIt == m_checks.end()) {
-		return;
-	}
-
-	// We've got a winner!
-	AsciiString side = rts::getObservedOrLocalPlayer()->getSide();
-	Int numSides = storedIt->m_evaInfo->m_evaSideSounds.size();
-
-  // clear it. If we can't find the side we want, don't play anything
-  m_evaSpeech.setEventName(AsciiString::TheEmptyString);
-
-	for (Int i = 0; i < numSides; ++i) {
-		if (side.compareNoCase(storedIt->m_evaInfo->m_evaSideSounds[i].m_side) == 0) {
-			// Its this one.
-			if (!storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.empty()) {
-				Int soundToPlay = GameClientRandomValue(0, storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.size() - 1);
-				m_evaSpeech.setEventName(storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames[soundToPlay]);
-			}
-      break;
-		}
-	}
-	if (ra3EvaFix && m_evaSpeech.getEventName().isEmpty() && _strnicmp(side.str(), "RAU", 3) == 0) {
-		const AsciiString baseSide(side.str() + 3);
-		for (Int i = 0; i < numSides; ++i) {
-			if (baseSide.compareNoCase(storedIt->m_evaInfo->m_evaSideSounds[i].m_side) == 0) {
-				if (!storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.empty()) {
-					Int soundToPlay = GameClientRandomValue(0, storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.size() - 1);
-					m_evaSpeech.setEventName(storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames[soundToPlay]);
-				}
-				break;
-			}
-		}
-	}
-
-	// Update the entry
-	storedIt->m_alreadyPlayed = true;
-	storedIt->m_timeForNextCheck = currentFrame + storedIt->m_evaInfo->m_framesBetweenChecks;
-
-	// Now that we correctly filter messages, we need to set the player index for who should hear the
-	// sound to the local player.
-	m_evaSpeech.setPlayerIndex(m_localPlayer->getPlayerIndex());
-
-	m_evaSpeech.setPlayingHandle(TheAudio->addAudioEvent(&m_evaSpeech));
-
-	// OpenCNC (Red Alert 3, R6.8 (2)): quiet for a while after it; the ones it blocks are no longer waiting
-	const RA3EvaCheckInfo *played = static_cast<const RA3EvaCheckInfo *>(storedIt->m_evaInfo);	// (all of m_checks are playRA3's)
-	const AsciiString playedName = played->m_ra3Name;
-	if (TheRA3EvaObserver)
-		TheRA3EvaObserver(playedName, TRUE);
-	if (playedName.isNotEmpty())
-		RA3AudioSettings4::notifyEvaEventPlayed(playedName.str(), nullptr);
-	if (played->m_framesQuiet > 0)
-		m_quietUntil = currentFrame + played->m_framesQuiet;
-	if (!played->m_ra3Blocks.empty()) {
-		for (it = m_checks.begin(); it != m_checks.end(); /* empty */) {
-			Bool blocked = FALSE;
-			if (!it->m_alreadyPlayed)
-				for (size_t b = 0; b < played->m_ra3Blocks.size(); ++b)
-					if (played->m_ra3Blocks[b] == static_cast<const RA3EvaCheckInfo *>(it->m_evaInfo)->m_ra3Name)
-						blocked = TRUE;
-			if (blocked)
-				it = m_checks.erase(it);
-			else
-				++it;
-		}
-	}
+	else if (event->m_quiet > event->m_untilAgain)
+		event->m_untilAgain = event->m_quiet * 1000.0f;
+	++m_ra3Asked;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -259,264 +272,217 @@ RA3EvaCheckInfo *RA3Eva::newRA3Event(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E260 12-14, EVA_DETECTED) a game of rules 4 with GGC_RA3_EVA_DETECTED_OLD unset (the client's)
-static Bool ra3EvaDetectedOn()
+/// GGC_RA3_EVA_LOOKS_OLD=1 (and Command & Conquer 3, Kane's Wrath): twice a second a look at every object there is, every template and the
+/// spell book's data
+static Bool evaLooksOn()
 {
-	static const Bool old = getenv("GGC_RA3_EVA_DETECTED_OLD") && getenv("GGC_RA3_EVA_DETECTED_OLD")[0] == '1';
-	return !old && RA3Pathfinder::ra3Rules4Game();
+	static const Bool s_old = getenv("GGC_RA3_EVA_LOOKS_OLD") != nullptr && getenv("GGC_RA3_EVA_LOOKS_OLD")[0] == '1';
+	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EVA_QUEUE_OLD=1: what waits is in m_checks
 Bool RA3Eva::isTellingResult() const
 {
-	if (isSpeaking())
+	if (isSpeaking() || endLineWaits())
 		return TRUE;
-	for (const char *event : {"EnemyDefeated", "AllyDefeated", "LocalPlayerDefeated", "LocalPlayerVictorious"})
-	{
-		const auto misc = m_ra3Misc.find(AsciiString(event));
-		if (misc == m_ra3Misc.end())
-			continue;
-		for (const auto &c : m_checks)
-			if (!c.m_alreadyPlayed && static_cast<const RA3EvaCheckInfo *>(c.m_evaInfo)->m_ra3Name == misc->second)
-				return TRUE;
-	}
+	for (const auto &c : m_checks)
+		if (!c.m_alreadyPlayed && m_ra3EndLines.count(static_cast<const RA3EvaCheckInfo *>(c.m_evaInfo)->m_ra3Name) != 0)
+			return TRUE;
 	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.10 (3)): what the local player sees and can build (Eva.h) */
+/// 5361B0 (E1) puts the EvaEventArray into a map by type, from its last entry to its first, and 840D40 keeps what is there already: of two of one type
+/// the last counts (a construction yard's own after BaseStructure's). Empty: it has none. GGC_RA3_EVA_LAST_ENTRY_OLD=1: the first, and playRA3Of says them all
+static AsciiString templatesAnnouncement(const ThingTemplate *tt, const char *type)
+{
+	const std::vector<std::pair<AsciiString, AsciiString> > &events = RA3GameObjectTemplate::of(tt).getEva();
+	const Bool last = RA3ObjectExtension::isNew(getenv("GGC_RA3_EVA_LAST_ENTRY_OLD"));
+	for (size_t i = 0; i < events.size(); ++i)
+	{
+		const std::pair<AsciiString, AsciiString> &e = events[last ? events.size() - 1 - i : i];
+		if (e.first.compareNoCase(type) == 0)
+			return e.second;
+	}
+	return AsciiString::TheEmptyString;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 533100 (E1): the announcement of a type an object has: one of its client modules', else its template's
+static AsciiString announcementOf(const Object *obj, const char *type)
+{
+	AsciiString event;
+	if (RA3SoundSelectorClientUpdate::findEva(obj, type, event))
+		return event;
+	return templatesAnnouncement(obj->getTemplate(), type);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 538540 (E1), from 542DF0: a drawable the fog or the shroud hid till now comes in sight. An enemy's calls out what it is, unless the
+	* player sees another object of the same owner already that would say the same (535D50). Not here, for want of data: the types
+	* onFirstSightingEnemy, onFirstSightingNonEnemy and enemyObjectSightedAfterRespawn, UseSlaverAsControlForEvaObjectSightedEvents and
+	* PlayEnemySightedEventsOnlyFromNearbyUnits, which no object and no setting of the game has */
+void RA3Eva::comesInSight(const Drawable *draw)
+{
+	const Object *obj = draw->getObject();
+	const Player *viewer = rts::getObservedOrLocalPlayer();
+	if (obj == nullptr || viewer == nullptr || TheGameLogic->getFrame() <= 5 || obj->isEffectivelyDead() || !RA3Visibility::isSeenAsEnemy(obj, viewer))
+		return;
+	const AsciiString event = announcementOf(obj, "enemyObjectSighted");
+	const Player *owner = obj->getControllingPlayer();
+	if (event.isEmpty() || owner == nullptr || RA3GameObjectTemplate::isNamedKindOf(obj->getTemplate(), "IGNORED_IN_GUI"))
+		return;
+
+	struct Another
+	{
+		const Object *than;
+		const Player *viewer;
+		const AsciiString *event;
+		Bool found;
+		static void look(Object *other, void *data)
+		{
+			Another *a = static_cast<Another *>(data);
+			const Drawable *shown = other->getDrawable();
+			if (a->found || other == a->than || shown == nullptr || const_cast<Drawable *>(shown)->getFullyObscuredByShroud() || other->isEffectivelyDead())
+				return;
+			a->found = announcementOf(other, "enemyObjectSighted").compareNoCase(*a->event) == 0 && RA3Visibility::isSeenAsEnemy(other, a->viewer) &&
+				!RA3GameObjectTemplate::isNamedKindOf(other->getTemplate(), "IGNORED_IN_GUI");
+		}
+	} another = { obj, viewer, &event, FALSE };
+	owner->iterateObjects(Another::look, &another);
+	// (538725; Uprising 53FCC6) his commander's word for it takes the place of the announcement
+	if (!another.found && !RA3Commander::say(obj->getControllingPlayer(), RA3Commander::FIRST_SEEN))
+		playRA3(event, obj->getPosition());
+}
+
+//-------------------------------------------------------------------------------------------------
+/// Drawable::setFullyObscuredByShroud
+static void drawableSeen(Drawable *draw)
+{
+	if (RA3Eva *eva = evaLooksOn() ? RA3Eva::get() : nullptr)
+		eva->comesInSight(draw);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 6C9880 (E1), LocalBuildListMonitor: what the player's objects can make, by their command sets and what each needs; what was not there the
+	* time before is called out. Whether it has power is not asked (84A0E0 with 0: its +8): it is no news when the power is back.
+	* GGC_RA3_BUILDLIST_POWER_OLD=1: it is. The first times of a game, and after he watches another player, it only takes note. 542DF0: every 8th client
+	* frame (TimeBetweenUpdates less the fraction, then one more), 30 a second */
+void RA3Eva::watchBuildList(UnsignedInt frame)
+{
+	const RA3TacticalUIData::LocalBuildListMonitorSpec &monitor = RA3TacticalUIData::localBuildListMonitor();
+	const UnsignedInt CLIENT_FRAMES = 30 / LOGICFRAMES_PER_SECOND;
+	if (frame < m_ra3BuildListNext)
+		return;
+	m_ra3BuildListNext = frame + ((UnsignedInt)(monitor.timeBetweenUpdatesSec * 30.0f) + CLIENT_FRAMES) / CLIENT_FRAMES;
+
+	if (m_ra3BuildListAnew)
+		m_ra3BuildListSkip = std::max((Int)monitor.updatesToSkipAfterStart, 2);
+	else if (m_ra3LookedFor != m_localPlayer)
+		m_ra3BuildListSkip = std::max(m_ra3BuildListSkip, std::max((Int)monitor.updatesToSkipAfterTargetPlayerChanges, 2));
+	m_ra3BuildListAnew = FALSE;
+	m_ra3LookedFor = m_localPlayer;
+
+	// (84A270, 84A0E0: not of one that is being built, nor of one that works only once it has unpacked)
+	struct Producers
+	{
+		static void look(Object *obj, void *data)
+		{
+			if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || (RA3WeaponStatuses::isOn(obj, "UNPACKING") &&
+					RA3GameObjectTemplate::isNamedKindOf(obj->getTemplate(), "ACTIVATE_AFTER_UNPACK")))
+				return;
+			const RA3LogicCommandSet *set = TheRA3LogicCommandSetStore != nullptr ? TheRA3LogicCommandSetStore->findForObject(obj) : nullptr;
+			if (set == nullptr)
+				return;
+			const Bool power = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_BUILDLIST_POWER_OLD"));
+			for (const RA3LogicCommand *command : set->getCommands())
+			{
+				const ThingTemplate *made = command != nullptr && command->isUnitOrStructureBuild() ? command->getThingTemplate() : nullptr;
+				const RA3GameDependency *needs = made != nullptr ? RA3GameDependency::findForTemplate(made) : nullptr;
+				if (made != nullptr && (needs == nullptr || needs->evaluate(obj, nullptr, power) == RA3GameDependency::DEP_OK))
+					static_cast<std::set<const ThingTemplate *> *>(data)->insert(made);
+			}
+		}
+	};
+	std::set<const ThingTemplate *> now;
+	m_localPlayer->iterateObjects(Producers::look, &now);
+	if (m_ra3BuildListSkip > 0)
+		--m_ra3BuildListSkip;
+	else
+		for (const ThingTemplate *made : now)
+			if (m_ra3Available.find(made) == m_ra3Available.end())
+				playRA3Of(made, "availableForProduction", nullptr);
+	m_ra3Available.swap(now);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 71CF70, 71CF00 (E1): a PlayerPowerManager of his spell book whose power he has got the technology for says so (its power's
+	* RequiredPlayerTech and ForbiddenPlayerTech). The original looks when a technology comes or goes, ours every frame */
+void RA3Eva::watchPowers()
+{
+	const RA3Player *player = RA3Player::of(m_localPlayer);
+	Object *book = player->getRA3SpellBook() != INVALID_ID ? TheGameLogic->findObjectByID(player->getRA3SpellBook()) : nullptr;
+	if (book == nullptr)
+		return;
+	static const NameKeyType s_key = NAMEKEY("RA3PlayerPowerManagerBehavior");
+	const ModuleInfo &info = book->getTemplate()->getBehaviorModuleInfo();
+	std::set<AsciiString> now;
+	for (Int i = 0; i < info.getCount(); ++i)
+	{
+		if (info.getNthData(i) == nullptr || NAMEKEY(info.getNthName(i)) != s_key)
+			continue;
+		const RA3PlayerPowerManagerBehaviorModuleData *data = static_cast<const RA3PlayerPowerManagerBehaviorModuleData *>(info.getNthData(i));
+		const RA3SpecialPowerTemplate *power = data->m_specialPowerTemplate;
+		if (power == nullptr || (power->getRequiredPlayerTech() != nullptr && !player->hasRA3Tech(power->getRequiredPlayerTech())))
+			continue;
+		Bool forbidden = FALSE;
+		for (const RA3PlayerTech *tech : power->getForbiddenPlayerTechs())
+			forbidden = forbidden || (tech != nullptr && player->hasRA3Tech(tech));
+		if (forbidden)
+			continue;
+		now.insert(power->getName());
+		if (m_ra3PowersFor == m_localPlayer && m_ra3AvailablePowers.find(power->getName()) == m_ra3AvailablePowers.end())
+			playRA3(data->m_onAvailableEvaEvent);
+	}
+	m_ra3PowersFor = m_localPlayer;
+	m_ra3AvailablePowers.swap(now);
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3Eva::updateLooks(UnsignedInt frame)
 {
-	const UnsignedInt LOOK_FRAMES = LOGICFRAMES_PER_SECOND / 2;
-	if (!TheGlobalData->m_ra3Only || !m_localPlayer || !TheThingFactory || frame < m_ra3LastLook + LOOK_FRAMES)
+	if (!evaLooksOn())
+	{
+		updateLooksOld(frame);
 		return;
-	m_ra3LastLook = frame;
-	// the first look (for this player: one can observe another): nothing about what he sees and can build already
-	const Bool first = m_ra3LookedFor != m_localPlayer;
-	if (first)
-	{
-		m_ra3LookedFor = m_localPlayer;
-		m_ra3Sighted.clear();
-		m_ra3Detected.clear();
-		m_ra3Available.clear();
-		m_ra3AvailablePowers.clear();
 	}
-	// the enemy objects he sees: not in the shroud or the fog, not stealthed without being detected, not disguised (as
-	// one of his own); a stealth unit he sees detected, once each time it is
-	const Int me = m_localPlayer->getPlayerIndex();
-	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
-	{
-		if (o->isEffectivelyDead() || !o->getControllingPlayer() || m_localPlayer->getRelationship(o->getTeam()) != ENEMIES)
-			continue;
-		const Bool stealthed = o->testStatus(OBJECT_STATUS_STEALTHED);
-		const Bool detected = stealthed && o->testStatus(OBJECT_STATUS_DETECTED);
-		if (!detected)
-			m_ra3Detected.erase(o->getID());
-		if (o->getShroudedStatus(me) != OBJECTSHROUD_CLEAR || (stealthed && !detected) || o->testStatus(OBJECT_STATUS_DISGUISED))
-			continue;
-		if (m_ra3Sighted.insert(o->getID()).second && !first)
-		{
-			// (0x538725; Uprising 0x53FCC6) his commander's word for it takes the place of the announcement
-			if (RA3AudioSettings4::shouldAllowEnemySightedEva(o, m_localPlayer) && !RA3Commander::say(o->getControllingPlayer(), RA3Commander::FIRST_SEEN))
-			{
-				AsciiString overrideEv;
-				if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
-				{
-					if (overrideEv.isNotEmpty())
-						playRA3(overrideEv);
-				}
-				else
-				{
-					playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
-				}
-			}
-		}
-		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 EVA_DETECTED: R51-09 = R51B-30, E2: the three readers of an object's
-		// EvaEventArray (533100, 52FD40 / 531A50) are never asked for 17 detectedEnemy, 18 detectedAlly, 19 detectedOwner; a StealthDetectorUpdate
-		// (774B20 -> 4F9A00 -> 4DC260) plays its ping, its FX and soundStealthOff only) the original never announces a detected stealth unit:
-		// not played (EnemyStealthUnitDiscovered). The client's only. GGC_RA3_EVA_DETECTED_OLD=1 (and rules 2 / 3): as before
-		if (ra3EvaDetectedOn())
-			continue;
-		if (detected && m_ra3Detected.insert(o->getID()).second && !first)
-			playRA3Of(o->getTemplate(), "detectedEnemy", nullptr);
-	}
-	// what he can build now: what one of his finished buildings that make things (a factory, a construction yard) has a
-	// command for, its prerequisites there (BuildAssistant::isPossibleToMakeUnit; not counting money or how many of it he
-	// may have)
-	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
-	const Bool ra3EvaFix = RA3Pathfinder::ra3Rules4Game() && !(evaFixOld != nullptr && evaFixOld[0] == '1');
-	std::vector<Object *> producers;
-	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
-		if (o->getControllingPlayer() == m_localPlayer && !o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
-		    (o->getProductionUpdateInterface() || RA3ConstructionQueue::of(o)))
-			producers.push_back(o);
-	if (ra3EvaFix)
-	{
-		m_ra3AvailableEva.clear();
-		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
-			if (RA3GameObjectTemplate::of(tt).hasEva("availableForProduction"))
-				m_ra3AvailableEva.push_back(tt);
-		m_ra3AvailableEvaKnown = TRUE;
-	}
-	else if (!m_ra3AvailableEvaKnown)
-	{
-		m_ra3AvailableEvaKnown = TRUE;
-		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
-			if (RA3GameObjectTemplate::of(tt).hasEva("availableForProduction"))
-				m_ra3AvailableEva.push_back(tt);
-	}
-	std::set<const ThingTemplate *> now;
-	for (const ThingTemplate *tt : m_ra3AvailableEva)
-		for (Object *o : producers)
-			if (TheBuildAssistant->isPossibleToMakeUnit(o, tt))
-			{
-				now.insert(tt);
-				break;
-			}
-	static const Bool log = getenv("RA3_LOG_LOOKS") != nullptr;
-	if (log && first)
-		fprintf(stderr, "[ra3looks] frame %u: %d of %d buildable\n", frame, (int)now.size(), (int)m_ra3AvailableEva.size());
-	if (!first)
-		for (const ThingTemplate *tt : now)
-			if (m_ra3Available.find(tt) == m_ra3Available.end())
-			{
-				if (log)
-					fprintf(stderr, "[ra3looks] frame %u: can build %s now\n", frame, tt->getName().str());
-				playRA3Of(tt, "availableForProduction", nullptr);
-			}
-	m_ra3Available.swap(now);
-
-	// OpenCNC (rules 4, Phase 1B-2: PlayerPowerManagerBehavior::OnAvailableEvaEvent 0x71CF70, client-only 0-CRC)
-	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
-	if (RA3Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1') && TheRA3PlayerTechStore)
-	{
-		const Object *book = RA3Player::of(m_localPlayer)->getRA3SpellBook() != INVALID_ID
-			? TheGameLogic->findObjectByID(RA3Player::of(m_localPlayer)->getRA3SpellBook()) : nullptr;
-		if (book && book->getTemplate())
-		{
-			struct PowerEvaPair
-			{
-				AsciiString powerName;
-				AsciiString evaEvent;
-				Bool hasReqTech;
-				const RA3PlayerTech *reqTech;
-				std::vector<const RA3PlayerTech *> forbiddenTechs;
-			};
-			static std::map<AsciiString, std::vector<PowerEvaPair> > s_bookCache;
-			const AsciiString bookName = book->getTemplate()->getName();
-			auto cit = s_bookCache.find(bookName);
-			if (cit == s_bookCache.end())
-			{
-				std::vector<PowerEvaPair> pairs;
-				if (SageAssetManager *mgr = SageAssetManager::forEngineName(bookName.str()))
-				{
-					Sage::ScopedGame sg(mgr->game());
-					Sage::AssetDatabase &db = mgr->database();
-					auto resolveRefAt = [&](const Sage::Asset *owner, uint32_t slot, const char *type) -> const Sage::Asset *
-					{
-						if (!owner || !owner->data || !slot || slot + 4 > owner->size)
-							return nullptr;
-						const uint32_t v = owner->u32(slot);
-						const uint32_t tid = Sage::hash(type);
-						if (v >= 1 && v <= owner->refCount && owner->refs && owner->refs[v - 1].typeId == tid)
-							return db.find(tid, owner->refs[v - 1].instanceId);
-						return v ? db.find(tid, v) : nullptr;
-					};
-					auto resolveRef = [&](const Sage::TokenObject &obj, const char *field, const char *type) -> const Sage::Asset *
-					{
-						if (const Sage::Asset *a = obj.getRef(field))
-							return a;
-						return resolveRefAt(obj.asset(), obj.offset(field), type);
-					};
-					auto findTech = [&](const Sage::Asset *pt) -> const RA3PlayerTech *
-					{
-						if (!pt)
-							return nullptr;
-						return TheRA3PlayerTechStore->findPlayerTech(pt->instanceName(), mgr->game());
-					};
-					const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(bookName.str()).c_str());
-					const Sage::Asset *go = listed ? db.find(listed->typeId, listed->instanceId) : nullptr;
-					if (go && db.ensureData(go))
-					{
-						for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
-						{
-							if (!b.isType("PlayerPowerManagerBehavior") && !b.isType("PlayerPowerManager"))
-								continue;
-							std::string evaStr;
-							if (b.isStructure())
-							{
-								const Sage::XmlField *xf = b.view().field("OnAvailableEvaEvent");
-								if (xf && xf->value == Sage::XV_STRING)
-									evaStr = b.getString("OnAvailableEvaEvent");
-							}
-							if (evaStr.empty())
-							{
-								if (const Sage::Asset *ea = resolveRef(b, "OnAvailableEvaEvent", "EvaEvent"))
-									evaStr = ea->instanceName();
-							}
-							if (evaStr.empty())
-								continue;
-							const Sage::Asset *spa = resolveRef(b, "SpecialPowerTemplate", "SpecialPowerTemplate");
-							if (!spa || !db.ensureData(spa))
-								continue;
-							const Sage::TokenObject spt = Sage::TokenObject::root(*spa);
-							if (!spt.valid())
-								continue;
-							PowerEvaPair pep;
-							pep.powerName.set(spa->instanceName());
-							pep.evaEvent.set(evaStr.c_str());
-							pep.hasReqTech = spt.has("RequiredPlayerTech") ? TRUE : FALSE;
-							pep.reqTech = pep.hasReqTech ? findTech(resolveRef(spt, "RequiredPlayerTech", "PlayerTech")) : nullptr;
-							for (uint32_t off : spt.valueList("ForbiddenPlayerTech"))
-							{
-								if (const RA3PlayerTech *ft = findTech(resolveRefAt(spt.asset(), off, "PlayerTech")))
-									pep.forbiddenTechs.push_back(ft);
-							}
-							pairs.push_back(pep);
-						}
-					}
-				}
-				cit = s_bookCache.emplace(bookName, std::move(pairs)).first;
-			}
-			std::set<AsciiString> availNow;
-			for (const PowerEvaPair &pep : cit->second)
-			{
-				if (pep.hasReqTech && (pep.reqTech == nullptr || !RA3Player::of(m_localPlayer)->hasRA3Tech(pep.reqTech)))
-					continue;
-				Bool forbidden = FALSE;
-				for (const RA3PlayerTech *ft : pep.forbiddenTechs)
-				{
-					if (ft != nullptr && RA3Player::of(m_localPlayer)->hasRA3Tech(ft))
-					{
-						forbidden = TRUE;
-						break;
-					}
-				}
-				if (forbidden)
-					continue;
-				availNow.insert(pep.powerName);
-				if (!first && m_ra3AvailablePowers.find(pep.powerName) == m_ra3AvailablePowers.end())
-					playRA3(pep.evaEvent);
-			}
-			m_ra3AvailablePowers.swap(availNow);
-		}
-	}
+	if (!TheGlobalData->m_ra3Only || !m_localPlayer)
+		return;
+	watchBuildList(frame);
+	watchPowers();
 }
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R6.9 (3)): an object's own announcements of a type (Eva.h) */
 //-------------------------------------------------------------------------------------------------
-void RA3Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner)
+void RA3Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner, const Coord3D *place)
 {
 	if (!tt || !type || !TheGlobalData->m_ra3Only)
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
-	const std::vector<std::pair<AsciiString, AsciiString> > &eva = RA3GameObjectTemplate::of(tt).getEva();
-	for (size_t i = 0; i < eva.size(); ++i)
-		if (eva[i].first.compareNoCase(type) == 0)
-			playRA3(eva[i].second);
+	// (every one of that type, as before)
+	if (!RA3ObjectExtension::isNew(getenv("GGC_RA3_EVA_LAST_ENTRY_OLD")))
+	{
+		for (const std::pair<AsciiString, AsciiString> &e : RA3GameObjectTemplate::of(tt).getEva())
+			if (e.first.compareNoCase(type) == 0)
+				playRA3(e.second, place);
+		return;
+	}
+	const AsciiString event = templatesAnnouncement(tt, type);
+	if (event.isNotEmpty())
+		playRA3(event, place);
 }
 
 void RA3Eva::playRA3Upgrade(const RA3UpgradeTemplate *upgrade, const char *type, const Player *owner)
@@ -528,13 +494,16 @@ void RA3Eva::playRA3Upgrade(const RA3UpgradeTemplate *upgrade, const char *type,
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
+	// (E2: the schema's three are empty unless given, and 1.12 has no name of its own for them) an empty one says nothing
+	const char *defaultOld = getenv("GGC_RA3_UPGRADE_EVA_DEFAULT_OLD");
+	const Bool named = Sage::tiberiumGame() || (defaultOld != nullptr && defaultOld[0] == '1');
 	AsciiString ev;
 	if (_stricmp(type, "productionStarted") == 0)
-		ev = !upgrade->getLocalPlayerProductionStartedEvaEvent().isEmpty() ? upgrade->getLocalPlayerProductionStartedEvaEvent() : AsciiString("Upgrading");
+		ev = !upgrade->getLocalPlayerProductionStartedEvaEvent().isEmpty() ? upgrade->getLocalPlayerProductionStartedEvaEvent() : AsciiString(named ? "Upgrading" : "");
 	else if (_stricmp(type, "buildOnHold") == 0)
-		ev = !upgrade->getLocalPlayerBuildOnHoldEvaEvent().isEmpty() ? upgrade->getLocalPlayerBuildOnHoldEvaEvent() : AsciiString("BuildOnHold");
+		ev = !upgrade->getLocalPlayerBuildOnHoldEvaEvent().isEmpty() ? upgrade->getLocalPlayerBuildOnHoldEvaEvent() : AsciiString(named ? "BuildOnHold" : "");
 	else if (_stricmp(type, "buildCancelled") == 0)
-		ev = !upgrade->getLocalPlayerBuildCancelledEvaEvent().isEmpty() ? upgrade->getLocalPlayerBuildCancelledEvaEvent() : AsciiString("BuildCancelled");
+		ev = !upgrade->getLocalPlayerBuildCancelledEvaEvent().isEmpty() ? upgrade->getLocalPlayerBuildCancelledEvaEvent() : AsciiString(named ? "BuildCancelled" : "");
 	if (!ev.isEmpty())
 		playRA3(ev);
 }
@@ -594,11 +563,11 @@ void RA3Eva::playRA3About(const Object *obj, const char *ownerType, const char *
 	if (RA3SoundSelectorClientUpdate::findEva(obj, type, overrideEv))
 	{
 		if (overrideEv.isNotEmpty())
-			playRA3(overrideEv);
+			playRA3(overrideEv, obj->getPosition());
 	}
 	else
 	{
-		playRA3Of(obj->getTemplate(), type, nullptr);
+		playRA3Of(obj->getTemplate(), type, nullptr, obj->getPosition());
 	}
 	if (local == owner && TheGameLogic && strncmp(type, "damaged", 7) == 0)
 	{
@@ -614,7 +583,7 @@ void RA3Eva::playRA3About(const Object *obj, const char *ownerType, const char *
 				const Real dy = pos->y - m_ra3FirstDamagePos.y;
 				if (dx * dx + dy * dy > da.scanRange * da.scanRange)
 				{
-					playRA3Of(obj->getTemplate(), "secondDamageFarFromFirstOwner", nullptr);
+					playRA3Of(obj->getTemplate(), "secondDamageFarFromFirstOwner", nullptr, pos);
 					m_ra3FirstDamagePos = *pos;
 					m_ra3FirstDamageFrame = now;
 				}
@@ -630,31 +599,115 @@ void RA3Eva::playRA3About(const Object *obj, const char *ownerType, const char *
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement asked for (Eva.h) */
-//-------------------------------------------------------------------------------------------------
-void RA3Eva::playRA3(const AsciiString &name)
+/// the name of its announcement of a type, its sound selector's before its template's; empty: it has none
+static AsciiString evaNameOf(const Object *obj, const char *type)
 {
-	if (!m_enabled || name.isEmpty() || !TheGameLogic)
+	AsciiString name;
+	if (RA3SoundSelectorClientUpdate::findEva(obj, type, name))
+		return name;
+	return templatesAnnouncement(obj->getTemplate(), type);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (538C50's end, 51B120, E1) one that was not hurt of late, nor any of its kind near it, while its announcement waits for its turn or may not
+	* come again yet: secondDamageFarFromFirstOwner in its place, not besides it (a weapon's own and the fire's are never replaced). Then it is no news for
+	* its EvaEventSecondDamageFarFromFirstTimeoutMS, and with it those of its player's within its ScanRange that announce the same */
+void RA3Eva::playRA3Hurt(const Object *obj, const char *ownerType, const AsciiString &weaponsOwn)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	AsciiString name = weaponsOwn.isNotEmpty() ? weaponsOwn : evaNameOf(obj, ownerType);
+	if (name.isEmpty())
 		return;
-	std::map<AsciiString, RA3EvaCheckInfo *>::const_iterator found = m_ra3Events.find(name);
-	if (found == m_ra3Events.end())
+	const Bool kept = weaponsOwn.isNotEmpty() || strcmp(ownerType, "damagedByFireOwner") == 0;
+	const std::map<ObjectID, UnsignedInt>::const_iterator marked = m_ra3HurtUntil.find(obj->getID());
+	const RA3EvaCheckInfo *event = findRA3Event(name);
+	const Bool busy = event != nullptr && (event->m_untilAgain > 0.0f || event->m_waitsFor >= 0.0f);
+	if (!kept && busy && (marked == m_ra3HurtUntil.end() || marked->second <= now))
 	{
-		if (TheRA3EvaObserver)
-			TheRA3EvaObserver(name, FALSE);
+		const AsciiString other = evaNameOf(obj, "secondDamageFarFromFirstOwner");
+		if (other.isNotEmpty())
+			name = other;
+	}
+	playRA3(name, obj->getPosition());
+
+	const auto mark = [this, now](const Object *one)
+	{
+		const UnsignedInt until = now + (UnsignedInt)((Real)ra3SecondDamageAttrsOf(one->getTemplate()).timeoutMs * (Real)LOGICFRAMES_PER_SECOND / 1000.0f + 0.5f);
+		UnsignedInt &frame = m_ra3HurtUntil[one->getID()];
+		if (until > frame)
+			frame = until;
+	};
+	const Real range = ra3SecondDamageAttrsOf(obj->getTemplate()).scanRange;
+	const AsciiString same = evaNameOf(obj, "damagedOwner");
+	if (range <= 0.0f || same.isEmpty())
+	{
+		mark(obj);
 		return;
 	}
-	// waiting already, or played and not to be again yet
-	for (EvaCheckVecIt it = m_checks.begin(); it != m_checks.end(); ++it)
-		if (it->m_evaInfo == found->second)
-			return;
+	PartitionFilterSamePlayer his(obj->getControllingPlayer());
+	PartitionFilter *filters[] = { &his, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj->getPosition(), range, FROM_BOUNDINGSPHERE_2D, filters);
+	MemoryPoolObjectHolder hold(iter);
+	for (const Object *one = iter->first(); one != nullptr; one = iter->next())
+		if (evaNameOf(one, "damagedOwner").compareNoCase(same) == 0)
+			mark(one);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 536060 (E1): asked for, now or after its TimeToWaitBeforePlaying. place: where what it is about is */
+void RA3Eva::playRA3(const AsciiString &name, const Coord3D *place)
+{
+	if (!evaQueueOn())
+	{
+		playRA3Old(name);
+		return;
+	}
+	if (!m_enabled || name.isEmpty() || !TheGameLogic)
+		return;
 	if (TheRA3EvaObserver)
 		TheRA3EvaObserver(name, FALSE);
-	const UnsignedInt frame = TheGameLogic->getFrame();
-	EvaCheck check;
-	check.m_evaInfo = found->second;
-	check.m_triggeredOnFrame = frame + found->second->m_framesToWait;
-	check.m_timeForNextCheck = check.m_triggeredOnFrame + found->second->m_framesBetweenChecks;
-	check.m_alreadyPlayed = FALSE;
-	m_checks.push_back(check);
+	RA3EvaCheckInfo *event = findRA3Event(name);
+	if (event == nullptr)
+		return;
+	if (event->m_wait <= 0.0001f)
+	{
+		beginToWait(event, place);
+		return;
+	}
+	Later later;
+	later.event = event;
+	later.hasPlace = place != nullptr;
+	if (place != nullptr)
+		later.place = *place;
+	else
+		later.place.zero();
+	m_ra3Later.insert(std::make_pair(TheGameLogic->getFrame() + (UnsignedInt)(event->m_wait * LOGICFRAMES_PER_SECOND), later));
 }
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EVA_AFTER_END_OLD=1: she goes on when the game is over
+void RA3Eva::playRA3End(const char *event)
+{
+	const std::map<AsciiString, AsciiString>::const_iterator it = m_ra3Misc.find(AsciiString(event));
+	if (it != m_ra3Misc.end())
+		m_ra3EndLines.insert(it->second);
+	playRA3Misc(event);
+}
+
+/// one of them has not had its turn yet
+Bool RA3Eva::endLineWaits() const
+{
+	for (const std::pair<const UnsignedInt, Later> &later : m_ra3Later)
+		if (m_ra3EndLines.count(later.second.event->m_ra3Name) != 0)
+			return TRUE;
+	for (const AsciiString &name : m_ra3EndLines)
+	{
+		const std::map<AsciiString, RA3EvaCheckInfo *>::const_iterator event = m_ra3Events.find(name);
+		if (event != m_ra3Events.end() && event->second->m_waitsFor >= 0.0f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+#include "RA3EvaOld.inl"
 

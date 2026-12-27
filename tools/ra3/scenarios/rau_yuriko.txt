@@ -4,6 +4,8 @@
 timebase: 15
 faction: Japan Soviet
 
+# (12-26, 186) "start" is her player's first thing that has no name here: from 10 on that was one of the lure's markers, and she was sent somewhere else
+0: anchor near start 0 0
 0: spawn yu me JapanYurikoTech1 near start 150 0 facing 0
 0: spawn i1 enemy SovietAntiInfantryInfantry near yu 100 0 facing 180
 0: spawn i2 enemy SovietAntiInfantryInfantry near yu 110 20 facing 180
@@ -12,27 +14,61 @@ faction: Japan Soviet
 0: spawn v1 enemy SovietAntiVehicleVehicleTech1 near yu 130 30 facing 180
 0: everyone stance HOLD_FIRE
 5: all stop
+# (12-26, 186) her powers want their PlayerTechs (1.12's 70A610, E1; 71D00B on, E2): in a skirmish they are bought first, 9 points for rank 10
+2: rankpoints 3240
+3: protocol PlayerTech_Yuriko
+4: protocol PlayerTech_Yuriko_Lure_Rank1
+4: protocol PlayerTech_Yuriko_Slam_Rank1
 # the lure: three places, four in the circle: the first taken is let go for the fourth; vehicles none
 10: yu ability SpecialPower_ActivateYurikoLureRank1 near yu 110 0
-15: expect i1 owner me
-15: expect i2 owner enemy
-15: expect i3 owner me
-15: expect i4 owner me
+# (12-26, number 200; GGC_RAU_YURIKO_STORE_OLD) her power takes the nearest first (769E38: 1, 995E80; ra3ep1, E2): i1 (10 off the middle), i4 (15), then i2 and i3 (20). The first taken is let go for the
+# fourth (7FA601-7FA62B): i1. =1: in the order of the search's cells, as below
+15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i1 owner enemy
+15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i2 owner me
+15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i3 owner me
+15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 owner me
+15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 status TEMPORARILY_DEFECTED
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD expect i1 owner me
+# (12-24) which of the four is let go is the first found: 1.12's own order of a search (994A20 on, E1) finds i3 first; GGC_RA3_PART_QUERY_OLD=1: Generals' order, by
+# its cells: i2, as before, when the yard at the start stands where it did (GGC_RA3_START_YARD_OLD=1); where it stands now all is 9 farther south, and it is i4
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i3 owner enemy
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD ifr4old GGC_RA3_START_YARD_OLD expect i2 owner enemy
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD ifr4old GGC_RA3_START_YARD_OLD expect i4 owner me
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD ifr4new GGC_RA3_START_YARD_OLD expect i4 owner enemy
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD ifr4new GGC_RA3_START_YARD_OLD expect i2 owner me
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 owner me
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 owner me
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i4 owner me
 15: expect v1 owner enemy
-15: expect i3 status TEMPORARILY_DEFECTED
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 status TEMPORARILY_DEFECTED
+15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 status TEMPORARILY_DEFECTED
 15: expect objects YurikoLureMarker = 3
 # to their places round her (60 0, 45 45, 45 -45), and along with her
-60: expect i3 distance near yu 0 0 < 80
-60: expect i1 distance near yu 0 0 < 80
+60: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i2 distance near yu 0 0 < 80
+60: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i3 distance near yu 0 0 < 80
+60: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 < 80
+60: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 < 80
+60: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 < 80
+60: ifr4old GGC_RAU_YURIKO_STORE_OLD expect i1 distance near yu 0 0 < 80
 61: yu move near start 150 -200
 200: expect yu distance near start 150 0 > 50
-200: expect i3 distance near yu 0 0 < 80
-200: expect i1 distance near yu 0 0 < 80
-200: expect i3 distance near yu 0 0 > 40
+200: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i2 distance near yu 0 0 < 80
+200: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i3 distance near yu 0 0 < 80
+200: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 < 80
+200: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 > 40
+200: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 < 80
+200: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 < 80
+200: ifr4old GGC_RAU_YURIKO_STORE_OLD expect i1 distance near yu 0 0 < 80
+200: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 > 40
+200: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 > 40
 # her gone, they are the enemy's again and their markers gone
 201: remove JapanYurikoTech1
-205: expect i1 owner enemy
-205: expect i3 owner enemy
+205: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i2 owner enemy
+205: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i3 owner enemy
+205: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 owner enemy
+205: ifr4old GGC_RAU_YURIKO_STORE_OLD expect i1 owner enemy
+205: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 owner enemy
+205: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 owner enemy
 205: expect objects YurikoLureMarker = 0
 206: remove SovietAntiInfantryInfantry
 206: remove SovietAntiVehicleVehicleTech1
@@ -56,6 +92,11 @@ faction: Japan Soviet
 301: remove SovietAntiVehicleVehicleTech1
 301: remove JapanYurikoTech1
 
+302: protocol PlayerTech_Yuriko_Shield_Rank1
+303: protocol PlayerTech_Yuriko_Upgrade_Speed01
+304: protocol PlayerTech_Yuriko_Shield_Rank2
+305: protocol PlayerTech_Yuriko_Upgrade_Speed02
+306: protocol PlayerTech_Yuriko_Shield_Rank3
 # the shield: what hits it whole goes back, none of it through
 310: spawn y3 me JapanYurikoTech1 near start 150 0 facing 0
 310: spawn g1 enemy SovietAntiInfantryInfantry near y3 80 0 facing 180

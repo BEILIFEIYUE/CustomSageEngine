@@ -181,10 +181,13 @@ public:
 	/// where a weapon's bone of a drawable's RA3 model is now in the world: its WeaponFireFXBone, else its
 	/// WeaponLaunchBone (beams, tracers: client only); false when it has none
 	static Bool weaponBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out);
+	/// (8F43E0, E1) where its WeaponLaunchBone of that barrel is now; FALSE: it has none
+	static Bool launchBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out);
 	/// where a bone of a drawable's RA3 model is now in the world (by name or "#hash")
 	static Bool boneWorld(const Drawable *draw, const char *bone, Matrix3D &out);
 	/// (R6.5) shows or hides a part of its model for good (a sub-object by name: SubObjectsUpgrade)
 	void showPart(const char *name, Bool show);
+	void xferLook(Xfer *xfer);		///< (0x90DF70) what of its look a saved game keeps
 	/// (E153 12-05, package 9B Lua: LUA-3) a part shown (1) or hidden (0) for good by showPart, -1 never set
 	Int partShown(const char *name) const;
 	/// (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) sets or queries bone visibility override
@@ -208,7 +211,10 @@ private:
 	void poseNow();
 	/// the RA3 weapon (slot ID, WeaponSlotType) an engine slot is
 	void ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) const;
+	Bool launchBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const;
 	Bool weaponBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const;
+	Bool fireFXBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const;	///< its WeaponFireFXBone's (8F7AA0)
+	void pivotWorld(UnsignedInt container, Int pivot, Matrix3D &out) const;
 	Bool namedBone(const char *bone, Matrix3D &out) const;
 
 	Matrix3D m_transform;
@@ -248,6 +254,8 @@ public:
 	/// the drawable of a shown snapshot hit by the ray nearer than *t (start + t dir), and that t; null: none
 	static Drawable *pick(const Vector3 &start, const Vector3 &dir, Real &t, Bool (*pickable)(Drawable *, UnsignedInt),
 	                      UnsignedInt pickType);
+	/// the nearest shown one hit by the ray whose building is not there any more; FALSE: none
+	static Bool pickGone(const Vector3 &start, const Vector3 &dir, ObjectID &object, GhostClientInfo &seen);
 	static Bool anyShown() { return s_shown != nullptr; }
 
 	struct Piece;

@@ -57,6 +57,8 @@ public:
 
 private:
 	void release();   ///< what it holds falls
+	void take(Object *victim);
+	UpdateSleepTime liftStep();
 
 	UnsignedInt m_start;
 	UnsignedInt m_end;

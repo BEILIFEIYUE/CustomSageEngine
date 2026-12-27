@@ -254,6 +254,8 @@ public:
 	/// 8E5530 takes; false without the plane: not a map of Red Alert 3 or Uprising)
 	virtual Bool isNoTiberiumCell( Real x, Real y ) const { return false; }	///< no Tiberium crystal may stand there
 	virtual Bool isNoBuildCell( Real x, Real y ) const;
+	/// two planes of a map of Red Alert 3 or Uprising at that point: 1 closed to human players (8E53B0), 2 a road (8E54B0)
+	virtual Int pathPlanesAt( Real x, Real y ) const { return 0; }
 	virtual const WaterHandle* getWaterHandle( Real x, Real y );					///< get water handle at this location
 	virtual const WaterHandle* getWaterHandleByName( AsciiString name );	///< get water handle by name
 	virtual Real getWaterHeight( const WaterHandle *water );							///< get height of water table

@@ -17,6 +17,8 @@
 # PLACEHOLDERS: T_G1 g1's shell's frame + 1 (straight_line_bridge: 15), T_H1 h1's shell's frame + 1, EXPECT_P6_NEW ("< N", N part 6's health after
 # g1's shell and before h1's (straight_line_bridge's 880 of 1000 for part 4)), EXPECT_H1_OLD ("= N" as measured).
 # Map: -ra3skirmish map_mp_2_feasel5 (bridge 2: bridge_break.txt); without graphics: -headless -noFPSLimit.
+# (164, 12-26) By force, as in test9.2: these shells affect ENEMIES (their data), a bridge's part is nobody's, and without FORCE_ATTACKING a weapon does not
+# take a neutral (713950, 6FB7D0; E1): its shell is then a shot at the place.
 timebase: 15
 faction: Allied Soviet
 players: 1
@@ -30,13 +32,13 @@ players: 1
 2: expect g1 land
 5: all stop
 9: expect b2p4 healthpct = 100
-10: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b2p4
+10: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b2p4 force
 every 1: within 10 60 report b2p4 b2p6
 16: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p4 healthpct < 100
 20: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p6 healthpct < 100
 20: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2g0 healthpct < 100
 20: ifr4old GGC_RA3_BRIDGE_PART_VICTIM_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect b2p4 healthpct = 100
-22: h1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon b2p6
+22: h1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon b2p6 force
 31: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p6 health < 880
 60: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p6 health < 880
 60: ifr4old GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p6 health = 1000

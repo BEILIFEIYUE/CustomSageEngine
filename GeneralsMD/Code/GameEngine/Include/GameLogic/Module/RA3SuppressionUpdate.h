@@ -93,6 +93,9 @@ public:
 	static void addEntry(const Object *firer, const Coord3D &at, Real radius, Real amount, Real seconds);
 	static void created(const Object *obj);
 	static void update();
+	static Bool byModule();										///< SUPPRESS_LOOK: each unit is looked at in its module's own update
+	static UpdateSleepTime look(RA3SuppressionUpdate *module);	///< 7112B0
 	static void reset();
 	static Bool isSuppressed(const Object *obj);
+	static void xferAll(Xfer *xfer);			///< CHUNK_SuppressionSystem and each module's own (6F75C0's bytes): the entries, who is suppressed until when
 };

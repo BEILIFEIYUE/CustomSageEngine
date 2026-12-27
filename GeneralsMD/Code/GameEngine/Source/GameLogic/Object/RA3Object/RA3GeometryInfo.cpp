@@ -37,6 +37,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 /*static*/ const RA3GeometryInfo &RA3GeometryInfo::of(const ThingTemplate *tt)
@@ -68,6 +69,8 @@ public:
 		RA3GeometryInfo::placeShape(g, (size_t)i, pos, angle, geom, at);
 	}
 	virtual Bool usesShapeBounds() const override;
+	virtual Bool getTop(const GeometryInfo &g, Real &top) const override;
+	virtual Bool getBelow(const GeometryInfo &g, Real &below) const override;
 	virtual void calcBounds(const GeometryInfo &g, Real &circleRadius, Real &sphereRadius, Real &centerZ) const override;
 	virtual const GeometryShapes *xferShapes(Xfer *xfer, const GeometryShapes *shapes) const override;
 
@@ -97,8 +100,8 @@ Bool RA3GeometryInfo::Extension::usesShapeBounds() const
 //   the box's heights (987B70, from 0: the origin always in): a sphere [oz - R, oz + R], the others [oz, oz + h]; the centre's
 //   height (+0x20) their middle.
 // A single shape at the position: the centre's height as the engine's (0 / h / 2); the sphere as the engine's but for a
-// cylinder (sqrt(R^2 + (h / 2)^2), the engine's max(R, h / 2)). STAND-IN: +0x18 / +0x1C (the centre's x / y) not kept (only
-// +0x14 and +0x20 are read, 994770)
+// cylinder (sqrt(R^2 + (h / 2)^2), the engine's max(R, h / 2)). +0x18 / +0x1C (the centre's x / y) are not kept: the test of the sphere
+// reads +0x14 and +0x20 alone (994770)
 void RA3GeometryInfo::Extension::calcBounds(const GeometryInfo &g, Real &circleRadius, Real &sphereRadius, Real &centerZ) const
 {
 	const std::vector<RA3GeometryShape> *shapes = shapesOf(g);
@@ -157,6 +160,60 @@ void RA3GeometryInfo::Extension::calcBounds(const GeometryInfo &g, Real &circleR
 	}
 	sphereRadius = sphere;
 	centerZ = (lo + hi) * 0.5f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (985C70, E1) the highest of its shapes: a sphere's radius, else its height, above its offset; at least 0.
+	* GGC_RA3_SHAPES_TOP_OLD=1: the first shape's height, whatever its offset */
+Bool RA3GeometryInfo::Extension::getTop(const GeometryInfo &g, Real &top) const
+{
+	const std::vector<RA3GeometryShape> *shapes = shapesOf( g );
+	if (shapes == nullptr || shapes->empty() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SHAPES_TOP_OLD") ))
+		return FALSE;
+	top = 0.0f;
+	for (const RA3GeometryShape &s : *shapes)
+		top = std::max( top, s.z + (s.type == GEOMETRY_SPHERE ? s.majorRadius : s.height) );
+	return TRUE;
+}
+
+/** (985D70, E1) the lowest of its shapes: a sphere's radius, else nothing, less its offset; at least 0. Command & Conquer 3's and Kane's Wrath's
+	* have a rule of their own (1.9's 80CDAA: the sphere's radius alone). GGC_RA3_SHAPES_LOW_OLD=1: the first shape's, whatever its offset */
+Bool RA3GeometryInfo::Extension::getBelow(const GeometryInfo &g, Real &below) const
+{
+	const std::vector<RA3GeometryShape> *shapes = shapesOf( g );
+	if (shapes == nullptr || shapes->empty() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SHAPES_LOW_OLD") ))
+		return FALSE;
+	below = 0.0f;
+	for (size_t i = 0; i < shapes->size(); ++i)
+		below = std::max( below, ((*shapes)[i].type == GEOMETRY_SPHERE ? (*shapes)[i].majorRadius : 0.0f) - wholeOffsetZ( g, i ) );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3GeometryInfo::scaleApart()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHAPE_SCALE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ Real RA3GeometryInfo::wholeOffsetZ(const GeometryInfo &g, size_t i)
+{
+	const ShapeList *own = listOf( g );
+	return (own->whole != nullptr && scaleApart() ? own->whole : own)->shapes[i].z;
+}
+
+/*static*/ void RA3GeometryInfo::relink(GeometryInfo &g, const GeometryInfo &made)
+{
+	const std::vector<RA3GeometryShape> *a = shapesOf( g ), *b = shapesOf( made );
+	if (a == nullptr || b == nullptr || a->size() != b->size())
+		return;
+	for (size_t i = 0; i < a->size(); ++i)
+	{
+		const RA3GeometryShape &s = (*a)[i], &t = (*b)[i];
+		if (s.type != t.type || s.height != t.height || s.majorRadius != t.majorRadius || s.minorRadius != t.minorRadius || s.x != t.x || s.y != t.y || s.z != t.z)
+			return;
+	}
+	g.setShapes( made.getShapes() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -225,11 +282,38 @@ const GeometryShapes *RA3GeometryInfo::Extension::xferShapes(Xfer *xfer, const G
 				s.y *= scale;
 				s.z *= scale;
 			}
-			made = keep(shapes);
+			ShapeList *kept = const_cast<ShapeList *>(keep(shapes));
+			kept->whole = listOf(g);
+			kept->scale = scale;
+			made = kept;
 		}
 		list = made;
 	}
 	out.setRaw(g.getGeomType(), g.getIsSmall(), g.getRawHeight() * scale, g.getMajorRadius() * scale, g.getMinorRadius() * scale, list);
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ GeometryInfo RA3GeometryInfo::withHeight(const GeometryInfo &g, Real height)
+{
+	const std::vector<RA3GeometryShape> *own = shapesOf( g );
+	const GeometryShapes *list = nullptr;
+	if (own != nullptr && !own->empty())
+	{
+		static std::map<std::pair<const void *, Real>, const ShapeList *> s_made;	// (lists are kept for the session: each made once)
+		const ShapeList *&made = s_made[std::pair<const void *, Real>( own, height )];
+		if (made == nullptr)
+		{
+			std::vector<RA3GeometryShape> shapes = *own;
+			for (RA3GeometryShape &s : shapes)
+				if (s.type != GEOMETRY_SPHERE)
+					s.height = height;
+			made = keep( shapes );
+		}
+		list = made;
+	}
+	GeometryInfo out = g;
+	out.setRaw( g.getGeomType(), g.getIsSmall(), g.getGeomType() == GEOMETRY_SPHERE ? g.getRawHeight() : height, g.getMajorRadius(), g.getMinorRadius(), list );
 	return out;
 }
 
@@ -260,6 +344,49 @@ const GeometryShapes *RA3GeometryInfo::Extension::xferShapes(Xfer *xfer, const G
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (985EC0) an object's shapes as one, at the object's own place. One: itself. Several, those that count all boxes: the box round them; else a
+/// circle. One less than 1 in all its measures does not count. One that is shrunk (E1; who asks takes the measures times the shape's scale, which is 1 for the
+/// box and the geometry's for the circle): the box is of its whole size, the circle's scaled radius is scaled once more. The original's oddity, kept.
+/// GGC_RA3_SHAPE_SCALE_OLD=1: both scaled once
+/*static*/ void RA3GeometryInfo::asOneShape( const GeometryInfo &whole, GeometryType &type, Real &major, Real &minor )
+{
+	const std::vector<RA3GeometryShape> *shapes = shapesOf( whole );
+	if( shapes == nullptr || shapes->empty() )
+		return;
+	if( shapes->size() == 1 )
+	{
+		type = shapes->front().type;
+		major = shapes->front().majorRadius;
+		minor = shapes->front().minorRadius;
+		return;
+	}
+	Real again = 1.0f;
+	if( listOf( whole )->whole != nullptr && scaleApart() )
+	{
+		again = listOf( whole )->scale;
+		shapes = &listOf( whole )->whole->shapes;
+	}
+	Real loX = FLT_MAX, loY = FLT_MAX, hiX = -FLT_MAX, hiY = -FLT_MAX;
+	for( const RA3GeometryShape &s : *shapes )
+	{
+		if( s.majorRadius < 1.0f && s.minorRadius < 1.0f && s.height < 1.0f )
+			continue;
+		if( s.type != GEOMETRY_BOX )
+		{
+			type = GEOMETRY_CYLINDER;
+			major = minor = whole.getBoundingCircleRadius() * again;
+			return;
+		}
+		loX = std::min<Real>( loX, s.x - s.majorRadius );
+		loY = std::min<Real>( loY, s.y - s.minorRadius );
+		hiX = std::max<Real>( hiX, s.x + s.majorRadius );
+		hiY = std::max<Real>( hiY, s.y + s.minorRadius );
+	}
+	type = GEOMETRY_BOX;
+	major = hiX < loX ? -1.0f : (hiX - loX) * 0.5f;		// (none that counts: it covers nothing)
+	minor = hiY < loY ? -1.0f : (hiY - loY) * 0.5f;
+}
+
 /*static*/ Bool RA3GeometryInfo::withShapes(const GeometryInfo &g, const std::vector<Bool> &kept, GeometryInfo &out)
 {
 	out = g;

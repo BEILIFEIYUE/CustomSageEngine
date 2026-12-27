@@ -16,7 +16,9 @@ every 10: report kv cy
 150: kv attack cy
 # (cal) where it ends (the Kirov flies 2 a frame: there by t 450; cal aa3b): new at 1426.8 1985.0, 8.4 from the yard's middle (t24's
 # 7-13); =1 over the middle itself (0.0)
-1100: ifr4new GGC_RA3_CARPET_BOMBER_OLD expect kv distance at 1420 1980 > 5
+# (7F5160, 691120, 690F20, E1) the end is the point of the target's cell, 20 k + 1: (1421, 1981), 1.4 from its middle here; t24's 7 to 13
+# are such points of yards that stood elsewhere in their cells
+1100: ifr4new GGC_RA3_CARPET_BOMBER_OLD expect kv distance at 1421 1981 < 1
 1100: ifr4new GGC_RA3_CARPET_BOMBER_OLD expect kv distance at 1420 1980 < 15
 1100: ifr4old GGC_RA3_CARPET_BOMBER_OLD expect kv distance at 1420 1980 < 1
 1100: expect kv alive

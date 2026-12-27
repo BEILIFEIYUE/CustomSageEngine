@@ -49,11 +49,16 @@ public:
 	RA3GiveProductionBonusSpecialPower( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
+	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
+	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
+
 	Bool isBonusActivated() const { return m_activated; }
 
 protected:
 	virtual void onTriggerSpecialPower( const Coord3D *location ) override;
 
 private:
+	void give();
 	Bool m_activated = FALSE;
 };

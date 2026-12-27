@@ -61,11 +61,15 @@ class RA3AddToLureSpecialPower : public RA3SpecialPowerModule
 public:
 	RA3AddToLureSpecialPower(Thing *thing, const ModuleData *moduleData);
 
+	/// (7F4630)
+	void giveUp();
+
 	virtual void doSpecialPower(UnsignedInt commandOptions) override;
 	virtual void doSpecialPowerAtObject(Object *obj, UnsignedInt commandOptions) override;
 	virtual void doSpecialPowerAtLocation(const Coord3D *loc, Real angle, UnsignedInt commandOptions) override;
 
 private:
 	void executeAt(const Coord3D &center, Object *explicitTarget);
+	void take(Object *obj);
 };
 

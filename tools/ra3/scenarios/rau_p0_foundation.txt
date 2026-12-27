@@ -7,7 +7,8 @@
 
 faction: Allies Soviet
 timebase: 15
-0: anchor at 1520 1980
+# (12-26, 186) on land. At 1520 1980 of this map the ground is 114 under the sea (z 86, the water at 200): a tank with no WATER among its Surfaces has no way there
+0: anchor at 700 950
 0: spawn apoc me SovietAntiVehicleVehicleTech3 near start -100 -100 facing 0
 0: spawn vic enemy SovietAntiVehicleVehicleTech1 near apoc 55 0 facing 180
 0: spawn ft me AlliedFutureTank near start -100 -240 facing 0

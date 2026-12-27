@@ -410,6 +410,10 @@ WorldHeightMap::~WorldHeightMap()
 	m_cellNoBuildState = nullptr;
 	delete[](m_cellNoTiberiumState);
 	m_cellNoTiberiumState = nullptr;
+	delete[](m_cellPlayerClosedState);
+	m_cellPlayerClosedState = nullptr;
+	delete[](m_cellRoadState);
+	m_cellRoadState = nullptr;
 
 	int i;
 	for (i=0; i<NUM_SOURCE_TILES; i++) {
@@ -750,6 +754,15 @@ Bool WorldHeightMap::getNoBuildState(Int xIndex, Int yIndex) const
 	if (xIndex>=m_width) return false;
 	if (!m_cellNoBuildState) return false;
 	return (m_cellNoBuildState[yIndex*m_flipStateWidth + (xIndex >> 3)] & (1<<(xIndex&0x7))) != 0;
+}
+
+/** (5C4E10, 5C4EF0) the vertex's bits in the plane closed to human players (1) and in the roads' (2) */
+Int WorldHeightMap::getPathPlanes(Int xIndex, Int yIndex) const
+{
+	if (xIndex<0 || yIndex<0 || yIndex>=m_height || xIndex>=m_width)
+		return 0;
+	const Int at = yIndex*m_flipStateWidth + (xIndex >> 3), bit = 1<<(xIndex&0x7);
+	return (m_cellPlayerClosedState && (m_cellPlayerClosedState[at] & bit) ? 1 : 0) | (m_cellRoadState && (m_cellRoadState[at] & bit) ? 2 : 0);
 }
 
 /** whether no Tiberium crystal may stand at the vertex (false without the planes) */
@@ -1312,6 +1325,14 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 					m_cellNoTiberiumState[b] |= (UnsignedByte)skipped[b];
 			// OpenCNC (rules 4, terrain package R40C-3; IDA round 40 4D9550 / 8E5530, E1; R31-1's order, E2) versions 25 / 27: the
 			// 6th plane (the 5th of these) is the buildability plane: kept (TerrainLogic::isNoBuildCell)
+			if ((i == 0 || i == 2) && info->version != K_BLEND_TILE_VERSION_CNC3)
+			{
+				// (the map's +0x98 and +0xA8, r31 31.2.2, E2: the bits 0x40000 and 0x200000 of the pathfinding's cells, 6891F0)
+				UnsignedByte *&kept = i == 0 ? m_cellPlayerClosedState : m_cellRoadState;
+				delete[] kept;
+				kept = MSGNEW("WorldHeightMap_ParseBlendTileData") UnsignedByte[planeSize];
+				memcpy(kept, skipped.data(), planeSize);
+			}
 			if (i == 4 && info->version != K_BLEND_TILE_VERSION_CNC3)
 			{
 				delete[] m_cellNoBuildState;

@@ -67,6 +67,7 @@ public:
 	RA3JetAIUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	static Object *airfieldFor( Object *jet );		///< (70B750) the nearest it may go to
 	static RA3JetAIUpdate *fromAI( AIUpdateInterface *ai )
 	{
 		RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::fromAI( ai );
@@ -93,6 +94,9 @@ public:
 	virtual void onDelete() override;
 
 	virtual void aiDoCommand(const AICommandParms *parms) override;
+	virtual void ra3TakesOrder( const AICommandParms &order, Bool slot ) override;
+	/// (82CFC0, E1) told to let them out while it flies with somebody in it: down first (command 3). FALSE: it is no such one
+	static Bool ra3LetOutBelow( AIUpdateInterface *ai, CommandSourceType source );
 	virtual Bool chooseLocomotorSet(LocomotorSetType wst) override;
 	virtual void setLocomotorGoalNone() override;
 	// a goal ends the hover
@@ -100,8 +104,6 @@ public:
 	virtual void setLocomotorGoalPositionExplicit( const Coord3D &newPos ) override { ra3SetHover( FALSE, nullptr ); RA3AIUpdateInterface::setLocomotorGoalPositionExplicit( newPos ); }
 	virtual void setLocomotorGoalOrientation( Real angle ) override { ra3SetHover( FALSE, nullptr ); RA3AIUpdateInterface::setLocomotorGoalOrientation( angle ); }
 	virtual Bool isIdle() const override;
-	virtual Bool isTaxiingToParking() const override;
-	virtual Bool isReloading() const;
 
 	virtual Bool isAllowedToMoveAwayFromUnit() const override;
 	virtual Bool getSneakyTargetingOffset(Coord3D *offset) const override;
@@ -112,22 +114,33 @@ public:
 
 	void ra3SetReturnTo(ObjectID source) { m_ra3ReturnTo = source; m_ra3Returning = FALSE; }
 	void ra3ReturnToBase();
-	void ra3SetAttackAfterCreation(ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource)
-	{
-		m_ra3AttackVictim = victim;
-		m_ra3AttackPos = pos;
-		m_ra3AttackSource = cmdSource;
-		m_ra3AttackPending = TRUE;
-	}
+	/// (81EB30, +1344) its landing there begins
+	void ra3LandsAt( ObjectID airfield ) { m_ra3LandedAt = airfield; }
+	/// (+1344) where it came down at last: its airfield, whoever made it (70A0B0)
+	ObjectID ra3LandedAt() const { return m_ra3LandedAt; }
+	/// the airfield 54 has it land at (81EE40: the goal of its machine); none yet, or a carrier's drone: what made it
+	ObjectID ra3FieldID() const;
+	static Bool ra3OwnFields();		///< GGC_RA3_JET_FIELD_OLD not 1
+	/// (6FDE10) parked, on its way down, or up from its place
+	Bool ra3AtField() const;
+	/// (7550B0, C4E268's +596) the airfield it would go back to by itself; nullptr: it is at one, or there is none
+	Object *ra3Home() const;
+	void ra3SetAttackAfterCreation( ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource );
+	Bool ra3StepsAsBase() const;
+	virtual Bool ra3HoldsKeptOrder() const override;
+	void ra3EngineHeard( Bool runs );
 
 	const Coord3D *friend_getProducerLocation() const { return &m_producerLocation; }
 	void ra3TakeProducerLocation() { getProducerLocation(); }
+	Bool takesSetAsked() const;		///< GGC_RA3_JET_SET_ASKED_OLD unset
 	virtual void ra3TakingOver() override;
 	Bool ra3EnterAtExit( Object *airfield );
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getRA3JetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }
 	Bool friend_keepsParkingSpaceWhenAirborne() const { return getRA3JetAIUpdateModuleData()->m_keepsParkingSpaceWhenAirborne; }
 	Bool friend_needsRunway() const { return getRA3JetAIUpdateModuleData()->m_needsRunway; }
 	Bool ra3ParkedAtAirfield() const;
+	/// (7A9750) a locomotor whose ActiveModelConditions have FLYING was taken or given up
+	void ra3LocomotorFlies( Bool flies );
 
 	enum RA3JetState
 	{
@@ -148,6 +161,27 @@ public:
 	};
 	static State *ra3MakeGeneralsState( StateMachine *machine, Int jetState );
 	static State *ra3MakeT16State( StateMachine *machine, Int jetState );
+	/// 1010 without a parking place (81EB30 with +60 off): down at the machine's point
+	static State *ra3MakeLandAtPoint( StateMachine *machine );
+	/// a way of 1.12's own for the aircraft is on: a Red Alert 3 game, the switch given not 1
+	static Bool ra3Landing112( const char *old );
+	/// its orders are carried out as 787500 does (ra3CommandsOf112)
+	static Bool ra3TakesCommandsAs112() { return ra3CommandsOf112(); }
+	/// (81EA70, E1) how high its place on the ground there is: what it carries hangs under it, who gets in stands under it.
+	/// takesVehicle: one of them is a vehicle
+	Real ra3LandedHeight( const Coord3D &at, Bool *takesVehicle ) const;
+	/// a frame of its own way straight to a point (6D93F0's explicit point), from where it was put last; then held there
+	void ra3StepTo( Coord3D &at, const Coord3D &aim );
+	/// 1002, 1010 and 68's 3004 only say where to (7F3980, 6D93F0): the locomotor takes it there (7DCFD0's case 2)
+	static Bool ra3VerticalByMover();
+	/// (796E70's last part, E1) the passenger ordered in calls the transport helicopter: command 75
+	static void ra3CallTransport( Object *passenger, Object *transport, CommandSourceType cmdSource );
+	/// (787500, E1) its commands wait now: it is locked, frozen, in the middle of its own step, or disabled
+	Bool ra3CommandsWait() const;
+	/// the call that came while they did, once they do not any more
+	void ra3AnswerCall();
+	/// it is down over them (68's 3004): it takes them in, however high that is
+	static Bool ra3TakesBoarders( const Object *transport );
 	Bool ra3HasPad() const;
 	Bool ra3PadPosition( Coord3D *pos );
 	void ra3ReleasePad();
@@ -155,7 +189,9 @@ public:
 	static Bool ra3LandingQueueOn();
 	Int ra3RequestLanding( Coord3D *point );
 	void ra3LeaveLandingQueue();
-	Object *ra3Airfield();
+	Object *ra3Airfield( Object *goal );
+	/// (755010) that airfield takes this aircraft
+	static Bool ra3FieldTakes( const Object *airfield, const Object *jet );
 	Bool friend_ra3CirclesForAttack() const { return getRA3JetAIUpdateModuleData()->m_ra3CirclesForAttack; }
 	Bool ra3Flying() const { return m_ra3Flying; }
 	void ra3SetFlying( Bool flying );
@@ -197,11 +233,34 @@ protected:
 	virtual void privateEnter( Object *obj, CommandSourceType cmdSource ) override;
 	virtual void privateGetRepaired( Object *repairDepot, CommandSourceType cmdSource ) override;
 
+	Bool ra3OrdersAtOnce() const;
+	Bool ra3TakesStateItself( AICommandType cmd ) const;
 	Bool ra3UpdateReturnToSource();
 	Bool ra3WeaponsSpent() const;
 
 	virtual Bool getTreatAsAircraftForLocoDistToGoal() const override;
 	Bool isParkedAt(const Object *obj) const;
+	Bool isOwn() const;
+	Bool isOwnField() const;
+	void engineSound();
+	Bool ra3StaysDown( const AICommandParms *parms ) const;
+	static Bool ra3IsFight( AICommandType cmd );
+	static Bool ra3CommandsOf112();
+
+	// RA3JetAIUpdateOld.inl's
+	UpdateSleepTime updateOld();
+	UpdateSleepTime ra3OldStep();
+	void aiDoCommandOld( const AICommandParms *parms );
+	void ra3DoCommandOld( const AICommandParms *parms );
+	Object *ra3AirfieldOld();
+	void setLocomotorGoalNoneOld();
+	Bool getSneakyTargetingOffsetOld( Coord3D *offset ) const;
+	Bool isAllowedToMoveAwayFromUnitOld() const;
+	void leaveHangarOld( Object *ignoreObject, CommandSourceType cmdSource );
+	Bool chooseLocomotorSetOld( LocomotorSetType wst );
+	void getProducerLocationOld();
+	void privateGetRepairedOld( Object *repairDepot, CommandSourceType cmdSource );
+	void privateEnterOld( Object *objectToEnter, CommandSourceType cmdSource );
 
 private:
 	enum FlagType
@@ -228,6 +287,10 @@ private:
 	Bool m_enginesOn = TRUE;
 	ObjectID m_ra3ReturnTo = INVALID_ID;
 	Bool m_ra3Returning = FALSE;
+	ObjectID m_ra3LandedAt = INVALID_ID;	///< (+1344) the airfield it came down at last
+	ObjectID m_ra3Field = INVALID_ID;		///< the airfield its 54 goes to, or went to last
+	ObjectID m_ra3CalledBy = INVALID_ID;	///< the passenger whose call waits (the last command wins, as the kept ones)
+	CommandSourceType m_ra3CalledSource = CMD_FROM_AI;
 	Bool m_ra3AttackPending = FALSE;
 	ObjectID m_ra3AttackVictim = INVALID_ID;
 	Coord3D m_ra3AttackPos;

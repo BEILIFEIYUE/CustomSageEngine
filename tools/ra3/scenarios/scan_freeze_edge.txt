@@ -28,14 +28,30 @@ every 15: report ys ym
 20: expect ys scandue = -1
 20: expect ym scandue = -2
 41: expect ym nostatus NO_AUTO_ACQUIRE
-41: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = 9
-41: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 8
-41: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = -22
-41: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = -23
-42: expect ys scandue = 8
-42: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 7
-42: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
-49: ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
-49: ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 6
-50: expect ys scandue = 13
+41: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = 9
+41: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 8
+41: ifr4old GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ys scandue = -22
+41: ifr4old GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = -23
+42: ifr4old GGC_RA3_CHOOSER_OLD expect ys scandue = 8
+42: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 7
+42: ifr4old GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
+49: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 13
+49: ifr4old GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_SCAN_FREEZE_EDGE_OLD expect ym scandue = 6
+50: ifr4old GGC_RA3_CHOOSER_OLD expect ys scandue = 13
+# The target record itself (GGC_RA3_CHOOSER_OLD unset). (162, 12-26, E1 + E2) 837E90 runs in the AI's step (7D9F10; 8805C0: phase 0), the ability's update later in the
+# same frame (880710: phase 2): the frame that ends the ability has looked already and still found 25 on (7FE520), the clock goes on in the next. PackTime 2 s = 30
+# frames (774230: cut off, no rounding up), counted down once each update and over in the update that gets to 0 (758550, 7EE1B0), the first of them the frame after the
+# order (73F6E0's end: the wake frame is this one + 1): 11 to 40, so 25 is off at 40, the clock stood 30 frames (11 to 40): ys 19 -> 49, ym 18 -> 48. The numbers
+# here till 12-26 (9 and 8 at 42, 1 and 13 at 50) were reckoned with an end at 41 and one frame too many, and came out in none of the twenty programs tried (12-24 to 12-26).
+# GGC_RA3_ABILITY_MACHINE_OLD=1: the ability of before is over a frame later (41).
+40: ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect ys nostatus NO_AUTO_ACQUIRE
+40: ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect ys status NO_AUTO_ACQUIRE
+42: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect ys scandue = 7
+42: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect ym scandue = 6
+50: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect ys scandue = 12
+50: ifr4new GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect ym scandue = 11
+42: ifr4new GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect ys scandue = 8
+42: ifr4new GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect ym scandue = 7
+50: ifr4new GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect ys scandue = 13
+50: ifr4new GGC_RA3_CHOOSER_OLD ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect ym scandue = 12
 51: quit

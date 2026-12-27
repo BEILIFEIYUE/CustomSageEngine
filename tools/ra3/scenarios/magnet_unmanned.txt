@@ -1,13 +1,10 @@
-# magnet_unmanned (E178 12-07; claude_docs/pkg_shield_1206.md 14; SHD-18 / R48-02 mag48: 73D490's mask 0x26 = USER_PARALYZED / EMP /
-# UNMANNED, E2). Rules 4, as the original: magnet_pull's case (an Assault destroyer's black hole armor on; an enemy V4 launcher's rocket
-# at a Guardian tank 120 from it, pulled each frame within the armor's 200) with the destroyer disabled by UNMANNED from 150 for 40
-# frames: its update runs (0x26 has UNMANNED): the rocket pulled each frame as without it, put on the destroyer's middle and gone off
-# there.
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no pull (the rocket's curve made again to
-# the destroyer), no count.
-# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the
-# Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Expectations filled by the calibration e190ca1 (E190 12-07; the probes below:
-# each frame's count of pulls).
+# magnet_unmanned as 1.12 has it (12-25, number 168; to take the place of tools\ra3\scenarios\magnet_unmanned.txt). GGC_RA3_DISABLED_TELLS_OLD.
+# The old one expected the armor to go on pulling for the 40 frames its ship is UNMANNED, from 73D490's mask 0x26 alone. 7AE860 tells each module as a kind of
+# disabling comes on (6DD630), and 7570F0, the armor's, asks that same mask: for the three kinds in it (1 USER_PARALYZED, 2 EMP, 5 UNMANNED) the toggle goes back to
+# its first state (6FBC10 -> 7CBA40 -> 7CB660), so GENERIC_TOGGLE_STATE is gone; its update (7B9C60), which the mask lets run, finds that and lets go of all it had (7B9B70).
+# It does not come on again by itself. E1 + E2.
+# =1: as the old one had it (each frame's pull until the rocket is on the ship).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Allies Soviet
 timebase: 15
 0: anchor at 1520 1980
@@ -21,14 +18,15 @@ every 10: report ad gd v4
 12: expect ad status GENERIC_TOGGLE_STATE
 14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
 20: v4 attack gd
+149: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 1
 150: ad disable UNMANNED 40
-# (cal: the probes, each frame: disabled, the pulls so far)
-every 1: within 150 189 expect ad disabled UNMANNED
-every 1: within 150 220 ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 0
-220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct = 100
-220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad healthpct < 100
-# (cal e190ca1, o: the armor update skipped while the destroyer is disabled, the rocket not turned: it goes off at the tank, 1520 2100)
-220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad healthpct = 100
-220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
+every 1: within 151 189 expect ad disabled UNMANNED
+152: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad nostatus GENERIC_TOGGLE_STATE
+152: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect gd nostatus IN_SHIELD_SPHERE
+220: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad nostatus GENERIC_TOGGLE_STATE
+220: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad magnetreached = 0
+220: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad healthpct = 100
+220: ifr4old GGC_RA3_DISABLED_TELLS_OLD ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
+220: ifr4old GGC_RA3_DISABLED_TELLS_OLD ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad healthpct < 100
 220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
 221: quit

@@ -55,26 +55,32 @@ faction: Soviet Allies
 0: spawn enemy_gt enemy AlliedAntiVehicleVehicleTech1 near apoc_veh 160 0 facing 180
 
 # S4: Sickle 3 independent chaingun turrets (0 deg front, +95 deg left-only, -95 deg right-only)
-0: spawn sickle_tri me SovietAntiInfantryVehicle near start 240 -260 facing 0
+# (12-26) on flat ground, not on the edge of the plateau at 1760 1720 (280, its foot 210): two of the three stood below it, half hidden, and who chooses for himself
+# takes only what is wholly seen (6FE3A0, 9903B0: number 172)
+0: spawn sickle_tri me SovietAntiInfantryVehicle at 1520 1700 facing 0
 0: spawn pk1 enemy AlliedAntiInfantryInfantry near sickle_tri 85 0 facing 180
 0: spawn pk2 enemy AlliedAntiInfantryInfantry near sickle_tri -8 85 facing 270
 0: spawn pk3 enemy AlliedAntiInfantryInfantry near sickle_tri -8 -85 facing 90
 
 # S5 & S6: Hammer Tank Leech MG + Interleaved Main Cannon / MG burst
 0: spawn hammer me SovietAntiVehicleVehicleTech1 near start 620 -260 facing 0
-0: spawn ifv_donor enemy AlliedAntiAirVehicleTech1 near hammer 110 0 facing 180
+0: spawn ifv_donor enemy AlliedAntiInfantryVehicle near hammer 110 0 facing 180
 0: spawn mcv_tgt enemy AlliedMCV near hammer 125 45 facing 180
 
 # S12, S13, S14: IrradiateTarget + Repair Detach (EXTRA_1 -> DEATH_EXTRA_2: must NOT fire Weapon_IrradiatedTargetDieOneShot!)
 0: spawn irrad_tank me SovietAntiVehicleVehicleTech1 near start 560 120 facing 0
-0: spawn bystander_inf me SovietAntiInfantryInfantry near irrad_tank 18 0 facing 0
+# (12-26) 40 off, not 18: the tank's own trail hurts whoever is within its Distance, 25, of where it stands (770A50, a line of one point; E1). The one shot
+# reaches 80 either way
+0: spawn bystander_inf me SovietAntiInfantryInfantry near irrad_tank 40 0 facing 0
 0: spawn scrane_rep me SovietCrane near irrad_tank 0 -75 facing 45
 
 # S17: Magnetic Satellite victim for StoreTemplateIDBehavior -> Orbital Refuse
 0: spawn magsat_vic enemy AlliedAntiAirVehicleTech1 near start 900 900 facing 180
 
 # S18: Combat Engineer approaching on non-grid diagonal (37 deg) to assemble SovietBunker
-0: spawn seng18 me SovietEngineer near start -420 460 facing 37
+# (12-26) 60 further from the shore: cell (55, 122) at 1100 2440 is water (a corner at 199.8, the sea at 200), so he swims there, and one that swims
+# cannot be told to build on dry land (PATHABLE_ONLY by the locomotor in use: 6EC330, 68B0B0, E1)
+0: spawn seng18 me SovietEngineer near start -360 460 facing 37
 
 # S19 & S20a: Large enemy structure for CashBounty geometry-top attachment + death payout floating text (with spot_cy clearing shroud!)
 0: spawn enemy_cy enemy AlliedConstructionYard near start 1120 320 facing 315
@@ -230,7 +236,8 @@ faction: Soviet Allies
 137: tb_veh move near tb_veh 0 280
 
 # S14: Repair drone attached to irrad_tank -> UNDERGOING_REPAIR detached IrradiatedTargetSpawnedParasite via EXTRA_2
-#      WITHOUT firing Weapon_IrradiatedTargetDieOneShot (5000 radiation dmg, radius 80) on bystander_inf at dist 18!
+#      WITHOUT firing Weapon_IrradiatedTargetDieOneShot (5000 radiation dmg, radius 80) on bystander_inf at dist 40!
+#      (12-26: not at 18, as it was: there the trail kills him, see where he is put down)
 135: expect irrad_tank nostatus IRRADIATED
 135: expect bystander_inf alive
 135: expect bystander_inf nostatus IRRADIATED

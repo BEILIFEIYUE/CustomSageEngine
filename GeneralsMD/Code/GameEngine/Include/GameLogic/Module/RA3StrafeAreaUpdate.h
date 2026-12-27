@@ -29,6 +29,9 @@ class WeaponTemplate;
 class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
+class RA3Weapon;
+class Weapon;
+
 class RA3StrafeAreaUpdateModuleData : public UpdateModuleData
 {
 public:
@@ -50,6 +53,7 @@ public:
 	/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36) Options' CANNOT_IDLE (bit 3; the importer's
 	/// RA3CannotIdle): the command "stop" not taken (ra3IgnoresIdle; read only under GGC_RA3_STRAFE_NOIDLE_OLD unset)
 	Bool m_ra3CannotIdle = FALSE;
+	Bool m_ra3IntoTallBuildings = FALSE;		///< Options' DO_NOT_AVOID_TALLBUILDING (bit 2)
 	Int m_ra3ShotsPerFrame = 1;	///< (Route 1 R1-1, 0x799CC0+127) ShotsToFirePerFrame (+48)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -72,12 +76,11 @@ public:
 	/// (rules 4, E133 12-01, BTN-2's logic half: Rec_store48 740DF0 / 6F69C0, E1; GGC_RA3_SWEEP_PATHLINE_OLD) from: where an OCL's
 	/// object sent at its point was made (MOVE_USES_STRAFE_UPDATE: the Surveillance Sweep's start): made by the two-place path
 	/// line (s_ra3PathLineMade) with FLEE_STRAIGHT_AHEAD, its way out ends where the line from there through its point leaves
-	/// the playable area (ra3ClipRayToPlayable(a = from, b = aim)), and it is taken away there (STAND-IN: how the original's goes
-	/// then, E0); else (a squad's planes, one made as before) as before
+	/// the playable area (ra3ClipRayToPlayable(a = from, b = aim)), and it is taken away there; else (a squad's planes, one made as before) as before
 	virtual void strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index, const Coord3D *from = nullptr);
 	/// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.4; W3DTerrainLogic +0x44 85BC70, 5C61A0, E1 + E2) where
-	/// the ray from b away from a leaves the playable area (the union of the map's boundaries x 10; ours TerrainLogic::getExtent,
-	/// the boundary in use: the same for a map of one boundary, STAND-IN for more): b strictly inside it, else FALSE; single
+	/// the ray from b away from a leaves the playable area (the union of the map's boundaries x 10, 5C61A0):
+	/// b strictly inside it, else FALSE; single
 	/// precision in the original's order (the top, the right, the bottom, the left: the first that hits), on the edge (not
 	/// pushed out), z the ground there; FALSE: none
 	static Bool ra3ClipRayToPlayable(Coord3D *out, const Coord3D &a, const Coord3D &b);
@@ -113,6 +116,25 @@ public:
 	virtual UpdateSleepTime update() override;
 
 private:
+	/// 1.12's: +132, 1 to 5 (INTO_IT); NOT_OWN: not sent yet, or moved by updateOld; GONE: nothing more to do; HITS_IT: its order 60
+	enum Flight { NOT_OWN, COMING, OVER_IT, CLIMBING, LEAVING, GONE, INTO_IT, HITS_IT };
+	static Bool ownFlight();
+	RA3Weapon *ownWeapon();
+	void comes();
+	void strafes();
+	void shoot();
+	void climbs();
+	void leaves();
+	void fliesInto();
+	void hits();
+	ObjectID m_into = INVALID_ID;	///< the tall building at its point
+	Int m_flight = NOT_OWN;
+	Coord3D m_shotAt;			///< where its weapon was told to fire
+	Weapon *m_weapon = nullptr;
+
+	// RA3StrafeAreaUpdateOld.inl
+	void strafeOld(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index, const Coord3D *from);
+	UpdateSleepTime updateOld();
 	enum Phase { IDLE, APPROACHING, ATTACKED, FLEEING, DONE };
 	void attack();
 	/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) the original's states 2, 3 and 4 (799CC0, 710E30, 710F00), after Phase's
@@ -138,8 +160,8 @@ private:
 	Coord3D m_ra3FleeAt;
 	Coord3D m_ra3Start;      ///< (rules 4, E212 12-08) where state 2 began (+96)
 	Coord3D m_ra3PullStart;  ///< (E212) where state 3 began (+108)
-	Real m_ra3Height;        ///< (E212) its preferred height in states 2 / 3 (logged only: STAND-IN, it keeps m_height)
-	Bool m_ra3Fired;         ///< (E212) its weapon fired in state 2 (STAND-IN for the weapon's readiness: one shot)
+	Real m_ra3Height;        ///< (E212) its preferred height in states 2 / 3 (the old way)
+	Bool m_ra3Fired;         ///< (E212) its weapon fired in state 2 (the old way: once)
 	Bool m_ra3FirePending;   ///< (rules 4, E247 12-13, STRAFE_FIRE_FRAME) handed in state 2: fired at the start of its next update
 	Int m_ra3Steps = 8;      ///< (rules 4, E259 12-14, STRAFE_SQUAD) its steps so far (a squad's from 0: ra3SquadStart; 8 and more: its speed)
 };

@@ -45,6 +45,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GameSounds.h"
+#include "GameClient/InGameUIExtension.h"
 
 #include "Common/AudioEventInfo.h"
 #include "Common/AudioEventRTS.h"
@@ -182,6 +183,8 @@ Bool SoundManager::canPlayNow( AudioEventRTS *event )
 #endif
 				return false;
 			}
+			if (InGameUIExtension::get().soundIsTooQuiet( event, distance.length() ))	// OpenCNC
+				return false;
 
 			const Int localPlayerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 

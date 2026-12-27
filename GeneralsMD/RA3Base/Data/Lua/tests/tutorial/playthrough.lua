@@ -278,7 +278,8 @@ local function driveLesson1(tut, objs)
     return
   elseif hasSub(txt, "ZOOMCAMERA") then
     L.zoomFlip = not L.zoomFlip
-    game.camera({ setZoom = L.zoomFlip and 0.45 or 1.35 })
+    -- as the wheel does: the way the player moves it counts (1.12: 0x5EC730), not a zoom that is set
+    game.camera({ zoom = L.zoomFlip and -60 or 60 })
     return
   end
 
@@ -884,7 +885,11 @@ local function driveLesson5(tut, objs)
   elseif hasSub(txt, "T05_TEXT6") then
     if gt1 and gt2 and canAct("l5_ctrl_grp", 15) then
       game.select({ gt1.id, gt2.id })
-      game.triggerTutorialEvent("CONTROL_GROUP_CREATED")
+      -- CTRL with 1, on the next tick (the selection is there by then)
+      ui.after(200, function()
+        ui.input.gameKey("1", true, true, false, false)
+        ui.input.gameKey("1", false, true, false, false)
+      end)
     end
   elseif hasSub(txt, "T05_TEXT7") or hasSub(txt, "T05_TEXT8") then
     if gt1 and gt2 and canAct("l5_sel_gt", 15) then
@@ -986,14 +991,19 @@ local function driveLesson5(tut, objs)
     end
   elseif hasSub(txt, "T05_TEXT17") then
     local ids = {}
+    local first = nil
     for _, nm in ipairs({ "Mirage", "GT1", "GT2", "GT3" }) do
       local u = findByScriptName(nm, objs)
-      if u and u.selectable ~= false then ids[#ids + 1] = u.id end
+      if u and u.selectable ~= false then
+        ids[#ids + 1] = u.id
+        first = first or u
+      end
     end
-    if #ids > 0 and canAct("l5_wpmode", 15) then
+    if first and canAct("l5_wpmode", 15) then
+      -- the event is an order given in waypoint mode, not the key (1.12: 0x4EC460); a step aside is enough
       game.select(ids)
       game.commandMode("waypoint", true)
-      game.triggerTutorialEvent("WAYPOINT_MODE_ENTERED")
+      game.move(first.x + 20, first.y)
       game.commandMode("waypoint", false)
     end
   elseif hasSub(txt, "T05_TEXT18") or objStatus(tut, "Suppression") == "active" then

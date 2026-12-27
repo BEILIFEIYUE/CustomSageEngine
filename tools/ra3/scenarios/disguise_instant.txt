@@ -28,7 +28,9 @@ every 10: report sp st mt eb
 # the spy and the Sudden transport: asked at 10
 10: sp ability RA3_SpecialPower_InfantryDisguise ec
 10: st ability RA3_SpecialPower_JapanLightTransportVehicleDisguise ht
-10: expect sp nostatus DISGUISED
+# (12-25, 4F85FD -> 73F6E0 -> 609B20, 6016A0, 7CA0D0; E1) in range, facing it, no time to unpack or prepare: in the very frame of the order
+10: ifr4new GGC_RA3_DISGUISE_ABILITY_OLD expect sp status DISGUISED
+10: ifr4old GGC_RA3_DISGUISE_ABILITY_OLD expect sp nostatus DISGUISED
 11: ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect sp status DISGUISED
 11: ifr4old GGC_RA3_DISGUISE_INSTANT_OLD expect sp nostatus DISGUISED
 15: expect sp status DISGUISED

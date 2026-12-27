@@ -28,6 +28,8 @@
 #include "GameLogic/Module/RA3ProductionUpdateInfo.h"
 #include "GameLogic/Object.h"
 
+#include <algorithm>
+
 //-------------------------------------------------------------------------------------------------
 void RA3ProductionUpdateInfoModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
@@ -38,6 +40,7 @@ void RA3ProductionUpdateInfoModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3ProductionUpdateInfo::RA3ProductionUpdateInfo( Thing *thing, const ModuleData *moduleData )
 	: BehaviorModule( thing, moduleData )
 {
+	std::fill( m_places, m_places + PAGES, -1 );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -46,15 +49,37 @@ RA3ProductionUpdateInfo::~RA3ProductionUpdateInfo()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 6E43B0
 RA3ProductionUpdateInfo *RA3ProductionUpdateInfo::of( const Object *obj )
 {
-	if (!obj)
-		return nullptr;
-	static const NameKeyType key = NAMEKEY("RA3ProductionUpdateInfo");
-	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
-		if ((*m)->getModuleNameKey() == key)
-			return static_cast<RA3ProductionUpdateInfo *>(*m);
+	if (obj != nullptr)
+		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+			if (RA3ProductionUpdateInfo *its = dynamic_cast<RA3ProductionUpdateInfo *>( *m ))
+				return its;
 	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 6D4C40, 6D4C50 (E1): its place among the producers of a page of the build bar; -1: none given yet
+Int RA3ProductionUpdateInfo::getPlace( Int page ) const
+{
+	return page >= 0 && page < PAGES ? m_places[page] : -1;
+}
+
+void RA3ProductionUpdateInfo::setPlace( Int page, Int place )
+{
+	if (page >= 0 && page < PAGES)
+		m_places[page] = place;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 6FCC30 (E1; 7D8FA0, 7BD650): what a yard or its vehicle becomes keeps the places
+void RA3ProductionUpdateInfo::carry( const Object *from, Object *to )
+{
+	const RA3ProductionUpdateInfo *old = of( from );
+	RA3ProductionUpdateInfo *its = of( to );
+	if (old != nullptr && its != nullptr)
+		std::copy( old->m_places, old->m_places + PAGES, its->m_places );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -64,12 +89,17 @@ void RA3ProductionUpdateInfo::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6D4C60, E1: its version, its base's, and, but in the checksum, the seven places: they are the interface's) Version Info:
+	* 2: the places */
 void RA3ProductionUpdateInfo::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	const XferVersion newest = xfer->getXferMode() == XFER_CRC ? 1 : 2;
+	XferVersion version = newest;
+	xfer->xferVersion( &version, newest );
 	BehaviorModule::xfer( xfer );
+	if (version >= 2)
+		for (Int &place : m_places)
+			xfer->xferInt( &place );
 }
 
 //-------------------------------------------------------------------------------------------------

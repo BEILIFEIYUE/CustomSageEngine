@@ -19,6 +19,11 @@
 # from t 975 toward m1 (ahead of it by the lead, 3.33 a frame), 280 from where it came down and 506 behind m1 at t 1060 (m1 at 6 a frame
 # drives away); AI_MAGSAT_STEER=1 or NOPHYS_LOCO=1: still (no order, or our beam does not move without physics).
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
+# So the power is made ready at 890 here, not at 5: its next look is at 901, as before.
+# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it. So the places are told from it.
+# (162_9, 12-26) Its units put down at 895 only: 1.12's computer builds and fights from its first frame on (8CC130, E1) and had killed some of them by 901.
+# (162_9) The way it is sent, over v1 where it is, ends in the middle of the cell now (69A070, E1; GGC_RA3_PATH_END_CELL_OLD): 10 from where it came down.
 timebase: 15
 players: 2
 ai p2: hard 1SovietBalanced
@@ -30,25 +35,27 @@ faction: Allies Soviet
 3: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1 enemy
 12: expect protocolpoints enemy = 0
 12: expect rank enemy = 3
-0: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
-0: spawn m1 me AlliedAntiInfantryVehicle near cy 300 300
-1: all stance HOLD_FIRE
-5: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
+895: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
+895: spawn m1 me AlliedAntiInfantryVehicle near cy 300 300
+896: all stance HOLD_FIRE
+890: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
 800: expect objects MagneticSatelliteEffectLvl1 = 0
 905: expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
 935: expect objects MagneticSatelliteEffectLvl1 = 1
 935: find bm MagneticSatelliteEffectLvl1 near cy 300 0
-935: expect bm distance at 5784.1 1276.6 < 1
-965: expect bm distance at 5784.1 1276.6 < 1
-970: expect bm distance at 5784.1 1276.6 < 1
+935: expect bm distance near cy 300 0 < 1
+965: ifr4old GGC_RA3_PATH_END_CELL_OLD expect bm distance near cy 300 0 < 1
+965: ifr4new GGC_RA3_PATH_END_CELL_OLD expect bm distance at 5790 1290 < 1
+970: ifr4old GGC_RA3_PATH_END_CELL_OLD expect bm distance near cy 300 0 < 1
+970: ifr4new GGC_RA3_PATH_END_CELL_OLD expect bm distance at 5790 1290 < 1
 # (E274 12-18, NOPHYS_MOVER: R52-21 = R52A-35, 79CFA0 HOVER on RA3Mover, E2) at t=975 (first move frame, turning 0 -> 45 deg toward m1 at 53 deg)
 # slowForTurn steps 0.16 (< 1), then full speed by t=976..980 (15.6 by t=980, 271.3 by t=1060). GGC_RA3_NOPHYS_MOVER_OLD=1: 3.33 at t=975, as before
-975: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD ifr4old GGC_RA3_NOPHYS_MOVER_OLD expect bm distance at 5784.1 1276.6 > 1
-976: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD ifr4new GGC_RA3_NOPHYS_MOVER_OLD expect bm distance at 5784.1 1276.6 > 1
+975: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD ifr4old GGC_RA3_NOPHYS_MOVER_OLD expect bm distance near cy 300 0 > 1
+976: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD ifr4new GGC_RA3_NOPHYS_MOVER_OLD expect bm distance near cy 300 0 > 1
 every 10: within 1000 1070 ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm moving
 every 10: within 1000 1070 ifr4old GGC_RA3_AI_MAGSAT_STEER_OLD expect bm distance at 5784.1 1276.6 < 1
 every 10: within 1000 1070 ifr4old GGC_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 < 1
-1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 > 100
+1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance near cy 300 0 > 100
 1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance m1 > 480
 1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance m1 < 530
 940: m1 move near cy 1300 300

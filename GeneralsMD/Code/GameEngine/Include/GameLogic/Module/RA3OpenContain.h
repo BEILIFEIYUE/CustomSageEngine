@@ -54,6 +54,7 @@ public:
 	Bool m_passengersInTurret;
 	Int m_numberOfExitPaths;
 	Real m_damagePercentageToUnits;
+	Bool m_killPassengersOnDeath;
 	Bool m_isBurnedDeathToUnits;
 	UnsignedInt m_doorOpenTime;
 	KindOfMaskType m_allowInsideKindOf;
@@ -67,9 +68,22 @@ public:
 	AsciiString m_firePointBone;
 	std::vector<PassengerUpgrade> m_passengerUpgrades;
 	std::vector<AsciiString> m_statusWhileContaining;
+	std::vector<AsciiString> m_statusOfContained;	///< ObjectStatusOfContained: of those in it
+	Bool m_hasStatusOfContained = FALSE;
+	void setStatusOfContained() { m_statusOfContained.clear(); m_hasStatusOfContained = TRUE; }
+	void addStatusOfContained(const char *name) { if (strcmp( name, "NONE" ) != 0) m_statusOfContained.push_back( AsciiString( name ) ); }
 	Bool m_passDisabilityToRiders;
 	DisabledMaskType m_ignoreDisabledForRiders;
 	Bool m_showPips;
+	/// (PassengerData) the bones those Filter takes sit at, and how many of them go in (0: as many as there is room for)
+	struct Seats
+	{
+		AsciiString bone;
+		Int most = 0;
+		WeaponObjectFilter filter;
+	};
+	std::vector<Seats> m_seats;
+	void addSeats( const char *bone, Int most, const char *filter );
 	AsciiString m_slingBone;
 	Int m_slingMax;
 	WeaponObjectFilter m_slingFilter;
@@ -123,7 +137,7 @@ public:
 
 	virtual void onDie( const DamageInfo *damageInfo ) override;
 	virtual void onDelete() override;
-	virtual void onCapture( Player *oldOwner, Player *newOwner ) override {}
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 	// CollideModuleInterface
 	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
@@ -161,8 +175,9 @@ public:
 	virtual void onSelling() override;
 
 	virtual void orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly ) override;
-	virtual void orderAllPassengersToIdle( CommandSourceType commandSource ) override;
-	virtual void orderAllPassengersToHackInternet( CommandSourceType commandSource ) override;
+	// (Zero Hour's body, subdued; its Internet centre: no such step in 1.12)
+	virtual void orderAllPassengersToIdle( CommandSourceType ) override {}
+	virtual void orderAllPassengersToHackInternet( CommandSourceType ) override {}
 	virtual void markAllPassengersDetected() override;
 
 	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
@@ -170,9 +185,12 @@ public:
 	virtual void addToContainList( Object *obj ) override;
 	virtual void removeFromContain( Object *obj, Bool exposeStealthUnits = FALSE ) override;
 	virtual void removeAllContained( Bool exposeStealthUnits = FALSE ) override;
-	virtual void killAllContained() override;
-	virtual void harmAndForceExitAllContained( DamageInfo *info ) override;
+	// (Zero Hour's neutron blast and bunker buster: neither is in a SAGE 2.0 game, no such step in 1.12)
+	virtual void killAllContained() override {}
+	virtual void harmAndForceExitAllContained( DamageInfo * ) override {}
 	virtual Bool isEnclosingContainerFor( const Object *obj ) const override;
+	/// ObjectStatusOfContained, nullptr: the data says nothing
+	const std::vector<AsciiString> *getStatusOfContained() const;
 	virtual Bool isPassengerAllowedToFire( ObjectID id = INVALID_ID ) const override;
 	virtual void setPassengerAllowedToFire( Bool permission = TRUE ) override { m_passengerAllowedToFire = permission; }
 
@@ -186,9 +204,9 @@ public:
 	virtual const ContainedItemsList *getContainedItemsList() const override { return &m_containList; }
 	virtual Bool isContained( const Object *obj ) const override;
 	virtual const Object *friend_getRider() const override { return nullptr; }
-	virtual Real getContainedItemsMass() const override;
+	virtual Real getContainedItemsMass() const override;	///< only GGC_RA3_PHYS_UPDATE_OLD=1 asks
 	virtual UnsignedInt getStealthUnitsContained() const override { return m_stealthUnitsContained; }
-	virtual UnsignedInt getHeroUnitsContained() const override { return m_heroUnitsContained; }
+	virtual UnsignedInt getHeroUnitsContained() const override;
 
 	virtual PlayerMaskType getPlayerWhoEntered() const override { return m_playerEnteredMask; }
 
@@ -217,44 +235,100 @@ public:
 	virtual Bool isSpecialZeroSlotContainer() const override { return false; }
 	virtual Bool isImmuneToClearBuildingAttacks() const override { return true; }
 	virtual Bool isSpecialOverlordStyleContainer() const override { return false; }
-	virtual Bool isAnyRiderAttacking() const override;
+	virtual Bool isAnyRiderAttacking() const override { return FALSE; }		///< (Zero Hour's stealth flag RIDERS_ATTACKING: no data here has it)
 
 	virtual void onObjectWantsToEnterOrExit( Object *obj, ObjectEnterExitType wants ) override;
 	virtual Bool hasObjectsWantingToEnterOrExit() const override;
+	Bool hasObjectsWantingToEnter() const
+	{
+		for (const auto &one : m_objectEnterExitInfo)
+			if (one.second == WANTS_TO_ENTER)
+				return TRUE;
+		return FALSE;
+	}
+	/// (7689E0 with 0, E1) who wants to get in, by their numbers
+	void getObjectsWantingToEnter( std::vector<ObjectID> &ids ) const
+	{
+		for (const auto &one : m_objectEnterExitInfo)
+			if (one.second == WANTS_TO_ENTER)
+				ids.push_back(one.first);
+	}
+	/// (734600, E1) nobody is expected any more
+	void forgetObjectsWanting() { m_objectEnterExitInfo.clear(); }
 
-	virtual void processDamageToContained( Real percentDamage ) override;
-#if RETAIL_COMPATIBLE_CRC
-	void processDamageToContainedInternal( Object *const *objects, size_t size, Real percentDamage );
-#endif
+	virtual void processDamageToContained( Real ) override {}		///< (Zero Hour's battle bus)
+	/// (6E8950, E1; a transport's: 708940) whether it lets anyone out where it is now
+	virtual Bool canLetOut() const;
+	static Bool exitOn();		///< GGC_RA3_CONTAIN_EXIT_OLD: who may go out, and by whose order
+	/// (7673A0, 6E84E0, 6E8CC0 each ask bit 1 of +620, BDF990: E1 + E2) USER_PARALYZED: what a freeze or the player's own switch does to it
+	static void placeAt( Object *obj, const Coord3D &at );
+	static Bool isParalyzed( const Object *obj );
 
 	virtual Bool isWeaponBonusPassedToPassengers() const override;
 	virtual WeaponBonusConditionFlags getWeaponBonusPassedToPassengers() const override;
 
 	virtual void enableLoadSounds( Bool enable ) override { m_loadSoundsEnabled = enable; }
 
-	Real getDamagePercentageToUnits();
 	virtual Object *getClosestRider( const Coord3D *pos ) override;
 	virtual void setEvacDisposition( EvacDisposition disp ) override {}
 
 protected:
+	/// one that flies takes whoever runs into it in the air too, not only parked or down
+	virtual Bool takesWhileFlying() const { return FALSE; }
 	virtual void monitorConditionChanges();
-	virtual void putObjAtNextFirePoint( Object *obj );
 	virtual void redeployOccupants();
 
 	const ContainedItemsList &getContainList() const { return m_containList; }
 
-	void scatterToNearbyPosition( Object *obj );
-	void removeFromContainViaIterator( ContainedItemsList::iterator it, Bool exposeStealthUnits = FALSE );
+	void scatterAround( Object *rider );
 
 	virtual void doLoadSound();
 	virtual void doUnloadSound();
-	virtual void positionContainedObjectsRelativeToContainer() {}
+	virtual void killRidersWhoAreNotFreeToExit( ObjectID killer ) {}
 
-	virtual void addOrRemoveObjFromWorld( Object *obj, Bool add );
-	virtual void killRidersWhoAreNotFreeToExit() {}
+	// each a switch: on, as the original
+	static Bool stepsOn();		///< GGC_RA3_CONTAIN_STEPS_OLD: in what order one goes in and comes out
+	static Bool whoOn();		///< GGC_RA3_CONTAIN_WHO_OLD: who may go in
+	static Bool seatsOn();		///< GGC_RA3_PASSENGER_SEATS_OLD: where they sit, and who of them can fire
 
 	void pruneDeadWanters();
-	void passengersChanged( Object *rider, Bool entered );
+	Bool hasStatusOfContained( const char *name ) const;	///< (6E8CA0) it gives those in it this status
+	Bool hidesRider( const Object *rider ) const;
+	Bool hangsUnder( const Object *rider ) const;			///< (6E8B50) shown under its bone, not at it
+	void letGo( Object *rider );
+	void showInWorld( Object *rider, Bool show );
+	void setInPathfindMap( Object *rider, Bool in );
+	void setOccupied( Bool on );
+	void setEnclosed( Object *rider, Bool on );
+	void killPassengers();
+	void killPassenger( Object *rider );
+	static void creditKiller( ObjectID killer, Object *victim );
+	static void creditKillerOrLoss( ObjectID killer, Object *victim );
+	void turnOutEnemies( const Object *other );
+	void openDoor();
+	AsciiString nextExitBones( AsciiString &endBone );
+	Bool passengerRelationshipAllowed( const Object *obj ) const;
+	Bool hasSeatFor( const Object *obj ) const;
+	const AsciiString &seatBoneFor( const Object *rider ) const;
+	void seatRiders();
+	void loadSeats( Xfer *xfer );
+
+	// as before those switches (RA3OpenContainOld.inl)
+	void addOrRemoveObjFromWorldOld( Object *obj, Bool add );
+	void addToContainOld( Object *rider );
+	void removeFromContainOld( Object *rider, Bool exposeStealthUnits );
+	void removeFromContainViaIteratorOld( ContainedItemsList::iterator it, Bool exposeStealthUnits );
+	void passengersChangedOld( Object *rider, Bool entered );
+	void onCollideOld( Object *other );
+	void throwOutAndKillOld();
+	void onDieOld();
+	void processDamageToContainedOld( Real percentDamage );
+	Bool isValidContainerForOld( const Object *obj, Bool checkCapacity ) const;
+	void exitObjectViaDoorOld( Object *exitObj );
+	void exitObjectInAHurryOld( Object *exitObj );
+	void redeployOccupantsOld();
+	void putObjAtNextFirePointOld( Object *obj );
+	void scatterToNearbyPositionOld( Object *rider );
 
 	ContainedItemsList m_containList;
 	UnsignedInt m_containListSize;
@@ -264,7 +338,6 @@ private:
 
 	ObjectEnterExitMap m_objectEnterExitInfo;
 	UnsignedInt m_stealthUnitsContained;
-	UnsignedInt m_heroUnitsContained;
 	Int m_whichExitPath;
 	UnsignedInt m_doorCloseCountdown;
 
@@ -285,4 +358,9 @@ private:
 	Bool m_rallyPointExists;
 	Bool m_loadSoundsEnabled;
 	Bool m_passengerAllowedToFire;
+	std::map<ObjectID, Int> m_seatOf;				///< (+92) the seat of each of them, by its number
+	std::map<ObjectID, AsciiString> m_boneOf;		///< (+68) and its bone
+
+protected:
+	Bool m_diesWithThem = TRUE;		///< (+277) with KillPassengersOnDeath they die when it does: not once it is being sold
 };

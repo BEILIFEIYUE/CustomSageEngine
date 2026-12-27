@@ -20,7 +20,9 @@ timebase: 15
 0: anchor at 1520 1980
 0: spawn pe enemy SovietPowerPlant near start -900 -700 facing 180
 0: spawn sg enemy SovietBaseDefenseGround near start -420 -140 facing 180
-0: spawn d1 me AlliedScoutInfantry near sg 120 0 facing 180
+# (172, 12-26: 7F2940, E1) 20 beside the line behind it: a turret without a MaxDeflection has 180 to each side and neither end counts, so what is exactly behind it
+# is not in its arc, and it takes nothing by itself there
+0: spawn d1 me AlliedScoutInfantry near sg 120 20 facing 180
 0: d1 stance HOLD_FIRE
 0: spawn ap me AlliedPowerPlant near start -420 500 facing 0
 0: spawn jd me JapanScoutInfantry near start -900 400 facing 0

@@ -4,6 +4,10 @@
 # (the round skipped each frame, not asleep); g2 is HELD for 20 frames: it turns and fires on. Before (=1): the same (the AI update
 # does not run while EMPed: a guard of the rule).
 # The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
+# (2026-12-27, 171: the turret's angle is our own calibration's, no recording's. Both tanks draw where in the arc they aim at frame 13 (RA3WeaponTemplate.cpp 1109),
+# g1 and g2 in the order of their weapon sets in the updates' list. The Hammer's ObjectCreationUpgrade is an update since 171_11, as in 1.12 (4EE040, 880710 = phase 2),
+# the list's gaps are filled by its last (4F81F0), so g2 no longer comes before g1 and the two draws are the other way round: -71.4 for g1 where it was -72.9.
+# What is asked is that it stands still: the same angle on every frame of the EMP.)
 # Logic frames (timebase 15).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Allies Soviet
@@ -30,7 +34,7 @@ every 2: report g1 t1 g2 t2
 every 1: within 41 59 expect g1 disabled EMP
 every 1: within 38 62 report g1 g2
 every 1: within 41 59 expect g1 shots = 1   # (e192ca2: its one shot at t 17; its next, due at 47, not fired)
-every 1: within 41 59 ifr4new GGC_RA3_FIRE_ROUND_OLD expect g1 turret = -74   # (e192ca2: standing still)
+every 1: within 41 59 ifr4new GGC_RA3_FIRE_ROUND_OLD expect g1 turret = -72   # (standing still; 171: -71.4, or -72.9 with GGC_RA3_CREATION_UPDATE_OLD=1)
 every 1: within 41 59 ifr4old GGC_RA3_FIRE_ROUND_OLD expect g1 turret = -76
 59: expect g2 shots = 2   # (e192ca2: HELD, its second shot at t 47 as due)
 71: ifr4new GGC_RA3_FIRE_ROUND_OLD expect g1 shots = 2   # (e192ca2: d fires again at t 70 as the EMP ends; o at 71)

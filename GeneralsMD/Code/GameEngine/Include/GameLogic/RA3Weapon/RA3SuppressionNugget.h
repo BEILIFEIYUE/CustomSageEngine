@@ -28,6 +28,7 @@ class RA3SuppressionNugget : public RA3WeaponEffectNugget
 public:
 	virtual const char *getTypeName() const override { return "Suppression"; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
 	
 	Real m_amount = 0.0f;		///< Suppression
 	Real m_duration = 0.0f;	///< DurationSeconds

@@ -264,6 +264,7 @@ public:
 	) = 0;
 
 	virtual void addProp(const ThingTemplate *tt, const Coord3D *pos, Real angle) = 0;
+	virtual void addLeaningProp(const ThingTemplate *tt, const Matrix3D &at, Real scale) { }		///< a Red Alert 3 prop, as the matrix says
 
 	//
 	// Modify height.

@@ -46,28 +46,30 @@
 
 using namespace RA3WeaponVictims;
 
-/// by player; begun anew when the frame goes back (another game)
-static Int s_fired[MAX_PLAYER_COUNT];
-static UnsignedInt s_lastFrame = 0;
+/// one of the numbers of each player's statistics (player +496, its +232); begun anew when the frame goes back: another game
+static struct
+{
+	Int fired[MAX_PLAYER_COUNT];
+	UnsignedInt frame;
+} s_stat;
 
-/** STAND-IN: what the original does with the statistic (its online service's report) is not mapped; counted for each player, and
-	* printed with GGC_RA3_NUGGET_LOG=1 */
+/** 6F9CB0 -> 839950 (E1): one more for the player of the one who fired it, and nothing else. No rule of the game reads the number */
 void RA3ReportWeaponFiredStatNugget::onWeaponFired(const RA3WeaponTemplate *weapon, const Object *source, Object *, const Coord3D *, const WeaponBonus &) const
 {
-	const UnsignedInt now = TheGameLogic->getFrame();
-	if (now < s_lastFrame)
-		std::fill(s_fired, s_fired + MAX_PLAYER_COUNT, 0);
-	s_lastFrame = now;
-	const Player *player = source->getControllingPlayer();
-	const Int index = player != nullptr ? player->getPlayerIndex() : -1;
-	if (index < 0 || index >= MAX_PLAYER_COUNT)
+	const Player *owner = source != nullptr ? source->getControllingPlayer() : nullptr;
+	if (owner == nullptr)
 		return;
-	++s_fired[index];
+	const UnsignedInt before = s_stat.frame;
+	s_stat.frame = TheGameLogic->getFrame();
+	if (s_stat.frame < before)
+		for (Int &fired : s_stat.fired)
+			fired = 0;
+	const Int count = ++s_stat.fired[owner->getPlayerIndex()];
 	if (nuggetLog())
-		fprintf(stderr, "[nugget] frame %u player %d fired %s (%d so far)\n", now, index, weapon->getName().str(), s_fired[index]);
+		fprintf(stderr, "[nugget] frame %u player %d fired %s (%d so far)\n", s_stat.frame, owner->getPlayerIndex(), weapon->getName().str(), count);
 }
 
 Int RA3ReportWeaponFiredStatNugget::firedCount(Int playerIndex)
 {
-	return playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT ? s_fired[playerIndex] : 0;
+	return playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT ? s_stat.fired[playerIndex] : 0;
 }

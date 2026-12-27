@@ -32,6 +32,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
@@ -47,11 +48,27 @@ using namespace RA3WeaponVictims;
 void RA3ActivateLiftObjectNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 {
 	m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+	m_linkId = spec.liftLinkId;
+}
+
+/// (Uprising 7D7A80 -> 6E9D70, E2) the module with the nugget's number, and no other. Red Alert 3's have none: the first. Uprising's Yuriko has two, her
+/// slam's (101) first. GGC_RAU_LIFT_RECORDS_OLD=1: always the first
+static RA3LiftObjectUpdate *lifterOf(const Object *shooter, Int linkId)
+{
+	return linkId != 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_LIFT_RECORDS_OLD")) ? RA3LiftObjectUpdate::ofLink(shooter, linkId) :
+		RA3LiftObjectUpdate::of(shooter);
+}
+
+/// 7CF980, 7CF8C0 (E1): the shooter's LiftObjectUpdate takes that object
+void RA3ActivateLiftObjectNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	if (RA3LiftObjectUpdate *lift = lifterOf(TheGameLogic->findObjectByID(hit.sourceID), m_linkId))
+		lift->lift(victim, m_lifetime + 1);
 }
 
 void RA3ActivateLiftObjectNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
-	RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::of(TheGameLogic->findObjectByID(hit.sourceID));
+	RA3LiftObjectUpdate *lift = lifterOf(TheGameLogic->findObjectByID(hit.sourceID), m_linkId);
 	if (!lift)
 		return;
 	forEachVictim(hit, 0.0f, m_specialObjectFilter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)

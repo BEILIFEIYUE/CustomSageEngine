@@ -396,6 +396,21 @@ local function useAbility()
   -- aiming); "either" (the carrier's EMP missile): the object clicked, else the place
   if a.target == "position" or a.target == "object" or a.target == "either" then
     local function aimed(x, y, at)
+      -- (B0F7C0, A86C20, E1) an object only if one of them can use it there, else the place; "object": aimed still.
+      -- GGC_RA3_ABILITY_TARGET_OLD=1: whatever object is there
+      if a.target ~= "position" and at.object and game.powerTakes and game.ownSwitch and game.ownSwitch("GGC_RA3_ABILITY_TARGET_OLD") then
+        local taken = false
+        for _, id in ipairs(users) do
+          if game.powerTakes(a.power, at.object, id) then
+            taken = true
+            game.power(id, a.power, at.object)
+          end
+        end
+        if taken then
+          return
+        end
+        at = { x = x, y = y }
+      end
       if a.target == "object" and not at.object then
         aim.start(a.power, aimed, nil, nil, a)
         return
@@ -931,7 +946,9 @@ function selection.update(ms)
   local stance = first.stance
   local units = stance ~= nil and stance ~= ""
   local reverse = false
+  local attackMoves = false
   for _, o in ipairs(objects) do
+    attackMoves = attackMoves or o.attackMoves ~= false
     reverse = reverse or o.canReverse == true
   end
   s.units = units
@@ -949,7 +966,8 @@ function selection.update(ms)
   local intro = templateOf(first.template)
   intro = intro and intro.unitIntro ~= nil
   for name, b in pairs(s.commands) do
-    local enabled = units and WORKING[name] == true and (name ~= "reverseMoveButton" or reverse)
+    local enabled = units and WORKING[name] == true and (name ~= "reverseMoveButton" or reverse) and
+      (name ~= "attackMoveButton" or attackMoves)
     if enabled and STANCES[name] and first.stances and game.ruleSwitch and game.ruleSwitch("GGC_RA3_DEFENSE_STOP_CLEAR_OLD") then
       enabled = first.stances[STANCES[name]] == true
     end

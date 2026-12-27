@@ -19,6 +19,7 @@
 // RA3SlowDeathBehavior.cpp -- 1:1 module for SlowDeath.xsd
 
 #include "PreRTS.h"
+#include "Common/SageGame.h"
 #define DEFINE_SLOWDEATHPHASE_NAMES
 
 #include "Common/AudioEventRTS.h"
@@ -34,13 +35,17 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3SlowDeathBehavior.h"
 #include "GameLogic/Module/SlavedUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
 
@@ -48,6 +53,20 @@ namespace
 {
 const Real BEGIN_MIDPOINT_RATIO = 0.35f;
 const Real END_MIDPOINT_RATIO = 0.65f;
+const Real LANDED_HEIGHT = 0.0001f;	// (7C4E40)
+
+Bool isNew(const char *old) { return RA3ObjectExtension::isNew(old); }
+Bool landsAtRest() { return isNew(GGC_LOGIC_ENV("GGC_RA3_FLUNG_LAND_OLD")); }
+Bool fadesWhenAwake() { return isNew(GGC_LOGIC_ENV("GGC_RA3_FADE_WAKE_OLD")); }
+/// GGC_RA3_DEATH_STEPS_OLD=1: all sounds of a phase, the height over the water where it is thrown, the fade's time whatever the detail
+Bool stepsOf112() { return isNew(GGC_LOGIC_ENV("GGC_RA3_DEATH_STEPS_OLD")); }
+
+/// (7DF6D0, 6FC130, 5C6500, E1) over the ground, the sea's bed too, or over its bridge
+Real heightOverGround(const Object *obj)
+{
+	const Coord3D *at = obj->getPosition();
+	return at->z - TheTerrainLogic->getLayerHeight(at->x, at->y, obj->getLayer());
+}
 
 void parseRA3SlowDeathFX(INI *ini, void *instance, void *, const void *)
 {
@@ -96,6 +115,7 @@ void parseRA3SlowDeathSound(INI *ini, void *instance, void *, const void *)
 		self->m_sounds[sdphase].push_back(AsciiString(token));
 }
 
+/// (7C4790's, E1) its angle, its pitch, its size: by chance in that order
 void calcRandomForce(Real minMag, Real maxMag, Real minPitch, Real maxPitch, Coord3D &force)
 {
 	const Real angle = GameLogicRandomValueReal(-PI, PI);
@@ -190,294 +210,310 @@ RA3SlowDeathBehavior::~RA3SlowDeathBehavior()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6E5070, E1) its own weight, and more by the whole points of the last hit that were too many, as a part of all its
+	* health; at least 1 */
 Int RA3SlowDeathBehavior::getProbabilityModifier(const DamageInfo *damageInfo) const
 {
-	const Int overkillDamage = damageInfo->out.m_actualDamageDealt - damageInfo->out.m_actualDamageClipped;
-	const Real overkillPercent = (float)overkillDamage / (float)getObject()->getBodyModule()->getMaxHealth();
-	const Int overkillModifier = overkillPercent * getRA3SlowDeathBehaviorModuleData()->m_modifierBonusPerOverkillPercent;
-	return max(getRA3SlowDeathBehaviorModuleData()->m_probabilityModifier + overkillModifier, 1);
+	const RA3SlowDeathBehaviorModuleData *d = getRA3SlowDeathBehaviorModuleData();
+	const Real all = getObject()->getBodyModule()->getMaxHealth();
+	Int extra = 0;
+	if (all > 0.0f && d->m_modifierBonusPerOverkillPercent != 0.0f)
+	{
+		const Int tooMany = (Int)(damageInfo->out.m_actualDamageDealt - damageInfo->out.m_actualDamageClipped);
+		extra = (Int)((Real)tooMany / all * d->m_modifierBonusPerOverkillPercent);
+	}
+	return max(d->m_probabilityModifier + extra, 1);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7C4790, E1) once: its look, its shadow, the frames of its phases, the throw, when it wakes, the first phase.
+	* DeathObjectStatusBits, ShadowWhenDead and DecayBeginTime have no data; the variances are 0 in all of it */
 void RA3SlowDeathBehavior::beginSlowDeath(const DamageInfo *)
 {
 	if (isSlowDeathActivated())
 		return;
-
 	const RA3SlowDeathBehaviorModuleData *d = getRA3SlowDeathBehaviorModuleData();
 	Object *obj = getObject();
+	Drawable *draw = obj->getDrawable();
 
-	if (d->m_sinkRate && obj->isKindOf(KINDOF_INFANTRY))
-	{
-		if (Drawable *draw = obj->getDrawable())
-		{
-			draw->setShadowsEnabled(false);
-			draw->setTerrainDecalFadeTarget(0.0f, -0.2f);
-		}
-	}
+	// (7C4790: it attacks no longer; DYING_WASATTACKING, which it has instead, no data asks for)
+	const Int attacking = ModelConditionFlags::getSingleBitFromName("ATTACKING");
+	if (attacking >= 0 && isNew(GGC_LOGIC_ENV("GGC_RA3_DEATH_ATTACKING_OLD")))
+		obj->clearModelConditionState((ModelConditionFlagType)attacking);
+	if (d->m_deathFlags.any())
+		obj->setModelConditionFlags(d->m_deathFlags);
+	const Bool sinkingMan = d->m_sinkRate && obj->isKindOf(KINDOF_INFANTRY);
+	if (draw && (sinkingMan || isNew(GGC_LOGIC_ENV("GGC_RA3_DEATH_SHADOW_OLD"))))
+		draw->setShadowsEnabled(false);
+	if (draw && sinkingMan)
+		draw->setTerrainDecalFadeTarget(0.0f, -0.2f);	// (ours: the selection ring goes too)
 
-	const Real timeScale = TheGameLODManager->getSlowDeathScale();
+	const Real scale = TheGameLODManager->getSlowDeathScale();
 	m_acceleratedTimeScale = 1.0f;
-
-	if (timeScale == 0.0f && !d->hasNonLodEffects())
+	if (scale == 0.0f && !d->hasNonLodEffects())
 	{
 		TheGameLogic->destroyObject(obj);
 		return;
 	}
 
+	// frames from now, all of them
+	const Bool cut = ra3SlowDeathTruncOn();
+	UnsignedInt fadeDelay = cut && d->m_fadeDelayR4 != UINT_MAX ? d->m_fadeDelayR4 : d->m_fadeDelay;
+	if (scale != 1.0f && stepsOf112())
+		fadeDelay = scale * fadeDelay;
 	if (obj->isKindOf(KINDOF_HULK) && TheGameLogic->getHulkMaxLifetimeOverride() != -1)
 	{
 		m_sinkFrame = 1;
-		m_midpointFrame = (LOGICFRAMES_PER_SECOND / 2) + 1;
+		m_midpointFrame = LOGICFRAMES_PER_SECOND / 2 + 1;
 		m_destructionFrame = LOGICFRAMES_PER_SECOND + 1;
-		m_acceleratedTimeScale = 1.0f;
 	}
 	else
 	{
-		const Bool ra3Trunc = ra3SlowDeathTruncOn();
-		const UnsignedInt sinkDelay = ra3Trunc && d->m_sinkDelayR4 != UINT_MAX ? d->m_sinkDelayR4 : d->m_sinkDelay;
-		const UnsignedInt destructionDelay = ra3Trunc && d->m_destructionDelayR4 != UINT_MAX ? d->m_destructionDelayR4 : d->m_destructionDelay;
-		m_sinkFrame = timeScale * (sinkDelay + GameLogicRandomValue(0, d->m_sinkDelayVariance));
-		m_destructionFrame = timeScale * (destructionDelay + GameLogicRandomValue(0, d->m_destructionDelayVariance));
+		const UnsignedInt toSink = cut && d->m_sinkDelayR4 != UINT_MAX ? d->m_sinkDelayR4 : d->m_sinkDelay;
+		const UnsignedInt toEnd = cut && d->m_destructionDelayR4 != UINT_MAX ? d->m_destructionDelayR4 : d->m_destructionDelay;
+		m_sinkFrame = scale * (toSink + GameLogicRandomValue(0, d->m_sinkDelayVariance));
+		m_destructionFrame = scale * (toEnd + GameLogicRandomValue(0, d->m_destructionDelayVariance));
 		m_midpointFrame = GameLogicRandomValue(BEGIN_MIDPOINT_RATIO * m_destructionFrame, END_MIDPOINT_RATIO * m_destructionFrame);
-		m_acceleratedTimeScale = timeScale;
+		m_acceleratedTimeScale = scale;
 	}
-
-	const UnsignedInt fadeDelay = d->m_fadeDelayR4 != UINT_MAX && ra3SlowDeathTruncOn() ? d->m_fadeDelayR4 : d->m_fadeDelay;
-	const UnsignedInt now = TheGameLogic->getFrame();
 
 	if (d->m_flingForce > 0.0f)
 	{
 		if (obj->isDisabledByType(DISABLED_HELD))
 		{
-			static NameKeyType key_SlavedUpdate = NAMEKEY("SlavedUpdate");
-			if (SlavedUpdate *slave = static_cast<SlavedUpdate *>(obj->findUpdateModule(key_SlavedUpdate)))
+			static const NameKeyType slaved = NAMEKEY("SlavedUpdate");
+			if (SlavedUpdate *slave = static_cast<SlavedUpdate *>(obj->findUpdateModule(slaved)))
 				slave->onSlaverDie(nullptr);
 		}
-
-		if (PhysicsBehavior *physics = obj->getPhysics())
+		if (obj->getPhysics())
 		{
-			const Real MIN_ALTITUDE = 1.0f;
-			if (obj->getHeightAboveTerrain() < MIN_ALTITUDE)
+			if ((stepsOf112() ? heightOverGround(obj) : obj->getHeightAboveTerrain()) < 1.0f)
 			{
-				Coord3D pos = *obj->getPosition();
-				pos.z += MIN_ALTITUDE;
-				obj->setPosition(&pos);
+				Coord3D up = *obj->getPosition();
+				up.z += 1.0f;
+				obj->setPosition(&up);
 			}
-			Coord3D force;
+			Coord3D thrown;
 			calcRandomForce(d->m_flingForce, d->m_flingForce + d->m_flingForceVariance,
-				d->m_flingPitch, d->m_flingPitch + d->m_flingPitchVariance, force);
-			physics->setAllowToFall(true);
-			physics->applyForce(&force);
-			physics->setExtraBounciness(-1.0f);
-			physics->setExtraFriction(-3 * SECONDS_PER_LOGICFRAME_REAL);
-			physics->setAllowBouncing(true);
-			const Real orientation = DETMATH_atan2(force.y, force.x);
-			physics->setAngles(orientation, 0.0f, 0.0f);
-			if (obj->getDrawable())
-				obj->getDrawable()->setModelConditionState(MODELCONDITION_EXPLODED_FLAILING);
+				d->m_flingPitch, d->m_flingPitch + d->m_flingPitchVariance, thrown);
+			RA3PhysicsBehavior::ra3Throw(obj, thrown);	// (771420)
+			obj->setOrientation(DETMATH_atan2(thrown.y, thrown.x));
+			if (draw)
+				draw->setModelConditionState(MODELCONDITION_EXPLODED_FLAILING);
 			m_flags |= (1 << FLUNG_INTO_AIR);
 		}
 		setWakeFrame(obj, UPDATE_SLEEP_NONE);
 	}
 	else
 	{
-		Int whenToWakeTime = m_sinkFrame;
-		if (whenToWakeTime > (Int)m_destructionFrame)
-			whenToWakeTime = m_destructionFrame;
-		if (whenToWakeTime > (Int)m_midpointFrame)
-			whenToWakeTime = m_midpointFrame;
-		if (d->m_fade && whenToWakeTime > (Int)fadeDelay)
-			whenToWakeTime = (Int)fadeDelay;
-		setWakeFrame(obj, UPDATE_SLEEP(whenToWakeTime));
+		Int first = min((Int)m_sinkFrame, min((Int)m_destructionFrame, (Int)m_midpointFrame));
+		if (d->m_fade && !fadesWhenAwake())
+			first = min(first, (Int)fadeDelay);
+		setWakeFrame(obj, UPDATE_SLEEP(first));
 	}
 
+	const UnsignedInt now = TheGameLogic->getFrame();
 	m_sinkFrame += now;
-	m_destructionFrame += now;
 	m_midpointFrame += now;
+	m_destructionFrame += now;
 	m_fadeStart = now + fadeDelay;
-
 	m_flags |= (1 << SLOW_DEATH_ACTIVATED);
-
-	if (d->m_deathFlags.any())
-		obj->setModelConditionFlags(d->m_deathFlags);
-
 	doPhaseStuff(SDPHASE_INITIAL);
 }
 
 //-------------------------------------------------------------------------------------------------
+/// one of them by chance; no chance taken where there are none
+template <class List> static Int anyOf(const List &list)
+{
+	return list.empty() ? -1 : GameLogicRandomValue(0, (Int)list.size() - 1);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (6E51D0, 705220, 7A2A90, 6E5260, E1) a phase: one of its effects, one of its object lists, one of its weapons, one of its sounds ("NoSound" is
+	* none) */
 void RA3SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase)
 {
 	const RA3SlowDeathBehaviorModuleData *d = getRA3SlowDeathBehaviorModuleData();
-
-	for (size_t i = 0; i < d->m_sounds[sdphase].size(); ++i)
+	Object *obj = getObject();
+	if (d->m_maskOfLoadedEffects)
 	{
-		AudioEventRTS sound(d->m_sounds[sdphase][i]);
-		if (sdphase == SDPHASE_FINAL)
-			sound.setPosition(getObject()->getPosition());
+		Int n = anyOf(d->m_fx[sdphase]);
+		if (n >= 0)
+			SageFXList::doFXObj(d->m_fx[sdphase][n], obj, nullptr);
+		n = anyOf(d->m_ocls[sdphase]);
+		if (n >= 0)
+			RA3ObjectCreationList::create(d->m_ocls[sdphase][n], obj, nullptr);
+		n = anyOf(d->m_weapons[sdphase]);
+		if (n >= 0 && d->m_weapons[sdphase][n])
+			TheWeaponStore->createAndFireTempWeapon(d->m_weapons[sdphase][n], obj, obj->getPosition());
+	}
+	const std::vector<AsciiString> &sounds = d->m_sounds[sdphase];
+	const Int one = stepsOf112() ? anyOf(sounds) : -1;
+	for (Int i = max(one, 0); i < (one >= 0 ? one + 1 : (Int)sounds.size()); ++i)
+	{
+		const AsciiString &name = sounds[i];
+		if (one >= 0 && name.compareNoCase("NoSound") == 0)
+			break;
+		AudioEventRTS sound(name);
+		if (sdphase == SDPHASE_FINAL)	// (it is gone by then)
+			sound.setPosition(obj->getPosition());
 		else
-			sound.setObjectID(getObject()->getID());
+			sound.setObjectID(obj->getID());
 		TheAudio->addAudioEvent(&sound);
-	}
-
-	if (!d->m_maskOfLoadedEffects)
-		return;
-
-	Int listSize = (Int)d->m_fx[sdphase].size();
-	if (listSize > 0)
-	{
-		const Int idx = GameLogicRandomValue(0, listSize - 1);
-		SageFXList::doFXObj(d->m_fx[sdphase][idx], getObject(), nullptr);
-	}
-
-	listSize = (Int)d->m_ocls[sdphase].size();
-	if (listSize > 0)
-	{
-		const Int idx = GameLogicRandomValue(0, listSize - 1);
-		RA3ObjectCreationList::create(d->m_ocls[sdphase][idx], getObject(), nullptr);
-	}
-
-	listSize = (Int)d->m_weapons[sdphase].size();
-	if (listSize > 0)
-	{
-		const Int idx = GameLogicRandomValue(0, listSize - 1);
-		if (const WeaponTemplate *wt = d->m_weapons[sdphase][idx])
-			TheWeaponStore->createAndFireTempWeapon(wt, getObject(), getObject()->getPosition());
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3SlowDeathBehavior::update()
-{
-	DEBUG_ASSERTCRASH(isSlowDeathActivated(), ("hmm, this should not be possible"));
+#include "RA3SlowDeathBehaviorOld.inl"
 
+//-------------------------------------------------------------------------------------------------
+/** (7C4E40, E1) a thrown one: every phase waits, until it is down: at the ground, or nothing moves it any more */
+void RA3SlowDeathBehavior::flungStep()
+{
+	Object *obj = getObject();
+	++m_sinkFrame;
+	++m_midpointFrame;
+	++m_destructionFrame;
+	Bool down = !obj->isAboveTerrain();
+	if (landsAtRest())
+	{
+		++m_fadeStart;
+		const RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(obj);
+		down = obj->getHeightAboveTerrain() <= LANDED_HEIGHT || (physics && !physics->ra3MovesItself());
+	}
+	if (down)
+	{
+		obj->clearAndSetModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_EXPLODED_FLAILING),
+			MAKE_MODELCONDITION_MASK(MODELCONDITION_EXPLODED_BOUNCING));
+		m_flags |= (1 << BOUNCED);
+	}
+	if (!landsAtRest())
+		heldByTreeOld(obj, getRA3SlowDeathBehaviorModuleData());
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C4E40, E1) a frame of its sinking: held once nothing throws it and it is not in the air, SINKING, and lower by its rate */
+void RA3SlowDeathBehavior::sinkStep()
+{
 	const RA3SlowDeathBehaviorModuleData *d = getRA3SlowDeathBehaviorModuleData();
 	Object *obj = getObject();
-
-	const Real timeScale = TheGameLODManager->getSlowDeathScale();
-	if (timeScale != 1.0f && m_acceleratedTimeScale == 1.0f && !d->hasNonLodEffects())
+	if (isNew(GGC_LOGIC_ENV("GGC_RA3_SINK_STATUS_OLD")))
 	{
-		if (timeScale == 0.0f)
+		static const Int airborne = RA3WeaponStatuses::statusIndex("AIRBORNE_TARGET");
+		const RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(obj);
+		if (!obj->isDisabledByType(DISABLED_HELD) && !(physics && physics->ra3InFlight()) &&
+		    !obj->isAirborneTarget() && !RA3WeaponStatuses::isOn(obj, airborne))
+			obj->setDisabled(DISABLED_HELD);
+		if (!RA3WeaponStatuses::isOn(obj, "SINKING"))
+			RA3WeaponStatuses::set(obj, "SINKING", TRUE);
+	}
+	else
+		obj->setDisabled(DISABLED_HELD);
+	Coord3D lower = *obj->getPosition();
+	lower.z -= (d->m_sinkRatePerFrame >= 0.0f && ra3SinkRateOn() ? d->m_sinkRatePerFrame : d->m_sinkRate) / m_acceleratedTimeScale;
+	obj->setPosition(&lower);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C4E40, E1) the drawable fades out over FadeTime, from the first look at it at or after its time */
+void RA3SlowDeathBehavior::fadeStep(UnsignedInt now)
+{
+	const RA3SlowDeathBehaviorModuleData *d = getRA3SlowDeathBehaviorModuleData();
+	if (m_fadeStart == 0)
+		m_fadeStart = now;
+	if (now >= m_fadeStart && !(m_flags & (1 << FADING)) && fadesWhenAwake())
+	{
+		m_flags |= (1 << FADING);
+		m_fadeStart = now;
+	}
+	Drawable *draw = getObject()->getDrawable();
+	if (!draw)
+		return;
+	Real left = 1.0f;
+	if (now >= m_fadeStart)
+		left = d->m_fadeTime > 0 ? 1.0f - (Real)(now - m_fadeStart) / (Real)d->m_fadeTime : 0.0f;
+	draw->setDrawableOpacity(left > 0.0f ? left : 0.0f);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C4E40, E1) a frame of a slow death: the detail setting, a throw, the fade, the sinking, the middle, the end. HIT_GROUND,
+	* its fourth phase, and DecayBeginTime have no data */
+UpdateSleepTime RA3SlowDeathBehavior::update()
+{
+	const RA3SlowDeathBehaviorModuleData *d = getRA3SlowDeathBehaviorModuleData();
+	Object *obj = getObject();
+	const Real scale = TheGameLODManager->getSlowDeathScale();
+	if (scale != 1.0f && m_acceleratedTimeScale == 1.0f && !d->hasNonLodEffects())
+	{
+		if (scale == 0.0f)
 		{
 			TheGameLogic->destroyObject(obj);
 			return UPDATE_SLEEP_NONE;
 		}
-		m_sinkFrame = (Real)m_sinkFrame * timeScale;
-		m_midpointFrame = (Real)m_midpointFrame * timeScale;
-		m_destructionFrame = (Real)m_destructionFrame * timeScale;
-		m_acceleratedTimeScale = timeScale;
+		m_acceleratedTimeScale = scale;
+		for (UnsignedInt *frame : { &m_sinkFrame, &m_midpointFrame, &m_destructionFrame })
+			*frame = (Real)*frame * scale;
+		if (stepsOf112())		// (it too, 7C4E40)
+			m_fadeStart = (Real)m_fadeStart * scale;
 	}
 
 	const UnsignedInt now = TheGameLogic->getFrame();
-
-	if ((m_flags & (1 << FLUNG_INTO_AIR)) != 0 && (m_flags & (1 << BOUNCED)) == 0)
-	{
-		++m_sinkFrame;
-		++m_midpointFrame;
-		++m_destructionFrame;
-		if (!obj->isAboveTerrain())
-		{
-			obj->clearAndSetModelConditionFlags(
-				MAKE_MODELCONDITION_MASK(MODELCONDITION_EXPLODED_FLAILING),
-				MAKE_MODELCONDITION_MASK(MODELCONDITION_EXPLODED_BOUNCING));
-			m_flags |= (1 << BOUNCED);
-		}
-		if (PhysicsBehavior *phys = obj->getPhysics())
-		{
-			if (Object *tree = TheGameLogic->findObjectByID(phys->getLastCollidee()))
-			{
-				if (tree->isKindOf(KINDOF_SHRUBBERY))
-				{
-					obj->setDisabled(DISABLED_HELD);
-					obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_EXPLODED_FLAILING));
-					obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_EXPLODED_BOUNCING));
-					obj->setModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_PARACHUTING));
-					obj->setPositionZ(obj->getPosition()->z - (d->m_sinkRate * 50.0f));
-					if (!obj->isAboveTerrain())
-						TheGameLogic->destroyObject(obj);
-				}
-			}
-		}
-	}
-
-	if (now >= m_sinkFrame && d->m_sinkRate > 0.0f)
-	{
-		obj->setDisabled(DISABLED_HELD);
-		Coord3D pos = *obj->getPosition();
-		const Real sinkRate = d->m_sinkRatePerFrame >= 0.0f && ra3SinkRateOn() ? d->m_sinkRatePerFrame : d->m_sinkRate;
-		pos.z -= sinkRate / m_acceleratedTimeScale;
-		obj->setPosition(&pos);
-	}
-
-	if (now >= m_midpointFrame && (m_flags & (1 << MIDPOINT_EXECUTED)) == 0)
+	const Int thrown = m_flags & ((1 << FLUNG_INTO_AIR) | (1 << BOUNCED));
+	if (thrown == (1 << FLUNG_INTO_AIR))
+		flungStep();
+	if (d->m_fade)
+		fadeStep(now);
+	if (d->m_sinkRate > 0.0f && now >= m_sinkFrame)
+		sinkStep();
+	if (now >= m_midpointFrame && !(m_flags & (1 << MIDPOINT_EXECUTED)))
 	{
 		doPhaseStuff(SDPHASE_MIDPOINT);
 		m_flags |= (1 << MIDPOINT_EXECUTED);
 	}
-
-	if (d->m_fade)
-	{
-		if (m_fadeStart == 0)
-			m_fadeStart = now;
-		if (Drawable *draw = obj->getDrawable())
-		{
-			Real gone = 0.0f;
-			if (now >= m_fadeStart)
-				gone = d->m_fadeTime > 0 ? (Real)(now - m_fadeStart) / (Real)d->m_fadeTime : 1.0f;
-			draw->setDrawableOpacity(gone >= 1.0f ? 0.0f : 1.0f - gone);
-		}
-	}
-
 	if (now >= m_destructionFrame)
 	{
 		doPhaseStuff(SDPHASE_FINAL);
 		TheGameLogic->destroyObject(obj);
 	}
-
 	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (792F40, E1) the first of its slow deaths that hears of it: the AI is dead, nobody has it selected, and one of those that
+	* apply begins, by chance and their weights. (7A8B70: 1.12 asks the one it drew whether it can begin; these always can) */
 void RA3SlowDeathBehavior::onDie(const DamageInfo *damageInfo)
 {
-	Object *obj = getObject();
 	if (!isDieApplicable(damageInfo))
 		return;
-
+	Object *obj = getObject();
 	if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
 	{
 		if (ai->isAiInDeadState())
 			return;
 		ai->markAsDead();
 	}
-
 	TheGameLogic->deselectObject(obj, PLAYERMASK_ALL, TRUE);
 
-	Int total = 0;
-	for (BehaviorModule **update = obj->getBehaviorModules(); *update; ++update)
+	std::vector<std::pair<SlowDeathBehaviorInterface *, Int> > those;
+	Int all = 0;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 	{
-		SlowDeathBehaviorInterface *sdu = (*update)->getSlowDeathBehaviorInterface();
-		if (sdu != nullptr && sdu->isDieApplicable(damageInfo))
-			total += sdu->getProbabilityModifier(damageInfo);
+		SlowDeathBehaviorInterface *one = (*m)->getSlowDeathBehaviorInterface();
+		if (!one || !one->isDieApplicable(damageInfo))
+			continue;
+		those.push_back({ one, one->getProbabilityModifier(damageInfo) });
+		all += those.back().second;
 	}
-	DEBUG_ASSERTCRASH(total > 0, ("Hmm, this is wrong"));
-
-	Int roll = GameLogicRandomValue(1, total);
-	for (BehaviorModule **update = obj->getBehaviorModules(); *update; ++update)
+	Int drawn = GameLogicRandomValue(1, all);
+	for (const auto &one : those)
 	{
-		SlowDeathBehaviorInterface *sdu = (*update)->getSlowDeathBehaviorInterface();
-		if (sdu != nullptr && sdu->isDieApplicable(damageInfo))
+		drawn -= one.second;
+		if (drawn <= 0)
 		{
-			roll -= sdu->getProbabilityModifier(damageInfo);
-			if (roll <= 0)
-			{
-				sdu->beginSlowDeath(damageInfo);
-				return;
-			}
+			one.first->beginSlowDeath(damageInfo);
+			return;
 		}
 	}
-
-	DEBUG_CRASH(("We should never get here"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -487,9 +523,10 @@ void RA3SlowDeathBehavior::crc(Xfer *xfer)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6E50F0, E1) version 2: when its fade begins, too */
 void RA3SlowDeathBehavior::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	UpdateModule::xfer(xfer);
@@ -498,6 +535,8 @@ void RA3SlowDeathBehavior::xfer(Xfer *xfer)
 	xfer->xferUnsignedInt(&m_destructionFrame);
 	xfer->xferReal(&m_acceleratedTimeScale);
 	xfer->xferUnsignedInt(&m_flags);
+	if (version >= 2)
+		xfer->xferUnsignedInt(&m_fadeStart);
 }
 
 //-------------------------------------------------------------------------------------------------

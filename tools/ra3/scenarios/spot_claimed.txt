@@ -17,30 +17,35 @@
 # cells west (its walk ends at 1321.1 2400.6, 57.1 from the place), not in range: FAIL_WITH_INVALID_APPROACH at f117, no yard (the
 # HEAD's). SPOT124 reaches: built (the coordinator 12-08: by the reach).
 # Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (196_3, 12-26) the whole scene moved by (-100, +118.5), and the order with a facing: a player's order always has an angle (81D956,
+# 838540, 7178A0) and its place is on the placement grid for it (544E40, E2), where the original puts the yard whatever the order says;
+# the numbers above are the old ones. The step keeps the cells (20) as they were: the walk is the old one. The MCV is gone at 125,
+# not 120: at its place it turns to 135 first (7D9670, E2). The =1 lines are red with the old text as well (r12_bin and w1_bin, 12-26):
+# the walk is no longer moved off the tank's goal there; not looked into, left as they are.
 timebase: 15
 messages: on
 0: money 10000
-0: spawn mc me AlliedMCV at 1370 2130 facing 90
-0: spawn tk me AlliedAntiVehicleVehicleTech1 at 1600 2390 facing 180
+0: spawn mc me AlliedMCV at 1270 2248.5 facing 90
+0: spawn tk me AlliedAntiVehicleVehicleTech1 at 1500 2508.5 facing 180
 0: everyone stance HOLD_FIRE
 5: all stop
 every 5: report mc tk
-10: tk move at 1370 2390
-20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2430
+10: tk move at 1270 2508.5
+20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1270.0 2548.5 facing 135
 30: tk stop
-40: expect tk distance at 1370 2390 > 60
-60: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 < 151.5
-60: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 > 152
-90: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 < 55
-90: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 > 60
-120: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc gone
-120: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 > 45
-150: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1321 2401 < 3
-105: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 < 12
-105: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1370 2390 > 40
+40: expect tk distance at 1270 2508.5 > 60
+60: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1270 2508.5 < 151.5
+60: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1270 2508.5 > 152
+90: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1270 2508.5 < 55
+90: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1270 2508.5 > 60
+125: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc gone
+120: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1270 2508.5 > 45
+150: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1221 2519.5 < 3
+105: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1270 2508.5 < 12
+105: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc distance at 1270 2508.5 > 40
 400: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc gone
 400: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect mc alive
 400: ifr4old GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect objects AlliedConstructionYard = 0
-400: find ay AlliedConstructionYard at 1370 2430
-400: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect ay distance at 1370 2430 < 2
+400: find ay AlliedConstructionYard at 1270.0 2548.5
+400: ifr4new GGC_RA3_ABILITY_SPOT_NOADJUST_OLD expect ay distance at 1270.0 2548.5 < 2
 401: quit

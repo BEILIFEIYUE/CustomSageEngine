@@ -22,6 +22,8 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -31,7 +33,10 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3GarrisonContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -43,9 +48,7 @@ Bool ra3EngineerContainerParalyzed(const Object *us)
 {
 	if (us == nullptr)
 		return FALSE;
-	return us->isDisabledByType(DISABLED_PARALYZED) ||
-	       (RA3ObjectExtension::freezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
-	       RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
+	return RA3ObjectExtension::isUserParalyzed(us) || RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
 }
 } // namespace
 
@@ -97,7 +100,155 @@ Bool RA3EngineerContain::ra3EngineerContainExactOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (7C5990, E1) EvaEventForCapture is asked for whatever the building itself says (7AEDB0). GGC_RA3_CAPTURE_EVA_OLD=1: only when it says nothing
+static Bool bothAnnounce()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CAPTURE_EVA_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** GGC_RA3_ENGINEER_OLD=1: he goes in first, and what he does comes a frame later, as before */
+Bool RA3EngineerContain::atOnceOn()
+{
+	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ENGINEER_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (750290, E1) what an engineer would do in it: a bridge's end, or an ally's (own) that is hurt: repair it; another's: take it. (ReplaceWith,
+	* two more: no data has it. An ally's that is composed of parts, one of them hurt: that module is not ours) */
+RA3EngineerContain::Work RA3EngineerContain::workFor( const Object *engineer ) const
+{
+	const Object *us = getObject();
+	if (const RA3BridgeBuilderBehavior *bridge = RA3BridgeBuilderBehavior::gateOf(us))
+		return bridge->needsRepair() ? REPAIR : NOTHING;
+	if (!isFriendly(engineer))
+		return CAPTURE;
+	const BodyModuleInterface *body = us->getBodyModule();
+	return body != nullptr && body->getMaxHealth() > body->getHealth() ? REPAIR : NOTHING;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7673A0, E1) not into one that is USER_PARALYZED, gone or sold; no clone, none out of phase; whom CanEnterFilter takes, when there is work; under
+	* the iron curtain only an ally. (Whether he gets there, 6AFFC0, 6AF940: whoever orders him asks. One that is being built is not ruled out here:
+	* 7AEDB0 leaves it whose it is) */
 Bool RA3EngineerContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
+{
+	if (!atOnceOn())
+		return isValidContainerForOld(obj, checkCapacity);
+	const Object *us = getObject();
+	if (obj == nullptr || isParalyzed(us) || us->isDestroyed() || us->testStatus(OBJECT_STATUS_SOLD) ||
+		RA3WeaponStatuses::isOn(obj, "CLONED") || RA3WeaponStatuses::isOn(obj, "OUT_OF_PHASE"))
+		return FALSE;
+	const WeaponObjectFilter &filter = getRA3EngineerContainModuleData()->m_passengerFilter;
+	if (filter.isSet() && !filter.matches(obj, us))
+		return FALSE;
+	return workFor(obj) != NOTHING && (!RA3WeaponStatuses::isOn(us, "UNDER_IRON_CURTAIN") || obj->getRelationship(us) == ALLIES);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (750200, E1) whom his order sends in here, when he may */
+void RA3EngineerContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal )
+{
+	if (!atOnceOn())
+	{
+		RA3OpenContain::onCollide(other, loc, normal);
+		return;
+	}
+	AIUpdateInterface *ai = other != nullptr ? other->getAIUpdateInterface() : nullptr;
+	// (its status 137) he still waits before it (801BB0, CaptureWaitTime): not yet. GGC_RA3_ENGINEER_WAIT_OLD=1: the touch is enough
+	if (ai != nullptr && RA3WeaponStatuses::isOn(other, "DELAYED_ENTER_STRUCTURE") && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ENGINEER_WAIT_OLD")))
+		return;
+	if (ai != nullptr && ai->getEnterTarget() == getObject() && isValidContainerFor(other, TRUE) && other->getContainedBy() != getObject())
+		addToContain(other);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7C5990, E1) at once, he never is inside: what there is to do; ObjectStatusToSet on him (the building stays free of it: it can be sold); his
+	* player hears of it; the effect; he is gone. Something on the building keeps him out (746660: a burst drone): he is gone for nothing */
+void RA3EngineerContain::addToContain( Object *engineer )
+{
+	if (!atOnceOn())
+	{
+		RA3OpenContain::addToContain(engineer);
+		return;
+	}
+	if (engineer == nullptr)
+		return;
+	const Work work = workFor(engineer);
+	if (work == NOTHING)
+		return;
+	Object *us = getObject();
+	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
+	const Bool local = engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer();
+	const Bool keptOut = RA3AttachUpdate::trapKeepsOut(us, engineer);
+	for (const AsciiString &status : d->m_captureStatus)
+		RA3WeaponStatuses::set(engineer, status.str(), TRUE);
+	if (!keptOut && work == REPAIR)
+	{
+		repair(engineer);
+		if (local)
+			RA3Eva::get()->playRA3(d->m_evaForRepair);
+		SageFXList::doFXObj(d->m_fxForRepair, us, engineer);
+	}
+	else if (!keptOut)
+	{
+		const Player *was = us->getControllingPlayer();
+		Team *his = RA3Player::givenTeam(engineer->getControllingPlayer());		// (7C5A53)
+		us->defect(his, 0);		// (7B38F0, 7AEDB0)
+		// (84DF30; 84DF60 notes it for its old owner too, in a table that is only saved: not here)
+		if (RA3ObjectExtension::engineersCaptureCounts() && us->getControllingPlayer() == engineer->getControllingPlayer()
+			&& !RA3WeaponStatuses::isOn(us, "DO_NOT_SCORE"))
+			engineer->getControllingPlayer()->getScoreKeeper()->addObjectCaptured(us);
+		for (ContainModuleInterface *contain : us->getContains())
+			if (RA3GarrisonContain *garrison = dynamic_cast<RA3GarrisonContain *>(contain))
+				garrison->setOriginalTeam(his);
+		tellOfCapture(engineer->getControllingPlayer(), was);
+		if (local && bothAnnounce())
+			RA3Eva::get()->playRA3(d->m_evaForCapture, engineer->getPosition());
+		SageFXList::doFXObj(d->m_fxForCapture, us, engineer);
+	}
+	TheGameLogic->destroyObject(engineer);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7A50F0, E1) the bridge, else all its health */
+void RA3EngineerContain::repair( Object *engineer )
+{
+	Object *us = getObject();
+	if (RA3BridgeBuilderBehavior *bridge = RA3BridgeBuilderBehavior::gateOf(us))
+		bridge->repair();
+	else if (us->getBodyModule() != nullptr)
+		us->attemptHealing(us->getBodyModule()->getMaxHealth(), engineer);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7AEDB0 -> 87C1D0 with 19, E1) voiceDefectingTowards of the building ("hospital captured"), to his player. voiceDefectingAway (87C1D0 with 18) 7AEDB0 asks for only when there is a detection time, an engineer's has none: who else
+	* plays BuildingStolen was not found; it stays */
+void RA3EngineerContain::tellOfCapture( const Player *now, const Player *was )
+{
+	const ThingTemplate *us = getObject()->getTemplate();
+	const Player *local = rts::getObservedOrLocalPlayer();
+	if (local == was)
+		RA3Eva::get()->playRA3Of(us, "defectingAway", nullptr);
+	else if (local == now && RA3GameObjectTemplate::of(us).hasEva("defectingTowards"))
+		RA3Eva::get()->playRA3Of(us, "defectingTowards", nullptr);
+	else if (local == now && !bothAnnounce())
+		RA3Eva::get()->playRA3(getRA3EngineerContainModuleData()->m_evaForCapture);
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3EngineerContain::update()
+{
+	RA3OpenContain::update();
+	updateOld();		// (none is in it with the new)
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// as before GGC_RA3_ENGINEER_OLD
+//-------------------------------------------------------------------------------------------------
+Bool RA3EngineerContain::isValidContainerForOld( const Object *obj, Bool checkCapacity ) const
 {
 	if (!obj || !RA3OpenContain::isValidContainerFor(obj, checkCapacity))
 		return FALSE;
@@ -120,9 +271,8 @@ Bool RA3EngineerContain::isValidContainerFor( const Object *obj, Bool checkCapac
 	return TRUE;
 }
 
-UpdateSleepTime RA3EngineerContain::update()
+void RA3EngineerContain::updateOld()
 {
-	RA3OpenContain::update();
 	Object *us = getObject();
 	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
 	ContainedItemsList::const_iterator it = getContainList().begin();
@@ -189,7 +339,6 @@ UpdateSleepTime RA3EngineerContain::update()
 		removeFromContain(engineer);
 		TheGameLogic->destroyObject(engineer);
 	}
-	return UPDATE_SLEEP_NONE;
 }
 
 void RA3EngineerContain::crc( Xfer *xfer ) { RA3OpenContain::crc( xfer ); }

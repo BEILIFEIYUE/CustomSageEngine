@@ -47,8 +47,11 @@ public:
 	// virtual destructor prototype defined by MemoryPoolObject
 
 	virtual void undoUpgrade() override;
+	virtual void lookAgain(const RA3UpgradeMaskType &held) override;
 
 protected:
+	void setOverride(const AsciiString &commandSet);
 	virtual void upgradeImplementation() override;
+	virtual Bool undoneOnlyIfDone() const override { return RA3UpgradeMuxData::ownTakeBack(); }
 	virtual Bool isSubObjectsUpgrade() override { return FALSE; }
 };

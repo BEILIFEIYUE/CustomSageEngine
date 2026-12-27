@@ -91,8 +91,10 @@ faction: Allies Soviet
 105: select none
 130: measure vi1
 142: measure vi1 report
-142: ifr4new GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 speed > 120
-142: ifr4old GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 speed < 90
+# (12-26) 120 was our own run's: it was still on its way there. It is there sooner now and circles: at half its Speed of 180 (CirclingSpeed 50%, 743CB0,
+# 7D02D0, E1; Locomotor.xml), 90 = 6 a frame, not braked to a stand: asked of every frame from its arrival to well into its circle. Before (=1): 1.5 a frame
+every 1: within 131 165 ifr4new GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 framestep > 4.5
+140: ifr4old GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 framestep < 3
 
 165: ifr4new GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect vi_tr dead
 165: expect ap_tr alive
@@ -125,8 +127,11 @@ faction: Allies Soviet
 420: bk3 enter cb1
 420: bk4 enter cb1
 420: bk5 enter cb1
-505: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers = 5
+# (12-26) 505 was our own run's too. 54 ignores the aircraft alone (7F6E70, E1; 7F5850, with its airfield, is 15's: 8022B0) and its walk picks a place to stand
+# as any other, so they walk round first and are all in by 560
+505: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD ifr4old GGC_RA3_ENTER_PARKED_OLD expect cb1 passengers = 5
 505: ifr4old GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers < 5
+560: ifr4old GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers < 5
 560: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers = 5
 560: expect cb1 status PARKED_AT_AIRFIELD
 

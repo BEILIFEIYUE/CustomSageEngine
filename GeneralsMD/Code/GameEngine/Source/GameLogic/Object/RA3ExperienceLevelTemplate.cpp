@@ -31,6 +31,7 @@
 #include "Common/SageTokenized.h"
 #include "Common/ThingTemplate.h"
 #include "GameNetwork/GameInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -118,8 +119,8 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 		return FALSE;
 
 	const bool isDualSecondary = (TheRauAssetManager != nullptr && mgr == TheRauAssetManager);
-	const std::string prefix = isDualSecondary ? "RAU:RA3_" : "RA3_";
-	const std::string modPrefix = isDualSecondary ? "RAU:" : "";
+	const std::string prefix = isDualSecondary ? (Sage::isDualCC4Mode() ? "CC4_" : "RAU:RA3_") : "RA3_";
+	const std::string modPrefix = isDualSecondary ? std::string(Sage::dualTag()) + ":" : std::string();
 
 	m_name = asset.instanceName();
 	m_instanceId = asset.instanceId;
@@ -130,7 +131,17 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 	m_experienceAward = t.getInt("ExperienceAward", 0);
 	m_experienceAwardOwnGuysDie = t.getInt("ExperienceAwardOwnGuysDie", 0);
 
-	if (const Sage::Asset *fx = t.getRef("LevelUpFxList"))
+	// (the data's own layout, which 4DB0B0 reads) a list, each with its FxList; the data gives one, on no bone.
+	// GGC_RA3_LEVELUP_DATA_OLD=1: its count is taken for the effect, and every level flashes, in black
+	const Bool asData = RA3ObjectExtension::isNew(getenv("GGC_RA3_LEVELUP_DATA_OLD"));
+	if (asData)
+	{
+		m_levelUpFX = 0u;
+		for (const Sage::XmlView &one : t.view().list("LevelUpFxList"))
+			if (const Sage::Asset *fx = m_levelUpFX == 0u ? one.ref("FxList") : nullptr)
+				m_levelUpFX = fx->instanceId;
+	}
+	else if (const Sage::Asset *fx = t.getRef("LevelUpFxList"))
 		m_levelUpFX = fx->instanceId;
 	else
 		m_levelUpFX = t.has("LevelUpFxList") ? t.getU32("LevelUpFxList") : 0u;
@@ -161,7 +172,19 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 	m_multiPlayerOnly = t.getBool("MultiPlayerOnly", false) ? TRUE : FALSE;
 
 	const Sage::TokenObject tint = t.object("LevelUpTintColor");
-	if (tint.valid())
+	if (asData)
+	{
+		m_hasLevelUpTint = t.getBool("ShowLevelUpTint", false) ? TRUE : FALSE;
+		m_levelUpTint.preColorTime = t.getFloat("LevelUpTintPreColorTime", 0.0f);
+		m_levelUpTint.postColorTime = t.getFloat("LevelUpTintPostColorTime", 0.0f);
+		m_levelUpTint.sustainedColorTime = t.getFloat("LevelUpTintSustainColorTime", 0.0f);
+		m_levelUpTint.frequency = t.getFloat("LevelUpTintFrequency", 0.0f);
+		m_levelUpTint.amplitude = t.getFloat("LevelUpTintAmplitude", 0.0f);
+		m_levelUpTint.color.red = tint.valid() ? tint.getFloat("r", 0.0f) : 0.0f;
+		m_levelUpTint.color.green = tint.valid() ? tint.getFloat("g", 0.0f) : 0.0f;
+		m_levelUpTint.color.blue = tint.valid() ? tint.getFloat("b", 0.0f) : 0.0f;
+	}
+	else if (tint.valid())
 	{
 		m_hasLevelUpTint = TRUE;
 		m_levelUpTint.preColorTime = tint.getFloat("PreColorTime", 0.0f);
@@ -227,9 +250,7 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 		}
 		else
 		{
-			char buf[24];
-			snprintf(buf, sizeof(buf), "%s#%08X", modPrefix.c_str(), (unsigned)id);
-			m_modifierNames.push_back(AsciiString(buf));
+			m_modifierNames.push_back(AsciiString((modPrefix + Sage::hashName(id)).c_str()));
 		}
 	}
 

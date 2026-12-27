@@ -17,7 +17,8 @@ faction: Allies Soviet
 0: find ne OreNode at 1662 1456
 0: find tp ObservationPostTechStructure at 2898 3310
 0: money 20000
-0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+# (12-25) at 1600, not 1700: 1700 1720 is on the impassable foot of a cliff (from x 1660 there), its dock too: no miner can stand there
+0: spawn ar me AlliedRefinery at 1600 1720 facing 270 nosolid
 0: spawn op me AlliedOutpost near start -300 -300 facing 90 nosolid
 0: spawn en me AlliedEngineer near start -150 330 facing 90
 0: spawn mcv me AlliedMCV near start 150 330 facing 90

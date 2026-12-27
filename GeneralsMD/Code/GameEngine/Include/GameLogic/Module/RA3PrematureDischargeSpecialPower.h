@@ -44,11 +44,15 @@ class RA3PrematureDischargeSpecialPower : public RA3SpecialPowerModule
 public:
 	RA3PrematureDischargeSpecialPower( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
+	static Bool ownSteps();
 
 	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
 
 private:
+	void doSpecialPowerOld( UnsignedInt commandOptions );
+	void doSpecialPowerAtObjectOld( Object *obj, UnsignedInt commandOptions );
+	void doSpecialPowerAtLocationOld( const Coord3D *loc, Real angle, UnsignedInt commandOptions );
 	Bool executeDischarge();
 };

@@ -36,15 +36,22 @@ timebase: 15
 12: c1 attackmove near start -540 500
 12: g1 attackmove near start -600 500
 every 30: report v4 jv c1 g1
+# (172, 12-26: 8a4244a55, its way is found on the cells of 20) the conscript is there sooner: it stops by 140, fires its clip of three at 145, 149 and 156, 4 to 7 frames
+# from shot to shot, none after it goes on (165). Before:
 # the conscript: stopped by 150, its first shot at 156, its second at 160 while still (E251 12-14, the user 12-13: R51-03, the original
 # fires the burst's second 4-7 frames after its first while still, t51a f-4 / f-5n E3; E246 D1 fm_d: 156 / 160 both ways), its target
 # dead, on again from 166 without a shot, stopped again by 200
-150: expect c1 still
-157: expect c1 shots = 1
-170: expect c1 shots = 2
-183: expect c1 shots = 2
-200: expect c1 still
-200: expect c1 shots >= 2
+141: expect c1 still
+146: expect c1 shots = 1
+148: expect c1 shots = 1
+150: expect c1 shots = 2
+155: expect c1 shots = 2
+157: expect c1 shots = 3
+163: expect c1 still
+166: expect c1 moving
+200: expect c1 shots = 3
+# (it stood at 200 before; its goal is under water, 137 against 200, and on the cells of 20 it goes no further than the shore: there at 240)
+250: expect c1 still
 # the Javelin trooper: its shots while still (112-158), none after it goes on
 113: expect jv shots = 0
 140: expect jv still

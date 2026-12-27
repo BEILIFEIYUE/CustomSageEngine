@@ -94,8 +94,39 @@ void LookAtTranslator::setScrolling(ScrollType scrollType)
 	TheInGameUI->setScrolling( TRUE );
 	TheTacticalView->setMouseLock( TRUE );
 	m_scrollType = scrollType;
+	m_scrollFrames = 0.0f;
 	if(TheStatsCollector)
 		TheStatsCollector->startScrollTime();
+}
+
+//-----------------------------------------------------------------------------
+/// the scroll of these frames at the game's own speeds
+Bool LookAtTranslator::scrollGameWay( Real frames, Coord2D &offset )
+{
+	const CommandXlatExtension &game = CommandXlatExtension::get();
+	CommandXlatExtension::ScrollWay way = CommandXlatExtension::SCROLLS_BY_KEYS;
+	Coord2D toward = {0, 0};
+	if (m_scrollType == SCROLL_RMB)
+	{
+		way = CommandXlatExtension::SCROLLS_BY_DRAG;
+		toward.x = (Real)(m_currentPos.x - m_anchor.x);
+		toward.y = (Real)(m_currentPos.y - m_anchor.y);
+	}
+	else if (m_scrollType == SCROLL_KEY)
+	{
+		toward.x = (Real)(scrollDir[DIR_RIGHT] - scrollDir[DIR_LEFT]);
+		toward.y = (Real)(scrollDir[DIR_DOWN] - scrollDir[DIR_UP]);
+	}
+	else
+	{
+		way = CommandXlatExtension::SCROLLS_AT_EDGE;
+		toward.x = (Real)((m_currentPos.x >= (Int)TheDisplay->getWidth() - edgeScrollSize) - (m_currentPos.x < edgeScrollSize));
+		toward.y = (Real)((m_currentPos.y >= (Int)TheDisplay->getHeight() - edgeScrollSize) - (m_currentPos.y < edgeScrollSize));
+	}
+	if (!game.scrollsBy(way, toward, m_scrollFrames + frames, frames, offset))
+		return false;
+	m_scrollFrames += frames;
+	return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -433,7 +464,14 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			}
 
 			// rotate the view
-			if (m_isRotating)
+			const Real turnOfPixel = CommandXlatExtension::get().turnOfPixel();
+			if (m_isRotating && turnOfPixel != 0.0f)
+			{
+				if (m_currentPos.x != m_anchor.x)
+					TheTacticalView->userSetAngle(TheTacticalView->getAngle() + turnOfPixel * (m_currentPos.x - m_anchor.x));
+				m_anchor = m_currentPos;
+			}
+			else if (m_isRotating)
 			{
 				const Real FACTOR = 0.01f;
 				const Real angle = FACTOR * (m_currentPos.x - m_originalAnchor.x);
@@ -490,6 +528,8 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			m_lastMouseMoveTimeMsec = timeGetTime();
 
 			const Real spin = msg->getArgument( 1 )->real;
+			if (CommandXlatExtension::get().zoomsBy(spin))
+				break;
 			const Real zoom = -spin * View::ZoomHeightPerSecond;
 			TheTacticalView->userZoom(zoom);
 
@@ -524,7 +564,8 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				// TheSuperHackers @bugfix Mauller 07/06/2025 The camera scrolling is now decoupled from the render update.
 				const Real fpsRatio = TheFramePacer->getBaseOverUpdateFpsRatio();
 
-				switch (m_scrollType)
+				const Bool gameWay = scrollGameWay(fpsRatio, offset);
+				if (!gameWay) switch (m_scrollType)
 				{
 				case SCROLL_RMB:
 					{
@@ -601,6 +642,15 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 
 				TheInGameUI->setScrollAmount(offset);
 				TheTacticalView->userScrollBy( &offset );
+				if (gameWay && m_scrollType == SCROLL_RMB)
+				{
+					Bool inX, inY;
+					CommandXlatExtension::get().stopsDragAt(inX, inY);
+					if (inX)
+						m_anchor.x = m_currentPos.x;
+					if (inY)
+						m_anchor.y = m_currentPos.y;
+				}
 			}
 			else
 			{
@@ -747,6 +797,7 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				UnicodeString msg;
 				msg.format( TheGameText->fetch( "GUI:BookmarkXSet" ), slot );
 				TheInGameUI->message( msg );
+				CommandXlatExtension::get().onViewSaved();
 			}
 			disp = DESTROY_MESSAGE;
 			break;

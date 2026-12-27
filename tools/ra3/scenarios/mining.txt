@@ -18,7 +18,8 @@
 # (2026-11-04) nosolid: spawned structures are solid by default now; solid, rules 2's grid pathfinder takes the miners
 # round each refinery to its dock and the trips come later (one fewer by 925): this scenario is about the amounts
 0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
-0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+# (12-25) at 1600, not 1700: 1700 1720 is on the impassable foot of a cliff (from x 1660 there), its dock too: no miner can stand there
+0: spawn ar me AlliedRefinery at 1600 1720 facing 270 nosolid
 0: spawn jr enemy JapanRefinery at 5640 1720 facing 270 nosolid
 0: money 0
 0: money 0 enemy
@@ -73,7 +74,14 @@ every 60: report m1 m2 m3
 1260: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 mining
 1260: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 notmining
 1160: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 moving   # (11-07: 1180 -> 1160: rules 4's m3 is at its mine by 1170)
-1160: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 still
+# (12-26) it stands, but it keeps the look of one that moves: the gun came out while its 86 still had status 157 (RESET_GOAL_POSITION, on from the leg before),
+# and then 86 leaves MOVING on (802FD0, E1); its machine has no state after that, and it keeps its way as its goal, so nothing takes it off (7D8120 -> 71BE50
+# does for one without a goal). The original's bug: t22d 1035, a Japanese miner whose gun came out on its way to the ore, stood at (5101, 761) with
+# MOVING for 55 frames (f4690 to f4745, till it was sent away; t22d_decode 3.2, E3). t22d-2 995 / 996 say that it stops, not how it looks
+1140: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance at 5701 1541 < 1
+1140: ifr4new GGC_RA3_STORED_ONESLOT_OLD ifr4new GGC_RA3_MOVEEXIT_LOOKS_OLD expect m3 moving
+1160: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance at 5701 1541 < 1
+1160: ifr4new GGC_RA3_STORED_ONESLOT_OLD ifr4old GGC_RA3_MOVEEXIT_LOOKS_OLD expect m3 still
 # (a trip later than it would have been: the gun cost it 250 frames; without it its third load would be at logic 540,
 # with it 665)
 1200: expect nj ore = 118   # (11-07: 1240 -> 1200: rules 4's third load is at 615)
@@ -97,5 +105,9 @@ every 60: report m1 m2 m3
 # m1's exit end now the original's ((115, 0) snapped: (1101, 1601), as t38m's 979 / 981 / 985, E3), 29.5 farther: on the
 # turntable 3 frames later, 12 frames of 8 by logic 85 (96; M2-12's forecast). GGC_RA3_RALLY_OFFSET40_OLD=1: 120 as before
 170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect m1 cargo = 120
-170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect m1 cargo = 96
+# (12-24, cut from Zero Hour) the miner's way out is AIFollowExitProductionPathState (80FD40's 7, vtable C57A68, E1) with one point (7B6A00,
+# E1): it stands a frame at the end, turns the 46 degrees where it stands (2 frames) and drives on; the recordings' miners stand 0 or 1 frame
+# and turn where they stand (979, 981, 985: miner_rec_1122.md 5.2, 5.3, E3). One frame of 8 fewer. GGC_RA3_AISTATE_ZH_OLD=1: 96, turning as it drives
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD ifr4new GGC_RA3_AISTATE_ZH_OLD expect m1 cargo = 88
+170: ifr4new GGC_RA3_ORENODE_OLD ifr4new GGC_RA3_LINE_NOW_OLD ifr4new GGC_RA3_DOCK_BESTBONE_OLD ifr4new GGC_RA3_RALLY_OFFSET40_OLD ifr4old GGC_RA3_AISTATE_ZH_OLD expect m1 cargo = 96
 2100: quit

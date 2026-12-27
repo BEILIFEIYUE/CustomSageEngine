@@ -69,9 +69,7 @@ enum Feature
 enum RuleSet
 {
 	RULESET_GENERALS = 0,	///< Generals / Zero Hour
-	RULESET_RA3,			///< Red Alert 3, Uprising
-	RULESET_CC3,			///< Tiberium Wars, Kane's Wrath
-	RULESET_CC4				///< Tiberian Twilight
+	RULESET_RA3				///< SAGE 2.0: Red Alert 3, Uprising, Tiberium Wars, Kane's Wrath, Tiberian Twilight
 };
 
 /// GameLogic::startNewGame: the game's rules version (TheGameInfo's, RULES_RETAIL without one) and whether it is a

@@ -19,7 +19,10 @@ every 30: report ad e1
 12: expect ad status GENERIC_TOGGLE_STATE
 15: e1 move at 700 1550
 20: e1 setstatus IS_LEAVING_FACTORY
-110: expect e1 status MAGNETIZED
+# (7AB520, 7AB430, E1: one whose weapons no magnet draws is let go again the frame after it was taken, and taken anew: every other frame)
+109: expect e1 status MAGNETIZED
+110: ifr4new GGC_RA3_MAGNET_PULL_OLD expect e1 nostatus MAGNETIZED
+110: ifr4old GGC_RA3_MAGNET_PULL_OLD expect e1 status MAGNETIZED
 290: expect e1 distance at 710 1550 < 20
 300: e1 setstatus IS_LEAVING_FACTORY off
 # (E178 12-06, MCB1-5, GGC_RA3_MAGNET_PULL_OLD; the coordinator 12-06) the original's armor gives no order (757060 writes the weapon's

@@ -148,7 +148,7 @@ Bool RA3UpgradeTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game
 	if (!tok.isStructure())
 		return FALSE;
 
-	SageAssetManager *mgr = (game == Sage::Game::Uprising && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *mgr = SageAssetManager::forGame(game);
 
 	m_game = game;
 	m_instanceId = asset.instanceId;
@@ -262,8 +262,14 @@ Int RA3UpgradeTemplate::calcCostToBuild(const Player *player) const
 			return RA3ObjectResourceInfo::of(tt).calcCost(player, RA3ObjectResourceInfo::WITH_PRODUCER, m_buildCost);
 	}
 
+	// (547140 -> 83EF50, E1 + E2) else its own cost with the discounts of the player's table for a CostModifierUpgrade (+460, written by 859430
+	// and 857100), and no object of the data has that module. What a technology gives (83EFD0, his other lists) is asked by a factory for what
+	// it makes (7DF7E0), never here. GGC_RA3_UPGRADE_PRICE_OLD=1: an OBJECT upgrade has the technologies' discount too
+	const char *priceOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PRICE_OLD");
+	if (Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(priceOld != nullptr && priceOld[0] == '1'))
+		return m_buildCost;
+
 	Real scale = RA3Player::of(player)->getRA3ProductionCostScale();
-	// Retail IDA 0x00547140: OBJECT upgrade without NO_UPGRADE_DISCOUNT (& 2) receives player production cost bonus
 	if (m_type == RA3_UPGRADE_TYPE_OBJECT && (m_options & 2) == 0)
 	{
 		const Real bonus = RA3Player::of(player)->getRA3ProductionBonus(0);
@@ -281,13 +287,10 @@ Int RA3UpgradeTemplate::calcCostToBuild(const Player *player) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (4E2C10, E1: 0 for one without a GameDependency)
 Bool RA3UpgradeTemplate::allows(const Object *producer) const
 {
-	if (m_dependency.isEmpty())
-		return TRUE;
-	if (!producer || !producer->getControllingPlayer())
-		return FALSE;
-	return m_dependency.evaluate(producer) == RA3GameDependency::DEP_OK;
+	return m_dependency.isEmpty() || (producer != nullptr && producer->getControllingPlayer() != nullptr && m_dependency.evaluate(producer) == RA3GameDependency::DEP_OK);
 }
 
 //=================================================================================================
@@ -425,7 +428,7 @@ const RA3UpgradeTemplate *RA3UpgradeCenter::findUpgradeById(UnsignedInt instance
 	auto it = m_byGameAndId.find(makeInstKey(game, instanceId));
 	if (it != m_byGameAndId.end())
 		return it->second;
-	const Sage::Game alt = (game == Sage::Game::Uprising) ? Sage::Game::RedAlert3 : Sage::Game::Uprising;
+	const Sage::Game alt = (game == Sage::dualGame()) ? Sage::Game::RedAlert3 : Sage::dualGame();
 	it = m_byGameAndId.find(makeInstKey(alt, instanceId));
 	return it != m_byGameAndId.end() ? it->second : nullptr;
 }
@@ -456,8 +459,8 @@ const RA3UpgradeTemplate *RA3UpgradeCenter::findUpgrade(const char *name, Sage::
 {
 	if (!name || !*name)
 		return nullptr;
-	if (Sage::isDualRauEngineName(name))
-		preferredGame = Sage::Game::Uprising;
+	if (Sage::isDualEngineName(name))
+		preferredGame = Sage::dualGame();
 
 	const std::string low = toLowerStr(name);
 	auto it = m_byLowerName.find(low);
@@ -468,9 +471,9 @@ const RA3UpgradeTemplate *RA3UpgradeCenter::findUpgrade(const char *name, Sage::
 	}
 
 	const std::string stripped = Sage::stripDefinitionPrefix(name);
-	if (preferredGame == Sage::Game::Uprising && Sage::isDualRauMode())
+	if (Sage::isDualMode() && preferredGame == Sage::dualGame())
 	{
-		auto itRau = m_byLowerName.find(toLowerStr(("RAU_" + stripped).c_str()));
+		auto itRau = m_byLowerName.find(toLowerStr((std::string(Sage::dualTag()) + "_" + stripped).c_str()));
 		if (itRau != m_byLowerName.end())
 			return itRau->second;
 	}
@@ -482,18 +485,10 @@ const RA3UpgradeTemplate *RA3UpgradeCenter::findUpgrade(const char *name, Sage::
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3UpgradeCenter::canAffordUpgrade(Player *player, const RA3UpgradeTemplate *upgradeTemplate, Bool displayReason) const
+/// whether he has its price now (one for a player only; an object's is paid as it is made: 70F440)
+Bool RA3UpgradeCenter::canAffordUpgrade(Player *player, const RA3UpgradeTemplate *upgradeTemplate) const
 {
-	if (!player || !upgradeTemplate)
-		return FALSE;
-	Money *money = player->getMoney();
-	if ((Int)money->countMoney() < upgradeTemplate->calcCostToBuild(player))
-	{
-		if (displayReason && TheInGameUI)
-			TheInGameUI->message("GUI:NotEnoughMoneyToUpgrade");
-		return FALSE;
-	}
-	return TRUE;
+	return player != nullptr && upgradeTemplate != nullptr && upgradeTemplate->calcCostToBuild(player) <= (Int)player->getMoney()->countMoney();
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -165,6 +165,7 @@ public:
 class TintEnvelope : public MemoryPoolObject, public Snapshot
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TintEnvelope, "TintEnvelope" )
+	friend class RA3DrawableExtension;		// (it plays and steps them its own way)
 public:
 
 	TintEnvelope();

@@ -29,7 +29,9 @@
 1900: group vv AlliedAntiGroundAircraft
 1900: expect objects AlliedAntiGroundAircraft = 4
 1900: vv#3 health 50
-1900: vv#4 health 50
+# (12-26: 40, not 50. The order is the rule, 7A1EF0, 7DEE00, 7B1590, E1; when each is whole goes by the pulses of the drones that are drawn to them, so the two were
+# whole 2 frames apart. Now 39: at logic 1110 the first pad is free and the second is not)
+1900: vv#4 health 40
 1901: vv#1 attack wn
 1901: vv#2 attack wf
 1905: af produce AlliedAntiGroundAircraft 2
@@ -44,8 +46,8 @@
 # (rules 4, E90 11-29, T42-1) the Vindicators made in 226 updates each (no door: a frame later each, the original's float sum,
 # t42u E3) park later and vv#4's mending pulses fall otherwise: whole at logic 1086 with vv#3 (before 1106), the second pad
 # free at 1089 and vv#1 cleared at 1091 (before 1109); vv#2 still first (1089): the order checked at 1090 (e90pqc3)
-2180: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1019
-2180: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1
+2220: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1019
+2220: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1
 2204: report vv
 2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 height < 8
 2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 height < 8

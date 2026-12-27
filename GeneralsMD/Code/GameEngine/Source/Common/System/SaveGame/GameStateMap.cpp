@@ -40,6 +40,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/MapUtil.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameNetwork/GameInfo.h"
 
 // GLOBALS ////////////////////////////////////////////////////////////////////////////////////////
@@ -244,6 +245,8 @@ static void extractAndSaveMap( AsciiString mapToSave, Xfer *xfer )
 	* 1: Initial version
 	* 2: Now storing the game mode from logic. Storing that here cause TheGameLogic->startNewGame
 	*     needs to set up the player list based on it.
+	* 3: (OpenCNC) by which rule the sides are set up, only for a game that has more than one (GameLogicExtension::savesSideRule)
+	* 4: (OpenCNC) and by which one its players are named, for the same games
 	*/
 // ------------------------------------------------------------------------------------------------
 void GameStateMap::xfer( Xfer *xfer )
@@ -254,7 +257,8 @@ void GameStateMap::xfer( Xfer *xfer )
 	}
 
 	// version
-	const XferVersion currentVersion = 2;
+	const Bool hasSideRule = GameLogicExtension::current().savesSideRule();
+	const XferVersion currentVersion = hasSideRule ? 4 : 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -435,6 +439,9 @@ void GameStateMap::xfer( Xfer *xfer )
 		delete TheSkirmishGameInfo;
 		TheSkirmishGameInfo = nullptr;
 	}
+
+	if( hasSideRule )
+		GameLogicExtension::current().xferSideRule( xfer, version );
 
 	//
 	// for loading, start a new game (flagged from a save game) ... this will load the map and all the

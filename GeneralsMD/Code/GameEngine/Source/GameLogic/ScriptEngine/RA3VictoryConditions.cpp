@@ -26,8 +26,11 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
+#include "Common/RA3Game.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Tutorial.h"
+#include "Common/SageGame.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/RA3Commander.h"
@@ -39,23 +42,99 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
+#include "Common/GameCommon.h"
+#include "Common/GameEngine.h"
+#include "Common/KindOf.h"
+#include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
+#include "Common/Radar.h"
+#include "Common/Recorder.h"
+#include "GameClient/InGameUI.h"
+#include "GameClient/Diplomacy.h"
+#include "GameClient/GameText.h"
+#include "GameClient/GUICallbacks.h"
+#include "GameClient/MessageBox.h"
+#include "GameClient/GameClient.h"
+#include "GameLogic/GameLogicExtension.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/ScriptActions.h"
+#include "GameLogic/VictoryConditions.h"
+#include "GameNetwork/GameInfo.h"
+#include "GameNetwork/NetworkDefs.h"
 
 //-------------------------------------------------------------------------------------------------
-class RA3VictoryConditions : public VictoryConditions
+/// SAGE 2.0's victory conditions ([CDD1A0], 581070, vtable C07AB8): update 570B30, victory 558290, defeat 558380, one
+/// player's defeat 5583E0, the players 558450
+class RA3VictoryConditions : public VictoryConditionsInterface
 {
 public:
-	virtual Bool hasSinglePlayerBeenDefeated(Player *player) override;
+	RA3VictoryConditions() { reset(); }
 
-protected:
-	virtual Bool areScriptsDeciding() const override { return RA3Scripts::decideVictoryAlone(); }
-	virtual Bool needsOpponent() const override { return TRUE; }
-	virtual Bool showsDefeatMessage() const override { return FALSE; }		///< (R7.8) only the announcement
-	virtual void announce(Player *player, Bool won) override;
+	virtual void init() override { reset(); }
+	virtual void reset() override;
+	virtual void update() override;
+
+	virtual Bool hasAchievedVictory(Player *player) override;
+	virtual Bool hasBeenDefeated(Player *player) override;
+	virtual Bool hasSinglePlayerBeenDefeated(Player *player) override;
+	virtual void cachePlayerPtrs() override;
+	virtual Bool isLocalAlliedVictory() override;
+	virtual Bool isLocalAlliedDefeat() override;
+	virtual Bool isLocalDefeat() override;
+	virtual Bool amIObserver() override { return m_isObserver; }
+	virtual UnsignedInt getEndFrame() override { return m_endFrame; }
+
+private:
+	/// which announcement a player's end gets
+	enum EndLine { END_NONE, END_SELF, END_OBSERVED, END_ALLY, END_ENEMY };
+
+	Bool isOut(Int slot) { return m_players[slot] == nullptr || hasSinglePlayerBeenDefeated(m_players[slot]); }
+	Bool oneSideLeft();
+	Bool takeOut(Int slot);						///< TRUE: an enemy's end is to be announced
+	EndLine endLineOf(const Player *gone) const;
+	void endForLocalPlayer(const Player *gone);
+	Bool addPlayer(Player *player, const PlayerTemplate *civilian);
+
+	// RA3VictoryConditionsOld.inl
+	void updateOld();
+	Bool hasAchievedVictoryOld(Player *player);
+	Bool hasBeenDefeatedOld(Player *player);
+	Player *findFirstUndefeatedPlayerOld();
+	void markAllianceVictoriousOld(Player *victoriousPlayer);
+	Bool multipleAlliancesExistOld();		///< still in the game
+	Bool multipleAlliancesAtAllOld();		///< in the game or not
+	void announceOld(Player *player, Bool won);
+
+	Player *m_players[MAX_PLAYER_COUNT];
+	Int m_playerCount;							///< (its +188)
+	Int m_localSlotNum;
+	/// (558570, 5585C0, E1) nobody where he has no place: in the campaign and the lessons nobody is counted
+	Player *localOne() const { return m_localSlotNum >= 0 && m_localSlotNum < MAX_PLAYER_COUNT ? m_players[m_localSlotNum] : nullptr; }
+	UnsignedInt m_endFrame;
+	Bool m_isDefeated[MAX_PLAYER_COUNT];
+	Bool m_isVictorious[MAX_PLAYER_COUNT];
+	Bool m_localPlayerDefeated;
+	Bool m_singleAllianceRemaining;
+	Bool m_isObserver;
+	Bool m_alliancesCounted;					///< m_oneAllianceAtStart is known
+	Bool m_oneAllianceAtStart;				///< nobody to beat: no victory for being the last alliance
+	Bool m_anyoneDefeated;						///< (its +184) a player was found out of the game
+	Bool m_endAnnounced;
 };
 
-//-------------------------------------------------------------------------------------------------
-VictoryConditions *VictoryConditions::create()
+/// Red Alert 3's own rules; GGC_RA3_VICTORY_RULES_OLD=1: as before
+static Bool ownRulesOn()
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_RULES_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+VictoryConditionsInterface *createVictoryConditions()
+{
+	// only one created, so no MemoryPool usage
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
 		return NEW RA3VictoryConditions;
 	return NEW VictoryConditions;
@@ -200,44 +279,390 @@ static Bool ra3HasSinglePlayerBeenDefeatedExact( Player *player )
 	return !ctx.keeps;
 }
 
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.9 (1)): what the announcer says to the local player when a player is out (his ally, an
-	* enemy, himself) or his side has won (MiscEvaEvents) */
-//-------------------------------------------------------------------------------------------------
-void RA3VictoryConditions::announce( Player *player, Bool won )
+Bool RA3Player::hasNothingLeft() const
 {
-	if (!TheEva)
-		return;
-	Player *local = rts::getObservedOrLocalPlayer();
-	if (!local || !player)
-		return;
-	if (won)
-	{
-		if (local == player || local->getRelationship(player->getDefaultTeam()) == ALLIES)
-			RA3Eva::get()->playRA3Misc("LocalPlayerVictorious");
-		return;
-	}
-	RA3Commander::notePlayerDefeated(player);
-	if (local == player)
-		RA3Eva::get()->playRA3Misc("LocalPlayerDefeated");
-	else if (local->isPlayerObserver())
-		RA3Eva::get()->playRA3Misc("ObservedPlayerDefeated");
-	else if (local->getRelationship(player->getDefaultTeam()) == ALLIES)
-		RA3Eva::get()->playRA3Misc("AllyDefeated");
-	else
-		RA3Eva::get()->playRA3Misc("EnemyDefeated");
+	return ra3HasSinglePlayerBeenDefeatedExact( const_cast<RA3Player *>( this ) );
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (R6.9 (1)): out when nothing that counts is left (ra3KeepsInGame)
+/// GGC_RA3_VICTORY_SCRIPTS_OLD=1: on a map with scripts of its own nobody is out, and nothing a script decides is asked for; what comes after the
+/// end still counts for the statistics; an enemy's end is not announced after it
+static Bool asksScripts()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_SCRIPTS_OLD");
+	return ownRulesOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// (+202 and +203; 5595D0, 5596C0, 559670, 582EC0, E1) what a script has made of the game, but not over a network
+static const char *decidedByScript()
+{
+	return asksScripts() && !TheGameLogic->isInMultiplayerGame() ? RA3Scripts::scriptVictoryResult() : nullptr;
+}
+
+static Bool isWonByScript()
+{
+	const char *result = decidedByScript();
+	return result != nullptr && strcmp(result, "victory") == 0;
+}
+
+static Bool isLostByScript()
+{
+	const char *result = decidedByScript();
+	return result != nullptr && strcmp(result, "defeat") == 0;
+}
+
+/// (600DE0, E1) not in the campaign's mode, whatever scripts a map has: update asks for the mode, and a test that plays a mission as a skirmish
+/// says so itself. Uprising (not read) and GGC_RA3_VICTORY_SCRIPTS_OLD=1: a map with scripts is a mission
+static Bool isMission()
+{
+	if (RA3Tutorial::isActive())
+		return true;
+	if (!asksScripts() || RA3Scripts::uprisingRules())
+		return RA3Scripts::decideVictoryAlone();
+	return RA3Game::isTestMission();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (5583E0, 570FF0, E1) a script's word first: lost, everybody is out (and that counts for nobody's end); won, nobody. Then: out when
+/// nothing that counts is left (ra3KeepsInGame)
 Bool RA3VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 {
 	if (!player)
 		return false;
+	// (5583E0) who watches is not out
+	if (ownRulesOn() && player->isPlayerObserver())
+		return false;
+	if (isLostByScript())
+		return true;
+	if (isWonByScript())
+		return false;
 	if (ra3VictoryKeepAliveOn())
-		return ra3HasSinglePlayerBeenDefeatedExact(player) != FALSE;
+	{
+		const Bool out = ra3HasSinglePlayerBeenDefeatedExact(player);
+		if (out)
+			m_anyoneDefeated = true;
+		return out != FALSE;
+	}
 	Bool keeps = FALSE;
 	// (rules 4, base package 2a M-32) by UnitAISettings' victory filters (ra3KeepsInGameByFilters)
 	player->iterateObjects( ra3VictoryFiltersOn() ? ra3KeepsInGameByFilters : ra3KeepsInGame, &keeps );
+	if (!keeps)
+		m_anyoneDefeated = true;
 	return !keeps;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (632920, E2: the test at +72 of [CE3A74]) all who play are in one team, that of the local slot, or without one that of the first
+/// slot taken: nobody can win or lose. Those who look on do not matter. GGC_RA3_VICTORY_ONETEAM_OLD=1: not asked, as before
+static Bool allInOneTeam()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_ONETEAM_OLD");
+	if (TheGameInfo == nullptr || (old != nullptr && old[0] == '1'))
+		return false;
+	const Int local = TheGameInfo->getLocalSlotNum();
+	Bool known = false;
+	Int team = -1;
+	if (local >= 0 && local < MAX_SLOTS)
+	{
+		known = true;
+		team = TheGameInfo->getConstSlot(local)->getTeamNumber();
+	}
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = TheGameInfo->getConstSlot(i);
+		if (i == local || slot == nullptr || !slot->isOccupied())
+			continue;
+		if (!known)
+		{
+			known = true;
+			team = slot->getTeamNumber();
+		}
+		const Int side = slot->getPlayerTemplate();
+		const PlayerTemplate *pt = side >= 0 ? ThePlayerTemplateStore->getNthPlayerTemplate(side) : nullptr;
+		if (side == PLAYERTEMPLATE_OBSERVER || (pt != nullptr && pt->isObserver()))
+			continue;
+		if (slot->getTeamNumber() < 0 || slot->getTeamNumber() != team)
+			return false;
+	}
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (558050, E1) two players, each with the other's team for an ally's
+static Bool areAllies(const Player *a, const Player *b)
+{
+	return a != b && a->getRelationship(b->getDefaultTeam()) == ALLIES && b->getRelationship(a->getDefaultTeam()) == ALLIES;
+}
+
+#include "RA3VictoryConditionsOld.inl"
+
+//-------------------------------------------------------------------------------------------------
+/** (558180, E1) nobody yet, no local place, nothing decided. Its rule is 3 (570FF0: a building or a unit the filters name); the flags
+	* are the engine's own field, which only Generals' rules look at */
+void RA3VictoryConditions::reset()
+{
+	std::fill_n(m_players, MAX_PLAYER_COUNT, nullptr);
+	std::fill_n(m_isDefeated, MAX_PLAYER_COUNT, false);
+	std::fill_n(m_isVictorious, MAX_PLAYER_COUNT, false);
+	m_playerCount = 0;
+	m_localSlotNum = -1;
+	m_isObserver = m_localPlayerDefeated = false;
+	m_singleAllianceRemaining = m_anyoneDefeated = false;
+	m_endFrame = 0;
+	m_endAnnounced = false;
+	m_alliancesCounted = m_oneAllianceAtStart = false;
+	m_victoryConditions = VICTORY_NOBUILDINGS | VICTORY_NOUNITS;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (5584D0, E1) one more who can win or lose: neither the neutral player nor FactionCivilian's nor one who looks on
+Bool RA3VictoryConditions::addPlayer(Player *player, const PlayerTemplate *civilian)
+{
+	if (player == nullptr || player == ThePlayerList->getNeutralPlayer())
+		return false;
+	const PlayerTemplate *side = player->getPlayerTemplate();
+	if (side == nullptr || side == civilian || player->isPlayerObserver())
+		return false;
+	if (!TheGameLogic->getExtension()->countsForVictory(player))	// (Uprising 57EC80)
+		return false;
+	if (player->isLocalPlayer())
+		m_localSlotNum = m_playerCount;
+	m_players[m_playerCount++] = player;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (558450, E1) those of the player list, in its order; without the local player among them he looks on, and has no defeat to wait for.
+	* (558450 does not begin at 0 again: it is called once after a reset. OpenCNC: ours may be called again) */
+void RA3VictoryConditions::cachePlayerPtrs()
+{
+	if (!TheRecorder->isMultiplayer())
+		return;
+	const PlayerTemplate *civilian = ThePlayerTemplateStore->findPlayerTemplate(NAMEKEY("FactionCivilian"));
+	m_playerCount = 0;
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+		addPlayer(ThePlayerList->getNthPlayer(i), civilian);
+	std::fill(m_players + m_playerCount, m_players + MAX_PLAYER_COUNT, nullptr);
+	if (m_localSlotNum < 0)
+		m_isObserver = m_localPlayerDefeated = true;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (570B30, E1) everybody still in the game is the first such one's ally (nobody left at all: too)
+Bool RA3VictoryConditions::oneSideLeft()
+{
+	const Player *first = nullptr;
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		if (isOut(i))
+			continue;
+		if (first == nullptr)
+			first = m_players[i];
+		else if (!areAllies(first, m_players[i]))
+			return false;
+	}
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (570B30, 558240, E1) to a player: his own end, his ally's, else an enemy's; to one who looks on: the end of the one he follows, or of
+	* that one's ally, else an enemy's. GGC_RA3_VICTORY_CALLS_OLD=1: as before (the followed one's end as one's own, and to one who
+	* follows nobody "ObservedPlayerDefeated" for each) */
+RA3VictoryConditions::EndLine RA3VictoryConditions::endLineOf(const Player *gone) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_CALLS_OLD");
+	const Player *local = ThePlayerList->getLocalPlayer();
+	const Player *followed = rts::getObservedOrLocalPlayer();
+	if (local == nullptr || followed == nullptr)
+		return END_NONE;
+	if (old != nullptr && old[0] == '1')
+	{
+		if (followed == gone)
+			return END_SELF;
+		if (followed->isPlayerObserver())
+			return END_OBSERVED;
+		return followed->getRelationship(gone->getDefaultTeam()) == ALLIES ? END_ALLY : END_ENEMY;
+	}
+	if (local == gone)
+		return END_SELF;
+	if (local->getRelationship(gone->getDefaultTeam()) == ALLIES)
+		return END_ALLY;
+	if (!local->isPlayerObserver() || followed == local)
+		return END_ENEMY;
+	if (followed == gone)
+		return END_OBSERVED;
+	return followed->getRelationship(gone->getDefaultTeam()) == ALLIES ? END_ALLY : END_ENEMY;
+}
+
+static void say(const char *event)
+{
+	if (TheEva)
+		RA3Eva::get()->playRA3End(event);
+}
+
+/// (5586B0, 580F30, 56D8D0, E1) his own end, or the game's: the announcer has nothing more to say after it. A sound's switch only:
+/// GGC_RA3_EVA_AFTER_END_OLD=1: she goes on
+static void sayNoMore()
+{
+	static const char *const s_old = getenv("GGC_RA3_EVA_AFTER_END_OLD");
+	if (TheEva && ownRulesOn() && !(s_old != nullptr && s_old[0] == '1'))
+		RA3Eva::get()->quietAfterEnd();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (OpenCNC: 870DB0 tells the original's client that a player is gone; ours for the local one) the radar stays on, and he can talk to
+	* everybody only */
+void RA3VictoryConditions::endForLocalPlayer(const Player *gone)
+{
+	if (m_isObserver || m_localPlayerDefeated || gone != localOne())
+		return;
+	m_localPlayerDefeated = true;
+	TheRadar->forceOn(gone->getPlayerIndex(), TRUE);
+	SetInGameChatType(INGAME_CHAT_EVERYONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (570B30, E1) one found out of the game: he sees the whole map, the announcer says so (an enemy's end waits: see update), and
+	* what he still has dies (84D4E0). Not here: the frame in the statistics (600650, +280 of his ScoreKeeper), which ours has no place for */
+Bool RA3VictoryConditions::takeOut(Int slot)
+{
+	Player *gone = m_players[slot];
+	m_isDefeated[slot] = true;
+	RA3Commander::notePlayerDefeated(gone);
+
+	ThePartitionManager->revealMapForPlayerPermanently(gone->getPlayerIndex());
+	TheGameClient->updateFakeDrawables();
+	const EndLine line = endLineOf(gone);
+	switch (line)
+	{
+		case END_SELF:			say("LocalPlayerDefeated");	sayNoMore();	break;
+		case END_OBSERVED:	say("ObservedPlayerDefeated");	break;
+		case END_ALLY:			say("AllyDefeated");						break;
+		default:																						break;
+	}
+
+	// (570E2F, E2: its loop over the slots compares the player's name with "", not with the slot's, so that no slot of one with a name gets
+	// the frame: a bug of the original's, kept.) GGC_RA3_VICTORY_SLOTFRAME_OLD=1: a computer's slot gets it, as before
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_SLOTFRAME_OLD");
+	const Int gameSlot = TheGameInfo && old != nullptr && old[0] == '1' ? ThePlayerList->getSlotIndex(gone->getPlayerIndex()) : -1;
+	if (GameSlot *info = gameSlot >= 0 ? TheGameInfo->getSlot(gameSlot) : nullptr)
+		if (info->isAI())
+			info->setLastFrameInGame(TheGameLogic->getFrame());
+
+	// (570E9C) the one an onlooker follows: what the announcer has to say comes at once
+	if (asksScripts() && TheEva != nullptr && ThePlayerList->getLocalPlayer()->isPlayerObserver() && rts::getObservedOrLocalPlayer() == gone)
+		TheEva->UPDATE();
+	gone->killPlayer();
+	PopulateInGameDiplomacyPopup();
+	endForLocalPlayer(gone);
+	return line == END_ENEMY;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (570B30, E1; 605980: the 5 seconds at its +104, E2) not in the campaign: whether one side is left (then nothing counts for the
+	* statistics any more, but not where all were in one team from the start), then each player who is out, then the end for the local player, once: his victory (580F30), or his side's defeat (56D8D0: the same line as for
+	* his own end; both play the music of his PlayerTemplate, which is not imported); an enemy's end is announced only when it did not end the game. Not here: the frames of the
+	* winners in the statistics (600670), as 600650 */
+void RA3VictoryConditions::update()
+{
+	if (isMission())
+		return;
+	if (!TheRecorder->isMultiplayer() || (m_localSlotNum < 0 && !m_isObserver))
+		return;
+	if (!ownRulesOn())
+	{
+		updateOld();
+		return;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < (UnsignedInt)(5.0f * LOGICFRAMES_PER_SECOND))
+		return;
+
+	if (!m_singleAllianceRemaining && oneSideLeft())
+	{
+		m_singleAllianceRemaining = true;
+		m_endFrame = now;
+		if (asksScripts() && !allInOneTeam())
+			TheGameLogic->enableScoring(FALSE);
+	}
+
+	Bool enemyGone = false;
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+		if (m_players[i] != nullptr && !m_isDefeated[i] && isOut(i) && takeOut(i))
+			enemyGone = true;
+
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_CALLS_OLD");
+	Player *who = old != nullptr && old[0] == '1' ? rts::getObservedOrLocalPlayer() : ThePlayerList->getLocalPlayer();
+	if (m_endAnnounced && !asksScripts())
+		return;
+	if (!m_endAnnounced && hasAchievedVictory(who))
+	{
+		m_endAnnounced = true;
+		say("LocalPlayerVictorious");
+		sayNoMore();
+	}
+	else if (!m_endAnnounced && hasBeenDefeated(who))
+	{
+		m_endAnnounced = true;
+		if (old == nullptr || old[0] != '1')
+			say("LocalPlayerDefeated");
+		sayNoMore();
+	}
+	else if (enemyGone)
+		say("EnemyDefeated");
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (558290, 558620, E1) a script says so, to anybody who plays; or one side is left and somebody is out: his, when he or an ally of his is in the game still. To one who looks on
+	* the game is won when anybody has won it */
+Bool RA3VictoryConditions::hasAchievedVictory(Player *player)
+{
+	if (!ownRulesOn())
+		return hasAchievedVictoryOld(player);
+	if (player != nullptr && !player->isPlayerObserver() && isWonByScript())
+		return true;
+	if (player == nullptr || !m_singleAllianceRemaining || !m_anyoneDefeated || allInOneTeam())
+		return false;
+	const Bool anySide = player->isPlayerObserver();
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+		if (!isOut(i) && (anySide || m_players[i] == player || areAllies(m_players[i], player)))
+			return true;
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (558380, E1) the game is decided and he plays and has not won it
+Bool RA3VictoryConditions::hasBeenDefeated(Player *player)
+{
+	if (!ownRulesOn())
+		return hasBeenDefeatedOld(player);
+	const Bool decided = m_singleAllianceRemaining && m_anyoneDefeated && !allInOneTeam();
+	return player != nullptr && decided && !player->isPlayerObserver() && !hasAchievedVictory(player);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (558570, E1) in a game of one team nobody has won, a script's word or not. GGC_RA3_ONE_TEAM_WINS_OLD=1: the script's word goes first
+Bool RA3VictoryConditions::isLocalAlliedVictory()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ONE_TEAM_WINS_OLD");
+	if (ownRulesOn() && !(old != nullptr && old[0] == '1') && localOne() != nullptr && allInOneTeam())
+		return false;
+	return !m_isObserver && hasAchievedVictory(localOne());
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (5585C0, E1) to one who looks on: the game is decided
+Bool RA3VictoryConditions::isLocalAlliedDefeat()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_CALLS_OLD");
+	if (m_isObserver)
+		return m_singleAllianceRemaining && (m_anyoneDefeated || !ownRulesOn() || (old != nullptr && old[0] == '1'));
+	return hasBeenDefeated(localOne());
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (558600, E2)
+Bool RA3VictoryConditions::isLocalDefeat()
+{
+	return !m_isObserver && m_localPlayerDefeated;
 }

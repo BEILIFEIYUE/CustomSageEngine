@@ -28,11 +28,17 @@ class RA3AttributeModifierNugget : public RA3WeaponEffectNugget
 public:
 	virtual const char *getTypeName() const override { return "AttributeModifier"; }
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override;
 	
 	AsciiString m_modifier;		///< AttributeModifierName: on each object it reaches (SageAttributeModifierPool)
 	AsciiString m_ownerModifier;	///< AttributeModifierOwnerName: on the shooter, once a hit
 	Real m_arc = 360.0f;			///< DamageArc, degrees
 	Int m_damageFXType = -1;		///< DamageFXType
+
+private:
+	void give(const RA3WeaponHitContext &hit, Object *victim) const;	///< 725E20
+	void giveOwner(const RA3WeaponHitContext &hit) const;		///< 7429D0
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;

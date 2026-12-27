@@ -27,6 +27,7 @@
 #include "PreRTS.h" // This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3AudioSettings4.h"
 
+#include "Common/SageTextCase.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
@@ -401,14 +402,6 @@ void compileInlineFilter(const Sage::XmlView &v, const char *field, bool &outHas
 	}
 }
 
-std::string toLowerAscii(const std::string &s)
-{
-	std::string r = s;
-	for (size_t i = 0; i < r.size(); ++i)
-		r[i] = (char)std::tolower((unsigned char)r[i]);
-	return r;
-}
-
 void stopAllLargeGroupLoops()
 {
 	for (size_t mi = 0; mi < g_cache.largeGroupRuntime.size(); ++mi)
@@ -430,11 +423,16 @@ void stopAllLargeGroupLoops()
 	g_cache.largeGroupActiveSound.clear();
 }
 
+/// (92B700, 929350, 92B0D0, E1) the conditions of the battle music are about the local player, whoever that is.
+/// GGC_RA3_MUSIC_PLAYER_OLD=1: of an observer, about the first one that plays
 const Player *resolveObservedPlayer()
 {
 	if (!ThePlayerList)
 		return nullptr;
 	const Player *local = ThePlayerList->getLocalPlayer();
+	static const bool s_old = getenv("GGC_RA3_MUSIC_PLAYER_OLD") != nullptr && getenv("GGC_RA3_MUSIC_PLAYER_OLD")[0] == '1';
+	if (!s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame())
+		return local;
 	if (local && !local->isPlayerObserver())
 		return local;
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
@@ -450,8 +448,20 @@ const Player *resolveObservedPlayer()
 	return local;
 }
 
+RA3AudioSettings4::OnScreenQuery s_onScreenQuery = nullptr;
+
+/// GGC_RA3_ON_SCREEN_OLD=1: its place alone on the screen, and none that is dead
+bool onScreenStepsOn()
+{
+	static const bool old = getenv("GGC_RA3_ON_SCREEN_OLD") && getenv("GGC_RA3_ON_SCREEN_OLD")[0] == '1';
+	return !old && s_onScreenQuery != nullptr && TheGlobalData && !TheGlobalData->m_headless && TheGlobalData->m_ra3Only &&
+		RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
 bool isObjectOnScreen(const Object *obj)
 {
+	if (onScreenStepsOn())
+		return obj != nullptr && const_cast<Object *>(obj)->getDrawable() != nullptr && s_onScreenQuery(const_cast<Object *>(obj)->getDrawable());
 	if (!obj || obj->isEffectivelyDead())
 		return false;
 	if (!TheTacticalView)
@@ -478,7 +488,7 @@ void fireMusicEventInternal(const std::string &evName)
 		return;
 	g_cache.lastEventName = evName;
 	++g_cache.eventCount;
-	g_cache.triggeredEventCounts[toLowerAscii(evName)] += 1;
+	g_cache.triggeredEventCounts[Sage::lowerCase(evName)] += 1;
 	if (Sage::musicOutput() != nullptr && !(TheGlobalData && TheGlobalData->m_headless))
 		RA3Music::event(evName.c_str());
 }
@@ -616,7 +626,7 @@ bool evalCondition(uint32_t condId, UnsignedInt nowFrame, const Player *observed
 			for (std::set<ObjectID>::const_iterator ait = engagedAttackers.begin(); ait != engagedAttackers.end(); ++ait)
 			{
 				const Object *atk = TheGameLogic->findObjectByID(*ait);
-				if (!atk || atk->isEffectivelyDead())
+				if (!atk || (atk->isEffectivelyDead() && !onScreenStepsOn()))	// (844120: whoever is still there)
 					continue;
 				const bool onScr = isObjectOnScreen(atk);
 				if ((c.requiredScreenStatus == 0 && onScr) || (c.requiredScreenStatus == 1 && !onScr))
@@ -1333,6 +1343,42 @@ void reset()
 	TheRA3LargeGroupAudioUpdate = &onLargeGroupUnitUpdate;
 }
 
+static float g_voiceAttackSeconds = 3.0f;
+static float g_voiceEnemyRange = 500.0f;
+static int g_mostCampAtStart = 0;
+static int g_leastCampAtEnd = 5;
+static float g_quietestSoundBegun = 0.0f;
+
+float voiceAttackSeconds()
+{
+	ensureLoaded();
+	return g_voiceAttackSeconds;
+}
+
+int mostCampAtStart()
+{
+	ensureLoaded();
+	return g_mostCampAtStart;
+}
+
+int leastCampAtEnd()
+{
+	ensureLoaded();
+	return g_leastCampAtEnd;
+}
+
+float voiceEnemyRange()
+{
+	ensureLoaded();
+	return g_voiceEnemyRange;
+}
+
+float quietestSoundBegun()
+{
+	ensureLoaded();
+	return g_quietestSoundBegun;
+}
+
 void ensureLoaded()
 {
 	TheRA3LargeGroupAudioUpdate = &onLargeGroupUnitUpdate;
@@ -1375,6 +1421,11 @@ void ensureLoaded()
 			{
 				g_cache.eva.playEnemySightedEventsOnlyFromNearbyUnits =
 					av.boolean("PlayEnemySightedEventsOnlyFromNearbyUnits", false);
+				g_voiceAttackSeconds = av.real("TimeSinceLastAttackForVoiceRetreatToCastle", 3.0f);
+				g_quietestSoundBegun = av.real("MinVolumeBeforeFade", 0.0f);
+				g_voiceEnemyRange = av.real("DistanceToLookForEnemiesForVoiceRetreatToCastle", 500.0f);
+				g_mostCampAtStart = av.integer("VoiceMoveToCampMaxCampnessAtStartPoint", 0);
+				g_leastCampAtEnd = av.integer("VoiceMoveToCampMinCampnessAtEndPoint", 5);
 			}
 		}
 
@@ -2094,7 +2145,7 @@ Bool hasTriggeredPathMusicEvent(const char *eventName)
 	if (!eventName || !*eventName)
 		return FALSE;
 	std::map<std::string, int>::const_iterator it =
-		g_cache.triggeredEventCounts.find(toLowerAscii(eventName));
+		g_cache.triggeredEventCounts.find(Sage::lowerCase(eventName));
 	return (it != g_cache.triggeredEventCounts.end() && it->second > 0) ? TRUE : FALSE;
 }
 
@@ -2115,5 +2166,7 @@ void onLargeGroupUnitUpdate(const Drawable *draw, const UnsignedInt *keys, size_
 	u.weight = (unitWeight > 0) ? (uint16_t)unitWeight : (uint16_t)1;
 	u.keys.assign(keys, keys + keyCount);
 }
+
+void setOnScreenQuery(OnScreenQuery query) { s_onScreenQuery = query; }
 
 } // namespace RA3AudioSettings4

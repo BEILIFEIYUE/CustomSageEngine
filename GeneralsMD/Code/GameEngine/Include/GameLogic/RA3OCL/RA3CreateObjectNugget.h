@@ -45,7 +45,8 @@ enum RA3DebrisDisposition
 	RA3_DISP_RANDOM_FORCE      = 0x00000020,
 	RA3_DISP_FLOATING          = 0x00000040,
 	RA3_DISP_INHERIT_VELOCITY  = 0x00000080,
-	RA3_DISP_WHIRLING          = 0x00000100
+	RA3_DISP_WHIRLING          = 0x00000100,
+	RA3_DISP_BUILDING_CHUNKS   = 0x00000200
 };
 
 enum RA3OclAngleMode
@@ -61,6 +62,8 @@ class RA3CreateObjectNugget : public RA3OCNugget
 {
 public:
 	RA3CreateObjectNugget();
+	/// (7CFC7F - 7CFD5D, E2) a part of a bridge: what is made at it shoots at it
+	static Bool isShotAt( const Object *target );
 	virtual ~RA3CreateObjectNugget() override = default;
 
 	virtual Int orderKind() const override { return RA3_OCNUGGET_CREATE_OBJECT; }

@@ -392,7 +392,7 @@ void SageFXListStore::bindAlias(const char *aliasName, uint32_t fxListId)
 {
 	if (!aliasName || !*aliasName || !fxListId)
 		return;
-	Sage::ScopedGame sg(Sage::isDualRauEngineName(aliasName) ? Sage::Game::Uprising : Sage::currentGame());
+	Sage::ScopedGame sg(Sage::isDualEngineName(aliasName) ? Sage::dualGame() : Sage::currentGame());
 	if (const SageFXList *fx = findFXListById(fxListId))
 		m_byLowerName[normalizeKey(aliasName)] = fx;
 }
@@ -422,7 +422,7 @@ const SageFXList *SageFXListStore::findFXList(const char *name)
 	if (it != m_byLowerName.end())
 		return it->second;
 
-	Sage::ScopedGame sg(Sage::isDualRauEngineName(name) ? Sage::Game::Uprising : Sage::currentGame());
+	Sage::ScopedGame sg(Sage::isDualEngineName(name) ? Sage::dualGame() : Sage::currentGame());
 
 	// Strip optional game/FX_ prefix (e.g. "RA3FX_Foo", "RAUFX_Foo", "CC3FX_Foo", "KWFX_Foo", "RA3_Foo")
 	const char *bare = name;

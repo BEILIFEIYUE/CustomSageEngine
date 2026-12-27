@@ -3,14 +3,15 @@
 # 81D96C) once the new power is good for the unit, then gives the new order: the unit's ability in its unpacking .. packing up (6F6040:
 # 99 .. 102) aborted, quiet (vt+0x90(0, 1)), E2). Natasha (SovietCommandoTech1): her pilot snipe (WeaponFireSpecialAbilityUpdate, UnpackTime
 # 2 s, StartAbilityRange 500) at a Guardian 400 away: in range at once, it unpacks 30 frames (e256sk2: logic 13 .. 43, the shot at 43).
-#  n1: at t 20 (logic 22, 9 frames into the unpack) the snipe pressed again at g1: new: the unpack called off by the press (727AC0), the
-#      order given anew, so the shot comes 30 frames after the press (about logic 53): g1 still manned at t 46 (logic 48); =1 (the HEAD's):
+#  n1: at t 20 (logic 22, 9 frames into the unpack) the snipe pressed again at g1: new (174): it goes off at once, g1 unmanned at t 46: see the note at 46. With
+#      GGC_RA3_ABILITY_MACHINE_OLD=1 the unpack is called off by the press (727AC0), the order given anew, the shot 30 frames after the press (about logic 53): g1
+#      still manned at t 46 (logic 48); with both =1 (the HEAD's of then):
 #      the second press refused (its module not idle), the shot at 43: g1 unmanned (neutral) at t 46. Unmanned either way at 120.
 #      (A test of our way only: whether the original's 838500 takes a power already in use as "good for the unit" is E0, E256-IDA-3;
 #      e256sk3 / sk4 ran without "messages: on": the scenario's own direct power call, no MSG_RA3_POWER, so no call-off.)
 #  n2: left alone: g2 unmanned at 46 and at 120 either way.
 # The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "called off by the cold (state 2)" and "called off by a power's command
-# (727AC0): ability" for n1 at logic 22 in d, none in o; n1's "triggered, fired" at about 53 in d, 43 in o.
+# (727AC0): ability" for n1 at logic 22 with GGC_RA3_ABILITY_MACHINE_OLD=1, none in o; n1's "triggered, fired" at about 53 there, 43 in o.
 # Logic frames (timebase 15); "messages: on" (the presses as the player's MSG_RA3_POWER, where the call-off is). Map: -ra3skirmish
 # map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -27,8 +28,17 @@ every 5: report n1 g1 n2 g2
 10: n1 ability RA3_SpecialPower_PilotSnipe g1
 10: n2 ability RA3_SpecialPower_PilotSnipe g2
 20: n1 ability RA3_SpecialPower_PilotSnipe g1
-46: ifr4new GGC_RA3_CANCEL_ABILITY_CMD_OLD expect g1 owner enemy
-46: ifr4new GGC_RA3_CANCEL_ABILITY_CMD_OLD expect g1 enabled
+# (174) the second press puts her into 96 again (73F6E0 -> 787EC0); leaving the first 96 ends the ability (773E10 -> 740680), so 6F60F0 finds nothing to
+# unpack any more and it fires at once (E1; an error of the original's, kept). GGC_RA3_ABILITY_MACHINE_OLD=1: as it was here
+# (196_3, 12-26) so it is only for an order that nothing calls off first (a script's). A player's press: 81D5E0 calls it off (81D932 -> 727AC0 -> 773E10: +148 off)
+# before it gives the order (7178D0): then leaving 96 ends nothing any more (7EEA40 asks +148: A81320), she is still "packed" and unpacks again, all 30
+# frames (E2). As e256 had it. GGC_RA3_ABILITY_LEAVE_ACTIVE_OLD=1: ended there all the same, and off at once
+46: ifr4new GGC_RA3_ABILITY_MACHINE_OLD ifr4new GGC_RA3_CANCEL_ABILITY_CMD_OLD ifr4new GGC_RA3_ABILITY_LEAVE_ACTIVE_OLD expect g1 owner enemy
+46: ifr4new GGC_RA3_ABILITY_MACHINE_OLD ifr4new GGC_RA3_CANCEL_ABILITY_CMD_OLD ifr4new GGC_RA3_ABILITY_LEAVE_ACTIVE_OLD expect g1 enabled
+46: ifr4new GGC_RA3_ABILITY_MACHINE_OLD ifr4old GGC_RA3_ABILITY_LEAVE_ACTIVE_OLD expect g1 disabled UNMANNED
+46: ifr4new GGC_RA3_ABILITY_MACHINE_OLD ifr4old GGC_RA3_ABILITY_LEAVE_ACTIVE_OLD expect g1 owner neutral
+46: ifr4old GGC_RA3_ABILITY_MACHINE_OLD ifr4new GGC_RA3_CANCEL_ABILITY_CMD_OLD expect g1 owner enemy
+46: ifr4old GGC_RA3_ABILITY_MACHINE_OLD ifr4new GGC_RA3_CANCEL_ABILITY_CMD_OLD expect g1 enabled
 46: ifr4old GGC_RA3_CANCEL_ABILITY_CMD_OLD expect g1 disabled UNMANNED
 46: ifr4old GGC_RA3_CANCEL_ABILITY_CMD_OLD expect g1 owner neutral
 46: expect g2 disabled UNMANNED

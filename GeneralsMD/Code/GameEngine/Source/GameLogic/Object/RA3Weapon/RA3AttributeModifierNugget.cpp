@@ -60,6 +60,52 @@ void RA3AttributeModifierNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 		m_damageFXType = spec.damageFXType;
 }
 
+/// 725E20 (E1): in front of the shooter within DamageArc
+void RA3AttributeModifierNugget::give(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	if (m_modifier.isEmpty() || !ra3InFrontOf(attackerOf(hit), victim, m_arc))
+		return;
+	if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(victim))
+		pool->add(m_modifier);
+}
+
+/// 7429D0 (E1): the one whose weapon it is, whoever it reaches or not
+void RA3AttributeModifierNugget::giveOwner(const RA3WeaponHitContext &hit) const
+{
+	if (m_ownerModifier.isEmpty())
+		return;
+	if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(TheGameLogic->findObjectByID(hit.sourceID)))
+		pool->add(m_ownerModifier);
+}
+
+/// 75AFA0 (E1): the object; then without a Radius the owner, with one the place it is at too
+void RA3AttributeModifierNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
+{
+	give(hit, victim);
+	if (m_radius <= 0.0f)
+	{
+		giveOwner(hit);
+		return;
+	}
+	const Coord3D there = *victim->getPosition();
+	RA3WeaponHitContext at = hit;
+	at.impactPos = &there;
+	strikePlace(at);
+}
+
+/** 75B010 (E1): the owner first; then all within the radius (at least 1) that it takes. DamageFXType is read by nothing there: no damage
+	* of 0 to show it, as executeOnImpact does */
+void RA3AttributeModifierNugget::strikePlace(const RA3WeaponHitContext &hit) const
+{
+	giveOwner(hit);
+	if (hit.impactPos == nullptr)
+		return;
+	const Real r = ra3BlastRadius(hit, m_radius);
+	for (Object *o : ra3AllWithin(*hit.impactPos, r > 1.0f ? r : 1.0f, m_partitionFilterTestType))
+		if (takes(hit, o))
+			give(hit, o);
+}
+
 void RA3AttributeModifierNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	Bool any = FALSE;

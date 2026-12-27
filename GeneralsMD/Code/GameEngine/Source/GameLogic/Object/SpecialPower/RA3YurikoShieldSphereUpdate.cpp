@@ -23,6 +23,8 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/Damage.h"
 #include "Common/RandomValue.h"
+#include "Common/LogicSwitch.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
@@ -81,17 +83,32 @@ void RA3YurikoShieldSphereUpdate::fireBack(Object *at, const Coord3D &hit, const
 		SageFXList::doFXPos(fx, &hit);
 }
 
-/// 0x7CAC80: a hit it took whole, not one of its owner's team. Not ours: nor one of the death type BITTEN (24; the engine has none)
+/// GGC_RAU_SHIELD_REFLECT_OLD=1: nothing of its owner's team is fired back, a bite is, and a shot without a launcher just goes
+static Bool reflectsAsOriginal()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_SHIELD_REFLECT_OLD"));
+}
+
+/// 0x7CAC80 (E2): a hit it took whole, not one its owner did herself (7CAD0A: +0xE0, their numbers); nor a bite (7CAD16)
 void RA3YurikoShieldSphereUpdate::onShieldAbsorbedDamage(Object *source, const DamageInfo &damage) const
 {
 	const Object *owner = getObject();
-	if (!source || source->getTeam() == owner->getTeam())
+	const Bool own = reflectsAsOriginal();
+	if (!source || (own ? source == owner || damage.in.m_deathType == DEATH_BITTEN : source->getTeam() == owner->getTeam()))
 		return;
 	const RA3WeaponTemplate *weapon = RA3WeaponTemplate::cast(RA3DamageWeaponScope::current());
 	// from about its middle to the owner's: where that meets the sphere
 	auto between = [](Real lo, Real hi) { return hi - lo > 0.0f ? GameLogicRandomValueReal(lo, hi) : hi; };
 	const Real up = source->getGeometryInfo().getZDeltaToCenterPosition();
 	Coord3D from = *source->getPosition();
+	if (own)		// (7CAD65: 70F390, its middle; first as far aside as that is off its place, either way: no draw when it is not)
+	{
+		Coord3D middle;
+		source->getGeometryInfo().getCenterPosition(*source->getPosition(), middle);
+		const Real x = middle.x - from.x, y = middle.y - from.y;
+		from.x += between(-x, x);
+		from.y += between(-y, y);
+	}
 	from.z += between(up * 0.5f, up * 1.5f);
 	Coord3D hit = *owner->getPosition();
 	hit.z += owner->getGeometryInfo().getBoundingSphereRadius();
@@ -115,6 +132,8 @@ Bool RA3YurikoShieldSphereUpdate::onShieldCaughtShot(Object *shot, const Coord3D
 	if (!weapon)
 		return FALSE;
 	Object *launcher = TheGameLogic->findObjectByID(flight->projectileGetLauncherID());
+	if (launcher == nullptr && reflectsAsOriginal())		// (7BD9FC)
+		launcher = shot;
 	fireBack(launcher, hitPos, weapon, nullptr);
 	TheGameLogic->destroyObject(shot);
 	return TRUE;

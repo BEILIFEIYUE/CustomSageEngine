@@ -21,6 +21,7 @@
 #include "GameLogic/Module/RA3SlavedUpdate.h"
 #include "GameLogic/Module/RA3SlaveWatcher.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/Xfer.h"
@@ -34,6 +35,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -116,7 +118,74 @@ void RA3SlavedUpdate::onEnslave( const Object *slaver )
 {
 	m_master = slaver ? slaver->getID() : INVALID_ID;
 	m_registered = FALSE;
+	// (73F350 E1 + E2) one logic draw, an angle for a place GuardMaxRange off its master (no reader of that place found: only the draw is
+	// made). MarkUnselectable is in no Red Alert 3 data. GGC_RA3_ENSLAVE_DRAW_OLD=1: no draw, as before
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENSLAVE_DRAW_OLD");
+	if (slaver != nullptr && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+		GameLogicRandomValueReal(0.0f, 2.0f * PI);
 	setWakeFrame(getObject(), UPDATE_SLEEP(1));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7247E0, E1) its master's target, unless it fights that one already, whatever it is at: to its own record and its weapons (717480), then the order
+	to attack it (command 11, no limit of shots), its AI's own (source 2) */
+static void fightWithMaster( Object *me, AIUpdateInterface *ai, Object *target )
+{
+	if (ai->getCurrentVictim() == target)	// (6FC780)
+		return;
+	if (RA3AIUpdateInterface *own = RA3AIUpdateInterface::of( me ))
+		own->giveTarget( target );
+	RA3Orders::aiAttackObject( ai, RA3Orders::ORIGIN_SLAVE, target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_SLAVE_LEASH_OLD=1: told once to come back, not at all while its attach module has a parent; LEASHED_RETURNING till it is idle by its master
+static Bool leashAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_LEASH_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/** (73F160 E1 + E2) sent to a place by its master, or GuardWanderRange off it at a random angle, which the place is from then on. Within that range
+	of the place, LEASHED_RETURNING ends, idle or not. at once: what it does stops; else only from more than 20 away and not while ATTACHED. With a
+	weapon it fights on its way, without one its master is no obstacle to it (AI+384, 73B320) */
+static void sendBack( Object *me, AIUpdateInterface *ai, Object *master, Int range, Coord3D &place, Bool atOnce )
+{
+	const Coord3D *here = me->getPosition();
+	const Real dx = place.x - here->x, dy = place.y - here->y, dz = place.z - here->z;
+	if (RA3WeaponStatuses::isOn( me, "LEASHED_RETURNING" ) && dx * dx + dy * dy + dz * dz <= (Real)(range * range))
+		RA3WeaponStatuses::set( me, "LEASHED_RETURNING", FALSE );
+	if (range != 0)
+	{
+		const Real angle = GameLogicRandomValueReal( 0.0f, 2.0f * PI );
+		place.x += range * Cos( angle );
+		place.y += range * Sin( angle );
+	}
+	if (atOnce)
+	{
+		RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_SLAVE, CMD_FROM_AI );
+		RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_SLAVE, &place, CMD_FROM_AI );
+		return;
+	}
+	const Real wayX = place.x - here->x, wayY = place.y - here->y;
+	if (wayX * wayX + wayY * wayY <= 400.0f || RA3WeaponStatuses::isOn( me, "ATTACHED" ))
+		return;
+	if (me->hasAnyWeapon())
+	{
+		RA3Orders::aiAttackMoveToPosition( ai, RA3Orders::ORIGIN_SLAVE, &place, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+		return;
+	}
+	ai->ignoreObstacle( master );
+	RA3Orders::aiMoveToPosition( ai, RA3Orders::ORIGIN_SLAVE, &place, CMD_FROM_AI );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6F5D60, BB5D30, E2: 0x46) frozen (type 1), EMP'd or without power it dies with its master all the same. GGC_RA3_SLAVE_DISABLED_OLD=1: once it is well again
+DisabledMaskType RA3SlavedUpdate::getDisabledTypesToProcess() const
+{
+	if (!Sage::isRedAlert3Family() || Sage::isUprisingData() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_DISABLED_OLD") ))
+		return UpdateModule::getDisabledTypesToProcess();
+	return MAKE_DISABLED_MASK3( RA3ObjectExtension::userParalyzed(), DISABLED_EMP, DISABLED_UNDERPOWERED );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -138,6 +207,8 @@ UpdateSleepTime RA3SlavedUpdate::update()
 			me->kill();
 		return UPDATE_SLEEP_FOREVER;
 	}
+	if (me->isDisabled())		// (7D6C00 -> 6DEFF0) nothing else meanwhile
+		return UPDATE_SLEEP(LOGICFRAMES_PER_SECOND >> 2);
 	if (!m_registered)
 	{
 		m_registered = TRUE;
@@ -149,6 +220,19 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// original's status 102: its wander points drawn all the same, no order given; t22b-1 983 f3194 / 3197 / 3200 / 3203).
 	// GGC_RA3_DRONE_WANDER_OLD=1 (or GGC_RA3_SLAVE_FOLLOW_OLD=1): on a vehicle it repairs, its attach module leads it (as
 	// before: no look for SLAVE_FRAMES)
+	// (7D6C00, 7582B0, E1) its master's team is no ally of its own any more: it defects to that team, and is let go (with DieOnMastersDeath it
+	// stays bound). GGC_RA3_SLAVE_TEAM_OLD=1: it keeps its team
+	if (RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TEAM_OLD") ) && master->getTeam() != nullptr && me->getTeam() != nullptr
+		&& master->getTeam()->getRelationship( me->getTeam() ) != ALLIES)
+	{
+		RA3ObjectExtension::defectWith( me, master->getTeam(), 0, FALSE, FALSE );
+		if (!d->m_dieOnMastersDeath)
+		{
+			m_master = INVALID_ID;
+			me->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+		}
+		return UPDATE_SLEEP_FOREVER;
+	}
 	const Bool followOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
 	const Bool wanderNew = RA3Pathfinder::ra3Rules4Game() && !followOld &&
 		!(GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD")[0] == '1');
@@ -170,7 +254,15 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// only a target within the master's AttackRange, as before
 	const Bool attackRangeOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_ATTACKRANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_ATTACKRANGE_OLD")[0] == '1';
 	const AIUpdateInterface *masterAI = master->getAI();
-	if (d->m_attackRange > 0 && masterAI)
+	// (7D6C00, 7247E0, E1) GGC_RA3_SLAVE_TARGET_OLD=1: told again whenever its order is not that one or it is idle, as its master's last order came
+	const Bool asMaster = d->m_attackRange > 0 && masterAI != nullptr && !attackRangeOld &&
+		RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TARGET_OLD") );
+	if (Object *target = asMaster ? masterAI->getCurrentVictim() : nullptr)
+	{
+		fightWithMaster( me, ai, target );
+		return UPDATE_SLEEP(period);
+	}
+	if (d->m_attackRange > 0 && masterAI && !asMaster)
 	{
 		Object *victim = masterAI->getCurrentVictim();
 		if (victim && !victim->isEffectivelyDead() && (!attackRangeOld ||
@@ -202,8 +294,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// OpenCNC (rules 4, S-E2a = SM-13 S-1 (a); r26 D S-1, r27 C 27.2.6, E1: 787500 case 0xF / 76EDD0; 73F160: a weapon in
 	// its weapon set (6F7C10: any slot's first weapon, reloading or not, r34 E R34-46 (4), E1) -> command 15, none -> 0) a
 	// native drone goes back to its master by an attack-move when it has any weapon (on the way it fights what it meets:
-	// the jets' 33, S-1 (b)), else by a move. STAND-IN: 73F160's AI+384 = its master (with command 0) not written (no
-	// reader of ours). GGC_RA3_SLAVE_CMD15_OLD=1: a move always
+	// the jets' 33, S-1 (b)), else by a move (sendBack). GGC_RA3_SLAVE_CMD15_OLD=1: a move always
 	const Bool cmd15Old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD")[0] == '1';
 	const Bool attackBack = native && RA3Pathfinder::ra3Rules4Game() && !cmd15Old && me->hasAnyWeapon();
 	auto backTo = [&](const Coord3D *to)
@@ -216,10 +307,31 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	const Real dx = sp->x - mp->x, dy = sp->y - mp->y, dz = sp->z - mp->z;
 	const Real d3 = dx * dx + dy * dy + dz * dz, d2 = dx * dx + dy * dy;
 	const Bool returning = RA3WeaponStatuses::isOn(me, "LEASHED_RETURNING");
+	const RA3Locomotor *moves = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
+	const Bool ourOrbit = !RA3Mover::wingsOn(me) && moves != nullptr && moves->getAppearance() == LOCO_WINGS && moves->getMinSpeed() > 0;
+	if (wanderNew && leashAsOriginal() && !ourOrbit)
+	{
+		// (7D6C00's end, E1) GuardMaxRange: idle, more than 15 from its master or beyond it; busy, only one that attacks, beyond it, at once. Then
+		// LeashRange: idle, always; busy, beyond it, told again at each look. Asked anew: the one just sent is not idle any more, so it gets a second
+		// point only when the first gave no order (t22b-3, E3: 11 of 12 points 50.00 from the place, one 62.07). GGC_RA3_SLAVE_TWICE_OLD=1: two
+		// points and two orders each time
+		Coord3D place = *mp;
+		const Bool idle = ai->isIdle();
+		const Real most = (Real)(d->m_guardMaxRange * d->m_guardMaxRange), leash = (Real)(d->m_leashRange * d->m_leashRange);
+		if (d->m_guardMaxRange != 0 && (idle ? d3 > 225.0f || d3 > most : ai->getCurrentVictim() != nullptr && d3 > most))
+			sendBack( me, ai, master, (Int)d->m_guardWanderRange, place, !idle );
+		const Bool still = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TWICE_OLD") ) ? ai->isIdle() : idle;
+		if (d->m_leashRange != 0 && (still || d3 > leash))
+		{
+			if (!still)
+				RA3WeaponStatuses::set( me, "LEASHED_RETURNING", TRUE );
+			sendBack( me, ai, master, (Int)d->m_guardWanderRange, place, FALSE );
+		}
+		return UPDATE_SLEEP(period);
+	}
 	if (!ai->isIdle())
 	{
-		// (rules 4, M-36; R39B-18, E1: 73F160) busy with its status 102 (going to its parent, on it): no order (STAND-IN: the
-		// original's state 32 beyond the leash not set then)
+		// (GGC_RA3_SLAVE_LEASH_OLD=1's from here) busy while its attach module has a parent: no order
 		if (wanderNew && busy102)
 			return UPDATE_SLEEP(period);
 		const Bool beyondLeash = d->m_leashRange > 0 && d3 > d->m_leashRange * d->m_leashRange;
@@ -292,9 +404,8 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// a LeashRange, still idle after that: 73F160 again (on from the point the first drew). 73F160: GuardWanderRange not 0,
 	// the point moved by it at a random angle (on the circle: t22b's points all G + 50.00), its z G's; without status 102
 	// and more than 20 from it (XY): there (backTo: 15 with a weapon, else 0). A flying drone (75 over G) draws a point at
-	// each idle look: the wander round its factory; on its parent the angle is drawn all the same, no order. STAND-INs:
-	// 7ABF90 (its locomotor set back to 0) not done; LEASHED_RETURNING cleared as before (idle within its home of its
-	// master), not by 73F160's (+132 & 1) test. GGC_RA3_DRONE_WANDER_OLD=1: as before
+	// each idle look: the wander round its factory; on its parent the angle is drawn all the same, no order.
+	// (7ABF90 ends a repair of the module's own, which no data has.) GGC_RA3_DRONE_WANDER_OLD=1: as before
 	if (wanderNew)
 	{
 		Coord3D at = *mp;

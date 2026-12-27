@@ -59,4 +59,7 @@ public:
 
 protected:
 	virtual Bool executeCrateBehavior(Object *other) override;
+
+private:
+	Bool executeCrateBehaviorOld(Object *other);
 };

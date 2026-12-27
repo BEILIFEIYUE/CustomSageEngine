@@ -78,6 +78,7 @@ void SageSettings::logEngineValues()
 	const SagePathfindSettings &p = SagePathfindSettings::get();
 	integer("MaxPathfindCellsPerFrame", p.m_maxPathfindCellsPerFrame);
 	integer("MaxCellsAdjustDestination", p.m_maxCellsAdjustDestination);
+	integer("MaxCellsAdjustToPossibleDestination", p.m_maxCellsAdjustToPossibleDestination);
 	integer("MaxCellsAdjustToNearestValidCell", p.m_maxCellsAdjustToNearestValidCell);
 	integer("MaxExtraCollisionResponsePathsPerFrame", p.m_maxExtraCollisionResponsePathsPerFrame);
 	integer("MaxExtraMoveAwayFromPathPathsPerFrame", p.m_maxExtraMoveAwayFromPathPathsPerFrame);

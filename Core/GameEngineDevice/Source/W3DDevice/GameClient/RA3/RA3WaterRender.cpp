@@ -403,44 +403,6 @@ bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3R
 /// gives the waves their shape (and their sideways push). Ocean.fx moves the water's vertices by it (up to .13 * 300
 /// units), takes its normals from it and puts foam on the crests. (Red Alert 3 adds the wakes of ships to it too: not yet.)
 /// The texture lies over the area's box as Ocean.fx reads it (its PositionXY, y down).
-/// (V3) a 4 x 4 matrix inverted (Gauss-Jordan); the identity when it cannot be
-RA3Render::Mat inverse(const RA3Render::Mat &m)
-{
-	float a[4][8];
-	for (int i = 0; i < 4; ++i)
-		for (int j = 0; j < 4; ++j)
-		{
-			a[i][j] = m.m[i][j];
-			a[i][4 + j] = i == j ? 1.0f : 0.0f;
-		}
-	for (int c = 0; c < 4; ++c)
-	{
-		int pivot = c;
-		for (int r = c + 1; r < 4; ++r)
-			if (fabsf(a[r][c]) > fabsf(a[pivot][c]))
-				pivot = r;
-		if (fabsf(a[pivot][c]) < 1e-12f)
-			return RA3Render::Mat::identity();
-		if (pivot != c)
-			for (int j = 0; j < 8; ++j)
-				std::swap(a[c][j], a[pivot][j]);
-		const float inv = 1.0f / a[c][c];
-		for (int j = 0; j < 8; ++j)
-			a[c][j] *= inv;
-		for (int r = 0; r < 4; ++r)
-			if (r != c)
-			{
-				const float f = a[r][c];
-				for (int j = 0; j < 8; ++j)
-					a[r][j] -= f * a[c][j];
-			}
-	}
-	RA3Render::Mat out;
-	for (int i = 0; i < 4; ++i)
-		for (int j = 0; j < 4; ++j)
-			out.m[i][j] = a[i][4 + j];
-	return out;
-}
 
 /// (V3) Where the waves' displacement lies this frame (OceanDisplacement.scrapeh: its own camera, OceanDisplacement).
 /// The blur that shapes the waves (and the wakes' rings) is 21 texels wide: over the whole sea of feasel1 (7100 units, 7 a
@@ -464,7 +426,7 @@ void waveRegion(const RA3Render::View &view, const Area &a, float out[4])
 	out[3] = a.y1;
 	if (most <= 0)
 		return;
-	const RA3Render::Mat back = inverse(view.viewProj);
+	const RA3Render::Mat back = view.viewProj.inverse();
 	auto unproject = [&back](float x, float y, float z, float p[3])
 	{
 		const float v[4] = {x, y, z, 1};
@@ -637,7 +599,7 @@ bool makeLinearDepth(CameraClass *camera, const RA3Render::View &view)
 	}
 	RA3Render::Mat viewMatrix, projection;
 	RA3TerrainRender::cameraMatrices(camera, viewMatrix, projection);
-	const RA3Render::Mat projectionI = inverse(projection);
+	const RA3Render::Mat projectionI = projection.inverse();
 	// a quad over the whole view: clip position (y up), texture coordinates (v down)
 	static const RA3Render::Attribute QUAD[] = {{"POSITION0", VK8_ATTR_FLOAT3, 0}, {"TEXCOORD0", VK8_ATTR_FLOAT2, 3 * sizeof(float)}};
 	static const float quad[4][5] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
@@ -670,7 +632,7 @@ bool underwaterDeferred(CameraClass *camera, const RA3Render::View &view, unsign
 	unsigned width = g.depthWidth, height = g.depthHeight;
 	RA3Render::Mat viewMatrix, projection;
 	RA3TerrainRender::cameraMatrices(camera, viewMatrix, projection);
-	const RA3Render::Mat viewI = inverse(viewMatrix), projectionI = inverse(projection);
+	const RA3Render::Mat viewI = viewMatrix.inverse(), projectionI = projection.inverse();
 	static const RA3Render::Attribute QUAD[] = {{"POSITION0", VK8_ATTR_FLOAT3, 0}, {"TEXCOORD0", VK8_ATTR_FLOAT2, 3 * sizeof(float)}};
 	static const float quad[4][5] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
 	static const uint16_t corners[6] = {0, 1, 2, 2, 1, 3};

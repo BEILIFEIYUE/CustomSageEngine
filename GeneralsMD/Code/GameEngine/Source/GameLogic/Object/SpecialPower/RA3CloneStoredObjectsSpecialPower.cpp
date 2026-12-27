@@ -121,7 +121,10 @@ void RA3CloneStoredObjectsSpecialPower::clone( Object *what, const Coord3D &at, 
 	else
 		to = at;
 	if (AIUpdateInterface *ai = made->getAI())
-		RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI );
+		{
+			const RA3Orders::AsCommand asCommand;	// (784320 -> 787500)
+			RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI );
+		}
 	to.z = TheTerrainLogic->getGroundHeight( to.x, to.y );
 	made->setOrientation( heading );
 	made->setPosition( &to );

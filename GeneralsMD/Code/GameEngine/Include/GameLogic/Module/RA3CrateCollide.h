@@ -25,6 +25,8 @@
 
 #include "GameLogic/Module/CollideModule.h"
 
+#include <vector>
+
 class Thing;
 class SageFXList;
 class RA3PlayerTech;
@@ -73,7 +75,26 @@ public:
 	/// Invoked by RA3RandomCrateCollide to trigger the chosen crate's behavior directly (retail 0x007B20C0).
 	Bool executeDirect(Object *other) { return executeCrateBehavior(other); }
 
+	/// (765D40, 74DD90) one is on its way to it; it is not any more (RA3CollectState)
+	void expect(ObjectID id);
+	void forget(ObjectID id);
+
+	/// Red Alert 3's and Uprising's own rules for who may have a crate (6E6D30) and what one does (7A32F0)
+	static Bool ownPickup();
+	static Bool ownEffect();
+	/// its money, to the player; what he got of it
+	static UnsignedInt payFor(Player *player, UnsignedInt money);
+
 protected:
 	virtual Bool executeCrateBehavior(Object *other);
 	virtual Bool isValidToExecute(const Object *other) const;
+	void soundFor(const Object *other) const;		///< (6D5D20) ExecuteAudioEvent, at the one that took it
+
+private:
+	void onCollideOld(Object *other, const Coord3D *loc, const Coord3D *normal);
+	Bool isValidToExecuteOld(const Object *other) const;
+	Bool executeCrateBehaviorOld(Object *other);
+
+	Bool m_taken = FALSE;		///< (7A32F0) somebody has it: nobody else gets it
+	std::vector<ObjectID> m_expected;		///< (+24) who was sent to fetch it
 };

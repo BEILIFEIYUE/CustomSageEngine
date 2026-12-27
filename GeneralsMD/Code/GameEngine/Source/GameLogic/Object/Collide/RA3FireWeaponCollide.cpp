@@ -32,7 +32,9 @@
 #include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) its switch
 #include "Common/NameKeyGenerator.h"
+#include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3PushGame.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
@@ -40,6 +42,9 @@
 #include "WWMath/DetMath.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cmath>
 #include <cstdio>
@@ -187,6 +192,56 @@ Bool RA3FireWeaponCollide::ra3OwnOn()
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+/// (747260: 7138F0, 713950, then its nuggets, E1) its weapon may be fired at the other, dead or not. GGC_RA3_COLLIDE_FILTER_OLD=1, and Uprising's objects: at
+/// nobody dead and at no projectile, and not when it is dead itself (unless it is being crushed)
+static Bool mayFireAt( const Object *me, const Object *other, const WeaponTemplate *weapon, Bool beingCrushed )
+{
+	const Bool uprising = SageAssetManager::gameForEngineName( me->getTemplate()->getName().str() ) == Sage::Game::Uprising;
+	if (uprising || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_COLLIDE_FILTER_OLD") ))
+		return (beingCrushed || !me->isEffectivelyDead()) && !other->isEffectivelyDead() && !other->isKindOf( KINDOF_PROJECTILE );
+	const RA3WeaponTemplate &its = RA3WeaponTemplate::of( weapon );
+	return RA3WeaponSet::antiMaskTakes( weapon->getAntiMask(), other, its.getForbiddenAntiMask() ) && RA3WeaponEffectNugget::weaponTakes( its, me, other, FALSE ) &&
+		!its.ra3EffectsRefuse( other, me, 0, FALSE );
+}
+
+static Bool crushesAnew()
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CRUSH_REVENGE_OLD") );
+}
+
+/** (75CE20 -> 75CD30 with 2, then 78E220, E1) a rush over one that is frozen; else neither ENCLOSED nor INSIDE_GARRISON, its level above mine (716770, 716800), on
+	* its way with a path or a quick one to me (755BD0, 6AF940). Then in either case my enemy, unless I am a VEHICLE without a crew; and fast enough.
+	* GGC_RA3_CRUSHED_BY_OLD=1: by the crusher's own rule (its own side's too when it crushes those), and at a rush whoever it is */
+static Bool isCrushedBy( Object *me, Object *it )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSHED_BY_OLD");
+	if (!(old != nullptr && old[0] == '1'))
+	{
+		if (!RA3WeaponStatuses::isOn( it, "UNDER_RUSH_ATTACK" ) || !RA3WeaponStatuses::isOn( me, "UNDER_FROZEN" ))
+		{
+			const UnsignedByte level = it->getCrusherLevel();
+			if (RA3WeaponStatuses::isOn( me, "ENCLOSED" ) || RA3WeaponStatuses::isOn( me, "INSIDE_GARRISON" ) || level == 0 || me->getCrushableLevel() >= level)
+				return FALSE;
+			const AIUpdateInterface *ai = it->getAI();
+			if (ai == nullptr || (!( RA3Push::stillMoving( it, FALSE ) && ai->getPath() != nullptr ) &&
+				!RA3Pathfinder::get()->ra3QuickReach( "RA3FireWeaponCollide", it, ai->getPathfindLocoProps(), it->getPosition(), me->getPosition() )))
+				return FALSE;
+		}
+		return ((me->isDisabledByType( DISABLED_UNMANNED ) && me->isKindOf( KINDOF_VEHICLE )) || it->getRelationship( me ) == ENEMIES) && RA3Crush::fastEnough( it );
+	}
+	if (!RA3WeaponStatuses::isOn( it, "UNDER_RUSH_ATTACK" ) || !RA3WeaponStatuses::isOn( me, "UNDER_FROZEN" ))
+	{
+		if (RA3WeaponStatuses::isOn( me, "ENCLOSED" ) || RA3WeaponStatuses::isOn( me, "INSIDE_GARRISON" ) || RA3Crush::statusForbids( it, me ) ||
+			!RA3Crush::mayCrush( it, me, it->canCrushOrSquish( me, TEST_CRUSH_ONLY ) ))
+			return FALSE;
+		AIUpdateInterface *ai = it->getAI();
+		if (ai == nullptr || (!( RA3Push::stillMoving( it, FALSE ) && ai->getPath() != nullptr ) &&
+			!RA3Pathfinder::get()->ra3QuickReach( "RA3FireWeaponCollide", it, ai->getPathfindLocoProps(), it->getPosition(), me->getPosition() )))
+			return FALSE;
+	}
+	return RA3Crush::fastEnough( it );
+}
+
 Bool RA3FireWeaponCollide::rauGrinderCollideOn()
 {
 	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
@@ -198,19 +253,19 @@ Bool RA3FireWeaponCollide::rauGrinderCollideOn()
 /** OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48 / MCA-7 / PPW-16; 7A3350, E1; the data E2) an object's own
 	FireWeaponCollide (the balloon bomb's: JapanBalloonBombSuicideWeapon, FireOnce, DESTROY_SELF_ON_COLLIDE DO_NOT_COLLIDE_WITH_PRODUCER,
 	OWNER_POSITION) in the collision's callback: only with an object (a collision with the ground has none: never); TARGET_MUST_BE_MOVING
-	(RA3MustBeMoving): the other's speed above 0.1 (STAND-IN: ours a logic frame's, the original's unit E0; no data has it);
+	(RA3MustBeMoving): the other's speed above 0.1 (its locomotor's +56, the number the mover keeps: ra3LocomotorCurrentSpeed; no data has it);
 	DO_NOT_COLLIDE_WITH_PRODUCER: not its producer (+0xE4); vt+88: its RequiredStatus / ForbiddenStatus, FireOnce once fired; the
-	weapon's readiness (747260: STAND-IN, ours a temporary weapon, always ready); then its weapon fired as this object (790D80), at
-	once: at the other (TARGET_OBJECT), at the other's place (TARGET_POSITION) or at its own (OWNER_POSITION); fired (+0x20);
+	weapon at the other (747260: mayFireAt; its last argument 1: the clip is not asked about), its clip filled (719BF0) and its weapon, one of its own
+	whose machine nothing moves, fired as this object (790D80), so always ready as a temporary one is; at once: at the other (TARGET_OBJECT), at the other's place (TARGET_POSITION) or at its own (OWNER_POSITION); fired (+0x20);
 	DESTROY_SELF_ON_COLLIDE: kill(NORMAL) (ours not when its weapon has killed it already: the balloon's suicide weapon kills it
-	SUICIDED, OnlyKillOwnerWhenTriggered). No relationship test (the original has none). STAND-IN: which pairs collide (our
-	partition's; the original's E0), a dead one or a projectile as the other left out (the HEAD's way) */
+	SUICIDED, OnlyKillOwnerWhenTriggered). No relationship test (the original has none). Which pairs collide is not asked here: the contacts of
+	RA3ContactManager (7B78D0), dead ones and projectiles as the others */
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 {
 	const RA3FireWeaponCollideModuleData *d = getRA3FireWeaponCollideModuleData();
 	Object *me = getObject();
-	if (other == nullptr || d->m_weapon == nullptr || (!d->m_whenBeingCrushed && me->isEffectivelyDead()) || other->isEffectivelyDead() || other->isKindOf(KINDOF_PROJECTILE))
+	if (other == nullptr || d->m_weapon == nullptr || !mayFireAt( me, other, d->m_weapon, d->m_whenBeingCrushed ))
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Bool rauExt = rauGrinderCollideOn();
@@ -219,7 +274,7 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		return;
 	if (rauExt && d->m_enemiesOnly && me->getRelationship(other) != ENEMIES)
 		return;
-	if (d->m_whenBeingCrushed && !other->canCrushOrSquish(me, TEST_CRUSH_ONLY))
+	if (d->m_whenBeingCrushed && !( crushesAnew() ? isCrushedBy( me, other ) : other->canCrushOrSquish( me, TEST_CRUSH_ONLY ) ))
 		return;
 	const Bool meMoving = RA3WeaponStatuses::isOn(me, "IS_MOVING") ||
 	                      (me->getAI() != nullptr && me->getAI()->isMoving()) ||
@@ -349,6 +404,8 @@ void RA3FireWeaponCollide::onCrushed( Object *victim, Object *crusher )
 			if (fwc->m_fired)
 				continue;
 		}
+		if (d->m_ra3Own && crushesAnew())
+			continue;	// (7A3350: in the collision or not at all. Here because the crusher's side may be told of the two first and kill it)
 		Bool ok = TRUE;
 		for (const AsciiString &st : d->m_requiredStatus)
 			if (!RA3WeaponStatuses::isOn(victim, st.str()))

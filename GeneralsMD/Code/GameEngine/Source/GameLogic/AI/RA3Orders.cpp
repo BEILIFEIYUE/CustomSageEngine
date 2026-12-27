@@ -21,9 +21,13 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3CollectState.h"
+#include "GameLogic/RA3GroupOrders.h"
+#include "GameLogic/RA3OrderChain.h"
 
 #include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
 #include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/BuildAssistant.h"	// (S-C2) canMakeUnit
@@ -43,6 +47,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/SageFsm.h"	// (F7: order96)
 #include "GameLogic/Weapon.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
@@ -50,6 +55,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <algorithm>
 #include <vector>
 
 namespace
@@ -123,6 +129,11 @@ enum AIProductionKind
 {
 	AIO_PRODUCE = AIO_POWER_AT_LOCATION + 1, AIO_RESEARCH, AIO_YARD_START, AIO_YARD_PLACE, AIO_YARD_CANCEL
 };
+/// its orders to several units at once
+enum AIGroupOrderKind
+{
+	AIO_GROUP_MOVE = AIO_YARD_CANCEL + 1, AIO_GROUP_FORM, AIO_GROUP_ENTER, AIO_GROUP_REVERSE, AIO_GROUP_STOP, AIO_GROUP_DOCK, AIO_GROUP_ATTACK, AIO_GROUP_COLLECT
+};
 struct AIOrder
 {
 	Int kind;
@@ -137,7 +148,9 @@ struct AIOrder
 	UnsignedInt options;	///< (item 2b) a power order's command options
 	const ThingTemplate *thing = nullptr;	///< (S-C2) a production order's unit or building (its template id in arg)
 	const RA3UpgradeTemplate *upgrade = nullptr;	///< (S-C2) a research order's upgrade (its name key in arg)
+	std::vector<ObjectID> group;	///< a group order's units
 	std::vector<Coord3D> more;	///< (rules 4, E149 12-05) AIO_POWER_AT_LOCATION's places after the first (the computer's sweep: one 562)
+	Bool waits = FALSE;	///< a power order looked at before that may not begin yet (powerWaits)
 };
 std::vector<AIOrder> s_aiOrders;
 Int s_aiOrderNow = 0;	///< RA3Orders::AIOrderNow
@@ -221,10 +234,13 @@ Bool keepAIPower(Object *obj, RA3SpecialPowerModule *spm, Int kind, const Object
 	return TRUE;
 }
 
-Bool aiPowerValid(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, const Object *target, Bool only83FA00 = FALSE)
+Bool aiPowerValid(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, const Object *target, Bool only83FA00 = FALSE, Real angle = INVALID_ANGLE)
 {
 	const char *why = nullptr;
-	if (RA3SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why, only83FA00))
+	// (81D5E0: 838460 .. 838540 asked for a ready one, then 7176C0 -> 83FA00, E1) not one that is not ready when the order is carried out
+	if (RA3SpecialPowerModule::ra3FireOn() && !spm->isReady())
+		why = "not ready";
+	else if (RA3SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why, only83FA00, angle))
 		return TRUE;
 	if (s_log)
 		fprintf(stderr, "[orders] f%u %u %s ai_player power %s refused: %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
@@ -232,6 +248,13 @@ Bool aiPowerValid(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, c
 			spm->getSpecialPowerTemplate() ? spm->getSpecialPowerTemplate()->getName().str() : "?", why ? why : "?");
 	return FALSE;
 }
+
+Int s_powerOrders = 0;	// RA3Orders::givingPowerOrder
+struct PowerOrder
+{
+	PowerOrder() { ++s_powerOrders; }
+	~PowerOrder() { --s_powerOrders; }
+};
 
 void doPowerAtPoints(RA3SpecialPowerModule *spm, const std::vector<Coord3D> &all, UnsignedInt options)
 {
@@ -241,6 +264,42 @@ void doPowerAtPoints(RA3SpecialPowerModule *spm, const std::vector<Coord3D> &all
 		spm->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), options);
 	else
 		spm->doSpecialPowerAtLocation(&all[0], INVALID_ANGLE, options);
+}
+
+/** (81D5E0, E1) the computer's order to use a power waits at the head of its unit's chain as a player's does: till it is charged, the one chained to it too, and
+	the unit takes orders (77, 93, an emotion's). Nobody there, or without an AI: over. GGC_RA3_AI_POWER_WAITS_OLD=1: refused (aiPowerValid) */
+Bool powerWaits(const AIOrder &o)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_POWER_WAITS_OLD");
+	Object *obj = TheGameLogic->findObjectByID(o.unit);
+	if (!RA3SpecialPowerModule::ra3FireOn() || (old != nullptr && old[0] == '1') || obj == nullptr || obj->isEffectivelyDead() || obj->getAI() == nullptr || o.power == nullptr)
+		return FALSE;
+	const RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, o.power);
+	return spm != nullptr && !RA3OrderChain::abilityMayBegin(obj, spm);
+}
+
+/// (4F23E0) the orders that begin their units' chains anew, so that what waited there is gone (RA3OrderChain, isOrder); a stop clears them too
+Bool beginsChain(Int kind)
+{
+	switch (kind)
+	{
+	case AIO_IDLE: case AIO_MOVE: case AIO_MOVE_EVACUATE: case AIO_ATTACK: case AIO_ATTACK_MOVE: case AIO_ENTER:
+	case AIO_POWER: case AIO_POWER_AT_OBJECT: case AIO_POWER_AT_LOCATION:
+	case AIO_GROUP_MOVE: case AIO_GROUP_FORM: case AIO_GROUP_ENTER: case AIO_GROUP_REVERSE: case AIO_GROUP_STOP: case AIO_GROUP_ATTACK: case AIO_GROUP_COLLECT:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/// a power order that waited and another for its unit after it
+Bool isReplaced(const std::vector<AIOrder> &list, size_t at)
+{
+	const ObjectID unit = list[at].unit;
+	for (size_t k = at + 1; k < list.size(); ++k)
+		if (beginsChain(list[k].kind) && (list[k].unit == unit || std::find(list[k].group.begin(), list[k].group.end(), unit) != list[k].group.end()))
+			return TRUE;
+	return FALSE;
 }
 
 /// (item 2b) a kept power order, as the AI player gave it: its object or target gone, or the power not there: dropped
@@ -254,9 +313,10 @@ void runAIPower(const AIOrder &o)
 	{
 		const Object *t = o.kind == AIO_POWER_AT_OBJECT && o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
 		if (!(o.kind == AIO_POWER_AT_OBJECT && t == nullptr) && !aiPowerValid(obj, spm, o.kind == AIO_POWER_AT_LOCATION ? &o.pos : nullptr, t,
-																			  !o.more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn()))
+																			  !o.more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn(), o.angle))
 			return;
 	}
+	const PowerOrder waits;
 	switch (o.kind)
 	{
 	case AIO_POWER:
@@ -267,7 +327,7 @@ void runAIPower(const AIOrder &o)
 			spm->doSpecialPowerAtObject(target, o.options);
 		break;
 	case AIO_POWER_AT_LOCATION:
-		// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) the AI player's: a path line at one place made as
+		// (rules 4, E133 12-01, SWP12) with GGC_RA3_AI_SWEEP_TWOPOINT_OLD=1 the AI player's: a path line at one place made as
 		// before (SpecialPowerModule::s_ra3FromAI)
 		// (rules 4, E149 12-05; GGC_RA3_AI_SWEEP_TWOPOINT_OLD) more places (the computer's sweep): all of them; its one place no longer
 		// made as before (SWP12's exception only while the computer sends one: aiSweepTwoPointOn false)
@@ -325,12 +385,14 @@ void runAIProduction(const AIOrder &o)
 	if (producer == nullptr || producer->isEffectivelyDead())
 		return;
 	ProductionUpdateInterface *pu = producer->getProductionUpdateInterface();
-	RA3ProductionUpdate *rpu = RA3ProductionUpdate::of(producer);
+	RA3ProductionUpdate *rpu = RA3ProductionUpdate::upgradeQueueOf(producer);
 	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(producer);
 	const char *why = nullptr;
 	switch (o.kind)
 	{
 	case AIO_PRODUCE:
+		if (o.thing != nullptr && rpu != nullptr)
+			pu = RA3ProductionUpdate::queueFor(producer, o.thing);
 		why = pu != nullptr && o.thing != nullptr && pu->queueCreateUnit(o.thing, pu->requestUniqueUnitID()) ? nullptr : "not queued";
 		break;
 	case AIO_RESEARCH:
@@ -345,8 +407,119 @@ void runAIProduction(const AIOrder &o)
 		fprintf(stderr, "[orders] f%u %u %s ai_player production %d dropped: %s\n", TheGameLogic->getFrame(),
 			(UnsignedInt)producer->getID(), producer->getTemplate()->getName().str(), o.kind, why);
 }
+/// a group order, as the message of a player is dispatched: to those that are still his (4F23E0 -> 815090, E1; what he selected last may
+/// not be). GGC_RA3_GROUP_STILL_HIS_OLD=1: to all of them
+void runGroupOrder(const AIOrder &o)
+{
+	std::vector<ObjectID> units;
+	const Player *his = o.player >= 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_GROUP_STILL_HIS_OLD")) ? ThePlayerList->getNthPlayer(o.player) : nullptr;
+	for (ObjectID id : o.group)
+		if (Object *unit = TheGameLogic->findObjectByID(id))
+		{
+			if (his != nullptr && unit->getControllingPlayer() != his)
+				continue;
+			if (RA3WeaponSet::ra3HasLocks())		// (4F23E0, E1: no such step)
+				unit->releaseWeaponLock(LOCKED_TEMPORARILY);
+			units.push_back(id);
+		}
+	if (units.empty())
+		return;
+	// (883210: 501 and 532, as a player's own; dispatched to 787500, E1) the repeated-command filter knows them, all but the collecting (beginMessage).
+	// GGC_RA3_AI_GROUP_REMEMBERED_OLD=1: not
+	const RA3AIUpdateInterface::Ra3DupOrderScope remembered(o.kind != AIO_GROUP_COLLECT && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_GROUP_REMEMBERED_OLD")));
+	Object *target = o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
+	if (o.kind == AIO_GROUP_COLLECT)
+	{
+		// (4F23E0, as a player's) somebody had it before them: to where it was
+		if (target == nullptr || !RA3Collect::on())
+			RA3GroupOrders::order(units, o.pos, RA3GroupOrders::MOVE);
+		else
+			for (ObjectID id : units)
+				RA3Collect::send(TheGameLogic->findObjectByID(id), target, CMD_FROM_PLAYER);
+	}
+	else if (o.kind == AIO_GROUP_ATTACK)
+	{
+		if (target != nullptr && RA3GroupOrders::attacksOwn())
+			RA3GroupOrders::attack(units, target, FALSE, o.player >= 0 ? ThePlayerList->getNthPlayer(o.player) : nullptr);
+		else if (target != nullptr)
+			for (ObjectID id : units)
+				if (AIUpdateInterface *ai = TheGameLogic->findObjectByID(id)->getAI())
+					ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, o.source);
+	}
+	else if (o.kind == AIO_GROUP_ENTER)
+	{
+		if (target != nullptr)
+			RA3GroupOrders::enter(units, target);
+	}
+	else if (o.kind == AIO_GROUP_STOP || o.kind == AIO_GROUP_DOCK)
+	{
+		std::vector<Object *> all;
+		for (ObjectID id : units)
+			all.push_back(TheGameLogic->findObjectByID(id));
+		if (o.kind == AIO_GROUP_STOP && RA3GroupOrders::stopsOwn())
+			RA3GroupOrders::stop(all, o.source);
+		else
+			for (Object *unit : all)
+				if (AIUpdateInterface *ai = unit->getAI())
+				{
+					if (o.kind == AIO_GROUP_STOP)
+						ai->aiIdle(o.source);
+					else if (target != nullptr)
+						ai->aiDock(target, o.source);
+				}
+	}
+	else if (o.kind == AIO_GROUP_FORM && RA3GroupOrders::dragsOwn())
+		RA3GroupOrders::drag(units, o.pos, o.angle, o.arg / 2 - 1, FALSE, (o.arg & 1) != 0);	// (aiGroupForm)
+	else if (RA3GroupOrders::on())
+		RA3GroupOrders::order(units, o.pos, o.kind == AIO_GROUP_REVERSE ? RA3GroupOrders::REVERSE_MOVE : RA3GroupOrders::MOVE);
+	else
+		for (ObjectID id : units)
+			if (AIUpdateInterface *ai = TheGameLogic->findObjectByID(id)->getAI())
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &o.pos, o.source);
+}
+
+/// whom each player selected last (by an order to a group, or aiSelected). Not saved: a computer player selects before nearly all it tells
+std::map<Int, std::vector<ObjectID> > s_selected;
+
+void giveGroupOrder(Int kind, const std::vector<ObjectID> &who, const Object *target, const Coord3D *pos, Real angle, const Player *by, Int arg = 0)
+{
+	std::vector<ObjectID> &selected = s_selected[by != nullptr ? by->getPlayerIndex() : -1];
+	if (!who.empty())
+		selected = who;
+	const std::vector<ObjectID> units = selected;
+	AIOrder o;
+	o.kind = kind;
+	o.unit = INVALID_ID;
+	o.target = target != nullptr ? target->getID() : INVALID_ID;
+	o.pos.zero();
+	if (pos != nullptr)
+		o.pos = *pos;
+	o.arg = arg;
+	o.source = CMD_FROM_PLAYER;
+	o.player = by != nullptr ? by->getPlayerIndex() : -1;
+	o.power = nullptr;
+	o.angle = angle;
+	o.options = 0;
+	for (ObjectID id : units)
+	{
+		// (one unpacking is left alone: keepAIOrder)
+		const Object *unit = TheGameLogic->findObjectByID(id);
+		if (unit != nullptr && !(RA3Orders::aiDeployBusyOn() && deployBusy(unit)))
+			o.group.push_back(id);
+	}
+	if (o.group.empty())
+		return;
+	if (s_aiOrdersRunning || s_aiOrderNow > 0 || !RA3Orders::aiOrderListOn())
+		runGroupOrder(o);
+	else
+		s_aiOrders.push_back(o);
+}
+
 Int s_abilityApproach = 0;	// (e21_amove) RA3Orders::givingAbilityApproach
 Int s_abilitySpot = 0;	// (rules 4, E218-SPOT 12-08, SPOT124) RA3Orders::givingAbilitySpot
+Int s_abilityOrders = 0;	// RA3Orders::givingAbilityOrder
+Int s_asCommands = 0;	// RA3Orders::AsCommand
+Int s_noCommands = 0;	// RA3Orders::NoCommand
 Int s_attachOrSlaveOrders = 0;	// (Playtest-11 #4) RA3Orders::givingAttachOrSlaveOrder
 
 /// while a module's own order is given (RA3Orders::givingModuleOrder); and the AI player's (givingAIPlayerOrder)
@@ -356,6 +529,7 @@ struct ModuleOrder
 	Bool aiPlayer;
 	Bool slave;	///< (S-B) ORIGIN_SLAVE
 	Bool attachOrSlave;
+	Bool ability;
 	explicit ModuleOrder(RA3Orders::Origin origin)
 		: on(origin != RA3Orders::ORIGIN_AI_PLAYER && origin != RA3Orders::ORIGIN_SQUAD),
 		  aiPlayer(origin == RA3Orders::ORIGIN_AI_PLAYER)
@@ -370,6 +544,9 @@ struct ModuleOrder
 		attachOrSlave = (origin == RA3Orders::ORIGIN_ATTACH || origin == RA3Orders::ORIGIN_SLAVE);
 		if (attachOrSlave)
 			++s_attachOrSlaveOrders;
+		ability = origin == RA3Orders::ORIGIN_ABILITY;
+		if (ability)
+			++s_abilityOrders;
 	}
 	~ModuleOrder()
 	{
@@ -381,6 +558,8 @@ struct ModuleOrder
 			--s_slaveOrders;
 		if (attachOrSlave)
 			--s_attachOrSlaveOrders;
+		if (ability)
+			--s_abilityOrders;
 	}
 };
 }
@@ -393,9 +572,29 @@ Bool givingModuleOrder()
 	return s_moduleOrders > 0;
 }
 
+Bool givingPowerOrder()
+{
+	return s_powerOrders > 0;
+}
+
 Bool givingSlaveOrder()
 {
 	return s_slaveOrders > 0;
+}
+
+Bool givingAbilityOrder()
+{
+	return s_abilityOrders > 0 && s_abilityApproach <= 0 && s_noCommands <= 0;
+}
+
+AsCommand::AsCommand() { ++s_asCommands; }
+AsCommand::~AsCommand() { --s_asCommands; }
+NoCommand::NoCommand() { ++s_noCommands; }
+NoCommand::~NoCommand() { --s_noCommands; }
+
+Bool givingCommand()
+{
+	return s_asCommands > 0 && s_noCommands <= 0;
 }
 
 Bool givingAttachOrSlaveOrder()
@@ -471,6 +670,7 @@ void aiPlayerPower(Object *obj, RA3SpecialPowerModule *spm, UnsignedInt commandO
 		return;
 	if (!aiPowerValid(obj, spm, nullptr, nullptr))	// (rules 4, E114 11-30: the per-unit check)
 		return;
+	const PowerOrder waits;
 	spm->doSpecialPower(commandOptions);
 }
 
@@ -480,6 +680,7 @@ void aiPlayerPowerAtObject(Object *obj, RA3SpecialPowerModule *spm, Object *targ
 		return;
 	if (target != nullptr && !aiPowerValid(obj, spm, nullptr, target))	// (rules 4, E114 11-30: the per-unit check)
 		return;
+	const PowerOrder waits;
 	spm->doSpecialPowerAtObject(target, commandOptions);
 }
 
@@ -488,10 +689,11 @@ void aiPlayerPowerAtLocation(Object *obj, RA3SpecialPowerModule *spm, const Coor
 {
 	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER_AT_LOCATION, nullptr, pos, angle, commandOptions))
 		return;
-	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr))	// (rules 4, E114 11-30: the per-unit check)
+	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr, FALSE, angle))	// (rules 4, E114 11-30: the per-unit check)
 		return;
-	// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) as runAIPower's
+	// (rules 4, E133 12-01, SWP12) as runAIPower's
 	RA3SpecialPowerModule::s_ra3FromAI = !aiSweepTwoPointOn();	// (rules 4, E149 12-05: SWP12's exception only while the computer sends one)
+	const PowerOrder waits;
 	spm->doSpecialPowerAtLocation(pos, angle, commandOptions);
 	RA3SpecialPowerModule::s_ra3FromAI = FALSE;
 }
@@ -508,6 +710,7 @@ void aiPlayerPowerAtLocations(Object *obj, RA3SpecialPowerModule *spm, const Coo
 	}
 	if (!aiPowerValid(obj, spm, &points[0], nullptr, count > 1 && RA3SpecialPowerModule::ra3PointsUncheckedOn()))
 		return;
+	const PowerOrder waits;
 	doPowerAtPoints(spm, std::vector<Coord3D>(points, points + count), commandOptions);
 }
 
@@ -535,6 +738,8 @@ Bool aiQueueUnit(Object *factory, const ThingTemplate *t)
 	ProductionUpdateInterface *pu = factory != nullptr ? factory->getProductionUpdateInterface() : nullptr;
 	if (pu == nullptr || t == nullptr)
 		return FALSE;
+	if (RA3ProductionUpdate *queue = RA3ProductionUpdate::queueFor(factory, t))
+		pu = queue;
 	if (mayWait())
 	{
 		// (queueCreateUnit asks TheBuildAssistant first)
@@ -547,7 +752,7 @@ Bool aiQueueUnit(Object *factory, const ThingTemplate *t)
 
 Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u)
 {
-	RA3ProductionUpdate *pu = RA3ProductionUpdate::of(building);
+	RA3ProductionUpdate *pu = RA3ProductionUpdate::upgradeQueueOf(building);
 	if (pu == nullptr || u == nullptr || !TheRA3UpgradeCenter)
 		return FALSE;
 	if (mayWait())
@@ -583,7 +788,7 @@ Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u)
 	return pu->queueRA3Upgrade(u);
 }
 
-const char *aiYardStart(Object *yard, const ThingTemplate *t)
+const char *aiYardStart(Object *yard, const ThingTemplate *t, Bool paidLater)
 {
 	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(yard);
 	if (cq == nullptr)
@@ -609,7 +814,7 @@ const char *aiYardStart(Object *yard, const ThingTemplate *t)
 			if ((o.kind == AIO_YARD_START && other == slot) || (o.kind == AIO_RESEARCH && slot == 0))
 				return "busy: an order waits";
 		}
-		if (player != nullptr && cost > player->getMoney()->countMoney())
+		if (player != nullptr && !paidLater && cost > player->getMoney()->countMoney())
 			return "not enough money";
 		return keepAIProduction(yard, AIO_YARD_START, t, nullptr, nullptr, 0.0f) ? nullptr : "not kept";
 	}
@@ -679,6 +884,53 @@ const ThingTemplate *aiPendingThingAt(const Object *producer, Int n, Bool yardOn
 void clearAIPlayerOrders()
 {
 	s_aiOrders.clear();
+	s_selected.clear();
+}
+
+void aiGroupMove(const std::vector<ObjectID> &units, const Coord3D &to, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_MOVE, units, nullptr, &to, 0.0f, by);
+}
+
+void aiGroupForm(const std::vector<ObjectID> &units, const Coord3D &to, Real facing, const Player *by, Bool attack, Int formation)
+{
+	giveGroupOrder(AIO_GROUP_FORM, units, nullptr, &to, facing, by, (formation + 1) * 2 + (attack ? 1 : 0));
+}
+
+void aiSelected(const std::vector<ObjectID> &units, const Player *by)
+{
+	s_selected[by != nullptr ? by->getPlayerIndex() : -1] = units;
+}
+
+void aiGroupCollect(const std::vector<ObjectID> &units, const Object *crate, const Player *by)
+{
+	const Coord3D at = *crate->getPosition();
+	giveGroupOrder(AIO_GROUP_COLLECT, units, crate, &at, 0.0f, by);
+}
+
+void aiGroupAttack(const std::vector<ObjectID> &units, const Object *target, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_ATTACK, units, target, nullptr, 0.0f, by);
+}
+
+void aiGroupReverse(const std::vector<ObjectID> &units, const Coord3D &to, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_REVERSE, units, nullptr, &to, 0.0f, by);
+}
+
+void aiGroupStop(const std::vector<ObjectID> &units, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_STOP, units, nullptr, nullptr, 0.0f, by);
+}
+
+void aiGroupDock(const std::vector<ObjectID> &units, const Object *dock, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_DOCK, units, dock, nullptr, 0.0f, by);
+}
+
+void aiGroupEnter(const std::vector<ObjectID> &units, const Object *target, const Player *by)
+{
+	giveGroupOrder(AIO_GROUP_ENTER, units, target, nullptr, 0.0f, by);
 }
 
 void runAIPlayerOrders()
@@ -692,6 +944,11 @@ void runAIPlayerOrders()
 	for (size_t i = 0; i < list.size(); ++i)
 	{
 		AIOrder o = list[i];
+		if (o.kind >= AIO_GROUP_MOVE)
+		{
+			runGroupOrder(o);
+			continue;
+		}
 		if (o.kind >= AIO_PRODUCE)
 		{
 			runAIProduction(o);	// (S-C2) the call itself
@@ -699,11 +956,19 @@ void runAIPlayerOrders()
 		}
 		if (o.kind >= AIO_POWER)
 		{
+			if (o.waits && isReplaced(list, i))
+				continue;
+			if (powerWaits(o))
+			{
+				o.waits = TRUE;
+				s_aiOrders.push_back(o);	// (before what is given till the next run)
+				continue;
+			}
 			runAIPower(o);	// (item 2b) the module's call (the source: the ability's own)
 			continue;
 		}
 		if (!sourceOld)
-			o.source = CMD_FROM_PLAYER;	// (item 2) the player's source for every kind the list holds (STAND-IN for the kinds not seen)
+			o.source = CMD_FROM_PLAYER;	// (item 2) the player's source for every kind the list holds (4F23E0, E1: 0 in every case that tells units)
 		Object *unit = TheGameLogic->findObjectByID(o.unit);
 		AIUpdateInterface *ai = unit != nullptr ? unit->getAI() : nullptr;
 		if (ai == nullptr)
@@ -723,7 +988,7 @@ void runAIPlayerOrders()
 		case AIO_MOVE_EVACUATE: aiMoveToAndEvacuate(ai, ORIGIN_AI_PLAYER, &o.pos, o.source); break;
 		case AIO_ATTACK: if (target != nullptr) aiAttackObject(ai, ORIGIN_AI_PLAYER, target, o.arg, o.source); break;
 		case AIO_ATTACK_MOVE: aiAttackMoveToPosition(ai, ORIGIN_AI_PLAYER, &o.pos, o.arg, o.source); break;
-		case AIO_HUNT: aiHunt(ai, ORIGIN_AI_PLAYER, o.source); break;
+		case AIO_HUNT: aiHuntOld(ai, ORIGIN_AI_PLAYER, o.source); break;
 		case AIO_ENTER: if (target != nullptr) aiEnter(ai, ORIGIN_AI_PLAYER, target, o.source); break;
 		case AIO_EXIT: aiExit(ai, ORIGIN_AI_PLAYER, target, o.source); break;
 		case AIO_EXIT_INSTANTLY: aiExitInstantly(ai, ORIGIN_AI_PLAYER, target, o.source); break;
@@ -754,6 +1019,8 @@ void crcAIPlayerOrders(Xfer *xfer, Int playerIndex)
 		xfer->xferInt(&o.arg);
 		Int src = (Int)o.source;
 		xfer->xferInt(&src);
+		for (ObjectID &id : o.group)
+			xfer->xferObjectID(&id);
 		if (o.kind >= AIO_POWER)	// (item 2b) a power order's angle and options too (its power's ID: arg)
 		{
 			xfer->xferReal(&o.angle);
@@ -812,14 +1079,20 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 			ra3Ai->ra3NoteSpecialPowerOrder(assigned, cmdSource);
 	}
 	const ModuleOrder moduleOrder(origin);
+	// (71B6C0, 787EC0, E1) the order does not say what the ability is used on: the unit keeps in mind whatever it was attacking, and has that again as
+	// 96 begins (7F56E0; none for a power with DO_NOT_REACQUIRE_TARGET). GGC_RA3_ABILITY_OWN_TARGET_OLD=1: the ability's object
+	if (!Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ABILITY_OWN_TARGET_OLD")))
+		goal = RA3AIUpdateInterface::fromAI(ai)->ra3ChosenTarget();
 	// 787EC0: vt+56 / 76D500 / vt+60 (the goal), 6018B0 (machine+112), AI+0x50, setState(96)
+	SageStateKernel::forgetPoint(*machine);
 	machine->setGoalObject(goal);
 	SageFsm::setCommandArg((Int)powerID);
 	ai->friend_setLastCommandSource(cmdSource);
 	machine->enterGameState(root);
 	SageFsm::takeCommandArg();	// (none left if the state was not entered)
-	// (S-B = SM-04 W-3a, STAND-IN) the original's command 85 goes through 787500, 6EFC50 too; ours sets the state straight:
-	// remembered as a command passed (never dropped)
+	// (787500, 755AF0, 6EFC50, E1) what stands in the way of an order does nothing to this one: it always comes from the AI (source 2, 71B6C0), so it is
+	// taken from any that lives and clears no target; it names no object and no place, so it is never the same as the last. It is remembered as passed.
+	// (Whether it has to wait was asked before: RA3AIUpdateInterface::ra3KeepPowerState)
 	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai))
 		ra3Ai->ra3DupNote85();
 	return TRUE;
@@ -886,13 +1159,15 @@ void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D 
 	ai->aiAttackMoveToPosition(pos, maxShotsToFire, cmdSource);
 }
 
-void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
+/// (the switches of ra3OldHunt alone)
+void aiHuntOld(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 {
 	if (keepAIOrder(ai, origin, AIO_HUNT, nullptr, nullptr, 0, cmdSource))
 		return;
 	logOrder(ai, origin, "hunt", cmdSource);
 	const ModuleOrder moduleOrder(origin);
-	ai->aiHunt(cmdSource);
+	if (RA3AIUpdateInterface *its = RA3AIUpdateInterface::fromAI(ai))
+		its->ra3OldHunt(cmdSource);
 }
 
 void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource)
@@ -928,6 +1203,16 @@ void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, C
 		return;
 	logOrder(ai, origin, "evacuate", cmdSource);
 	const ModuleOrder moduleOrder(origin);
+	// (883700, E1) the computer player's is a player's: messages 501 and 524, and 4F23E0's 524 is 82CFC0. GGC_RA3_AI_LETS_OUT_OLD=1: command 0x1A
+	// to the unit itself, but what flies goes down first
+	if (origin == ORIGIN_AI_PLAYER && Sage::isRedAlert3Family() && RA3GroupOrders::evacuatesOwn() &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_LETS_OUT_OLD")))
+	{
+		RA3GroupOrders::evacuate(std::vector<ObjectID>(1, ObjectOfModule::get(ai)->getID()), CMD_FROM_PLAYER);
+		return;
+	}
+	if (origin == ORIGIN_AI_PLAYER && RA3JetAIUpdate::ra3LetOutBelow(ai, cmdSource))
+		return;
 	ai->aiEvacuate(exposeStealthUnits, cmdSource);
 }
 

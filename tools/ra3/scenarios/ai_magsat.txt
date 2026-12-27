@@ -13,39 +13,47 @@
 # beam is not steered (AIP4, E0, round 49). Expectations: ours (the E198 12-07 calibration e198ca3, RA3_AI_POWERS=1
 # RA3_AI_REPORT=10); when follows the computer's own choices and the logic stream (any change may move it).
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
+# So the power is made ready at 890 here, not at 5: its next look is at 901, as before.
+# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it. So the places are told from it.
+# (162_9, 12-26) Its units put down at 895 only: 1.12's computer builds and fights from its first frame on (8CC130, E1) and had killed some of them by 901.
+# (162_11, 12-26) The beam goes on to v2 only once v1 is up and away: its next target is the one nearest it, each reckoned by its own radius alone (8A58D0: Query_mid0, kind 1;
+# R51-44, E2), and v1 is right under it; before, both counted as touching the beam and the newer one came first. So v2 goes up from 975 on. Run on u25.
 timebase: 15
 players: 2
 ai p2: hard 1SovietBalanced
 faction: Allies Soviet
 0: find cy SovietConstructionYard at 0 0
-0: rankpoints 3240 enemy
+0: rankpoints 1000 enemy
 1: protocol PlayerTech_Soviet_CrushPuppies enemy
 2: protocol PlayerTech_Soviet_IrradiateTarget enemy
 3: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1 enemy
-0: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
-0: spawn v2 me AlliedAntiInfantryVehicle near cy 340 0
-0: spawn g1 me AlliedAntiVehicleVehicleTech1 near cy 300 40
-0: spawn i1 me AlliedAntiInfantryInfantry near cy 320 -40
-0: spawn v3 me AlliedAntiAirVehicleTech1 near cy -300 0
-0: spawn g2 me AlliedAntiVehicleVehicleTech1 near cy 0 300
-0: spawn g3 me AlliedAntiVehicleVehicleTech1 near cy 40 300
-1: all stance HOLD_FIRE
-5: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
-5: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
-800: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+895: spawn v1 me AlliedAntiAirVehicleTech1 near cy 300 0
+895: spawn v2 me AlliedAntiInfantryVehicle near cy 340 0
+895: spawn g1 me AlliedAntiVehicleVehicleTech1 near cy 300 40
+895: spawn i1 me AlliedAntiInfantryInfantry near cy 320 -40
+895: spawn v3 me AlliedAntiAirVehicleTech1 near cy -300 0
+895: spawn g2 me AlliedAntiVehicleVehicleTech1 near cy 0 300
+895: spawn g3 me AlliedAntiVehicleVehicleTech1 near cy 40 300
+896: all stance HOLD_FIRE
+890: enemyspellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
+890: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
+895: expect enemyspellbook ready RA3_SpecialPowerMagneticSatelliteLvl1
 800: expect objects MagneticSatelliteEffectLvl1 = 0
 905: expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
 935: expect objects MagneticSatelliteEffectLvl1 = 1
 935: find bm MagneticSatelliteEffectLvl1 near cy 300 0
-935: ifr4new GGC_RA3_AI_MAGSAT_OLD expect bm distance at 5784.1 1276.6 < 1
-935: ifr4old GGC_RA3_AI_MAGSAT_OLD expect bm distance at 5804.1 1236.6 < 1
-955: ifr4new GGC_RA3_AI_MAGSAT_OLD expect v1 distance at 5784.1 1276.6 < 0.5
-955: ifr4old GGC_RA3_AI_MAGSAT_OLD expect v1 distance at 5784.1 1276.6 > 2
+935: ifr4new GGC_RA3_AI_MAGSAT_OLD expect bm distance near cy 300 0 < 1
+935: ifr4old GGC_RA3_AI_MAGSAT_OLD expect bm distance near cy 320 -40 < 1
+955: ifr4new GGC_RA3_AI_MAGSAT_OLD expect v1 distance near cy 300 0 < 0.5
+955: ifr4old GGC_RA3_AI_MAGSAT_OLD expect v1 distance near cy 300 0 > 2
 970: expect v1 gone
-970: expect v2 gone
-1040: expect i1 distance at 5804.1 1236.6 < 1
-1040: expect v3 distance at 5184.1 1276.6 < 1
-1040: expect g1 distance at 5784.1 1316.6 < 1
+970: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD expect v2 gone
+970: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect v2 distance near cy 340 0 < 1
+1010: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect v2 gone
+1040: expect i1 distance near cy 320 -40 < 1
+1040: expect v3 distance near cy -300 0 < 1
+1040: expect g1 distance near cy 300 40 < 1
 1090: expect objects MagneticSatelliteEffectLvl1 = 0
 every 15: report v1 v2 v3 g1 g2
 1100: quit

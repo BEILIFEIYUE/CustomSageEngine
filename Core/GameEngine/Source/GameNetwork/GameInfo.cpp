@@ -78,6 +78,7 @@ void GameSlot::reset()
 	m_origStartPos = -1;
 	m_origColor = -1;
 	m_aiLevel = -1;
+	m_handicap = 0;
 	m_aiPersonality.clear();
 }
 
@@ -311,6 +312,14 @@ void GameInfo::init()
 	reset();
 }
 
+Bool GameInfo::hasHandicaps() const
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		if (m_slot[i] != nullptr && m_slot[i]->getHandicap() != 0)
+			return TRUE;
+	return FALSE;
+}
+
 void GameInfo::reset()
 {
 	m_crcInterval = NET_CRC_INTERVAL;
@@ -323,6 +332,7 @@ void GameInfo::reset()
 	m_useStats = TRUE;
 	m_surrendered = FALSE;
   m_oldFactionsOnly = FALSE;
+	m_randomCrates = FALSE;
 	m_rulesVersion = -1;
 //	m_localIP = 0; // BGC - actually we don't want this to be reset since the m_localIP is
 										// set properly in the constructor of LANGameInfo which uses this as a base class.
@@ -1080,6 +1090,22 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 		rules.format("RV=%d;", game.getRulesVersion());
 		optionsString.concat(rules);
 	}
+	if (game.hasRandomCrates())
+		optionsString.concat("RC=1;");
+	if (game.hasHandicaps())
+	{
+		optionsString.concat("HC=");
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			const GameSlot *slot = game.getConstSlot(i);
+			if (slot == nullptr || slot->getHandicap() == 0)
+				continue;
+			AsciiString one;
+			one.format("%d/%d,", i, slot->getHandicap());
+			optionsString.concat(one);
+		}
+		optionsString.concat(';');
+	}
 
 	//add player info for each slot
 	// OpenCNC: the original 8 entries, more only when a later slot is in use, so the string of a
@@ -1237,6 +1263,8 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 	Bool sawStartingCash = FALSE;
 	Bool sawOldFactions = FALSE;
 	Int rulesVersion = -1;
+	Bool randomCrates = FALSE;
+	Int handicaps[MAX_SLOTS] = {};
 
 	//DEBUG_LOG(("Saw options of %s", options.str()));
 	DEBUG_LOG(("ParseAsciiStringToGameInfo - parsing [%s]", options.str()));
@@ -1346,6 +1374,20 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
       oldFactionsOnly = ( val.compareNoCase( "Y" ) == 0 );
       sawOldFactions = TRUE;
     }
+		else if (key.compare("RC") == 0)
+			randomCrates = atoi(val.str()) != 0;
+		else if (key.compare("HC") == 0)
+		{
+			for (const char *at = val.str(); at != nullptr && *at != 0; )
+			{
+				Int slot = -1, percent = 0;
+				if (sscanf(at, "%d/%d", &slot, &percent) == 2 && slot >= 0 && slot < MAX_SLOTS)
+					handicaps[slot] = percent;
+				at = strchr(at, ',');
+				if (at != nullptr)
+					++at;
+			}
+		}
 		else if (key.compare("RV") == 0)
 		{
 			// OpenCNC: rules version; a game by rules this build does not know cannot be played
@@ -1731,7 +1773,10 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		//DEBUG_LOG(("ParseAsciiStringToGameInfo - game options all good, setting info"));
 
 		for(Int i = 0; i<MAX_SLOTS; i++)
+		{
+			newSlot[i].setHandicap(handicaps[i]);
 			game->setSlot(i,newSlot[i]);
+		}
 
 		game->setMap(mapName);
 		game->setMapCRC(mapCRC);
@@ -1746,6 +1791,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		// OpenCNC: a slot list without "RV" is an original-rules game (a retail replay or host, or one recorded
 		// before RV was written for every game)
 		game->setRulesVersion(rulesVersion >= 0 ? rulesVersion : (Int)RULES_RETAIL);
+		game->setRandomCrates(randomCrates);
 
 		return true;
 	}
@@ -1778,12 +1824,17 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 #else
 	// OpenCNC: version 5 adds the rules version.  Games by the original rules still write version 4,
 	// so their saves keep the original bytes.  (R8.2) Version 6 adds the computer players' difficulties and
-	// personalities, only written when a slot has one.
-	const XferVersion currentVersion = 6;
+	// personalities, only written when a slot has one. Version 7 adds the random crates, only written when they are on;
+	// version 8 the handicaps, only written when there are any.
+	const XferVersion currentVersion = 8;
 	XferVersion version = getRulesVersion() != RULES_RETAIL ? 5 : 4;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 		if (m_slot[i] && m_slot[i]->getAILevel() >= 0)
 			version = 6;
+	if (m_randomCrates)
+		version = 7;
+	if (hasHandicaps())
+		version = 8;
 #endif
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1920,6 +1971,20 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	else if ( xfer->getXferMode() == XFER_LOAD )
 	{
 		setRulesVersion( RULES_RETAIL );	// version 4 was written for original-rules games
+	}
+	if ( version >= 7 )
+		xfer->xferBool( &m_randomCrates );
+	else if ( xfer->getXferMode() == XFER_LOAD )
+		m_randomCrates = FALSE;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		Int percent = m_slot[i] != nullptr ? m_slot[i]->getHandicap() : 0;
+		if ( version >= 8 )
+			xfer->xferInt( &percent );
+		else if ( xfer->getXferMode() == XFER_LOAD )
+			percent = 0;
+		if ( xfer->getXferMode() == XFER_LOAD && m_slot[i] != nullptr )
+			m_slot[i]->setHandicap( percent );
 	}
 
 }

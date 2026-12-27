@@ -67,6 +67,36 @@ private:
 		Bool lifted = FALSE;     ///< in the air (not dragged along the ground any more)
 	};
 	std::vector<Held> m_held;
+
+	/// (the 88 bytes 7DE3B0 makes) a place of the group. Who takes one another has left finds it as that one left it, as in 1.12
+	struct Cell
+	{
+		Matrix3D from = Matrix3D(true);		///< how it lay as it was lifted
+		Coord3D start = { 0, 0, 0 };
+		Real pitch = 0, yaw = 0;			///< how what is in it is turned: by its place in the group
+		Real speed = 0;						///< the part of the way it makes a frame
+		Real part = 0;						///< the part of the way it has made
+		ObjectID id = INVALID_ID;
+		Int state = ON_THE_GROUND;
+		Bool turned = FALSE;				///< pitch and yaw are known
+		Bool noCollisions = FALSE;			///< it had the status before
+	};
+	enum { ON_THE_GROUND = 0, RISING = 1, IN_PLACE = 2 };
+	static Bool stepsAsOriginal();
+	UpdateSleepTime step();
+	void scan();
+	Bool holds(const Object *obj) const;
+	Cell *freeCell();
+	void take(Cell &cell, Object *obj);
+	void lift(Cell &cell, Object *obj);
+	Coord3D placeOf(Cell &cell, Object *obj, const Coord3D &to);
+	void move(Cell &cell, Object *obj, const Coord3D &to, Real age);
+	void crush(Cell &cell, Object *obj);
+	void drop(Object *obj, Bool dies);
+	void letGo(Cell &cell, Object *obj);
+	std::vector<Cell> m_cells;		///< Slots x Slots x Slots: by z, y, x
+	Coord3D m_spin = { 0, 0, 0 };	///< (+52) how far the group has turned
+
 	UnsignedInt m_end;
 	UnsignedInt m_nextScan;
 };

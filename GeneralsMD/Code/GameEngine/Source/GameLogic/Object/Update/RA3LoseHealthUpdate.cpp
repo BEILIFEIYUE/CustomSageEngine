@@ -33,6 +33,8 @@
 #include "Common/Player.h"
 #include "GameLogic/RA3Pathfinder.h"	// (rules 4, E153 12-05) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05) HealthTrigger's ratio
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include <algorithm>
 
 namespace
 {
@@ -95,6 +97,13 @@ UpdateSleepTime RA3LoseHealthUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (C2AD28's slot 8: 7114B0, E1) under HELD too. GGC_RA3_LOSEHEALTH_HELD_OLD=1: under no disabling
+DisabledMaskType RA3LoseHealthUpdate::getDisabledTypesToProcess() const
+{
+	return ra3TickOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LOSEHEALTH_HELD_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5; claude_docs/pkg9_1205.md) GGC_RA3_LOSEHEALTH_TICK_OLD (=1: as before)
 Bool RA3LoseHealthUpdate::ra3TickOn()
 {
@@ -117,13 +126,11 @@ Bool RA3LoseHealthUpdate::ra3Validated() const
 {
 	const RA3LoseHealthUpdateModuleData *d = getRA3LoseHealthUpdateModuleData();
 	const Object *obj = getObject();
-	for (const AsciiString &st : d->m_requiredStatus)
-		if (!RA3WeaponStatuses::isOn(obj, st.str()))
-			return FALSE;
-	for (const AsciiString &st : d->m_forbiddenStatus)
-		if (RA3WeaponStatuses::isOn(obj, st.str()))
-			return FALSE;
-	return TRUE;
+	// (6EA2A0 E1) none of the forbidden ones, and any one of the required, when there are some
+	const auto on = [obj](const AsciiString &status) { return RA3WeaponStatuses::isOn(obj, status.str()); };
+	if (std::any_of(d->m_forbiddenStatus.begin(), d->m_forbiddenStatus.end(), on))
+		return FALSE;
+	return d->m_requiredStatus.empty() || std::any_of(d->m_requiredStatus.begin(), d->m_requiredStatus.end(), on);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -141,8 +148,6 @@ UpdateSleepTime RA3LoseHealthUpdate::ra3Tick()
 {
 	const RA3LoseHealthUpdateModuleData *d = getRA3LoseHealthUpdateModuleData();
 	Object *obj = getObject();
-	if (obj->isEffectivelyDead())
-		return UPDATE_SLEEP_FOREVER;
 	if (!ra3Validated())
 		return UPDATE_SLEEP(15);
 	DamageInfo damage;

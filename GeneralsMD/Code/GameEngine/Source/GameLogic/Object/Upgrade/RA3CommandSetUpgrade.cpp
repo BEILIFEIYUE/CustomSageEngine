@@ -53,30 +53,43 @@ RA3CommandSetUpgrade::~RA3CommandSetUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (79AB40 -> 6FD900, E1) the object's command set is this one
 void RA3CommandSetUpgrade::upgradeImplementation()
 {
+	setOverride(getRA3CommandSetUpgradeModuleData()->m_newCommandSet);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (6FD900, 6FD980: 86B2D0 tells the command bar, only when it changes. Before: told every time)
+void RA3CommandSetUpgrade::setOverride(const AsciiString &commandSet)
+{
 	Object *obj = getObject();
-	if (!obj)
-		return;
-	obj->setCommandSetStringOverride(getRA3CommandSetUpgradeModuleData()->m_newCommandSet);
-	if (TheControlBar)
+	const AsciiString before = obj->getCommandSetString();
+	obj->setCommandSetStringOverride(commandSet);
+	if (TheControlBar != nullptr && (!RA3UpgradeMuxData::ownSteps() || before != obj->getCommandSetString()))
 		TheControlBar->markUIDirty();
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (79AB80 -> 6FD980, E1) the template's own again, unless another has set its own since
 void RA3CommandSetUpgrade::undoUpgrade()
 {
-	Object *obj = getObject();
-	if (!obj)
-		return;
-	const RA3CommandSetUpgradeModuleData *d = getRA3CommandSetUpgradeModuleData();
-	const AsciiString &now = obj->getCommandSetString();
-	if (d->m_newCommandSet.isNotEmpty() && now == d->m_newCommandSet)
+	const AsciiString &mine = getRA3CommandSetUpgradeModuleData()->m_newCommandSet;
+	if (mine.isNotEmpty() && getObject()->getCommandSetString() == mine)
+		setOverride(AsciiString::TheEmptyString);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (775940, E1; asked of every module whenever the object's upgrades are looked at: 779220) undone and done again: of several whose upgrades
+/// are held the last module's command set stays, whichever came first
+void RA3CommandSetUpgrade::lookAgain(const RA3UpgradeMaskType &held)
+{
+	if (isAlreadyUpgraded())
 	{
-		obj->setCommandSetStringOverride(AsciiString::TheEmptyString);
-		if (TheControlBar)
-			TheControlBar->markUIDirty();
+		undoUpgrade();
+		setUpgradeExecuted(FALSE);
 	}
+	attemptUpgrade(held);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -86,13 +99,8 @@ void RA3CommandSetUpgrade::crc(Xfer *xfer)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3CommandSetUpgrade::xfer(Xfer *xfer)
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion(&version, currentVersion);
-	RA3UpgradeModule::xfer(xfer);
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3CommandSetUpgrade::xfer(Xfer *xfer) { xferPlain(xfer); }
 
 //-------------------------------------------------------------------------------------------------
 void RA3CommandSetUpgrade::loadPostProcess()

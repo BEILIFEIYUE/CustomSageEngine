@@ -108,6 +108,7 @@ public:
 	virtual void removeBibHighlighting() override;
 
 	virtual void addProp(const ThingTemplate *tt, const Coord3D *pos, Real angle) override;
+	virtual void addLeaningProp(const ThingTemplate *tt, const Matrix3D &at, Real scale) override;
 
 	virtual void removeTreesAndPropsForConstruction(
 		const Coord3D* pos,

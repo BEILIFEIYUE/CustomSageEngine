@@ -12,19 +12,25 @@
 # Read from [ra3stored] (GGC_RA3_STORED_LOG=1): G (the give-back) and the second trigger ("busy till f + 3" put on at f).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
+messages: on
 0: anchor at 1520 1980
+# (172, 12-26: 8107C0: 1, 110, 87, 99; 8014D0 -> 7EF080, 7EE300, E1) the frame more is the turn: 87 is over within the order only for one that faces its target to within
+# 0.157 (9 degrees), else at its next update, and only then does it unpack. 1021's two orders had
+# different targets (t35a, 76B600: 1015 at 2207, 1011 at 2260); where it was heading was not recorded, so that it had to turn is inferred: its unpacking began after all
+# AIs' updates of 2261 (727930), so in the ability's own update, and it asked for no path (t33c E: no 786940), so not in state 1. So here the second targets
+# stand 15 degrees aside, and the orders are a player's, as those were (a script's begins while it is busy still). In front of it: G + UnpackTime, 77
 0: spawn n1 me SovietCommandoTech1 near start -900 -900 facing 0
 0: spawn t1 enemy AlliedAntiVehicleVehicleTech1 near n1 400 0 facing 180
-0: spawn u1 enemy AlliedAntiVehicleVehicleTech1 near n1 470 0 facing 180
+0: spawn u1 enemy AlliedAntiVehicleVehicleTech1 near n1 470 130 facing 180
 0: spawn n2 me SovietCommandoTech1 near start -900 -760 facing 0
 0: spawn t2 enemy AlliedAntiVehicleVehicleTech1 near n2 400 0 facing 180
-0: spawn u2 enemy AlliedAntiVehicleVehicleTech1 near n2 470 0 facing 180
+0: spawn u2 enemy AlliedAntiVehicleVehicleTech1 near n2 470 130 facing 180
 0: spawn n3 me SovietCommandoTech1 near start -900 -620 facing 0
 0: spawn t3 enemy AlliedAntiVehicleVehicleTech1 near n3 400 0 facing 180
-0: spawn u3 enemy AlliedAntiVehicleVehicleTech1 near n3 470 0 facing 180
+0: spawn u3 enemy AlliedAntiVehicleVehicleTech1 near n3 470 130 facing 180
 0: spawn n4 me SovietCommandoTech1 near start -900 -480 facing 0
 0: spawn t4 enemy AlliedAntiVehicleVehicleTech1 near n4 400 0 facing 180
-0: spawn u4 enemy AlliedAntiVehicleVehicleTech1 near n4 470 0 facing 180
+0: spawn u4 enemy AlliedAntiVehicleVehicleTech1 near n4 470 130 facing 180
 0: everyone stance HOLD_FIRE
 5: all stop
 6: t1 stop
@@ -59,5 +65,7 @@ every 10: report n1 n2 n3 n4 t1 u1
 # 76-79 with it at 78): not busy at 75 (logic 77), busy at 76 (logic 78). Before S-A1b (GGC_RA3_REEXEC_DELAY_OLD=1) the
 # trigger is at 77: line 75 red.
 75: expect n1 nostatus IGNORE_AI_COMMAND
-76: expect n1 status IGNORE_AI_COMMAND
+76: ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect n1 status IGNORE_AI_COMMAND
+# (162, 12-26) the ability of before has a frame of its own for the turn: with every switch at 1 the trigger is at 79, with this one alone at 78
+77: ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect n1 status IGNORE_AI_COMMAND
 120: quit

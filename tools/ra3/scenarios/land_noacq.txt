@@ -18,14 +18,19 @@ timebase: 15
 2: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD a2 produce AlliedAntiGroundAircraft
 226: expect objects AlliedAntiGroundAircraft = 0
 227: find vi AlliedAntiGroundAircraft near a2 0 0
-227: expect vi fsm 4:54>1019
-228: expect vi fsm 4:54>1010
-228: ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
-228: ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status LANDING_IN_PROGRESS
-228: ifr4old GGC_RA3_LAND_NOACQ_OLD expect vi nostatus NO_AUTO_ACQUIRE
-228: ifr4old GGC_RA3_LAND_NOACQ_OLD expect vi nostatus LANDING_IN_PROGRESS
-229: expect vi fsm 4:54>1014
-229: expect vi nostatus LANDING_IN_PROGRESS
+# (12-26, 187: the original goes on from 1020 to 1014 in the frame the plane is made and is in 1011 in the next: trace t38k, plane 1398, f24250, f24251, E3;
+# 54 runs its machine once in the frame it begins, 7F38B0, E1. The frames below with the switch at 1 were our own old ones)
+227: ifr4new GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1014
+228: ifr4new GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1011
+228: ifr4new GGC_RA3_LANDING_FIRST_STEP_OLD expect vi nostatus LANDING_IN_PROGRESS
+227: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1019
+228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1010
+228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
+228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status LANDING_IN_PROGRESS
+228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD ifr4old GGC_RA3_LAND_NOACQ_OLD expect vi nostatus NO_AUTO_ACQUIRE
+228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD ifr4old GGC_RA3_LAND_NOACQ_OLD expect vi nostatus LANDING_IN_PROGRESS
+229: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1014
+229: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD expect vi nostatus LANDING_IN_PROGRESS
 255: expect vi fsm 4:54>1011
 255: ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
 260: vi move near a2 0 -400

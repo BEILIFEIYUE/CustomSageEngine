@@ -59,6 +59,7 @@ struct Scripts
 	RA3Lua lua;
 	std::map<std::string, Handlers> lists;                   ///< by name, inheritance resolved
 	std::map<const ThingTemplate *, const Handlers *> things; ///< each object's (nullptr: none)
+	std::set<const ThingTemplate *> withModule;              ///< those that have the module, whatever list it names
 	std::set<std::string> logged;                            ///< the functions that do nothing, logged once
 };
 
@@ -282,7 +283,7 @@ Scripts &load()
 }
 
 /// the object's event list (its GameObject's LUAEventList module), nullptr when none
-const Handlers *handlersOf(Scripts &s, const Object *obj)
+const Handlers *ownHandlersOf(Scripts &s, const Object *obj)
 {
 	const ThingTemplate *t = obj->getTemplate();
 	auto it = s.things.find(t);
@@ -297,6 +298,7 @@ const Handlers *handlersOf(Scripts &s, const Object *obj)
 		for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
 			if (b.isType("LUAEventListBehavior"))
 			{
+				s.withModule.insert(t);
 				auto list = s.lists.find(b.getString("EventListName"));
 				if (list != s.lists.end() && !list->second.empty())
 					h = &list->second;
@@ -304,6 +306,18 @@ const Handlers *handlersOf(Scripts &s, const Object *obj)
 			}
 	s.things[t] = h;
 	return h;
+}
+
+/// the list it was given since, else its own
+const Handlers *handlersOf(Scripts &s, const Object *obj)
+{
+	const Handlers *own = ownHandlersOf(s, obj);
+	const std::map<ObjectID, AsciiString> &given = RA3ObjectScripts::givenLists();
+	const auto other = given.find(obj->getID());
+	if (other == given.end() || s.withModule.count(obj->getTemplate()) == 0)
+		return own;
+	const auto list = s.lists.find(other->second.str());
+	return list != s.lists.end() ? &list->second : nullptr;
 }
 
 /// calls the object's function for the event, if it has one: f(self[, data])
@@ -371,6 +385,13 @@ void dispatch2(Object *obj, const char *event, const char *a, const char *b)
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+std::map<ObjectID, AsciiString> &RA3ObjectScripts::givenLists()
+{
+	static std::map<ObjectID, AsciiString> s_given;
+	return s_given;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ObjectScripts::created(Object *obj)
 {
 	dispatch(obj, "OnCreated", nullptr);
@@ -391,6 +412,12 @@ void RA3ObjectScripts::genericEvent(Object *obj, const AsciiString &data)
 void RA3ObjectScripts::powerChanged(Object *obj, Bool powered)
 {
 	dispatch(obj, powered ? "OnPowerRestore" : "OnPowerOutage", nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectScripts::clipEvent(Object *obj, Bool full)
+{
+	dispatch(obj, full ? "OnClipFull" : "OnClipEmpty", nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

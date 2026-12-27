@@ -32,6 +32,8 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 
@@ -42,7 +44,7 @@
 //-------------------------------------------------------------------------------------------------
 void RA3SquishCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
-	CollideModuleData::buildFieldParse(p);
+	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "CrushAnimTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SquishCollideModuleData, m_crushAnimTime) },
@@ -58,8 +60,10 @@ void RA3SquishCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3SquishCollide::RA3SquishCollide( Thing *thing, const ModuleData *moduleData )
-	: CollideModule( thing, moduleData )
+	: UpdateModule( thing, moduleData ), m_owns( ownsCrush() )
 {
+	if (m_owns)
+		setWakeFrame( getObject(), UPDATE_SLEEP_FOREVER );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -80,7 +84,68 @@ const RA3SquishCollide *RA3SquishCollide::of( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3SquishCollide::ownsCrush()
+{
+	return !Sage::isUprisingData() && RA3PhysicsBehavior::ra3AsksModules() && RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV("GGC_RA3_SQUISH_UPDATE_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7A34E0 (E1): whether the other one crushes it, and how (RA3PhysicsBehavior::ra3CrushOver)
 void RA3SquishCollide::onCollide( Object *other, const Coord3D *, const Coord3D * )
+{
+	if (!m_owns)
+		oldCollide( other );
+	else if (RA3PhysicsBehavior *crusher = RA3PhysicsBehavior::of( other ))
+		crusher->ra3CrushOver( getObject() );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SquishCollide::startCrush( Object *crusher )
+{
+	Object *obj = getObject();
+	if (m_crushed || !m_owns)
+		return FALSE;
+	m_crushed = TRUE;
+	m_crusher = crusher->getID();
+	RA3Crush::addBump( crusher, obj );
+	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IMMOBILE ) );
+	RA3WeaponStatuses::setByEngine( obj, "IMMOBILE", TRUE );
+	setWakeFrame( obj, UPDATE_SLEEP( RA3Crush::killDelay( crusher, obj ) ) );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7A3AD0 (E1), when CrushKillDelay is over, in its object's turn: that one's crush weapon at it, if it lives and has one, else it is killed, CRUSH,
+	* in that one's name (RA3Crush::kill). One that lives on (a prop, or what cannot be hurt just then) is not crushed again, by anyone, but by a Soviet
+	* one's weapon (77E7B0, E1): it forgets that and by whom */
+UpdateSleepTime RA3SquishCollide::update()
+{
+	Object *obj = getObject();
+	if (!m_crushed || obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	Object *crusher = TheGameLogic->findObjectByID( m_crusher );
+	const Bool letsGo = RA3Crush::weaponLetsGo( crusher, obj );
+	const Bool done = RA3Crush::kill( crusher, m_crusher, obj, FALSE );
+	if (letsGo)
+	{
+		m_crushed = FALSE;
+		m_crusher = INVALID_ID;
+		RA3Crush::dropBumps( obj );
+	}
+	if (done)
+		return UPDATE_SLEEP_FOREVER;
+	DamageInfo crush;		// (the push part is off)
+	crush.in.m_sourceID = m_crusher;
+	crush.in.m_damageType = DAMAGE_CRUSH;
+	crush.in.m_deathType = DEATH_CRUSHED;
+	crush.in.m_amount = HUGE_DAMAGE_AMOUNT;
+	obj->attemptDamage( &crush );
+	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the games without these rules, and GGC_RA3_SQUISH_UPDATE_OLD=1
+void RA3SquishCollide::oldCollide( Object *other )
 {
 	if (other == nullptr)
 		return;
@@ -146,20 +211,45 @@ void RA3SquishCollide::onCollide( Object *other, const Coord3D *, const Coord3D 
 //-------------------------------------------------------------------------------------------------
 void RA3SquishCollide::crc( Xfer *xfer )
 {
-	CollideModule::crc( xfer );
+	UpdateModule::crc( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3SquishCollide::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 3;	// 2: (7661F0) being crushed: when it dies and who does it. 3: it is an update module, which knows when
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	CollideModule::xfer( xfer );
+	if (version >= 3)
+	{
+		UpdateModule::xfer( xfer );
+		xfer->xferBool( &m_crushed );
+		xfer->xferObjectID( &m_crusher );
+	}
+	else
+	{
+		XferVersion collideVersion = 1;		// (it was a CollideModule)
+		xfer->xferVersion( &collideVersion, collideVersion );
+		BehaviorModule::xfer( xfer );
+	}
+	if (version < 2)
+		return;
+	// (GGC_RA3_SQUISH_UPDATE_OLD=1, and a save of version 2: kept with RA3CrushRules)
+	const ObjectID me = getObject()->getID();
+	UnsignedInt frame = 0;
+	ObjectID crusher = INVALID_ID;
+	Bool crushed = xfer->getXferMode() != XFER_LOAD && RA3Crush::pendingOf( me, frame, crusher );
+	xfer->xferBool( &crushed );
+	if (!crushed)
+		return;
+	xfer->xferUnsignedInt( &frame );
+	xfer->xferObjectID( &crusher );
+	if (xfer->getXferMode() == XFER_LOAD)
+		RA3Crush::putPending( me, frame, crusher );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3SquishCollide::loadPostProcess()
 {
-	CollideModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 }

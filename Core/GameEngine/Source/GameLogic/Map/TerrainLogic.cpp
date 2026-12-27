@@ -45,7 +45,10 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "Common/LogicSwitch.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -432,7 +435,7 @@ Bridge::~Bridge()
 
 
 //-------------------------------------------------------------------------------------------------
-/** isPointOnBridge - see if point is on bridge. */
+/** isPointOnBridge - see if point is on bridge. (85B450, without its grid of cells: 7923D0 makes a bridge without one, E1: the same) */
 //-------------------------------------------------------------------------------------------------
 Bool Bridge::isPointOnBridge(const Coord3D *pLoc)
 {
@@ -904,7 +907,7 @@ void Bridge::updateDamageState()
 
 
 //-------------------------------------------------------------------------------------------------
-/** getHeight - Get the height for an object on bridge.. */
+/** getHeight - Get the height for an object on bridge.. (85F290, the way without a grid, E1: the same) */
 //-------------------------------------------------------------------------------------------------
 Real Bridge::getBridgeHeight(const Coord3D *pLoc, Coord3D* normal)
 {
@@ -1092,10 +1095,12 @@ void TerrainLogic::newMap( Bool saveGame )
 {
 
 	// Set waypoint's z value, now that the height map is loaded.
+	const Bool haveHeights = GameLogicExtension::current().waypointsHaveHeights();
 	for( Waypoint *way = m_waypointListHead; way; way = way->getNext() )
 	{
 		const Coord3D* loc = way->getLocation();
-		way->setLocationZ(getGroundHeight(loc->x, loc->y));
+		const Real ground = getGroundHeight(loc->x, loc->y);
+		way->setLocationZ(haveHeights ? ground + loc->z : ground);
 	}
 	//
 	// until we have a real way to specify different water planes in the map, we will check
@@ -1649,7 +1654,7 @@ Bridge * TerrainLogic::findBridgeAt( const Coord3D *pLoc) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Finds the bridge at a given x/y coordinate.  On a layer. */
+/** Finds the bridge at a given x/y coordinate.  On a layer. (85E270, E1: the same) */
 //-------------------------------------------------------------------------------------------------
 Bridge * TerrainLogic::findBridgeLayerAt( const Coord3D *pLoc, PathfindLayerEnum layer, Bool clip) const
 {
@@ -1711,6 +1716,10 @@ PathfindLayerEnum TerrainLogic::getLayerForDestination(const Coord3D *pos)
 // (unlike getLayerForDestination, which will return the closest layer)
 PathfindLayerEnum TerrainLogic::getHighestLayerForDestination(const Coord3D *pos, Bool onlyHealthyBridges)
 {
+	PathfindLayerEnum picked = LAYER_GROUND;
+	if (TheAI != nullptr && TheAI->pathfinder() != nullptr && TheAI->pathfinder()->pickHighestLayer(pos, picked))
+		return picked;
+
 	PathfindLayerEnum bestLayer = LAYER_GROUND;
 	Real bestDistance = pos->z - getGroundHeight(pos->x, pos->y);	// NOT fabs in this case.
 
@@ -2143,6 +2152,18 @@ Int g_fineHeightScope = 0;
 
 Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
 {
+	if( GameLogicExtension::current().hasOneWaterLevel() )
+	{
+		const Real level = (Real)PolygonTrigger::waterLevel();
+		++g_fineHeightScope;
+		const Real ground = getGroundHeight( x, y );
+		--g_fineHeightScope;
+		if( waterZ && level > 0.0f )
+			*waterZ = level;
+		if( terrainZ )
+			*terrainZ = ground;
+		return ground < level;
+	}
 
 	// get the water handle at this location
 	const WaterHandle *waterHandle = getWaterHandle( x, y );
@@ -2654,15 +2675,17 @@ void TerrainLogic::setActiveBoundary(Int newActiveBoundary)
 // ------------------------------------------------------------------------------------------------
 void TerrainLogic::flattenTerrain(Object *obj)
 {
+	if (GameLogicExtension::current().flattenGround(obj))
+		return;
 	if (obj->getGeometryInfo().getIsSmall()) {
 		return;
 	}
 
 	const Coord3D *pos = obj->getPosition();
-	// OpenCNC (Red Alert 3, R7.8 (2)): a building put down on water floats on it; the sea bed stays as it is
+	// a building put down on water may float on it; the sea bed stays as it is then
 	{
 		Real waterZ;
-		if (TheGlobalData->m_ra3Only && isUnderwater(pos->x, pos->y, &waterZ) && waterZ > getGroundHeight(pos->x, pos->y))
+		if (GameLogicExtension::current().buildsOnWater() && isUnderwater(pos->x, pos->y, &waterZ) && waterZ > getGroundHeight(pos->x, pos->y))
 			return;
 	}
 	switch(obj->getGeometryInfo().getGeomType())
@@ -2827,6 +2850,8 @@ void TerrainLogic::flattenTerrain(Object *obj)
 			if (numSamples == 0) return;
 			Real avgHeight = totalHeight/numSamples;
 			Int rawDataHeight = REAL_TO_INT_FLOOR(0.5f + avgHeight/MAP_HEIGHT_SCALE);
+			if (GameLogicExtension::current().capsRoundGround())
+				rawDataHeight = std::min<Int>(rawDataHeight, REAL_TO_INT_FLOOR(getGroundHeight(pos->x, pos->y)/MAP_HEIGHT_SCALE));
 			for (i=iMin.x; i<=iMax.x; i++) {
 				for (j=iMin.y; j<=iMax.y; ++j) {
 					Vector3	testPt(i*MAP_XY_FACTOR, j*MAP_XY_FACTOR, 0);

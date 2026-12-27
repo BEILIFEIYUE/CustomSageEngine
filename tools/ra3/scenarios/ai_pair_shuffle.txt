@@ -9,6 +9,11 @@
 # ours. Expectations: ours (the E198 12-07 calibration e198ca3, RA3_AI_POWERS=1 RA3_AI_REPORT=10: "the sweep's place n after the
 # shuffle"); when follows the computer's own choices and the logic stream (any change may move it).
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
+# So the power is made ready at 890 here, not at 5: its next look is at 901, as before.
+# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it.
+# (162_11, 12-26) Which two of the four it takes is drawn (891390, E1), so any change to the draws moves these places: read them off again then (u25: from p2 west over the yard).
+# It gathers speed (740DF0, 7DCFD0, E1): only 12 in its first frame. With GGC_RA3_AI_PLAYER_POWERS_OLD=1 the old rules, with GGC_RA3_AI_PAIR_SHUFFLE_OLD=1 as well not shuffled.
 timebase: 15
 players: 2
 ai p2: hard 1AlliedBalanced
@@ -18,21 +23,19 @@ faction: Soviet Allies
 0: spawn p1 me SovietPowerPlant near start 0 600
 0: spawn p2 me SovietPowerPlant near start 600 0
 0: spawn p3 me SovietPowerPlant near start 600 600
-5: enemyspellbook charge RA3_SpecialPowerSatelliteSweep
-902: find sw AlliedSatelliteSweepShroudRevealer at 2400 2400
+890: enemyspellbook charge RA3_SpecialPowerSatelliteSweep
+902: find sw AlliedSatelliteSweepShroudRevealer at 6787 1286
+# (E259 12-14, AI_PAIR_ORDER: R51-01, E2) the places by the object ID up before the shuffle: from the south edge (3135.0, 49.3)
+every 15: report p1 p2 p3
 902: expect objects AlliedSatelliteSweepShroudRevealer = 1
 902: expect enemyspellbook notready RA3_SpecialPowerSatelliteSweep
-# (E259 12-14, AI_PAIR_ORDER: R51-01, E2) the places by the object ID up before the shuffle: from the south edge (3135.0, 49.3)
-902: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 49.3 3135 < 1
-902: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 3135 49.3 < 1
-902: ifr4old GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = -45
-902: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = 135
-902: ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 4790.2 4752.9 < 1
-902: ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = -135
-1034: expect objects AlliedSatelliteSweepShroudRevealer = 1
-1036: ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw gone
-1036: ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
-1102: ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect objects AlliedSatelliteSweepShroudRevealer = 1
-1104: ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw gone
-every 15: report p1 p2 p3
-1110: quit
+902: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 6787.5 1286.3 < 1
+902: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = 180
+1100: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 250 1290 < 1
+1109: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw gone
+902: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 68.7 1262.6 < 1
+902: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = 0
+902: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 4790.2 4752.9 < 1
+902: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = -135
+1104: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD expect sw gone
+1112: quit

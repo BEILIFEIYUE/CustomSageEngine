@@ -99,6 +99,11 @@ void move(SystemId id, const RA3Render::Xform &where)
 	RA3FXParticleSystemManager::instance().moveSystem(id, where);
 }
 
+void aim(SystemId id, const float target[3])
+{
+	RA3FXParticleSystemManager::instance().setSystemTarget(id, target);
+}
+
 void stop(SystemId id)
 {
 	RA3FXParticleSystemManager::instance().stopSystem(id);

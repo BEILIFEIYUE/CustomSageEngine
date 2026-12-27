@@ -34,6 +34,7 @@ public:
 	UnsignedInt m_delay = 0;
 	Bool m_onlyIfVisible = FALSE;
 	Bool m_countAsFirstSighted = FALSE;
+	Bool m_useObjectsPosition = FALSE;
 
 	RA3EvaAnnounceClientCreateModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);

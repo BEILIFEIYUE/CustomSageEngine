@@ -38,7 +38,7 @@
 #include "Common/BitFlagsIO.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 #include "GameLogic/Module/HordeUpdate.h"
 #include "GameClient/Drawable.h"
 
@@ -198,7 +198,7 @@ void HordeUpdate::joinOrLeaveHorde(SimpleObjectIterator *iter, Bool join)
 	{
 		m_inHorde = join;
 
-		if( AIUpdateInterface *ai = getObject()->getAIUpdateInterface() )
+		if( ZHAIUpdateInterface *ai = ZHAIUpdateInterface::fromAI( getObject()->getAIUpdateInterface() ) )
 		{
 			const HordeUpdateModuleData* md = getHordeUpdateModuleData();
 			ai->evaluateMoraleBonus(m_inHorde, md->m_allowedNationalism, md->m_action);
@@ -295,7 +295,7 @@ UpdateSleepTime HordeUpdate::update()
 			}
 		}
 
-		AIUpdateInterface *ai = getObject()->getAIUpdateInterface();
+		ZHAIUpdateInterface *ai = ZHAIUpdateInterface::fromAI( getObject()->getAIUpdateInterface() );
 		if( ai )
 			ai->evaluateMoraleBonus(m_inHorde, md->m_allowedNationalism, md->m_action);
 

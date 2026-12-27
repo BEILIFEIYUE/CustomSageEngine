@@ -387,7 +387,12 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 	{
 		if (msg->getType() >= GameMessage::MSG_BEGIN_NETWORK_MESSAGES && msg->getType() <= GameMessage::MSG_END_NETWORK_MESSAGES)
 		{
-			if (msg->getType() != GameMessage::MSG_LOGIC_CRC && msg->getType() != GameMessage::MSG_SET_REPLAY_CAMERA)
+			if (m_extension->ownsSelection(msg->getType()))
+			{
+				if (TheStatsCollector && !m_extension->carriesKeptOrder())
+					TheStatsCollector->collectMsgStats(msg);
+			}
+			else if (msg->getType() != GameMessage::MSG_LOGIC_CRC && msg->getType() != GameMessage::MSG_SET_REPLAY_CAMERA)
 			{
 				currentlySelectedGroup = TheAI->createGroup(); // can't do this outside a game - it'll cause sync errors galore.
 				{

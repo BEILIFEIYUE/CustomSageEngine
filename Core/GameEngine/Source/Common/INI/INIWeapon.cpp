@@ -31,7 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/INI.h"
-#include "GameLogic/Weapon.h"
+#include "GameLogic/ZHWeapon.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
@@ -42,7 +42,7 @@
 //-------------------------------------------------------------------------------------------------
 void INI::parseWeaponTemplateDefinition( INI* ini )
 {
-	WeaponStore::parseWeaponTemplateDefinition(ini);
+	ZHWeaponStore::parseWeaponTemplateDefinition(ini);
 }
 
 

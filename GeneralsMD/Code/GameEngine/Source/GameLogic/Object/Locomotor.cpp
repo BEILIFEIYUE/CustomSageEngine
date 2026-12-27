@@ -42,7 +42,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/ZHPhysicsBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/UnitTrace.h"
@@ -505,7 +505,7 @@ Real LocomotorTemplate::getActualMinTurnSpeed() const
 Real LocomotorTemplate::scaleSpeed(Real speed) const
 {
 #if USE_RETAIL_PHYSICS_FORWARD_SPEED_AVERAGE()
-	if (!PhysicsBehavior::useLegacyForwardSpeed())
+	if (!ZHPhysicsBehavior::useLegacyForwardSpeed())
 		return speed * m_speedScale;
 #endif
 	return speed;

@@ -90,9 +90,13 @@ public:
 	static Bool coversCell(const ThingTemplate *what, const Coord3D &pos, const Player *player);
 	/// (IDA round 12) the placement grid's x translation (the map's playable height times sin 45)
 	static Real gridTranslation();
+	static Bool ownAreaSteps();		///< the areas in the original's own steps: not GGC_RA3_AREA_STEPS_OLD=1
 	/// (IDA round 12, 12.2.2) where the original's interface and computer put a building: on the nearest point of the
 	/// grid, turned to the nearest of 45 + 90 n degrees. GGC_RA3_BUILDGRID_OLD=1 or GGC_RA3_BUILDSNAP_OLD=1: as it is
 	static void snapToGrid(Coord3D &pos, Real &angle);
+	/// (544E30, 544E40 -> 4E0720, 4DC9E0) turned to 45 + 90 n degrees, then the corner of its footprint on the grid's lines, not its
+	/// middle: one whose half side is no whole number of cells stands half a cell from where the other one puts it
+	static void snapToGrid(const ThingTemplate *what, Coord3D &pos, Real &angle);
 	/// (IDA round 12, 12.2.5) the ground: no cell of its footprint more than AllowedHeightVariationForBuildingPlacement
 	/// (3.0; the data never sets it) above or below any of its 8 neighbours (their centres; the sea's surface over the
 	/// ground), every cell's corners inside the map. Instead of Generals' flatness (the whole footprint within 10)
@@ -123,8 +127,8 @@ public:
 	/// (0x004F6940 a6 | 0x18800, E1 + E2) verdicts for QueueProductionExitUpdate exit cells (skips build-area range 0x800, ore BLOCKED 0x8000, and Chain-2 restricted 0x10000)
 	static void exitCellVerdicts(const ThingTemplate *what, const Coord3D &pos, Real angle,
 	                             const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out);
-	/// (R40C-1; 4F6940, E1) the display cells round it: the cells of the circle of its bounding radius (ours: its geometry's
-	/// bounding circle, STAND-IN, R40C-16) + BuildabilityDisplayRadius (90; BuildabilityDisplayShape CYLINDER) whose centres
+	/// (R40C-1; 4F6940, E1) the display cells round it: the cells of the circle of its bounding radius (its geometry's +16, 987FE0: the
+	/// circle round all of its shapes, RA3GeometryInfo's) + BuildabilityDisplayRadius (90; BuildabilityDisplayShape CYLINDER) whose centres
 	/// are in it, less its footprint's, by j then i
 	static void displayCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out);
 	/// (R40C-1; 4E7590 / 4EFEC0, E1 + E2) each cell's verdict for that building as the original's: 3 not in an area of the
@@ -135,13 +139,16 @@ public:
 	/// interface's grid of a unit placing what it unpacks into (RA3GameAPI makeGridCells); the logic never asks so
 	static void cellVerdicts(const ThingTemplate *what, const Player *player, const Coord3D &pos, Real angle,
 	                          const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out,
-	                          Bool anyRange = FALSE);
+	                          Bool anyRange = FALSE, Bool notHumans = FALSE);
 	/// (R40C-4) the ground test is the original's 30 -> 20 one (rules 4, the ground rule, GGC_RA3_BUILD_CELL20_OLD not 1)
 	static Bool cell20On();
 	/// (R40C-4; 4E7590 / 4E08F0 / 4DD250 / 4D9550, E1) the footprint's cells one by one, by j then i: the four corners inside
 	/// the map, the slope (3.0 against the 8 neighbours), the 20-unit cells the corners span (the map's buildability plane,
 	/// R40C-3; their type against where it may stand): 0 it may stand, 1 restricted terrain, 2 not flat enough
 	static Int terrainCells(const ThingTemplate *what, const Coord3D &pos, Real angle);
+	/// (4E7950, 4E7590 without a building, E1) on how many cells of his and his allies' build areas something may stand that stands where `buildOn`
+	/// (BUILD_ON_*) says; it stops at the first beyond `most`
+	static Int countOpenCells(const Player *player, UnsignedInt buildOn, Int most);
 	/// (R40C-17; 4F6490 / 4E7480, E1) the live structure one of whose footprint cells that building's footprint there takes,
 	/// nullptr: none. Rules 4 only; GGC_RA3_FOOTPRINT_BLOCK_OLD=1: none, as before
 	static const Object *footprintBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);
@@ -161,6 +168,8 @@ public:
 	/// (R7.8 (2)) a building put down where the sea is over the ground: at the sea's height, OVER_WATER; FALSE when
 	/// it is not on water
 	static Bool settleOnWater(Object *obj);
+	/// the height of a building on a sea of waterZ (6F72E0: its StructureUnpackUpdate's OffsetHeightAboveWater over it)
+	static Real floatHeight(const Object *obj, Real waterZ);
 
 	/// an object just made: one that may stand on water looks, before the next frame's updates, whether it is on water
 	/// (settleOnWater); settleCreated: that look; resetCreated: none waits
@@ -173,6 +182,7 @@ public:
 	/// Shared internal helpers for RA3ConstructionQueue & RA3WallPiece
 	static Bool s_originalsPlace;
 	static Bool footprintBlockOn();
+	static void pathCellsUnder(const std::pair<Int, Int> &cell, std::vector<std::pair<Int, Int> > &out);	///< 4E08F0: the 20-unit cells one of its cells lies on
 	static Bool takesCells(const Object *o);
 	static void gridToWorld(Real qx, Real qy, Real tx, Real &x, Real &y);
 	static Bool clearOfObjects(const ThingTemplate *what, const Coord3D &pos, Real angle, const Object *builder);

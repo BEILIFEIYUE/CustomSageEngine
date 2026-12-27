@@ -27,8 +27,8 @@
 
 #include "GameLogic/Module/RA3DeployStyleAIUpdate.h"
 
-class AIAttackState;
-class AttackStateMachine;
+class SageAIAttackState;
+class SageAttackStateMachine;
 class State;
 class StateMachine;
 
@@ -45,9 +45,9 @@ public:
 	/// the object's AI, if it is one of these
 	static CC3DeployStyleAIUpdate *of( const Object *obj );
 	/// (59D9E3, 59D6CB) the machine of an attack of one of these; nullptr: another object's, the usual one
-	static AttackStateMachine *makeAttackMachine( Object *owner, AIAttackState *attack, Bool follow, Bool attackingObject, Bool forceAttacking );
+	static SageAttackStateMachine *makeAttackMachine( Object *owner, SageAIAttackState *attack, Bool follow, Bool attackingObject, Bool forceAttacking );
 	/// (59838D) that machine goes on once the victim is dead: it packs up
-	static Bool packsUpAfter( const AttackStateMachine *machine );
+	static Bool packsUpAfter( const SageAttackStateMachine *machine );
 	/// the root state 82 (84 in Command & Conquer 3): packing up
 	static State *makeUnDeployState( StateMachine *machine );
 

@@ -79,7 +79,10 @@ every 30: report sp ec st ht mt hm m2 c1 e2 eb
 5: ifenv GGC_RULES_ON=physics,fsm d4n stance HOLD_POSITION
 5: ifenv GGC_RULES_ON=physics,fsm d4g stance HOLD_POSITION
 every 15: ifenv GGC_RULES_ON=physics,fsm report d4m d4n d4g d4a d4c
-100: ifenv GGC_RULES_ON=physics,fsm expect d4m nostatus DISGUISED
+# (12-25) 7FDBF0 only reads the target record, and that takes none a man's unit on HOLD_POSITION would have to move for (836A80's filter 7AF7B0:
+# 7AE610 gives 2, then 7454F0: the stance 2 or 3 and the last order the AI's own, 7640F0's stop, E1): d4m has none and disguises
+100: ifenv GGC_RULES_ON=physics,fsm ifr4new GGC_RA3_CHOOSER_OLD expect d4m status DISGUISED
+100: ifenv GGC_RULES_ON=physics,fsm ifr4old GGC_RA3_CHOOSER_OLD expect d4m nostatus DISGUISED
 100: ifenv GGC_RULES_ON=physics,fsm expect d4n status DISGUISED
 100: ifenv GGC_RULES_ON=physics,fsm expect d4c healthpct > 99.99
 305: quit

@@ -25,6 +25,7 @@
 
 #include "GameLogic/RA3LogicCommand.h"
 
+#include "Common/SageTextCase.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageTokenized.h"
@@ -44,14 +45,6 @@ namespace
 unsigned long long makeInstKey(Sage::Game game, UnsignedInt id)
 {
 	return ((unsigned long long)(unsigned)game << 32) | (unsigned long long)id;
-}
-
-std::string toLowerStr(const char *s)
-{
-	std::string out = s ? s : "";
-	for (size_t i = 0; i < out.size(); ++i)
-		out[i] = (char)std::tolower((unsigned char)out[i]);
-	return out;
 }
 
 UnsignedInt resolvePtrRefSlotId(const Sage::Asset &a, UnsignedInt ptrOffset, const char *type,
@@ -101,7 +94,7 @@ const char *stripCommandButtonPrefix(const char *name, Bool *outIsRau)
 		*outIsRau = FALSE;
 	if (!name)
 		return "";
-	if (_strnicmp(name, "RAUCB_", 6) == 0)
+	if (_strnicmp(name, "RAUCB_", 6) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4CB_", 6) == 0))
 	{
 		if (outIsRau)
 			*outIsRau = TRUE;
@@ -109,7 +102,7 @@ const char *stripCommandButtonPrefix(const char *name, Bool *outIsRau)
 	}
 	if (_strnicmp(name, "RA3CB_", 6) == 0)
 		return name + 6;
-	if (_strnicmp(name, "RAU_", 4) == 0)
+	if (_strnicmp(name, "RAU_", 4) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4_", 4) == 0))
 	{
 		if (outIsRau)
 			*outIsRau = TRUE;
@@ -312,8 +305,8 @@ void RA3LogicCommandStore::loadFromAssetManager(SageAssetManager *mgr)
 			continue;
 
 		m_byGameAndId[gk] = cmd;
-		m_byLowerName[toLowerStr(cmd->getEngineName().str())] = cmd;
-		const std::string rawLow = toLowerStr(cmd->getRawName().str());
+		m_byLowerName[Sage::lowerCase(cmd->getEngineName().str())] = cmd;
+		const std::string rawLow = Sage::lowerCase(cmd->getRawName().str());
 		if (!secondaryRau || m_byLowerName.find(rawLow) == m_byLowerName.end())
 			m_byLowerName[rawLow] = cmd;
 		if (cmd->getNameKey() != NAMEKEY_INVALID)
@@ -373,18 +366,18 @@ const RA3LogicCommand *RA3LogicCommandStore::findLogicCommand(const char *name, 
 	if (!name || !*name)
 		return nullptr;
 
-	auto it = m_byLowerName.find(toLowerStr(name));
+	auto it = m_byLowerName.find(Sage::lowerCase(name));
 	if (it != m_byLowerName.end())
 		return it->second;
 
 	Bool isRau = FALSE;
 	const char *raw = stripCommandButtonPrefix(name, &isRau);
-	const Sage::Game wantGame = isRau ? Sage::Game::Uprising : preferredGame;
+	const Sage::Game wantGame = isRau ? (Sage::isDualMode() ? Sage::dualGame() : Sage::Game::Uprising) : preferredGame;
 	const UnsignedInt id = Sage::instanceHash(raw);
 	if (const RA3LogicCommand *byGame = findLogicCommandById(id, wantGame))
 		return byGame;
 
-	it = m_byLowerName.find(toLowerStr(raw));
+	it = m_byLowerName.find(Sage::lowerCase(raw));
 	if (it != m_byLowerName.end())
 		return it->second;
 

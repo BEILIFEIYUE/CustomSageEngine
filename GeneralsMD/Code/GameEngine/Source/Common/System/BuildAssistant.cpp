@@ -31,7 +31,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
-#include "Common/BuildAssistant.h"
+#include "Common/ZHBuildAssistant.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
@@ -107,15 +107,26 @@ static Bool isDozer( Object *obj )
 //-------------------------------------------------------------------------------------------------
 BuildAssistant::BuildAssistant()
 {
-
-	m_buildPositions = nullptr;
-	m_buildPositionSize = 0;
 	m_sellList.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 BuildAssistant::~BuildAssistant()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+ZHBuildAssistant::ZHBuildAssistant()
+{
+
+	m_buildPositions = nullptr;
+	m_buildPositionSize = 0;
+
+}
+
+//-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+ZHBuildAssistant::~ZHBuildAssistant()
 {
 
 	delete [] m_buildPositions;
@@ -126,7 +137,7 @@ BuildAssistant::~BuildAssistant()
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-void BuildAssistant::init()
+void ZHBuildAssistant::init()
 {
 
 	//
@@ -167,7 +178,7 @@ void BuildAssistant::reset()
 //-------------------------------------------------------------------------------------------------
 /** Update phase for the build assistant */
 //-------------------------------------------------------------------------------------------------
-void BuildAssistant::update()
+void ZHBuildAssistant::update()
 {
 	ObjectSellInfo *sellInfo;
 	Object *obj;
@@ -319,7 +330,7 @@ void BuildAssistant::xferTheSellList( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Nice little method to wrap up creating an object from a build */
 //-------------------------------------------------------------------------------------------------
-Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTemplate *what,
+Object *ZHBuildAssistant::buildObjectNow( Object *constructorObject, const ThingTemplate *what,
 																			  const Coord3D *pos, Real angle, Player *owningPlayer )
 {
 
@@ -379,7 +390,6 @@ Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTe
 			startingStatus.set( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
 
 		Object *obj = TheThingFactory->newObject( what, owningPlayer->getDefaultTeam(), startingStatus );
-		onBuilt( obj, owningPlayer );
 		obj->setProducer(constructorObject);
 
 		// place on terrain surface
@@ -441,7 +451,7 @@ Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTe
 /** This method will create a line of objects end to end along the line defined in 3D
 	* space from start to end.  This is especially useful in building walls */
 //-------------------------------------------------------------------------------------------------
-void BuildAssistant::buildObjectLineNow( Object *constructorObject, const ThingTemplate *what,
+void ZHBuildAssistant::buildObjectLineNow( Object *constructorObject, const ThingTemplate *what,
 																				 const Coord3D *start, const Coord3D *end, Real angle,
 																				 Player *owningPlayer )
 {
@@ -478,7 +488,6 @@ struct SampleBuildData
 	Bool terrainRestricted; ///< one of the terrain tiles prevents building
 	Real hiZ;								///< highest sample point used
 	Real loZ;								///< lowest sample point used
-	const ThingTemplate *build;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -505,12 +514,8 @@ static void checkSampleBuildLocation( const Coord3D *samplePoint, void *userData
 
 	PathfindCell* cell = TheAI->pathfinder()->getCell( LAYER_GROUND, cellX, cellY );
 	Real sampleZ = samplePoint->z;
-	Bool groundAllows = TRUE;
 	if (!cell) {
 		sampleData->terrainRestricted = TRUE;
-	}	else if (TheBuildAssistant->judgesGround( sampleData->build, *samplePoint, cell->getType(), sampleZ, groundAllows )) {
-		if (!groundAllows)
-			sampleData->terrainRestricted = TRUE;
 	}	else {
 		enum PathfindCell::CellType type = cell->getType();
 		if ( (type == PathfindCell::CELL_WATER) || (type == PathfindCell::CELL_CLIFF) ||
@@ -547,7 +552,7 @@ static void checkSampleBuildLocation( const Coord3D *samplePoint, void *userData
 	* of where this object would be in the world.  The smaller the sample resolution param is
 	* the more samples will be taken across the footprint area */
 //-------------------------------------------------------------------------------------------------
-void BuildAssistant::iterateFootprint( const ThingTemplate *build,
+void ZHBuildAssistant::iterateFootprint( const ThingTemplate *build,
 																			 Real buildOrientation,
 																			 const Coord3D *worldPos,
 																			 Real sampleResolution,
@@ -661,7 +666,7 @@ void BuildAssistant::iterateFootprint( const ThingTemplate *build,
   * TheSuperHackers @tweak Stubbjax 05/09/2025 Return LBC_SHROUD for shrouded objects near the
 	* edge of the shroud so that players cannot use this info to determine whether they exist. */
 //-------------------------------------------------------------------------------------------------
-LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos,
+LegalBuildCode ZHBuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos,
 																											 const ThingTemplate *build,
 																											 Real angle,
 																											 const Object *builderObject,
@@ -669,8 +674,6 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 																											 Player *thePlayer)
 {
 	GeometryInfo geom = build->getTemplateGeometryInfo();
-	if( geom.getGeomType() == GEOMETRY_BOX )
-		fitFootprint( geom );
 	ObjectIterator *iter =
 			ThePartitionManager->iteratePotentialCollisions( worldPos, geom, angle );
 	Object *them;
@@ -809,7 +812,6 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 	} else {
 		myBounds.setMinorRadius(myBounds.getMinorRadius()+myExtraWidth);
 	}
-	fitFootprint( myBounds );
 	GeometryInfo myGeom = build->getTemplateGeometryInfo();
 	if (myGeom.getGeomType() != GEOMETRY_BOX) {
 		myGeom.setMinorRadius(myGeom.getMajorRadius());
@@ -925,7 +927,7 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 	* to be valid to know if a location is legal to build at.  'builderObject' is used
 	* for queries that require a pathfind check and should be null if not required */
 //-------------------------------------------------------------------------------------------------
-LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
+LegalBuildCode ZHBuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 																											 const ThingTemplate *build,
 																											 Real angle,
 																											 UnsignedInt options,
@@ -940,9 +942,6 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		return LBC_RESTRICTED_TERRAIN;
 	}
 
-	Coord3D standsAt = *worldPos;
-	placeOnSurface( standsAt );
-	worldPos = &standsAt;
 
 	// check shroud level
 	// This should be the first check, since returning other errors for shrouded areas could be used to game the system
@@ -1056,10 +1055,6 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 			return LBC_RESTRICTED_TERRAIN;
 		}
 
-		LegalBuildCode ground = LBC_OK;
-		if( build && testsGround( build, *worldPos, angle, ground ) )
-			return ground;
-
 		//
 		// check the footprint of where the structure would go to be clear of any non-buildable
 		// tiles and to make sure there isn't a restricted tile and to make sure it's "flat" enough
@@ -1069,9 +1064,6 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		sampleData.terrainRestricted = FALSE;
 		sampleData.hiZ = terrainExtent.lo.z;  // note we set hi point to lowest point
 		sampleData.loZ = terrainExtent.hi.z;  // note we set lo point to highest point
-		sampleData.build = build;
-		if( build && standsOnWater( build ) )	// at the sea's height there, which may be above the highest ground
-			sampleData.loZ = 1.0e9f;
 
 		// quick check at triple res.
 		iterateFootprint( build, angle, worldPos, 3*sampleResolution,
@@ -1079,9 +1071,7 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		if( sampleData.terrainRestricted == TRUE )
 			return LBC_RESTRICTED_TERRAIN;
 		// check if the height across the whole footprint area is too varied (not flat enough)
-		Bool flat = TRUE;
-		const Bool ownFlatness = build && judgesFlatness( build, *worldPos, angle, flat );
-		if( !ownFlatness && sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
+		if( sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
 			return LBC_NOT_FLAT_ENOUGH;
 
 		// careful check at full res.
@@ -1090,11 +1080,8 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		if( sampleData.terrainRestricted == TRUE )
 			return LBC_RESTRICTED_TERRAIN;
 		// check if the height across the whole footprint area is too varied (not flat enough)
-		if( !ownFlatness && sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
+		if( sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
 			return LBC_NOT_FLAT_ENOUGH;
-		if( !flat )
-			return LBC_NOT_FLAT_ENOUGH;
-
 	}
 
 	// we passed all the checks
@@ -1105,7 +1092,7 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 //-------------------------------------------------------------------------------------------------
 /** Adds bibs to structures near to worldPos */
 //-------------------------------------------------------------------------------------------------
-void BuildAssistant::addBibs(const Coord3D *worldPos,
+void ZHBuildAssistant::addBibs(const Coord3D *worldPos,
 																	const ThingTemplate *build  )
 {
 
@@ -1146,7 +1133,7 @@ void BuildAssistant::addBibs(const Coord3D *worldPos,
 	* entries of positions
 	*/
 //-------------------------------------------------------------------------------------------------
-BuildAssistant::TileBuildInfo *BuildAssistant::buildTiledLocations( const ThingTemplate *thingBeingTiled,
+BuildAssistant::TileBuildInfo *ZHBuildAssistant::buildTiledLocations( const ThingTemplate *thingBeingTiled,
 																																		Real angle,
 																																		const Coord3D *start,
 																																		const Coord3D *end,
@@ -1256,7 +1243,7 @@ BuildAssistant::TileBuildInfo *BuildAssistant::buildTiledLocations( const ThingT
 	* the world after drawing a line of where we want the object(s) placed.  The objects
 	* are placed "tiled" in a line */
 //-------------------------------------------------------------------------------------------------
-Bool BuildAssistant::isLineBuildTemplate( const ThingTemplate *tTemplate )
+Bool ZHBuildAssistant::isLineBuildTemplate( const ThingTemplate *tTemplate )
 {
 	// sanity
 	if( tTemplate == nullptr )
@@ -1275,7 +1262,7 @@ Bool BuildAssistant::isLineBuildTemplate( const ThingTemplate *tTemplate )
 	* a production building.  The player must have satisfied the prereqs for 'whatToBuild'
   * This does NOT check available money (see canMakeUnit) */
 //-------------------------------------------------------------------------------------------------
-Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const
+Bool ZHBuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const
 {
 
 	// sanity
@@ -1334,7 +1321,7 @@ Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate 
 /** This method will check to make sure it is possible to build the requested unit. and
   * that the player has enough money for 'whatToBuild' */
 //-------------------------------------------------------------------------------------------------
-CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const
+CanMakeType ZHBuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *whatToBuild ) const
 {
 
 	// sanity
@@ -1344,8 +1331,6 @@ CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *w
 	if (builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_DISABLED) || builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNPOWERED))
 		return CANMAKE_FACTORY_IS_DISABLED;
 
-	if( isFactoryBusy( builder ) )
-		return CANMAKE_FACTORY_IS_DISABLED;
 
 	ProductionUpdateInterface* pu = builder->getProductionUpdateInterface();
 
@@ -1377,7 +1362,7 @@ CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *w
 
 	// make sure we have enough money to build this
 	Money *money = player->getMoney();
-	if( !(pu != nullptr && paysAsBuilt( builder, whatToBuild )) && whatToBuild->calcCostToBuild( player ) > money->countMoney() )
+	if( whatToBuild->calcCostToBuild( player ) > money->countMoney() )
 		return CANMAKE_NO_MONEY;
 
 	// get the command set for the producer object
@@ -1389,7 +1374,7 @@ CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *w
 /** Some objects will be automatically removed when something is built on them so they
 	* aren't considered as obstacles when placing them */
 // ------------------------------------------------------------------------------------------------
-Bool BuildAssistant::isRemovableForConstruction( Object *obj )
+Bool ZHBuildAssistant::isRemovableForConstruction( Object *obj )
 {
 
 	// sanity
@@ -1423,7 +1408,7 @@ Bool BuildAssistant::isRemovableForConstruction( Object *obj )
 /** Given that we are about to build 'whatToBuild' remove all the objects that are in the
 	* 'footprint' of where the build will take place that can be auto-removed for construction */
 // ------------------------------------------------------------------------------------------------
-void BuildAssistant::clearRemovableForConstruction( const ThingTemplate *whatToBuild,
+void ZHBuildAssistant::clearRemovableForConstruction( const ThingTemplate *whatToBuild,
 																										const Coord3D *pos,
 																										Real angle )
 {
@@ -1450,7 +1435,7 @@ void BuildAssistant::clearRemovableForConstruction( const ThingTemplate *whatToB
 	* moveObjects will move objects that are owned by the player. It will also return false if
     the association with the object is enemy. (We can move neutral things) */
 // ------------------------------------------------------------------------------------------------
-Bool BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToBuild,
+Bool ZHBuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToBuild,
 																								 const Coord3D *pos,
 																								 Real angle,
 																								 Player *playerToBuild,
@@ -1538,7 +1523,7 @@ Bool BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToBuil
 /** (OpenCNC) a construction yard's building put down, or a unit becoming a building: its place cleared
 	* as for a dozer's (buildObjectNow) */
 // ------------------------------------------------------------------------------------------------
-Bool BuildAssistant::clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle,
+Bool ZHBuildAssistant::clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle,
 																					 Player *playerToBuild, const Object *ignore )
 {
 	if( whatToBuild == nullptr || pos == nullptr || playerToBuild == nullptr )
@@ -1550,7 +1535,7 @@ Bool BuildAssistant::clearForConstruction( const ThingTemplate *whatToBuild, con
 // ------------------------------------------------------------------------------------------------
 /** Start the process for selling the object in question */
 // ------------------------------------------------------------------------------------------------
-void BuildAssistant::sellObject( Object *obj )
+void ZHBuildAssistant::sellObject( Object *obj )
 {
 
 	// sanity
@@ -1561,8 +1546,6 @@ void BuildAssistant::sellObject( Object *obj )
 	if( obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
 		return;
 
-	if( !isSellable( obj ) )
-		return;
 
 	// if object already has an entry in the sell list, we shouldn't try to sell it again
 	ObjectSellInfo *sellInfo = nullptr;
@@ -1580,16 +1563,6 @@ void BuildAssistant::sellObject( Object *obj )
 	if( sellInfo != nullptr )
 		return;
 
-	Bool begun = FALSE;
-	const Bool ownSale = sellsItself( obj, begun );
-	if( ownSale )
-	{
-		if( !begun )
-			return;
-	}
-	else
-	{
-
 	// set the construction percent of this object just below 100.0% so we can start counting down
 	obj->setConstructionPercent( 99.9f );
 
@@ -1604,8 +1577,6 @@ void BuildAssistant::sellObject( Object *obj )
 	// scaffold and adjust the model height by construction percent
 	//
 	obj->setModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED) );
-
-	}
 
 #if RETAIL_COMPATIBLE_AIGROUP
 	//
@@ -1634,7 +1605,7 @@ void BuildAssistant::sellObject( Object *obj )
 	// done a bit faster for selling
 	//
 	Drawable *draw = obj->getDrawable();
-	if( draw && !ownSale )
+	if( draw )
 		draw->setAnimationLoopDuration( TOTAL_FRAMES_TO_SELL_OBJECT / 2 );
 
 	// We also need to refund all production for the object at start-of-sell time

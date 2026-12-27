@@ -55,8 +55,12 @@ faction: Japan Allies
 0: spawn shog_broad_vic enemy AlliedAntiStructureShip at 680 1020 facing 180 onwater
 0: spawn spot_broad me JapanScoutInfantry at 520 1020 facing 0 onwater
 
-# E5C: Shogun Battleship 180-deg astern force-attack ground (-400 S) -> TurretB fires 3 shells immediately with 0 deg hull turn!
-0: spawn shogun_rear_gnd me JapanAntiStructureShip at 680 1320 facing 90 onwater
+# E5C: Shogun Battleship 180-deg astern force-attack ground (-400 S) -> TurretB fires 3 shells with 0 deg hull turn!
+# (172, 12-26: 7F4650, 6FB750, 75A070; E3: t52b f8752) its rear guns are on a ship behind it already, as in the match: told to shoot astern the hull stays then.
+# One that has nothing makes one step of 12 degrees in the order's frame (t52a f43755: shogun_order_hull). Alone in the north of the bay: its bow guns must
+# have nothing in their arc either, or the hull goes by them
+0: spawn shogun_rear_gnd me JapanAntiStructureShip at 420 3000 facing 90 onwater
+0: spawn shog_rear_held enemy AlliedAntiStructureShip at 420 2640 facing 90 onwater
 
 # E6: Sea-Wing in water (post-Sky-Wing transform while firing _B) -> must have 1 weapon, no USING_WEAPON_B / FIRING_B, 0 ground shots
 0: spawn seawing1 me JapanAntiAirShip at 260 2180 facing 90 onwater
@@ -65,6 +69,11 @@ faction: Japan Allies
 # E7: Yuriko lifts ground tank (STUNNED_FLAILING on), stops after 2 pulses -> upon ballistic landing STUNNED_FLAILING clears and tank moves normally
 0: spawn yk_drop me JapanCommandoTech1 near start 820 -180 facing 0
 0: spawn gt_drop_vic enemy AlliedAntiVehicleVehicleTech1 near yk_drop 90 0 facing 180
+0: spawn yk_low me JapanCommandoTech1 near start -600 -400 facing 0
+0: spawn v_low enemy AlliedAntiVehicleVehicleTech1 near yk_low 90 0 facing 180
+0: yk_low stance HOLD_FIRE
+0: v_low stance HOLD_FIRE
+5: v_low stop
 
 # E9: Striker-VX transforms to Chopper-VX -> force-attacks ground -> presses F while force-attacking ground -> aborts ground attack with 0 shots on ground
 0: spawn vx_e9 me JapanAntiAirVehicleTech1 near start 820 220 facing 0
@@ -89,6 +98,7 @@ faction: Japan Allies
 0: shog_broad_vic stance HOLD_FIRE
 0: spot_broad stance HOLD_FIRE
 0: shogun_rear_gnd stance HOLD_FIRE
+0: shog_rear_held stance HOLD_FIRE
 0: seawing1 stance HOLD_FIRE
 0: sw_gnd_vic stance HOLD_FIRE
 0: yk_drop stance HOLD_FIRE
@@ -108,12 +118,14 @@ faction: Japan Allies
 5: shog_auto_front stop
 5: shog_auto_rear stop
 5: shog_broad_vic stop
+5: shog_rear_held stop
 5: sw_gnd_vic stop
 5: gt_drop_vic stop
 
 # Enable HOLD_POSITION on shogun_idle at frame 8 so both TurretA and TurretB independently auto-acquire front & rear targets!
 7: measure shogun_idle
 8: shogun_idle stance HOLD_POSITION
+8: shogun_rear_gnd stance HOLD_POSITION
 
 # E1: Cast Point Defense Drones (LOCATION target!) on tsunami_pdd, then have gt_pdd_shooter fire 1 shell at tsunami_pdd and stop
 7: expect spellbook canuse RA3_SpecialPower_PointDefenseDrones
@@ -147,8 +159,9 @@ faction: Japan Allies
 # E5B & E5C: Broadside dual-turret 6-shell salvo on shog_broad_vic (+380 E) & 180-deg astern ground force-attack (-380 S)!
 12: measure shogun_broad vs shog_broad_vic
 14: shogun_broad attack shog_broad_vic
-12: measure shogun_rear_gnd
-14: shogun_rear_gnd attackground at 680 920
+29: expect shogun_rear_gnd attacking shog_rear_held
+30: measure shogun_rear_gnd
+30: shogun_rear_gnd attackground at 420 2600
 
 # E6 & E9: Transform seawing1 to Sky-Wing and vx_e9 to Chopper-VX at t=8 (15s = 225-frame ReloadTime -> ready to transform back at t=235)
 8: seawing1 ability RA3_SpecialPower_JAAS_Transform
@@ -159,6 +172,8 @@ faction: Japan Allies
 # E7: Yuriko lifts gt_drop_vic for 2 pulses (t=14..20), verifies LIFTED_INTO_AIR + STUNNED_FLAILING while aloft, then drops and lands cleanly
 14: yk_drop attack gt_drop_vic
 20: yk_drop stop
+14: yk_low attack v_low
+19: yk_low stop
 24: expect gt_drop_vic status LIFTED_INTO_AIR
 24: expect gt_drop_vic condition STUNNED_FLAILING
 
@@ -181,14 +196,22 @@ faction: Japan Allies
 160: expect shogun_rear_gnd shots >= 3
 
 # E7: By frame 56 gt_drop_vic has landed from ballistic drop -> STUNNED_FLAILING & LIFTED_INTO_AIR cleared, moves normally!
-56: expect gt_drop_vic nostatus LIFTED_INTO_AIR
+# (12-26) LIFTED_INTO_AIR goes by the SoftLandingWeapon's modifier, 0.1 s, as it ends (4E8D56 -> 727530, E1 + E2: number 186, 186_lift_land), and that weapon does
+# not take one that was let go from above 30, still an air target. gt_drop_vic is held that high: it keeps the status (E1, no recording yet); v_low is not
+105: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect gt_drop_vic nostatus LIFTED_INTO_AIR
+105: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect gt_drop_vic status LIFTED_INTO_AIR
+21: expect v_low status LIFTED_INTO_AIR
+105: expect v_low nostatus LIFTED_INTO_AIR
 56: expect gt_drop_vic nocondition STUNNED_FLAILING
 56: expect gt_drop_vic nocondition IMPENDING_DOOM
 57: measure gt_drop_vic
 58: gt_drop_vic move near gt_drop_vic 0 110
 
 # E4: All 3 airborne targets (Rocket Angel, Chopper-VX, and moving Apollo Fighter) slam-crashed & insta-killed by Yuriko!
-80: expect enemy_apollo dead
+# (12-26) 80 was our own run's: it is thrown down 300 ahead at 20 a frame and dies as it is there (770810, E1), 22 frames after she has it: at 83
+82: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect enemy_apollo alive
+80: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect enemy_apollo dead
+84: expect enemy_apollo dead
 95: expect enemy_ra_air dead
 95: expect enemy_vx_air dead
 

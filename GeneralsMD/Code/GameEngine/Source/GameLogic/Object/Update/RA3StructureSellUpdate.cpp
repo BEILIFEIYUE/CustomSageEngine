@@ -38,6 +38,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
 #include "Common/Xfer.h"
+#include "Common/SageGame.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3Eva.h"
 #include "GameClient/RA3VisualSettings6.h"
@@ -97,30 +98,6 @@ RA3StructureSellUpdate *RA3StructureSellUpdate::of(const Object *obj)
 	return obj ? static_cast<RA3StructureSellUpdate *>(obj->findUpdateModule(key)) : nullptr;
 }
 
-static Bool ra3RefundHealthPay( Object *obj );	// (rules 4, G2-6) below
-Bool RA3StructureSellUpdate::begin()
-{
-	if (m_doneFrame != 0)
-		return FALSE;
-	const RA3StructureSellUpdateModuleData *d = getRA3StructureSellUpdateModuleData();
-	Object *obj = getObject();
-	const UnsignedInt sellTime = RA3StructureUnpackUpdate::truncTime(d->m_sellTime, d->m_sellTimeR4);	// (S-A3)
-	m_doneFrame = TheGameLogic->getFrame() + (sellTime > 0 ? sellTime : 1);
-	// (R6.9 (3)) the announcer: sold (its EvaEventArray)
-	if (TheEva)
-		RA3Eva::get()->playRA3Of(getObject()->getTemplate(), "soldOwner", getObject()->getControllingPlayer());
-	const Int bit = d->m_activeCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_activeCondition.str());
-	if (bit >= 0)
-		obj->setModelConditionState((ModelConditionFlagType)bit);
-	// (what a yard was building: its money back now; a repair stops)
-	if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
-		cq->cancelAll();
-	// OpenCNC (rules 4, G2-6) the money now, by its health (ra3RefundHealthPay; GGC_RA3_REFUND_HEALTH_OLD=1: at the end, as before)
-	ra3RefundHealthPay(obj);
-	setWakeFrame(obj, UPDATE_SLEEP(m_doneFrame - TheGameLogic->getFrame()));
-	return TRUE;
-}
-
 /// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-08): a sale gives back the data's RefundValue when it has one
 /// (ThingTemplate::getRA3RefundValue: the refineries 500 / 300 / 550, the Soviet bunker 250), under rules 4 only
 /// (RA3Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_REFUND_OLD=1: the SellPercentage of its cost, as before. First
@@ -147,66 +124,91 @@ static Bool ra3RefundHealthOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
-static Bool ra3RefundHealthPay( Object *obj )
+//-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own steps (7BC6E0, 6D9D30, 544D10). GGC_RA3_SELL_STEPS_OLD=1, one of the older switches, Command & Conquer 3 and Kane's
+/// Wrath: RA3StructureSellUpdateOld.inl
+static Bool ownStepsOn()
 {
-	if (!ra3RefundHealthOn())
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELL_STEPS_OLD"), *rubble = GGC_LOGIC_ENV("GGC_RA3_SOLDRUBBLE");
+	return Sage::isRedAlert3Family() && ra3RefundHealthOn() && ra3RefundValueNew() && !(old != nullptr && old[0] == '1') && !(rubble != nullptr && rubble[0] == '1');
+}
+
+Bool RA3StructureSellUpdate::diesAtOrder()
+{
+	return ownStepsOn();
+}
+
+/// 544D10 (E2): its RefundValue, or SellPercentage of the price it was made for; as much of it as it has of its health (6D5BC0: none, when
+/// it can have none); whole dollars both times
+static UnsignedInt saleMoney(const Object *obj, const Player *owner)
+{
+	UnsignedInt money = RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue();
+	if (money == 0)
+	{
+		const Real price = RA3ObjectExtension::purchasePriceOn() ? RA3ObjectExtension::purchasePrice(obj) : (Real)obj->getTemplate()->calcCostToBuild(owner);
+		money = REAL_TO_UNSIGNEDINT(price * SageUnitAISettings::get().m_sellPercentage);
+	}
+	const BodyModuleInterface *body = obj->getBodyModule();
+	if (body == nullptr)
+		return money;
+	const Real whole = body->getMaxHealth();
+	return whole > 0.0f ? REAL_TO_UNSIGNEDINT((Real)money * (body->getHealth() / whole)) : 0;
+}
+
+UnsignedInt RA3StructureSellUpdate::refundOf(const Object *obj)
+{
+	return obj != nullptr ? saleMoney(obj, obj->getControllingPlayer()) : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7BC6E0 (E1), asked by the sale's order 54E400: its look (ActiveCondition) is on, it dies at once (7AC220 -> 79ECB0: only the death, SUICIDED,
+/// its health is not touched; so the one who lived in it comes out now), and SellTime from now it is gone. Then the order's own: the money
+/// (84CA30) and the announcer
+Bool RA3StructureSellUpdate::begin()
+{
+	if (!ownStepsOn())
+		return beginOld();
+	if (m_doneFrame != 0)
 		return FALSE;
-	Player *player = obj->getControllingPlayer();
-	if (player == nullptr)
-		return TRUE;
-	// the base as update's: its refund value, else the SellPercentage of its cost; the data's RefundValue under rules 4 (M-08)
-	const Real recordedCost = RA3ObjectExtension::purchasePriceOn() ? RA3ObjectExtension::purchasePrice(obj) : (Real)obj->getTemplate()->calcCostToBuild(player);
-	UnsignedInt base = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-	                 REAL_TO_UNSIGNEDINT(recordedCost * SageUnitAISettings::get().m_sellPercentage);
-	if (RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue() != 0 && ra3RefundValueNew())
-		base = RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue();
-	Real share = 1.0f;
-	if (const BodyModuleInterface *body = obj->getBodyModule())
-		if (body->getMaxHealth() > 0.0f)
-			share = body->getHealth() / body->getMaxHealth();
-	const UnsignedInt refund = REAL_TO_UNSIGNEDINT((Real)base * share);
-	player->getMoney()->deposit(refund, TRUE, FALSE);
-	// OpenCNC (Soviet Playtest-20 S20b: retail 0x0054E400 -> 0x007524C0 -> 0x0086A630 "+$%d" floating callout on structure sell)
-	if (refund > 0 && TheInGameUI)
-		RA3InGameUI::addCashFloatingText(obj, (Int)refund, player);
+	const RA3StructureSellUpdateModuleData *d = getRA3StructureSellUpdateModuleData();
+	Object *obj = getObject();
+	Player *owner = obj->getControllingPlayer();
+	if (RA3ConstructionQueue *yard = RA3ConstructionQueue::of(obj))		// (6DA6A0)
+		yard->cancelAll();
+
+	const Int look = d->m_activeCondition.isNotEmpty() ? ModelConditionFlags::getSingleBitFromName(d->m_activeCondition.str()) : -1;
+	if (look >= 0)
+		obj->setModelConditionState((ModelConditionFlagType)look);
+	DamageInfo end;
+	end.in.m_damageType = DAMAGE_UNRESISTABLE;
+	end.in.m_deathType = DEATH_SUICIDED;
+	end.in.m_sourceID = INVALID_ID;
+	obj->onDie(&end);
+	const UnsignedInt now = TheGameLogic->getFrame(), wait = std::max(RA3StructureUnpackUpdate::truncTime(d->m_sellTime, d->m_sellTimeR4), 1u);
+	m_doneFrame = now + wait;
+	setWakeFrame(obj, UPDATE_SLEEP(wait));
+
+	const UnsignedInt money = owner != nullptr ? saleMoney(obj, owner) : 0;
+	if (owner != nullptr)
+		owner->getMoney()->deposit(money, TRUE, FALSE);
+	if (money > 0)
+		RA3InGameUI::addCashFloatingText(obj, (Int)money, owner, RA3InGameUI::CASH_AT_TOP);		// (86A7F0)
+	if (TheEva != nullptr)
+		RA3Eva::get()->playRA3Of(obj->getTemplate(), "soldOwner", owner);
 	return TRUE;
 }
 
+//-------------------------------------------------------------------------------------------------
+/// 6D9D30 (E1): SellTime is over, it is gone
 UpdateSleepTime RA3StructureSellUpdate::update()
 {
-	if (m_doneFrame == 0)
-		return UPDATE_SLEEP_FOREVER;
+	if (!ownStepsOn())
+		return updateOld();
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (now < m_doneFrame)
+	if (m_doneFrame > now)
 		return UPDATE_SLEEP(m_doneFrame - now);
-	Object *obj = getObject();
-	if (obj->isEffectivelyDead())
-		return UPDATE_SLEEP_FOREVER;
-	// (as BuildAssistant gives back a sold building's money: its refund value, else the SellPercentage of its cost)
-	// (rules 4, G2-6) not when it was paid at the order (begin: ra3RefundHealthPay)
-	if (Player *player = ra3RefundHealthOn() ? nullptr : obj->getControllingPlayer())
-	{
-		const Real recordedCost = RA3ObjectExtension::purchasePriceOn() ? RA3ObjectExtension::purchasePrice(obj) : (Real)obj->getTemplate()->calcCostToBuild(player);
-		UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-		                     REAL_TO_UNSIGNEDINT(recordedCost * SageUnitAISettings::get().m_sellPercentage);
-		// (XSD fixes package 1, M-08) the data's RefundValue, under rules 4
-		if (RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue() != 0 && ra3RefundValueNew())
-			refund = RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue();
-		player->getMoney()->deposit(refund, TRUE, FALSE);
-		if (refund > 0 && TheInGameUI)
-			RA3InGameUI::addCashFloatingText(obj, (Int)refund, player);
-	}
-	if (ProductionUpdateInterface *pui = obj->getProductionUpdateInterface())
-		pui->cancelAndRefundAllProduction();
-	// (Red Alert 3 ends a sale as a death of its own, SUICIDED: the building's "suicide" CreateObjectDie lets out an
-	// infantryman -- the construction yard an engineer --, its BuildingDestruction does not happen)
-	obj->kill(DAMAGE_UNRESISTABLE, DEATH_SUICIDED);
-	// (V3 of the comparison with the original) and then it is gone: nothing of a sold building stays. It stayed dead in
-	// the world, drawn as its RUBBLE state -- on the water the packed crate, floating there for good (the original's
-	// test2: the naval yard's crate gone 32 frames after the order, ours never). GGC_RA3_SOLDRUBBLE=1: as before
-	const Bool soldRubble = GGC_LOGIC_ENV("GGC_RA3_SOLDRUBBLE") && GGC_LOGIC_ENV("GGC_RA3_SOLDRUBBLE")[0] == '1';
-	if (!soldRubble)
-		TheGameLogic->destroyObject(obj);
+	if (m_doneFrame != 0)
+		TheGameLogic->destroyObject(getObject());
 	return UPDATE_SLEEP_FOREVER;
 }
 
@@ -216,14 +218,13 @@ void RA3StructureSellUpdate::crc( Xfer *xfer )
 	xfer->xferUnsignedInt( &m_doneFrame );
 }
 
-/** Xfer method
-	* Version Info:
-	* 1: Initial version: when it is gone */
+//-------------------------------------------------------------------------------------------------
+/** (6E0380, E1: its version and its base's; the original's timer is saved with the base) Version Info:
+	* 1: when it is gone */
 void RA3StructureSellUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	XferVersion one = 1;
+	xfer->xferVersion( &one, one );
 	UpdateModule::xfer( xfer );
 	xfer->xferUnsignedInt( &m_doneFrame );
 }
@@ -232,3 +233,7 @@ void RA3StructureSellUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_SELL_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+#include "RA3StructureSellUpdateOld.inl"

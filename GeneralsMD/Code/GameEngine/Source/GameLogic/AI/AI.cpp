@@ -314,6 +314,12 @@ AI::AI()
 	m_nextFormationID = NO_FORMATION_ID;
 }
 
+void AI::usePathfinder( Pathfinder *other )
+{
+	delete m_pathfinder;
+	m_pathfinder = other;
+}
+
 /**
  * Initialize the AI system
  */

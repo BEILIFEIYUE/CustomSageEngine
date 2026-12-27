@@ -9,6 +9,9 @@
 # (its place, each centre within 75), not about the Apocalypse it hit: r1 (50 behind the King Oni) thrown, r3 (110 from it) stands, r2
 # thrown both ways; GGC_RA3_SHOCK_CENTRE_OLD=1: about the Apocalypse, as before (r3 thrown, r1 stands).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (164, 12-26) The rush is fired as the original's ram fires it ("straight": 7C8940, 790F30, 714170: each nugget at the target anew), and at a conscript:
+# a nugget that does not take the target it is fired at does nothing at all (714170, 75AB52, 78CDE0; t50e 7109, E3: at an Apocalypse no wave), so at the
+# Apocalypse that stood here nobody was thrown. Who is thrown is asked round the target and then of the shooter (SHOCK_QUERY: 7BEEF0, 7BEF50, 79C240): not r1.
 timebase: 15
 faction: Allies Soviet
 0: spawn p1 me AlliedAntiInfantryInfantry at 1100 1730 facing 0
@@ -16,7 +19,7 @@ faction: Allies Soviet
 0: spawn e1 enemy SovietAntiInfantryInfantry at 1135 1732.45 facing 0
 0: spawn e2 enemy SovietAntiInfantryInfantry at 1128 1716 facing 0
 0: spawn s1 me JapanAntiVehicleVehicleTech3 at 1100 2280 facing 0
-0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1160 2280 facing 0
+0: spawn t0 enemy SovietAntiInfantryInfantry at 1160 2280 facing 0
 0: spawn r1 enemy SovietAntiInfantryInfantry at 1050 2280 facing 0
 0: spawn r2 enemy SovietAntiInfantryInfantry at 1120 2340 facing 0
 0: spawn r3 enemy SovietAntiInfantryInfantry at 1210 2280 facing 0
@@ -34,22 +37,24 @@ faction: Allies Soviet
 3: measure r2
 3: measure r3
 5: p1 attack e0
-5: s1 fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t0
+5: s1 fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t0 straight
 15: expect e0 moved = 0
 15: expect e1 moved = 0
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect r1 moved > 1
+15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect r1 moved = 0
 15: expect r2 moved > 1
-15: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved > 1
+15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved > 1
 15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved = 0
 16: expect e0 moved > 1
 16: ifr4new GGC_RA3_SHOCK_ARC_OLD expect e1 moved > 1
-16: ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
+16: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
 40: expect e0 moved > 1
 40: ifr4new GGC_RA3_SHOCK_ARC_OLD expect e1 moved > 1
-40: ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
+40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
 40: expect e2 moved = 0
-40: ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
-40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved > 1
+40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect r1 moved > 1
+40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect r1 moved = 0
 40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved = 0
 41: quit

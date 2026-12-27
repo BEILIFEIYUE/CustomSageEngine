@@ -30,6 +30,7 @@
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
+#include "Common/SageGame.h"
 #include "Common/Thing.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -37,6 +38,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/RA3InGameUI.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -63,6 +65,14 @@ UnsignedInt ra3AutoDepositIntervalFrames(const RA3AutoDepositUpdateModuleData *d
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own steps (798390, 7982D0); GGC_RA3_DEPOSIT_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath: RA3AutoDepositUpdateOld.inl
+static Bool ownStepsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_STEPS_OLD");
+	return Sage::isRedAlert3Family() && ra3AutoDepositParityOn() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3AutoDepositUpdate *RA3AutoDepositUpdate::of(Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("RA3AutoDepositUpdate");
@@ -83,123 +93,64 @@ RA3AutoDepositUpdate::~RA3AutoDepositUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 798380 -> 7982D0 (E1): who takes it waits a whole interval for its next deposit. The first to take it after its first one was due has the
+/// bonus (transaction category 3), once
 void RA3AutoDepositUpdate::awardInitialCaptureBonus(Player *player)
 {
+	if (!ownStepsOn())
+	{
+		awardInitialCaptureBonusOld(player);
+		return;
+	}
 	const RA3AutoDepositUpdateModuleData *d = getRA3AutoDepositUpdateModuleData();
 	m_depositOnFrame = TheGameLogic->getFrame() + ra3AutoDepositIntervalFrames(d);
-	if (!player || !m_awardInitialCaptureBonus || d->m_initialCaptureBonus <= 0)
+	if (player == nullptr || !m_awardInitialCaptureBonus || d->m_initialCaptureBonus <= 0)
 		return;
-
-	player->getMoney()->deposit(d->m_initialCaptureBonus);
+	RA3Player::of(player)->depositRA3Category(d->m_initialCaptureBonus, 3);
 	player->getScoreKeeper()->addMoneyEarned(d->m_initialCaptureBonus);
-
-	if (d->m_initialCaptureBonus > 0)
-	{
-		UnicodeString moneyString;
-		moneyString.format(TheGameText->fetch("GUI:AddCash"), d->m_initialCaptureBonus);
-		Coord3D pos;
-		pos.set(*getObject()->getPosition());
-		pos.z += 10.0f;
-		Color color = player->getPlayerColor() | GameMakeColor(0, 0, 0, 230);
-		TheInGameUI->addFloatingText(moneyString, &pos, color);
-	}
-
+	RA3InGameUI::addCashFloatingText(getObject(), d->m_initialCaptureBonus, player);
 	m_awardInitialCaptureBonus = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 798390 (E1): every interval, whatever comes of it. The first time makes the capture bonus good. Then the money (7880A0; no object of the
+/// data's has a ResourceCap): with OnlyWhenGarrisoned only while it looks GARRISONED; not a neutral one's; finished, or ACTIVE_WHEN_REPAIRING;
+/// not a ruin. And its worth in experience, but for GiveNoXP
 UpdateSleepTime RA3AutoDepositUpdate::update()
 {
-	const RA3AutoDepositUpdateModuleData *modData = getRA3AutoDepositUpdateModuleData();
-	const Bool ra3Parity = ra3AutoDepositParityOn();
-	if (!ra3Parity && modData->m_onlyWhenGarrisoned)
+	if (!ownStepsOn())
+		return updateOld();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_depositOnFrame)
+		return UPDATE_SLEEP_NONE;
+	if (!m_initialized)
+		m_awardInitialCaptureBonus = m_initialized = TRUE;
+	const RA3AutoDepositUpdateModuleData *d = getRA3AutoDepositUpdateModuleData();
+	m_depositOnFrame = now + ra3AutoDepositIntervalFrames(d);
+
+	const Object *us = getObject();
+	const Drawable *draw = us->getDrawable();
+	const ModelConditionFlags look = draw != nullptr ? draw->getModelConditionFlags() : ModelConditionFlags();
+	if (d->m_onlyWhenGarrisoned && !look.test(MODELCONDITION_GARRISONED))
+		return UPDATE_SLEEP_NONE;
+	if (us->isNeutralControlled() || d->m_depositAmount <= 0)
+		return UPDATE_SLEEP_NONE;
+	if (!d->m_activeWhenRepairing && us->getConstructionPercent() != CONSTRUCTION_COMPLETE)
+		return UPDATE_SLEEP_NONE;
+	if (look.test(MODELCONDITION_RUBBLE) || look.test(MODELCONDITION_POST_RUBBLE) || look.test(MODELCONDITION_POST_COLLAPSE))
 		return UPDATE_SLEEP_NONE;
 
-	if (TheGameLogic->getFrame() >= m_depositOnFrame)
+	Player *owner = us->getControllingPlayer();
+	if (d->m_isActualMoney)
 	{
-		if (!m_initialized)
-		{
-			m_awardInitialCaptureBonus = TRUE;
-			m_initialized = TRUE;
-		}
-		m_depositOnFrame = TheGameLogic->getFrame() + ra3AutoDepositIntervalFrames(modData);
-
-		Object *us = getObject();
-		if (ra3Parity)
-		{
-			const Drawable *draw = us->getDrawable();
-			if (modData->m_onlyWhenGarrisoned && (draw == nullptr || !draw->getModelConditionFlags().test(MODELCONDITION_GARRISONED)))
-				return UPDATE_SLEEP_NONE;
-			if (!modData->m_activeWhenRepairing && us->testStatus(OBJECT_STATUS_UNDERGOING_REPAIR))
-				return UPDATE_SLEEP_NONE;
-			if (draw != nullptr && (draw->getModelConditionFlags().test(MODELCONDITION_RUBBLE) || draw->getModelConditionFlags().test(MODELCONDITION_POST_COLLAPSE)))
-				return UPDATE_SLEEP_NONE;
-		}
-
-		if (us->isNeutralControlled() || modData->m_depositAmount <= 0)
-			return UPDATE_SLEEP_NONE;
-
-		if (us->getConstructionPercent() != CONSTRUCTION_COMPLETE)
-			return UPDATE_SLEEP_NONE;
-
-		Int moneyAmount = modData->m_depositAmount + getUpgradedSupplyBoost();
-
-		if (modData->m_isActualMoney)
-		{
-			RA3Player::of(us->getControllingPlayer())->depositRA3Category(moneyAmount, 4);
-			us->getControllingPlayer()->getScoreKeeper()->addMoneyEarned(modData->m_depositAmount);
-		}
-		if (ra3Parity && !modData->m_giveNoXP)
-		{
-			RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(us);
-			if (xp != nullptr && xp->isAcceptingExperiencePoints())
-				xp->addExperiencePoints(modData->m_depositAmount, TRUE);
-		}
-
-		if (moneyAmount > 0 && getObject()->isLogicallyVisible())
-		{
-			const Object *owner = getObject();
-			if (owner)
-			{
-				UnicodeString moneyString;
-				moneyString.format(TheGameText->fetch("GUI:AddCash"), moneyAmount);
-				Coord3D pos;
-				pos.set(*getObject()->getPosition());
-				pos.z += 10.0f;
-
-				if (owner->isKindOf(KINDOF_STRUCTURE))
-				{
-					Real width = owner->getGeometryInfo().getMajorRadius() * 0.3f;
-					Real depth = owner->getGeometryInfo().getMinorRadius() * 0.3f;
-					pos.x += GameClientRandomValue(-width, width);
-					pos.y += GameClientRandomValue(-depth, depth);
-				}
-
-				Color color = getObject()->getControllingPlayer()->getPlayerColor() | GameMakeColor(0, 0, 0, 230);
-				TheInGameUI->addFloatingText(moneyString, &pos, color);
-			}
-		}
+		RA3Player::of(owner)->depositRA3Category(d->m_depositAmount, 4);
+		owner->getScoreKeeper()->addMoneyEarned(d->m_depositAmount);
 	}
-
+	RA3ExperienceTracker *tracker = d->m_giveNoXP ? nullptr : RA3ObjectExtension::experienceTracker(us);
+	if (tracker != nullptr && tracker->isAcceptingExperiencePoints())
+		tracker->addExperiencePoints(d->m_depositAmount, TRUE);
+	RA3InGameUI::addCashFloatingText(us, d->m_depositAmount, owner);
 	return UPDATE_SLEEP_NONE;
-}
-
-//-------------------------------------------------------------------------------------------------
-Int RA3AutoDepositUpdate::getUpgradedSupplyBoost() const
-{
-	Player *player = getObject()->getControllingPlayer();
-	if (!player)
-		return 0;
-
-	const RA3AutoDepositUpdateModuleData *d = getRA3AutoDepositUpdateModuleData();
-	for (std::list<upgradePair>::const_iterator it = d->m_upgradeBoost.begin(); it != d->m_upgradeBoost.end(); ++it)
-	{
-		const RA3UpgradeTemplate *upgradeTemplate = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(it->type.c_str()) : nullptr;
-		if (upgradeTemplate && RA3Player::of(player)->hasRA3UpgradeComplete(upgradeTemplate))
-			return it->amount;
-	}
-
-	return 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -209,16 +160,17 @@ void RA3AutoDepositUpdate::crc(Xfer *xfer)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** 7984E0's three (its fourth, what is left of the ResourceCaps, nothing has). Version Info:
+	* 2: whether the first deposit was due yet */
 void RA3AutoDepositUpdate::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 2;
-	XferVersion version = currentVersion;
-	xfer->xferVersion(&version, currentVersion);
-
+	const XferVersion newest = 2;
+	XferVersion version = newest;
+	xfer->xferVersion(&version, newest);
 	UpdateModule::xfer(xfer);
 	xfer->xferUnsignedInt(&m_depositOnFrame);
 	xfer->xferBool(&m_awardInitialCaptureBonus);
-	if (version > 1)
+	if (version >= 2)
 		xfer->xferBool(&m_initialized);
 }
 
@@ -227,3 +179,7 @@ void RA3AutoDepositUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_DEPOSIT_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+#include "RA3AutoDepositUpdateOld.inl"

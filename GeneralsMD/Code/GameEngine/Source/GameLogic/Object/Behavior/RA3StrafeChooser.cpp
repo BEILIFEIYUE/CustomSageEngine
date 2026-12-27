@@ -66,44 +66,6 @@ Real groundUnder(const Coord3D &p)
 	return TheTerrainLogic->getGroundHeight(p.x, p.y);
 }
 
-Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
-{
-	for (ObjectID h : v)
-		if (h == id)
-			return TRUE;
-	return FALSE;
-}
-
-/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
-/// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
-Bool ra3HdAfterStepOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and GGC_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdTopOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and GGC_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdCircleOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
 Bool ra3StrafeLog()
 {
 	static const Bool on = getenv("GGC_RA3_STRAFE_LOG") && getenv("GGC_RA3_STRAFE_LOG")[0] == '1';
@@ -210,9 +172,9 @@ Bool RA3StrafeChooser::pick(const Object *plane, Coord3D &at, Object *&victim)
 
 //-------------------------------------------------------------------------------------------------
 /** 764350 (E1): with an ObjectFilter (data +20) the objects within Radius of the seed (SPHERE: 994770), not the seed, alive (BE8FCC),
-	* on the map (BEC210: +1137 bit 3, STAND-IN Generals' OFF_MAP), that the filter takes from the seed's player; each {id, 0}, in the
+	* on the map (BEC210: +1137 bit 3, 6FC1A0: outside the playable ground, isOffMap), that the filter takes from the seed's player; each {id, 0}, in the
 	* query's order (Query_arg0 = (out, place, radius, distance kind, filters, sort), (E236 12-12, R49B-32 / R50D-42, E2) 764350: the
-	* distance kind 3 (3D, to the bounding spheres' surfaces), the sort 0: unsorted; STAND-IN ours the partition's) */
+	* distance kind 3 (3D, to the bounding spheres' surfaces), the sort 0: as its tree has them, 9970F0: RA3PartitionManager::findInRange) */
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeChooser::build()
 {

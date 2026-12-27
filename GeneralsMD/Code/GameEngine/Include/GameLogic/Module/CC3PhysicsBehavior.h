@@ -24,10 +24,20 @@
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 
 //-------------------------------------------------------------------------------------------------
+/// (PhysicsBehavior.xsd of Command & Conquer 3 and Kane's Wrath) lying 5 to 10 frames, getting up 5
+class CC3PhysicsBehaviorModuleData : public RA3PhysicsBehaviorModuleData
+{
+public:
+	CC3PhysicsBehaviorModuleData();
+	static void buildFieldParse( MultiIniFieldParse &p ) { RA3PhysicsBehaviorModuleData::buildFieldParse( p ); }
+};
+
+//-------------------------------------------------------------------------------------------------
 class CC3PhysicsBehavior : public RA3PhysicsBehavior
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3PhysicsBehavior, "CC3PhysicsBehavior" )
 	MAKE_CC3_MODULE_MACRO( CC3PhysicsBehavior )
+	MAKE_STANDARD_MODULE_DATA_MACRO_ABC( CC3PhysicsBehavior, CC3PhysicsBehaviorModuleData )
 
 public:
 	CC3PhysicsBehavior( Thing *thing, const ModuleData *moduleData );

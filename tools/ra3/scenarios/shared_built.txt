@@ -46,7 +46,12 @@ every 75: report pd pd2 pd3
 1605: ifr4old GGC_RA3_PP_SHAREDPAUSE_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 20
 # 3. killed: the entry gone; built again: the countdown anew (TF2 = 2165)
 1700: pd kill
+# (174) the killed building leaves a soldier where it stood. With a friend there the core's way is not a straight line at once; clearing its place
+# (70A300 -> 551B90) then takes the way it has just got from the core itself (6FE6E0), and the state that waits for it fails (7F51E0: -2): the order is lost.
+# (E1; an error of the original's, kept). This is about the countdown: he is taken away
+1704: find cr JapanAntiInfantryInfantry near start -225 474
 1705: spawn e2 me JapanSuperWeaponAdvancedEgg near start -200 450 facing 0
+1758: cr kill
 1760: e2 ability RA3_SpecialPower_UnpackReplaceSelf at 1295 2454
 1800: find pd2 JapanSuperWeaponAdvanced at 1295 2454
 1800: expect pd2 notready RA3_SpecialPowerTelekineticProjectorDevice

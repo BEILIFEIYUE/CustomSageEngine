@@ -30,18 +30,21 @@
 RA3OCNugget::~RA3OCNugget() = default;
 
 //-------------------------------------------------------------------------------------------------
+/** The two of the base table (C1CE38, E1 + E2) that every kind of nugget but CreateObject has as they are: each asks the kind's own, the
+	* fourth of the table (pure here). 6DE380: from an object to an object, each at its place, and either of them may be none */
+//-------------------------------------------------------------------------------------------------
 Object *RA3OCNugget::create(const Object *primary, const Object *secondary, UnsignedInt lifetimeFrames) const
 {
-	return create(
-		primary,
-		primary ? primary->getPosition() : nullptr,
-		secondary ? secondary->getPosition() : nullptr,
-		INVALID_ANGLE,
-		lifetimeFrames);
+	const Coord3D *const to = secondary != nullptr ? secondary->getPosition() : nullptr;
+	if (primary == nullptr)
+		return create(nullptr, nullptr, to, INVALID_ANGLE, lifetimeFrames);
+	return create(primary, primary->getPosition(), to, INVALID_ANGLE, lifetimeFrames);
 }
 
 //-------------------------------------------------------------------------------------------------
-Object *RA3OCNugget::create(const Object *primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool /*createOwner*/, UnsignedInt lifetimeFrames) const
+/// 6DE3D0 (E1 + E2): what comes fourth is left out
+//-------------------------------------------------------------------------------------------------
+Object *RA3OCNugget::create(const Object *primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool, UnsignedInt lifetimeFrames) const
 {
 	return create(primaryObj, primary, secondary, INVALID_ANGLE, lifetimeFrames);
 }

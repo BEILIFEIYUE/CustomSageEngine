@@ -23,12 +23,15 @@
 #include "GameLogic/Module/RA3MoneyGainAttachUpdate.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/Module/BodyModule.h"
 
 namespace
 {
@@ -65,6 +68,14 @@ void RA3MoneyGainAttachUpdate::onParentDiedPayout( Object *parent )
 	const RA3MoneyGainAttachUpdateModuleData *d = getRA3MoneyGainAttachUpdateModuleData();
 	Object *obj = getObject();
 	Bool pays = TRUE;
+	// (73D810, E1) nothing for one that killed itself or was taken back from its factory (18, SLAUGHTERED, is in no data and not one of ours); nor without the hit
+	// it died of. GGC_RA3_KICKBACK_DEATH_OLD=1: for any
+	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_KICKBACK_DEATH_OLD")))
+	{
+		const BodyModuleInterface *body = parent->getBodyModule();
+		const DamageInfo *last = body != nullptr ? body->getLastDamageInfo() : nullptr;
+		pays = last != nullptr && last->in.m_deathType != DEATH_SUICIDED && last->in.m_deathType != DEATH_PRODUCTION_CANCELLED;
+	}
 	if (RA3WeaponStatuses::engineStatuses())
 	{
 		for (const AsciiString &st : d->m_moneyForbiddenStatus)
@@ -86,9 +97,9 @@ void RA3MoneyGainAttachUpdate::onParentDiedPayout( Object *parent )
 		const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
 		if (amount > 0)
 		{
-			obj->getControllingPlayer()->getMoney()->deposit(amount);
+			RA3Player::gain(obj->getControllingPlayer(), amount);
 			if (TheInGameUI)
-				RA3InGameUI::addCashFloatingText(parent, (Int)amount, obj->getControllingPlayer());
+				RA3InGameUI::addCashFloatingText(RA3InGameUI::screenTextOn() ? obj : parent, (Int)amount, obj->getControllingPlayer());	// (6F3A20: over itself)
 		}
 	}
 }

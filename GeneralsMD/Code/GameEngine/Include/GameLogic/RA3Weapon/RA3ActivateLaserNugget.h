@@ -35,9 +35,13 @@ public:
 	
 	Int m_laserId = 0;						///< LaserId
 	UnsignedInt m_lifetime = 0;				///< Lifetime, logic frames
+	Real m_seconds = 0.0f;					///< Lifetime as the data has it
 	Real m_overShoot = 0.0f;					///< OverShootDistance
 	Bool m_onlyIfInactive = FALSE;			///< (Uprising) OnlyIfInactive
 	const SageFXList *m_hitGroundFX = nullptr;	///< HitGroundFX
+
+	/// (7CF5E0) how long the beam is drawn
+	UnsignedInt beamFrames(const Object *shooter) const;
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;

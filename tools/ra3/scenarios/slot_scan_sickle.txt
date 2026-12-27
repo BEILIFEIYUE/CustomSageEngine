@@ -22,8 +22,9 @@ every 3: report sk p1 p2
 40: measure sk vs p1
 40: measure sk vs p2
 5: sk attack p1
-80: expect sk facing = 45
-80: expect sk turret = 90
+# (172, 12-26: 7F4650 -> 80E2B0 -> 7F2940, E1) the plant is in the first turret's arc: the hull does not turn. (Before: at 45, the turret at 90)
+80: expect sk facing = 90
+80: expect sk turret = 45
 80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect sk turret2target = 1
 # (the calibration: with DROP =1 the second turret keeps the assigned p1 out of its arc and does not look)
 200: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect p2 healthpct < 100

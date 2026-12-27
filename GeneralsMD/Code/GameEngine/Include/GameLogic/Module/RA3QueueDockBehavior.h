@@ -17,9 +17,9 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3QueueDockBehavior.h -- Standalone 1:1 RA3 QueueDockBehavior
-// (retail ctor 0x00704600, sizeof=284, hash=0xAF4C1F21), completely
-// independent of ZH DockUpdate / SupplyWarehouseDockUpdate / SupplyCenterDockUpdate.
+// RA3QueueDockBehavior.h -- the dock of an ore mine or a refinery: QueueDockBehavior (Red Alert 3 1.12: 7E0320, 704600, vtable C22768,
+// 284 bytes). A table of places, each with the one that has it: 0 the entry, 1 the dock, 2 the exit, 1000 + n the line. It does
+// nothing by itself: the miner's states (7EDE70, 7F3E40, 7F3F00, 81F0F0) and the mine's (81F4C0, 81F620) read and write it.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -29,14 +29,15 @@
 #include "Common/STLTypedefs.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "WWMath/matrix3d.h"
 #include <vector>
 
 //-------------------------------------------------------------------------------------------------
 class RA3QueueDockBehaviorModuleData : public UpdateModuleData
 {
 public:
-	Int m_numberApproachPositionsData = 5;
-	Bool m_isAllowPassthrough = FALSE;
+	Int m_numberApproachPositionsData = 5;		///< (GGC_RA3_QUEUE_DOCK_OLD)
+	Bool m_isAllowPassthrough = FALSE;			///< (GGC_RA3_QUEUE_DOCK_OLD)
 	AsciiString m_queueBonePrefix;
 	AsciiString m_turnTableBone;
 	AsciiString m_dockStartBone;
@@ -55,21 +56,78 @@ class RA3QueueDockBehavior : public UpdateModule, public DockUpdateInterface, pu
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3QueueDockBehavior, RA3QueueDockBehaviorModuleData )
 
 public:
+	enum
+	{
+		PLACE_ENTER = 0,
+		PLACE_DOCK = 1,
+		PLACE_EXIT = 2,
+		BONES = 3,
+		PLACE_LINE = 1000,			///< the line's first
+		PLACE_NONE = 2000,
+	};
+
 	RA3QueueDockBehavior( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
 	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | MODULEINTERFACE_CREATE; }
 
-	virtual DockUpdateInterface *getDockUpdateInterface() override { return this; }
+	virtual DockUpdateInterface *getDockUpdateInterface() override { return isOld() ? this : nullptr; }
 	virtual CreateModuleInterface *getCreate() override { return this; }
 
 	// ObjectModule
 	virtual void onObjectCreated() override;
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 	// CreateModuleInterface
 	virtual void onCreate() override;
 	virtual void onBuildComplete() override;
 	virtual Bool shouldDoOnBuildComplete() const override { return m_needToRunOnBuildComplete; }
+
+	// UpdateModuleInterface
+	virtual UpdateSleepTime update() override;
+
+	/// (79D530: the object keeps it, +916)
+	static RA3QueueDockBehavior *of( Object *obj );
+	static const RA3QueueDockBehavior *of( const Object *obj );
+
+	/// (6D4D90) the place an object has, PLACE_NONE: none
+	UnsignedInt placeOf( ObjectID id ) const;
+	/// (6D5080) who has a place
+	ObjectID userOf( UnsignedInt place ) const;
+	/// (6D4EA0) nobody else has it
+	Bool isFreeFor( UnsignedInt place, ObjectID id ) const;
+	/// (6D50A0) another has the entry, the dock or the exit
+	Bool isInUseByOther( ObjectID id ) const;
+	/// (6D4DE0) it leaves the place it has and takes this one, whoever had it
+	void take( UnsignedInt place, ObjectID id );
+	/// (6D4EF0) where one that wants in should go: the entry, or its place in the line
+	UnsignedInt bestPlace( ObjectID id );
+	/// (6D4D40) a place in the world
+	void getPlace( UnsignedInt place, Coord3D &at );
+	/// (6E4590) it has the dock and stands within 20 of it
+	Bool serves( const Object *miner );
+
+	/// (74CA20) the dock's look for the time of a load
+	void showDocking( UnsignedInt frames );
+	/// (71D0B0) the miner stands on the turntable from here
+	void putOnTable( const Object *miner );
+	/// (7B1790) the turntable where it is at this frame of a turn of so many frames that ends then, the miner on it with it
+	void turnTable( Object *miner, UnsignedInt frames, UnsignedInt end );
+	/// (6D5160) half a turn is made: the next starts from the other side
+	void flipTable() { m_tableFlipped = !m_tableFlipped; }
+	/// how the turntable is drawn at a time
+	Bool getTurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const;
+
+	Bool hasTurnTable() const { return !getRA3QueueDockBehaviorModuleData()->m_turnTableBone.isEmpty(); }
+	Bool getPlacementOffset( Coord3D &offset ) const;
+	Bool hasAssistedPlacement() const;
+
+	static Bool ra3RefineLog();
+
+	/// GGC_RA3_QUEUE_DOCK_OLD=1: a dock as Zero Hour's (RA3QueueDockBehaviorOld.inl), and the states that go with it
+	static Bool isOld();
+
+	// GGC_RA3_QUEUE_DOCK_OLD=1 only, from here on: RA3QueueDockBehaviorOld.inl
 
 	// DockUpdateInterface
 	virtual Bool isClearToApproach( Object const *docker ) const override;
@@ -92,34 +150,47 @@ public:
 	virtual Bool isAllowPassthroughType() override { return getRA3QueueDockBehaviorModuleData()->m_isAllowPassthrough; }
 	virtual Bool isRallyPointAfterDockType() override { return FALSE; }
 
-	// UpdateModuleInterface
-	virtual UpdateSleepTime update() override;
-
-	static RA3QueueDockBehavior *of( Object *obj );
-	static const RA3QueueDockBehavior *of( const Object *obj );
-
-	// RA3 queue-dock & assisted-placement API
 	Bool claimDock( Object const *docker );
 	Bool lineHeadFree( const Object *docker ) const;
 	Bool dockFreeFor( const Object *docker ) const;
 	void takeDock( const Object *docker );
-	Bool hasTurnTable() const { return !getRA3QueueDockBehaviorModuleData()->m_turnTableBone.isEmpty(); }
-	Bool getTurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const;
-	Bool getPlacementOffset( Coord3D &offset ) const;
-	Bool hasAssistedPlacement() const;
-
-	// Turntable hooks for sibling RA3OreNodeBehavior
 	void startTurn( Object *docker, UnsignedInt frames );
 	void finishTurn();
-
-	// Refinery step-payment API
 	static Bool ra3RefineStepOn();
 	static Bool ra3RefineNoFoldOn();
-	static Bool ra3RefineLog();
 	void ra3FoldLoad( Object *docker );
 	void ra3PayStep( Object *docker, Int units );
 
 private:
+	struct Place
+	{
+		ObjectID user = INVALID_ID;
+		Matrix3D bone = Matrix3D( true );		///< in the building
+	};
+	Place *place( UnsignedInt which );
+	const Place *place( UnsignedInt which ) const { return const_cast<RA3QueueDockBehavior *>( this )->place( which ); }
+	void loadPlaces();
+	void findPlaces() { if ( !m_placesFound ) loadPlaces(); }
+	Real tableAngle( UnsignedInt frames, UnsignedInt end ) const;
+
+	Place m_bones[BONES];
+	std::vector<Place> m_line;
+	Bool m_placesFound = FALSE;
+	Matrix3D m_tableAt = Matrix3D( true );		///< the turntable's bone in the world (+192)
+	Coord3D m_minerOffset = { 0.0f, 0.0f, 0.0f };		///< the miner from it as it got on (+240)
+	Bool m_onTable = FALSE;						///< (+280)
+	Bool m_tableFlipped = FALSE;				///< (+281)
+	Real m_tableDrawn = 0.0f;					///< the turntable's bone as the last turnTable left it
+	UnsignedInt m_tableFrame = 0;				///< that turnTable's frame and turn
+	UnsignedInt m_tableFrames = 0;
+
+	void initApproachOld();
+	void onObjectCreatedOld();
+	void onCreateOld();
+	void onBuildCompleteOld();
+	void xferOld( Xfer *xfer );
+	UpdateSleepTime updateOld();
+	Bool getTurnTableOld( AsciiString &bone, Real logicFrame, Real &angle ) const;
 	void loadDockPositions();
 	Coord3D computeApproachPosition( Int positionIndex, Object *forWhom );
 	void approachStraightIn( Object *docker, Int positionIndex, Coord3D *position );

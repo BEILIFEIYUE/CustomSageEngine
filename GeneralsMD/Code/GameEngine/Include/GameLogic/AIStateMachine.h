@@ -114,29 +114,15 @@ extern Bool cannotPossiblyAttackObject( State *thisState, void* userData );
 
 //-----------------------------------------------------------------------------------------------------------
 /**
-  The AI state machine.  This is used by AIUpdate to implement all of the
-  commands in the AICommandInterface.
-
-	NOTE NOTE NOTE NOTE NOTE
-
-	Do NOT subclass this unless you want ALL of the states this machine possesses.
-	If you only want SOME of the states, please make a new StateMachine, descended
-	from StateMachine, NOT AIStateMachine. Thank you. (srj)
-
-	NOTE NOTE NOTE NOTE NOTE
-
+  The root machine of an AIUpdate module, as both engines' shared code sees it: the goal path, waypoint and squad, the
+	temporary state, and the numbers of its states. How it runs is its engine's: ZHAIStateMachine (Zero Hour, below),
+	SageAIStateMachine (the later SAGE games, SageAIStates.h).
  */
 class AIStateMachine : public StateMachine
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( AIStateMachine, "AIStateMachine" );
+	MEMORY_POOL_GLUE_ABC( AIStateMachine );
 
 public:
-	/**
-	 * The implementation of this constructor defines the states
-	 * used by this machine.
-	 */
-	AIStateMachine( Object *owner, AsciiString name );
-
 	/// (OpenCNC S3-0) this machine's own number for one of Generals' AIStateType: setState and setTemporaryState take
 	/// an AIStateType and go to this. The same number here; Red Alert 3's machine has its own (RA3StateMachine.h)
 	virtual StateID machineStateFor( StateID aiStateType ) const { return aiStateType; }
@@ -144,14 +130,10 @@ public:
 	/// getCurrentStateID and the other readers in Generals' numbers)
 	virtual StateID aiStateTypeOf( StateID machineState ) const { return machineState; }
 
-	virtual void clear() override;
-	virtual StateReturnType resetToDefaultState() override;
-	virtual StateReturnType setState( StateID newStateID ) override;
-
 	/// @todo Rethink state parameter passing. Continuing in this fashion will have a pile of params in the machine (MSB)
 	void setGoalPath( std::vector<Coord3D>* path );
 	void addToGoalPath( const Coord3D *pathPoint );
-	const Coord3D *getGoalPathPosition( Int i ) const;		///< return path position at index "i"
+	const Coord3D *getGoalPathPosition( Int i ) const;		///< return path position at index "i" (6D9B00 -> 603AC0, E2: the same)
 	Int getGoalPathSize() const { return m_goalPath.size(); }
 
 
@@ -165,29 +147,22 @@ public:
 
 	Squad *getGoalSquad();
 
-	StateReturnType setTemporaryState( StateID newStateID, Int frameLimitCoount );			///< change the temporary state of the machine, and number of frames limit.
+	virtual StateReturnType setTemporaryState( StateID newStateID, Int frameLimitCoount ) = 0;			///< change the temporary state of the machine, and number of frames limit.
 	StateID getTemporaryState() const {return m_temporaryState?m_temporaryState->getID():INVALID_STATE_ID;}	///< (the machine's own number: aiStateTypeOf)
 
-public:	// overrides.
-	virtual StateReturnType updateStateMachine() override;				///< run one step of the machine
 #ifdef STATE_MACHINE_DEBUG
 	virtual AsciiString getCurrentStateName() const override;
 #endif
 
 protected:
-	/// (OpenCNC S3-0) the same states under other numbers: numberOf gives the machine's number for an AIStateType
-	/// (nullptr: as they are). RA3StateMachine's
-	AIStateMachine( Object *owner, AsciiString name, StateID (*numberOf)( StateID aiStateType ) );
-	/// (OpenCNC rules 4, F0) no states at all: the machine defines its own (SageMachine, from its game's table)
-	enum DefineNoStates { DEFINE_NO_STATES };
-	AIStateMachine( Object *owner, AsciiString name, DefineNoStates );
+	/// the goal data only, no states
+	AIStateMachine( Object *owner, AsciiString name );
 
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
-private:
 	std::vector<Coord3D>	m_goalPath;					///< defines a simple path to follow
 	const Waypoint *			m_goalWaypoint;
 	Squad *								m_goalSquad;
@@ -196,9 +171,38 @@ private:
 	Doesn't clear or reset the state machine, so it goes back to doing what it was doing.  jba. */
 	State									*m_temporaryState;
 	UnsignedInt						m_temporaryStateFramEnd; ///< Last frame to run m_temporaryState.
+};
 
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType setTemporaryStateSage( StateID newStateID, Int frameLimitCoount );
+//-----------------------------------------------------------------------------------------------------------
+/**
+  Zero Hour's AI state machine.  This is used by AIUpdate to implement all of the
+  commands in the AICommandInterface.
+
+	NOTE NOTE NOTE NOTE NOTE
+
+	Do NOT subclass this unless you want ALL of the states this machine possesses.
+	If you only want SOME of the states, please make a new StateMachine, descended
+	from StateMachine, NOT AIStateMachine. Thank you. (srj)
+
+	NOTE NOTE NOTE NOTE NOTE
+
+ */
+class ZHAIStateMachine : public AIStateMachine
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( ZHAIStateMachine, "AIStateMachine" );
+
+public:
+	/**
+	 * The implementation of this constructor defines the states
+	 * used by this machine.
+	 */
+	ZHAIStateMachine( Object *owner, AsciiString name );
+
+	virtual void clear() override;
+	virtual StateReturnType resetToDefaultState() override;
+	virtual StateReturnType setState( StateID newStateID ) override;
+	virtual StateReturnType setTemporaryState( StateID newStateID, Int frameLimitCoount ) override;
+	virtual StateReturnType updateStateMachine() override;				///< run one step of the machine
 };
 
 
@@ -219,9 +223,6 @@ enum StateType CPP_11(: Int)
 	AttackStateMachine( Object *owner, AIAttackState* att, AsciiString name, Bool follow, Bool attackingObject, Bool forceAttacking );
 
 protected:
-	/// OpenCNC: no states yet, another machine of an attack puts its own (CC3DeployStyleAIUpdate)
-	AttackStateMachine( Object *owner, AsciiString name ) : StateMachine( owner, name ) { }
-
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
@@ -260,12 +261,6 @@ protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
-
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	void doInitIdleStateSage();
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIIdleState)
 
@@ -332,12 +327,6 @@ private:
 protected:
 	Bool					m_waitingForPath;										///< If we are waiting for a path.
 	Bool					m_tryOneMoreRepath;									///< If true, after we complete movement do another compute path.
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	void startMoveSoundSage();
-	void onExitSage( StateExitType status );
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIInternalMoveToState)
 
@@ -402,9 +391,6 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual void onExit( StateExitType status ) override;
 	virtual StateReturnType update() override;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIMoveToState)
 
@@ -422,10 +408,6 @@ public:
 	virtual StateReturnType update() override;
 protected:
 	virtual Bool computePath() override;												///< compute the path
-
-
-	// the later SAGE games' (SageAIStates.cpp)
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIMoveOutOfTheWayState)
 
@@ -523,12 +505,6 @@ private:
 	Bool					m_stopIfInRange;									///< If true, we check and stop as soon we can fire.  Used when we have to path to the object instead of to a firing position.
 	Bool					m_isInitialApproach;							///< If true, we can attack other units along the way. We will check for them every N frames (N specified in AI.ini)
 	Bool					m_isForceAttacking;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	Bool computePathSage();
-	StateReturnType onEnterSage();
-	StateReturnType updateInternalSage();
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIAttackApproachTargetState)
 
@@ -578,10 +554,6 @@ private:
 	Bool					m_stopIfInRange;									///< If true, we check and stop as soon we can fire.  Used when we have to path to the object instead of to a firing position.
 	Bool					m_isInitialApproach;							///< If true, we can attack other units along the way. We will check for them every N frames (N specified in AI.ini)
 	Bool					m_isForceAttacking;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIAttackPursueTargetState)
 
@@ -646,11 +618,6 @@ protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	void onExitSage( StateExitType status );
-	StateReturnType updateSage();
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -889,11 +856,6 @@ private:
 	Bool m_adjustFinal;
 	Bool m_adjustFinalOverride;
 	Int m_retryCount;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	void onExitSage( StateExitType status );
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIFollowPathState)
 
@@ -920,9 +882,6 @@ protected:
 
 private:
 	Coord3D m_origin;													///< current position - set as goal on exit in case we follow with MoveToAndDelete.
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIMoveAndEvacuateState)
 
@@ -979,12 +938,6 @@ private:
 	Bool m_canTurnInPlace;
 	Bool m_setLocomotor;
 	Bool m_isForceAttacking;
-	Int m_keptLocomotorSet = -1;	///< OpenCNC (rules 4, LC-3): the locomotor set kept at the enter (-1, LOCOMOTORSET_INVALID: none); not saved
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	StateReturnType updateSage();
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIAttackAimAtTargetState)
 
@@ -1012,7 +965,7 @@ public:
 	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const = 0;
 	virtual Bool isAttackingObject() const = 0;
 	virtual const Coord3D* getOriginalVictimPos() const = 0;
-	/// OpenCNC (S3-2, IDA round 11 §11.5): Red Alert 3's weapon is let fire a frame ahead (its weapon slot works out
+	/// OpenCNC (S3-2, IDA round 11, 11.5): Red Alert 3's weapon is let fire a frame ahead (its weapon slot works out
 	/// "allowed to fire" after the weapons' machines), so it fires on the frame it is ready when it was let fire the
 	/// frame before, and the frame after when it is let fire for the first time. TRUE (once): this aim's check passed
 	/// the frame before too, so the Fire state fires as it is entered
@@ -1043,11 +996,6 @@ protected:
 	virtual void loadPostProcess() override {};
 private:
 	NotifyWeaponFiredInterface *const m_att;		// this is NOT owned by us and should not be freed
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType onEnterSage();
-	StateReturnType updateSage();
-	void onExitSage( StateExitType status );
 };
 EMPTY_DTOR(AIAttackFireWeaponState)
 
@@ -1076,8 +1024,6 @@ public:
 	virtual void notifyNewVictimChosen(Object* victim) override;
 	virtual const Coord3D* getOriginalVictimPos() const override { return &m_originalVictimPos; }
 	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const override { return true; }
-	virtual Bool firesOnEntry() override;		///< (S3-2) the owner's body aim (AIUpdateInterface)
-	virtual void notePermitted() override;
 	virtual Bool isAttackingObject() const override { return m_isAttackingObject; }
 	virtual Bool isForceAttacking() const { return m_isForceAttacking; }
 #ifdef STATE_MACHINE_DEBUG
@@ -1102,10 +1048,6 @@ private:
 	const Bool							m_follow;
 	const Bool							m_isAttackingObject;								// if false, attacking position
 	const Bool							m_isForceAttacking;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType updateSage();
-	void onExitSage( StateExitType status );
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -1198,9 +1140,6 @@ public:
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
 	virtual void onExit( StateExitType status ) override;
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType updateSage();
 };
 EMPTY_DTOR(AIEnterState)
 
@@ -1272,9 +1211,6 @@ protected:
 
 private:
 	AIGuardMachine *m_guardMachine;					///< state sub-machine for guard behavior
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType updateSage();
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -1302,9 +1238,6 @@ protected:
 
 private:
 	AIGuardRetaliateMachine *m_guardRetaliateMachine;					///< state sub-machine for retaliate behavior
-
-	// the later SAGE games' (SageAIStates.cpp)
-	StateReturnType updateSage();
 };
 
 //-----------------------------------------------------------------------------------------------------------

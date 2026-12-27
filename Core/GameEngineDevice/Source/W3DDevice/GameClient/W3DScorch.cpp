@@ -139,7 +139,7 @@ void W3DScorch::drawScorches(WorldHeightMap& map, CameraClass* camera)
 	GfxWrapper::Draw_Triangles(0, m_curNumScorchIndices / 3, 0, m_curNumScorchVertices);
 }
 
-static Real getMapHeight(WorldHeightMap& map, Int x, Int y)
+Real W3DScorch::getMapHeight(WorldHeightMap& map, Int x, Int y)
 {
 	x += map.getBorderSizeInline();
 	y += map.getBorderSizeInline();

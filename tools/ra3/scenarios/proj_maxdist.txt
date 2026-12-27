@@ -12,6 +12,8 @@
 # end of its flight" at 44 on them (450 away), dead from 42. s5's: hit at 30 both ways.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit.
+# (164, 12-26) s1's goes off too: a unit in reach asks for its shot in the frame of the order and is in its PreFire the next (r50 R49-02, E3: ordered at 13908,
+# fired at 13909, no PreAttackDelay), so its target put away at 21 is too late.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn s1 me JapanInfiltrationInfantry near start -420 100 facing 270
@@ -46,9 +48,9 @@ every 1: report s1 c1 s2 c2 s3 c3 s4 c4 s5 c5
 45: s4 stop
 45: s5 stop
 31: expect c5 dead
-31: expect objects JapanShurikenProjectile = 3
+31: expect objects JapanShurikenProjectile = 4
 36: ifr4new GGC_RA3_PROJ_MAXDIST_OLD expect objects JapanShurikenProjectile = 0
-36: ifr4old GGC_RA3_PROJ_MAXDIST_OLD expect objects JapanShurikenProjectile = 3
+36: ifr4old GGC_RA3_PROJ_MAXDIST_OLD expect objects JapanShurikenProjectile = 4
 50: ifr4new GGC_RA3_PROJ_MAXDIST_OLD expect c2 healthpct = 100
 50: ifr4new GGC_RA3_PROJ_MAXDIST_OLD expect c3 healthpct = 100
 50: ifr4new GGC_RA3_PROJ_MAXDIST_OLD expect c4 healthpct = 100

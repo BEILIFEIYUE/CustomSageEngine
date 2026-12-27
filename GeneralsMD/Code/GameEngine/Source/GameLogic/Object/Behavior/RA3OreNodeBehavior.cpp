@@ -22,6 +22,7 @@
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/ModelState.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -30,10 +31,13 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3ModuleCast.h"
+#include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/PartitionManager.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -92,7 +96,7 @@ RA3OreNodeBehavior *RA3OreNodeBehavior::of( Object *obj )
 	if ( obj == nullptr )
 		return nullptr;
 	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-		if ( RA3OreNodeBehavior *b = dynamic_cast<RA3OreNodeBehavior *>( *m ) )
+		if ( RA3OreNodeBehavior *b = ra3ModuleAs<RA3OreNodeBehavior>( *m ) )
 			return b;
 	return nullptr;
 }
@@ -207,6 +211,86 @@ Bool RA3OreNodeBehavior::ra3NodeDriven()
 	return id >= 2000 && id <= 2004;
 }
 
+static Bool ra3OreRecentUserOn();
+
+//-------------------------------------------------------------------------------------------------
+/** (81F4C0, 81F620, 7EDEC0, 7EDFC0, 7EDF60 E1) the node knows only that a miner has come; which one it loads is whoever has the dock's
+	place 1 then. GGC_RA3_ORE_DOCK_USER_OLD=1 (or the old dock): the node's own note of the miner, as before */
+Bool RA3OreNodeBehavior::ra3DockHasMiner()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORE_DOCK_USER_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !RA3QueueDockBehavior::isOld() && !( old != nullptr && old[0] == '1' );
+}
+
+/// the one at the dock, nullptr: nobody, or one that is disabled (it gets nothing then)
+Object *RA3OreNodeBehavior::ra3MinerAtDock()
+{
+	const RA3QueueDockBehavior *dock = RA3QueueDockBehavior::of( getObject() );
+	Object *miner = dock != nullptr ? TheGameLogic->findObjectByID( dock->userOf( RA3QueueDockBehavior::PLACE_DOCK ) ) : nullptr;
+	return miner != nullptr && !miner->isDisabled() ? miner : nullptr;
+}
+
+/// (6D4960) what a load is worth now: less from a node that is empty
+Int RA3OreNodeBehavior::ra3LoadWorth() const
+{
+	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
+	if ( d->m_deliveryAmount <= 0 )
+		return 0;
+	return (Int)( ( m_boxesStored == 0 ? d->m_deliveryAmountWhenEmpty : d->m_deliveryAmount ) * d->m_cashMultiplier + 0.5f );
+}
+
+/// (81F620) each frame of the delivery: the whole units of a frame's share
+void RA3OreNodeBehavior::ra3LoadStep()
+{
+	const Int frames = (Int)ra3WholeSecondsFrames( getRA3OreNodeBehaviorModuleData()->m_deliveryTime );
+	Object *miner = ra3MinerAtDock();
+	if ( miner == nullptr || frames <= 0 )
+		return;
+	if ( ra3OreRecentUserOn() )
+		ra3NoteRecentUser( miner->getID() );
+	const Int step = ra3LoadWorth() / frames;
+	AIUpdateInterface *ai = miner->getAIUpdateInterface();
+	SupplyTruckAIInterface *truck = ai != nullptr ? ai->getSupplyTruckAIInterface() : nullptr;
+	if ( truck != nullptr && step > 0 )
+	{
+		truck->addCargoValue( step );
+		m_valueGiven += step;
+	}
+}
+
+/// (81F620's last frame, 71C990, E1) the miner's load is the whole, also for one that came halfway, another having left; the node is that
+/// much poorer with nobody there to have it, too. GGC_RA3_ORE_LAST_LOAD_OLD=1: only what the steps left out, whoever got them, as before
+void RA3OreNodeBehavior::ra3LoadDone()
+{
+	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
+	const Bool empty = m_boxesStored == 0;
+	const Int left = empty ? 0 : m_boxesStored - 1;
+	if ( Object *miner = ra3MinerAtDock() )
+	{
+		AIUpdateInterface *ai = miner->getAIUpdateInterface();
+		SupplyTruckAIInterface *truck = ai != nullptr ? ai->getSupplyTruckAIInterface() : nullptr;
+		RA3OreMinerBehavior *load = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ORE_LAST_LOAD_OLD") ) ? RA3OreMinerBehavior::of( miner ) : nullptr;
+		if ( load != nullptr )
+			load->setLastLoad( ra3LoadWorth() );
+		else if ( truck != nullptr && truck->gainOneBox( left ) && ra3LoadWorth() > m_valueGiven )
+			truck->addCargoValue( ra3LoadWorth() - m_valueGiven );
+		miner->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+		m_loadedMiner = miner->getID();
+	}
+	m_valueGiven = 0;
+	m_boxesStored = left;
+	advanceGatheredAndNotify( empty );
+	if ( Drawable *draw = getObject()->getDrawable() )
+		draw->updateDrawableSupplyStatus( d->m_startingBoxesData, m_boxesStored );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7EDF30) its load is on
+Bool RA3OreNodeBehavior::ra3MinerLoaded( ObjectID miner ) const
+{
+	return ra3DockHasMiner() ? m_loadedMiner == miner : m_waitingMiner == miner && m_loaded;
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3OreNodeBehavior::ra3MinerWaits( ObjectID miner )
 {
@@ -217,6 +301,10 @@ void RA3OreNodeBehavior::ra3MinerWaits( ObjectID miner )
 //-------------------------------------------------------------------------------------------------
 void RA3OreNodeBehavior::ra3MinerLeaves( ObjectID miner )
 {
+	if ( m_loadedMiner == miner )
+		m_loadedMiner = INVALID_ID;
+	if ( ra3DockHasMiner() )
+		return;		// (7EDF60: that it had come is not taken back)
 	if ( m_waitingMiner == miner )
 	{
 		m_waitingMiner = INVALID_ID;
@@ -246,6 +334,13 @@ Bool RA3OreNodeBehavior::ra3NodePhaseDone() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3OreNodeBehavior::ra3NodeMinerWaiting()
 {
+	if ( ra3DockHasMiner() )
+	{
+		// (7EDFC0) told once, it is forgotten
+		const Bool came = m_waitingMiner != INVALID_ID;
+		m_waitingMiner = INVALID_ID;
+		return came;
+	}
 	if ( m_waitingMiner == INVALID_ID || m_loaded )
 		return FALSE;
 	if ( TheGameLogic->findObjectByID( m_waitingMiner ) == nullptr )
@@ -262,6 +357,11 @@ void RA3OreNodeBehavior::ra3NodeStartDelivery()
 	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
 	const UnsignedInt time = ra3WholeSecondsFrames( d->m_deliveryTime );
 	ra3NodePhase( 1, time );
+	if ( ra3DockHasMiner() )
+	{
+		m_valueGiven = 0;
+		return;
+	}
 	const Bool emptyTrip = d->m_deliveryAmount > 0 && m_boxesStored == 0;
 	m_deliverValue = d->m_deliveryAmount > 0
 		? (Int)( ( emptyTrip ? d->m_deliveryAmountWhenEmpty : d->m_deliveryAmount ) * d->m_cashMultiplier + 0.5f ) : 0;
@@ -303,6 +403,14 @@ static Bool ra3OreDockRegisterOn()
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
+/// (81F620 E1) the load goes to the miner that waits, wherever it stands. GGC_RA3_ORE_GIVE_OLD=1: through action(), which moves one that
+/// is too far by a random step instead, as before
+static Bool ra3OreGiveOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ORE_GIVE_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( v != nullptr && v[0] == '1' );
+}
+
 static Bool ra3OreNotifyOn()
 {
 	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
@@ -314,6 +422,11 @@ static Bool ra3OreNotifyOn()
 //-------------------------------------------------------------------------------------------------
 void RA3OreNodeBehavior::ra3NodeDeliverStep()
 {
+	if ( ra3DockHasMiner() )
+	{
+		ra3LoadStep();
+		return;
+	}
 	const UnsignedInt time = ra3WholeSecondsFrames( getRA3OreNodeBehaviorModuleData()->m_deliveryTime );
 	Object *miner = m_deliveryDocker != INVALID_ID ? TheGameLogic->findObjectByID( m_deliveryDocker ) : nullptr;
 	if ( ra3OreDockRegisterOn() && m_waitingMiner != INVALID_ID && !m_loaded && m_waitingMiner != m_deliveryDocker )
@@ -379,6 +492,11 @@ void RA3OreNodeBehavior::advanceGatheredAndNotify( Bool wasEmpty )
 //-------------------------------------------------------------------------------------------------
 void RA3OreNodeBehavior::ra3NodeDeliver()
 {
+	if ( ra3DockHasMiner() )
+	{
+		ra3LoadDone();
+		return;
+	}
 	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
 	const Bool wasEmpty = d->m_deliveryAmount > 0 && m_boxesStored == 0;
 	Object *miner = m_deliveryDocker != INVALID_ID ? TheGameLogic->findObjectByID( m_deliveryDocker ) : nullptr;
@@ -395,11 +513,43 @@ void RA3OreNodeBehavior::ra3NodeDeliver()
 	}
 	miner->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
 	m_giving = TRUE;
-	const Bool more = action( miner, dock );
+	const Bool more = ra3OreGiveOn() ? ra3GiveLoad( miner ) : action( miner, dock );
 	m_giving = FALSE;
 	m_valueGiven = 0;
 	if ( !more )
 		m_loaded = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (81F620's last frame, 71C990 E1) the miner's load is made up to the whole amount, what the steps left out of it included. An empty node
+	still gives, its smaller amount, and stays empty. TRUE: the miner takes more */
+Bool RA3OreNodeBehavior::ra3GiveLoad( Object *miner )
+{
+	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
+	AIUpdateInterface *ai = miner->getAIUpdateInterface();
+	SupplyTruckAIInterface *truck = ai != nullptr ? ai->getSupplyTruckAIInterface() : nullptr;
+	if ( truck == nullptr || !hasSupplies() )
+		return FALSE;
+
+	const Bool priced = d->m_deliveryAmount > 0;
+	const Bool empty = priced && m_boxesStored == 0;
+	const Int left = empty ? 0 : m_boxesStored - 1;
+	if ( !truck->gainOneBox( left ) )
+		return FALSE;
+	m_boxesStored = left;
+
+	if ( priced )
+	{
+		const Int worth = (Int)( ( empty ? d->m_deliveryAmountWhenEmpty : d->m_deliveryAmount ) * d->m_cashMultiplier + 0.5f );
+		if ( worth > 0 )
+		{
+			truck->addCargoValue( worth - m_valueGiven );
+			advanceGatheredAndNotify( empty );
+		}
+	}
+	if ( Drawable *draw = getObject()->getDrawable() )
+		draw->updateDrawableSupplyStatus( d->m_startingBoxesData, m_boxesStored );
+	return !priced || truck->getNumberBoxes() < truck->getMaxBoxes();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -529,8 +679,10 @@ void RA3OreNodeBehavior::xfer( Xfer *xfer )
 		currentVersion = 4;
 	if ( xfer->getXferMode() != XFER_CRC && m_maxGathered >= 0 )
 		currentVersion = 5;
+	if ( xfer->getXferMode() != XFER_CRC && m_loadedMiner != INVALID_ID )
+		currentVersion = 6;
 	if ( xfer->getXferMode() == XFER_LOAD )		// (what is saved says which it is; this one is still new)
-		currentVersion = 5;
+		currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -561,6 +713,8 @@ void RA3OreNodeBehavior::xfer( Xfer *xfer )
 	}
 	if ( version >= 5 )
 		xfer->xferInt( &m_maxGathered );
+	if ( version >= 6 )
+		xfer->xferObjectID( &m_loadedMiner );
 }
 
 //-------------------------------------------------------------------------------------------------

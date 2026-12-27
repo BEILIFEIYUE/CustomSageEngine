@@ -10,9 +10,12 @@ timebase: 15
 0: money 20000
 0: spawn a2 me AlliedAirfield near start -300 650 facing 270
 0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
-3: find d1 AlliedAirfieldRepairDrone near a2 0 0
-3: report d1 a2
-3: ifr4new GGC_RA3_SPAWN_INSIDE_OLD expect d1 distance a2 < 20
+# (7B1AC0, E1) none in the first frames, then one after another (the original +7, +21, E3)
+3: ifr4old GGC_RA3_SPAWN_STEPS_OLD find d1 AlliedAirfieldRepairDrone near a2 0 0
+9: ifr4new GGC_RA3_SPAWN_STEPS_OLD find d1 AlliedAirfieldRepairDrone near a2 0 0
+9: report d1 a2
+3: ifr4old GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_INSIDE_OLD expect d1 distance a2 < 20
+9: ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_INSIDE_OLD expect d1 distance a2 < 20
 10: report d1
 40: report d1
 41: quit

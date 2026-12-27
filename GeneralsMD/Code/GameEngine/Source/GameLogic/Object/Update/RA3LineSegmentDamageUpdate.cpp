@@ -22,7 +22,10 @@
 #define DEFINE_DEATH_NAMES
 
 #include "GameLogic/Module/RA3LineSegmentDamageUpdate.h"
+#include "Common/SageAssetManager.h"
 #include "Common/LogicSwitch.h"
+#include "GameLogic/RA3ObjectStatuses.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -63,52 +66,10 @@ void parseFilter(INI *ini, void *, void *store, const void *)
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
 }
 
-Real groundUnder(const Coord3D &p)
-{
-	return TheTerrainLogic->getGroundHeight(p.x, p.y);
-}
-
-Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
-{
-	for (ObjectID h : v)
-		if (h == id)
-			return TRUE;
-	return FALSE;
-}
-
-/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
-/// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
-Bool ra3HdAfterStepOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and GGC_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdTopOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and GGC_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
-/// only under HEIGHT_DIE)
-Bool ra3HdCircleOn()
-{
-	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
 } // namespace
 
 // ================================================================================================
-// RA3LineSegmentDamageUpdate (R6.10 (2))
+// RA3LineSegmentDamageUpdate (7DF360, 7DF530, 7DEC00)
 // ================================================================================================
 
 namespace
@@ -120,16 +81,6 @@ void parseDamageTypeName(INI *ini, void *, void *store, const void *)
 		*static_cast<DamageType *>(store) = (DamageType)bit;
 }
 
-/// the distance (2D) from p to the segment a-b
-Real distanceToSegment(const Coord3D &p, const Coord3D &a, const Coord3D &b)
-{
-	const Real abx = b.x - a.x, aby = b.y - a.y;
-	const Real len2 = abx * abx + aby * aby;
-	Real t = len2 > 0 ? ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2 : 0.0f;
-	t = t < 0 ? 0 : t > 1 ? 1 : t;
-	const Real dx = a.x + abx * t - p.x, dy = a.y + aby * t - p.y;
-	return sqrtf(dx * dx + dy * dy);
-}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -160,7 +111,8 @@ void RA3LineSegmentDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p
 RA3LineSegmentDamageUpdate::RA3LineSegmentDamageUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_nextDamage(0)
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	// (7DF360, E1: a whole DamageInterval)
+	setWakeFrame(getObject(), hasTracks() ? UPDATE_SLEEP(std::max(1u, getRA3LineSegmentDamageUpdateModuleData()->m_damageInterval)) : UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -169,102 +121,213 @@ RA3LineSegmentDamageUpdate::~RA3LineSegmentDamageUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3LineSegmentDamageUpdate::update()
+Bool RA3LineSegmentDamageUpdate::hasTracks()
 {
-	const RA3LineSegmentDamageUpdateModuleData *d = getRA3LineSegmentDamageUpdateModuleData();
-	Object *obj = getObject();
-	const UnsignedInt now = TheGameLogic->getFrame();
-	// a new node: while it may leave them (its statuses, on the ground), every Distance
-	Bool may = !obj->isEffectivelyDead();
-	for (const AsciiString &st : d->m_requiredStatus)
-		if (!RA3WeaponStatuses::isOn(obj, st.str()))
-			may = FALSE;
-	const Coord3D *pos = obj->getPosition();
-	if (may && pos->z - groundUnder(*pos) <= d->m_maxHeight + 0.01f)
-	{
-		const Coord3D *last = m_nodes.empty() ? nullptr : &m_nodes.back().pos;
-		const Real dx = last ? pos->x - last->x : 0.0f, dy = last ? pos->y - last->y : 0.0f;
-		if (!last || dx * dx + dy * dy >= d->m_distance * d->m_distance)
-		{
-			Node n;
-			n.pos = *pos;
-			n.until = now + d->m_nodeLifetime;
-			m_nodes.push_back(n);
-			SageFXList::doFXPos(d->m_nodeFX, pos);
-		}
-	}
-	// the old ones go
-	size_t gone = 0;
-	while (gone < m_nodes.size() && m_nodes[gone].until <= now)
-		++gone;
-	if (gone > 0)
-		m_nodes.erase(m_nodes.begin(), m_nodes.begin() + gone);
-	if (!m_nodes.empty() && now >= m_nextDamage)
-	{
-		hurt();
-		m_nextDamage = now + (d->m_damageInterval > 0 ? d->m_damageInterval : 1);
-	}
-	return UPDATE_SLEEP_NONE;
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TRAIL_DAMAGE_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LineSegmentDamageUpdate::hurt()
+/// (C4E844: 6EAA50, E2) under none; dying slowly is no disabling. GGC_RA3_SHOT_MASKS_OLD=1: under all
+//-------------------------------------------------------------------------------------------------
+DisabledMaskType RA3LineSegmentDamageUpdate::getDisabledTypesToProcess() const
+{
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_NONE : DISABLEDMASK_ALL;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 756EE0 (E1): a point there, which lasts NodeLifetime, and its NodeFXList. (Not here: its FXParticleSystemTemplate, which goes on as long as it does)
+//-------------------------------------------------------------------------------------------------
+RA3LineSegmentDamageUpdate::Node RA3LineSegmentDamageUpdate::nodeAt(const Coord3D &pos) const
+{
+	const RA3LineSegmentDamageUpdateModuleData *d = getRA3LineSegmentDamageUpdateModuleData();
+	Node node;
+	node.pos = pos;
+	node.until = TheGameLogic->getFrame() + d->m_nodeLifetime;
+	SageFXList::doFXPos(d->m_nodeFX, &pos);
+	return node;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7DEB20 (E1): a new track from there: nothing between it and the one before is hurt
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdate::startTrack(const Coord3D &pos)
+{
+	m_tracks.push_back(Track{ Line{ nodeAt(pos) } });
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7DEE80 (E1): not over MaxValidHeightOffGround (0: any height) above the ground, the water or its bridge; as it comes down a new track
+//-------------------------------------------------------------------------------------------------
+Bool RA3LineSegmentDamageUpdate::isLowEnough()
+{
+	const Real most = getRA3LineSegmentDamageUpdateModuleData()->m_maxHeight;
+	if (most == 0.0f)
+		return TRUE;
+	const Object *obj = getObject();
+	const Coord3D &at = *obj->getPosition();
+	const Bool high = (obj->getLayer() > LAYER_GROUND ? at.z - TheTerrainLogic->getLayerHeight(at.x, at.y, obj->getLayer()) : obj->getHeightAboveTerrainOrWater()) > most;
+	if (high != m_tooHigh && !high)
+		startTrack(at);
+	m_tooHigh = high;
+	return !high;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7238F0 (E1): whether a line goes on straight to there: none of its points further than 5 (2D) from the way from its first one
+//-------------------------------------------------------------------------------------------------
+static Bool goesStraight(const std::vector<Coord3D> &line, const Coord3D &to)
+{
+	if (line.size() <= 1)
+		return TRUE;
+	Coord2D way;
+	way.x = to.x - line.front().x;
+	way.y = to.y - line.front().y;
+	const Real sqr = way.y * way.y + way.x * way.x, inv = sqr == 0.0f ? 0.0f : (Real)(1.0 / sqrt((double)sqr));
+	way.x *= inv;
+	way.y *= inv;
+	for (size_t i = line.size(); i-- > 1; )
+	{
+		const Real x = line[i].x - line.front().x, y = line[i].y - line.front().y, along = y * way.y + x * way.x;
+		const Real offX = x - way.x * along, offY = y - way.y * along;
+		if (offY * offY + offX * offX > 25.0f)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 7DEF20 (E1; the data's +64, E2): while it lives, its ObjectStatusValidation allows it and it is low enough: within MinDistanceTolerance (3D) of the
+	* last point that one lasts longer; else a new one, on the line when that stays straight, or on a new line from the last point */
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdate::leaveTrail()
 {
 	const RA3LineSegmentDamageUpdateModuleData *d = getRA3LineSegmentDamageUpdateModuleData();
 	Object *obj = getObject();
-	const Bool weaponOld = GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD")[0] == '1';
-	const WeaponTemplate *wt = !weaponOld ? d->m_weapon : nullptr;
-	if (wt == nullptr && d->m_damage <= 0)
+	if (obj->isEffectivelyDead())
 		return;
-	// who is on the line (each once), in the order the partition gives them, segment by segment
-	std::set<ObjectID> done;
-	std::vector<Object *> victims;
-	const size_t segments = m_nodes.size() > 1 ? m_nodes.size() - 1 : 1;
-	for (size_t i = 0; i < segments; ++i)
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (!RA3WeaponStatuses::isOn(obj, st.str()))
+			return;
+	if (!isLowEnough())
+		return;
+	const Coord3D at = *obj->getPosition();
+	if (m_tracks.empty())
 	{
-		const Coord3D &a = m_nodes[i].pos;
-		const Coord3D &b = m_nodes.size() > 1 ? m_nodes[i + 1].pos : m_nodes[i].pos;
-		Coord3D mid;
-		mid.x = (a.x + b.x) * 0.5f;
-		mid.y = (a.y + b.y) * 0.5f;
-		mid.z = (a.z + b.z) * 0.5f;
-		const Real half = sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) * 0.5f;
-		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&mid, half + d->m_tolerance + 50.0f, FROM_CENTER_2D,
-		                                                                          nullptr, ITER_FASTEST);
-		MemoryPoolObjectHolder hold(iter);
-		for (Object *o = iter->first(); o; o = iter->next())
-		{
-			if (o == obj || o->isEffectivelyDead() || done.count(o->getID()))
-				continue;
-			if (distanceToSegment(*o->getPosition(), a, b) > d->m_tolerance + o->getGeometryInfo().getBoundingCircleRadius())
-				continue;
-			if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
-				continue;
-			Bool forbidden = FALSE;
-			for (const AsciiString &st : d->m_forbiddenDamageStatus)
-				if (RA3WeaponStatuses::isOn(o, st.str()))
-					forbidden = TRUE;
-			if (forbidden)
-				continue;
-			done.insert(o->getID());
-			victims.push_back(o);
-		}
+		startTrack(at);
+		RA3WeaponStatuses::setByEngine(obj, "LINE_SEGMENT_DAMAGE_ACTIVE", TRUE);
+		return;
 	}
-	for (Object *o : victims)
+	Track &track = m_tracks.back();
+	Node &last = track.back().back();
+	const Real dx = last.pos.x - at.x, dy = last.pos.y - at.y, dz = last.pos.z - at.z;
+	if (d->m_tolerance * d->m_tolerance > (dz * dz + dy * dy) + dx * dx)
 	{
-		if (wt != nullptr)
-		{
-			TheWeaponStore->createAndFireTempWeapon(wt, obj, o);
-			continue;
-		}
-		DamageInfo di;
-		di.in.m_damageType = d->m_damageType;
-		di.in.m_deathType = d->m_deathType;
-		di.in.m_sourceID = obj->getID();
-		di.in.m_amount = d->m_damage;
-		o->attemptDamage(&di);
+		last.until = TheGameLogic->getFrame() + d->m_nodeLifetime;
+		return;
 	}
+	std::vector<Coord3D> line;
+	for (const Node &node : track.back())
+		line.push_back(node.pos);
+	const Node from = last, node = nodeAt(at);
+	if (goesStraight(line, at))
+		track.back().push_back(node);
+	else
+		track.push_back(Line{ from, node });
+	RA3WeaponStatuses::setByEngine(obj, "LINE_SEGMENT_DAMAGE_ACTIVE", TRUE);
 }
+
+//-------------------------------------------------------------------------------------------------
+/// 7DF270, 7DA5F0, 798BA0 (E1): the first points of each line go when their time is over, then the lines and tracks without any
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdate::dropOld()
+{
+	if (m_tracks.empty())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Track &track : m_tracks)
+	{
+		for (Line &line : track)
+		{
+			size_t gone = 0;
+			while (gone < line.size() && now > line[gone].until)
+				++gone;
+			line.erase(line.begin(), line.begin() + gone);
+		}
+		std::erase_if(track, [](const Line &line) { return line.empty(); });
+	}
+	std::erase_if(m_tracks, [](const Track &track) { return track.empty(); });
+	if (m_tracks.empty())
+		RA3WeaponStatuses::setByEngine(getObject(), "LINE_SEGMENT_DAMAGE_ACTIVE", FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 798C80, 770A50, 756E70 (E1; the data's +16, E2): whoever is on any of the lines, once: his middle within Distance (3D) of the way from the line's last
+	* point straight to its first; alive, as much on the map as this one, of the ObjectFilter, without an ObjectStatusForbiddenForDamage. The last lines first */
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdate::hurtOnTrail()
+{
+	const RA3LineSegmentDamageUpdateModuleData *d = getRA3LineSegmentDamageUpdateModuleData();
+	Object *obj = getObject();
+	std::set<ObjectID> done;
+	for (size_t t = m_tracks.size(); t-- > 0; )
+		for (size_t l = m_tracks[t].size(); l-- > 0; )
+		{
+			const Coord3D from = m_tracks[t][l].back().pos, to = m_tracks[t][l].front().pos;
+			const Coord3D way = { to.x - from.x, to.y - from.y, to.z - from.z };
+			const Real sqr = (way.z * way.z + way.y * way.y) + way.x * way.x;
+			const Coord3D mid = { (from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f, (from.z + to.z) * 0.5f };
+			PartitionFilterAlive alive;
+			PartitionFilterSameMapStatus sameMap(obj);
+			PartitionFilter *filters[] = { &alive, &sameMap, nullptr };
+			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&mid, sqrtf(sqr) * 0.5f + d->m_distance + 1.0f, FROM_CENTER_2D,
+				filters, ITER_FASTEST);
+			MemoryPoolObjectHolder hold(iter);
+			for (Object *o = iter->first(); o != nullptr; o = iter->next())
+			{
+				const Coord3D &p = *o->getPosition();
+				Coord3D nearest = from;		// (994920)
+				if (sqr >= 1.0f)
+				{
+					const Real part = ((way.z * (p.z - from.z) + way.y * (p.y - from.y)) + way.x * (p.x - from.x)) * (1.0f / sqr);
+					if (part >= 1.0f)
+						nearest = to;
+					else if (part > 0.0f)
+						nearest.set(from.x + way.x * part, from.y + way.y * part, from.z + way.z * part);
+				}
+				const Real dx = p.x - nearest.x, dy = p.y - nearest.y, dz = p.z - nearest.z;
+				if (dz * dz + (dy * dy + dx * dx) > d->m_distance * d->m_distance || o == obj || o->isEffectivelyDead() || done.count(o->getID()) != 0 ||
+						(d->m_filter.isSet() && !d->m_filter.matches(o, obj)))
+					continue;
+				Bool forbidden = FALSE;
+				for (const AsciiString &st : d->m_forbiddenDamageStatus)
+					forbidden = forbidden || RA3WeaponStatuses::isOn(o, st.str());
+				if (forbidden)
+					continue;
+				done.insert(o->getID());
+				DamageInfo damage;
+				damage.in.m_damageType = d->m_damageType;
+				damage.in.m_deathType = d->m_deathType;
+				damage.in.m_sourceID = obj->getID();
+				damage.in.m_amount = d->m_damage;
+				o->attemptDamage(&damage);
+			}
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 7DF530 (E1, E2): each DamageInterval, the rest of a frame cut off; dead or not. GGC_RA3_TRAIL_DAMAGE_OLD=1: as RA3LineSegmentDamageUpdateOld.inl has it
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3LineSegmentDamageUpdate::update()
+{
+	if (!hasTracks())
+		return updateOld();
+	dropOld();
+	leaveTrail();
+	hurtOnTrail();
+	return UPDATE_SLEEP(std::max(1u, getRA3LineSegmentDamageUpdateModuleData()->m_damageInterval));
+}
+
+#include "RA3LineSegmentDamageUpdateOld.inl"
 
 //-------------------------------------------------------------------------------------------------
 void RA3LineSegmentDamageUpdate::crc( Xfer *xfer )
@@ -275,11 +338,12 @@ void RA3LineSegmentDamageUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: its tracks, whether it is too high */
 //-------------------------------------------------------------------------------------------------
 void RA3LineSegmentDamageUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -293,6 +357,43 @@ void RA3LineSegmentDamageUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt(&n.until);
 	}
 	xfer->xferUnsignedInt(&m_nextDamage);
+	const Bool loading = xfer->getXferMode() == XFER_LOAD;
+	if (version >= 2)
+	{
+		auto xferCount = [xfer, loading](auto &list)
+		{
+			UnsignedShort count = (UnsignedShort)list.size();
+			xfer->xferUnsignedShort(&count);
+			if (loading)
+				list.resize(count);
+		};
+		xferCount(m_tracks);
+		for (Track &track : m_tracks)
+		{
+			xferCount(track);
+			for (Line &line : track)
+			{
+				xferCount(line);
+				for (Node &node : line)
+				{
+					xfer->xferCoord3D(&node.pos);
+					xfer->xferUnsignedInt(&node.until);
+				}
+			}
+		}
+		xfer->xferBool(&m_tooHigh);
+	}
+	else if (hasTracks() && !m_nodes.empty())
+	{
+		// (saved with one line of points: a line from each to the next)
+		Track track;
+		for (size_t i = 1; i < m_nodes.size(); ++i)
+			track.push_back(Line{ m_nodes[i - 1], m_nodes[i] });
+		if (track.empty())
+			track.push_back(Line{ m_nodes[0] });
+		m_tracks.push_back(track);
+		m_nodes.clear();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

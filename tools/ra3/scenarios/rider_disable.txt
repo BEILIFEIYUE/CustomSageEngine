@@ -31,7 +31,9 @@ every 30: report bk b1 b2 bf c1
 91: ifr4new GGC_RA3_RIDER_DISABLE_OLD expect b1 disabled PARALYZED
 91: ifr4new GGC_RA3_RIDER_DISABLE_OLD expect b2 disabled PARALYZED
 91: ifr4old GGC_RA3_RIDER_DISABLE_OLD expect b2 enabled PARALYZED
-91: ifr4new GGC_RA3_DISABLED_STATUS_OLD expect bk status USER_PARALYZED
+# (174) PARALYZED is the original's type 4 now; status 145 goes with type 1 (7AE860, 745A50; E1)
+91: ifr4new GGC_RA3_DISABLED_STATUS_OLD ifr4new GGC_RA3_PARALYZED_SPLIT_OLD expect bk nostatus USER_PARALYZED
+91: ifr4new GGC_RA3_DISABLED_STATUS_OLD ifr4old GGC_RA3_PARALYZED_SPLIT_OLD expect bk status USER_PARALYZED
 91: ifr4old GGC_RA3_DISABLED_STATUS_OLD expect bk nostatus USER_PARALYZED
 119: expect bk disabled PARALYZED
 119: expect b1 disabled PARALYZED
@@ -57,6 +59,8 @@ every 30: report bk b1 b2 bf c1
 # HELD (STAND-IN, not passed): the riders stay held inside after the bunker's ends
 170: bk disable HELD 20
 171: expect b2 disabled HELD
-195: expect b2 disabled HELD
+# (174) 7AE860 passes HELD as any type: the riders' own, without end, is written over by the bunker's, and is over with it (E1; an error of the original's, kept)
+195: ifr4new GGC_RA3_RIDERS_HELD_OLD expect b2 enabled HELD
+195: ifr4old GGC_RA3_RIDERS_HELD_OLD expect b2 disabled HELD
 195: expect bk passengers = 2
 196: quit

@@ -22,6 +22,10 @@ timebase: 15
 every 3: report sa sb s1 s2
 36: expect sa facing = 90
 36: expect sb facing = 90
+# (172, 12-26) its stern guns are on the ship already when the order comes, as t52b's were (f8748 to f8752, E3): the hull stays in the order's frame too. One that
+# has nothing makes one step then (7F4650, 6FB750; t52a f43755): shogun_order_hull
+12: sa stance HOLD_POSITION
+39: expect sa attacking s1
 40: measure sa vs s1
 40: measure sb vs s2
 40: sa attack s1
@@ -31,7 +35,8 @@ every 1: within 44 200 ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_
 80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD expect sa turrettarget = 0
 80: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD expect sa turrettarget = 1
 80: expect sa turret2target = 1
-80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD expect sa turret2 = 180
+# (172, 12-26: 831410, 6FEDD0, E1) it aims at the point its weapon has chosen on the ship, drawn: up to 5 degrees off dead astern
+80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD expect sa turret2 > 174
 200: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD expect sa shots = 3
 200: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD ifr4new GGC_RA3_SLOT_TURRET_FIREPOINT_OLD expect s1 health < 1200
 # B: the bow turret holds it, the stern turret has none; the hull still

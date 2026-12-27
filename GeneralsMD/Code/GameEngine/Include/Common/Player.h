@@ -183,6 +183,9 @@ protected:
 	built, units trained, money, etc). (For clarity of nomenclature, we'll refer to all "persistent"
 	vs "non-persistent" attributes, since "transient" has an unclear duration.)
 
+	(OpenCNC) This class is what the players of every game share: who he is, his money and power, his teams and relations, his squads and
+	his computer's AI. Generals' own is ZHPlayer (ZHPlayer.h), Red Alert 3's and the later games' is RA3Player (RA3Player.h).
+
 	A "Player" consists of an entity controlling a single set of units in a mission.
 	A Player may be human or computer controlled.
 
@@ -214,13 +217,13 @@ public:
 	static Player *create( Int playerIndex );							///< the current game's kind of player
 	virtual Bool hasExtendedPlayer() const { return FALSE; }			///< an RA3Player
 
-	virtual void update();			///< player update opportunity
+	virtual void update() = 0;			///< player update opportunity
 
 	void newMap();			///< player after map loaded opportunity
 
-	virtual void init(const PlayerTemplate* pt);
-	void initFromDict(const Dict* d);
-	virtual void setDefaultTeam();
+	virtual void init(const PlayerTemplate* pt) = 0;
+	virtual void initFromDict(const Dict* d) = 0;
+	virtual void setDefaultTeam() = 0;
 
 	void deletePlayerAI();
 
@@ -239,7 +242,7 @@ public:
 	Money *getMoney() { return &m_money; }
 	const Money *getMoney() const { return &m_money; }
 
-	UnsignedInt getSupplyBoxValue();///< Many things can affect the value of a crate, but at heart it is a GlobalData ratio.
+	virtual UnsignedInt getSupplyBoxValue() = 0;///< Many things can affect the value of a crate, but at heart it is a GlobalData ratio.
 
 	Energy *getEnergy() { return &m_energy; }
 	const Energy *getEnergy() const { return &m_energy; }
@@ -273,16 +276,16 @@ public:
 	virtual Bool allowedToBuild(const ThingTemplate *tmplate) const;
 
 	/// true if we have the prereqs for this item
-	Bool canBuild(const ThingTemplate *tmplate) const;
+	virtual Bool canBuild(const ThingTemplate *tmplate) const = 0;
 
 	// Can we afford to build?
 	Bool canAffordBuild( const ThingTemplate *whatToBuild ) const;
 
   // Check MaxSimultaneousOfType
-  virtual Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const;
+  virtual Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const = 0;
 
 	/// Difficulty level for this player.
-	GameDifficulty getPlayerDifficulty() const;
+	virtual GameDifficulty getPlayerDifficulty() const = 0;
 
 	/** return the player's command center. (must be one of his "normal" ones,
 			not a captured one.)
@@ -294,45 +297,45 @@ public:
 
 	// Finds a short-cut firing special power of specified type returning the first ready power or
 	// the most ready if none ready.
-	Object* findMostReadyShortcutSpecialPowerOfType( SpecialPowerType spType );
+	virtual Object* findMostReadyShortcutSpecialPowerOfType( SpecialPowerType spType ) = 0;
 
 	//Find specified thing template's most ready weapon.
-	Object* findMostReadyShortcutWeaponForThing( const ThingTemplate *thing, UnsignedInt &mostReadyPercentage );
-	Object* findMostReadyShortcutSpecialPowerForThing( const ThingTemplate *thing, UnsignedInt &mostReadyPercentage );
+	virtual Object* findMostReadyShortcutWeaponForThing( const ThingTemplate *thing, UnsignedInt &mostReadyPercentage ) = 0;
+	virtual Object* findMostReadyShortcutSpecialPowerForThing( const ThingTemplate *thing, UnsignedInt &mostReadyPercentage ) = 0;
 
 	// Finds a short-cut firing special power of any type arbitrarily.
-	Bool hasAnyShortcutSpecialPower();
+	virtual Bool hasAnyShortcutSpecialPower() = 0;
 
 	// Counts available shortcut special power of specified type that can fire now.
-	Int countReadyShortcutSpecialPowersOfType( SpecialPowerType spType );
+	virtual Int countReadyShortcutSpecialPowersOfType( SpecialPowerType spType ) = 0;
 
 	/// return t if the player has the given science, either intrinsically, via specialization, or via capture.
-	Bool hasScience(ScienceType t) const;
-	Bool isScienceDisabled( ScienceType t ) const;	///< Can't purchase this science because of script reasons.
-	Bool isScienceHidden( ScienceType t ) const;		///< This science is effectively hidden due to  script reasons.
+	virtual Bool hasScience(ScienceType t) const = 0;
+	virtual Bool isScienceDisabled( ScienceType t ) const = 0;	///< Can't purchase this science because of script reasons.
+	virtual Bool isScienceHidden( ScienceType t ) const = 0;		///< This science is effectively hidden due to  script reasons.
 
 	//Allows scripts to make specific sciences available, hidden, or disabled.
-	void setScienceAvailability( ScienceType science, ScienceAvailabilityType type );
+	virtual void setScienceAvailability( ScienceType science, ScienceAvailabilityType type ) = 0;
 
-	ScienceAvailabilityType getScienceAvailabilityTypeFromString( const AsciiString& name );
+	virtual ScienceAvailabilityType getScienceAvailabilityTypeFromString( const AsciiString& name ) = 0;
 
 	/// return t iff the player has all sciences that are prereqs for knowing the given science
-	Bool hasPrereqsForScience(ScienceType t) const;
+	virtual Bool hasPrereqsForScience(ScienceType t) const = 0;
 
-	Bool hasUpgradeComplete( const UpgradeTemplate *upgradeTemplate ) const;		///< does player have totally done and produced upgrade
-	Bool hasUpgradeComplete( const UpgradeMaskType& testMask ) const;		///< does player have totally done and produced upgrade
-	const UpgradeMaskType& getCompletedUpgradeMask() const { return m_upgradesCompleted; }	///< get list of upgrades that are completed
-	Bool hasUpgradeInProduction( const UpgradeTemplate *upgradeTemplate );		///< does player have this upgrade in progress right now
-	Upgrade *addUpgrade( const UpgradeTemplate *upgradeTemplate,
-											 UpgradeStatusType status );		///< add upgrade, or update existing upgrade status
-	void removeUpgrade( const UpgradeTemplate *upgradeTemplate );	///< remove this upgrade from us
+	virtual Bool hasUpgradeComplete( const UpgradeTemplate *upgradeTemplate ) const = 0;		///< does player have totally done and produced upgrade
+	virtual Bool hasUpgradeComplete( const UpgradeMaskType& testMask ) const = 0;		///< does player have totally done and produced upgrade
+	virtual const UpgradeMaskType& getCompletedUpgradeMask() const { static const UpgradeMaskType s_none = UpgradeMaskType(); return s_none; }	///< get list of upgrades that are completed
+	virtual Bool hasUpgradeInProduction( const UpgradeTemplate *upgradeTemplate ) = 0;		///< does player have this upgrade in progress right now
+	virtual Upgrade *addUpgrade( const UpgradeTemplate *upgradeTemplate,
+											 UpgradeStatusType status ) = 0;		///< add upgrade, or update existing upgrade status
+	virtual void removeUpgrade( const UpgradeTemplate *upgradeTemplate ) = 0;	///< remove this upgrade from us
 
 	/** find upgrade, NOTE, the upgrade may *NOT* be "complete" and therefore "active", it could be in production
 	  This function is for actually retrieving the Upgrade.  To test existence, use the fast bit testers hasUpgradeX()
 	*/
-	Upgrade *findUpgrade( const UpgradeTemplate *upgradeTemplate );
+	virtual Upgrade *findUpgrade( const UpgradeTemplate *upgradeTemplate ) = 0;
 
-	void onUpgradeCompleted( const UpgradeTemplate *upgradeTemplate );				///< An upgrade just finished, do things like tell all objects to recheck UpgradeModules
+	virtual void onUpgradeCompleted( const UpgradeTemplate *upgradeTemplate ) = 0;				///< An upgrade just finished, do things like tell all objects to recheck UpgradeModules
 	virtual void onUpgradeRemoved(){}					///< An upgrade just got removed, this doesn't do anything now.
 
 #if defined(RTS_DEBUG)
@@ -357,57 +360,57 @@ public:
 
 	///< Power just changed at all.  Didn't make two functions so you can't forget to undo something you didin one of them.
 	///< @todo Can't do edge trigger until after demo; make things check for power on creation
-	void onPowerBrownOutChange( Bool brownOut );
+	virtual void onPowerBrownOutChange( Bool brownOut ) = 0;
 
 
 	///< one of my command centers just fired a special power, let us reset timers for all command centers.
-	void resetOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate *temp );
+	virtual void resetOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate *temp ) = 0;
 	///< my new command center wants to init his timers to the status quo
-	UnsignedInt getOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate *temp);
-	void expressSpecialPowerReadyFrame( const SpecialPowerTemplate *temp, UnsignedInt frame );
-	void addNewSharedSpecialPowerTimer( const SpecialPowerTemplate *temp, UnsignedInt frame );
+	virtual UnsignedInt getOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate *temp) = 0;
+	virtual void expressSpecialPowerReadyFrame( const SpecialPowerTemplate *temp, UnsignedInt frame ) = 0;
+	virtual void addNewSharedSpecialPowerTimer( const SpecialPowerTemplate *temp, UnsignedInt frame ) = 0;
 
 
-	void addRadar( Bool disableProof );///< One more producer of Radar exists
-	void removeRadar( Bool disableProof );///< One less thing produces radar
-	void disableRadar();	///< No matter how many radar producers I have, I do not have radar
-	void enableRadar();	///< remove the restriction imposed by disableRadar
-	virtual Bool hasRadar() const;///< A positive number of radar producers, plus my radar is not disabled
+	virtual void addRadar( Bool disableProof ) = 0;///< One more producer of Radar exists
+	virtual void removeRadar( Bool disableProof ) = 0;///< One less thing produces radar
+	virtual void disableRadar() = 0;	///< No matter how many radar producers I have, I do not have radar
+	virtual void enableRadar() = 0;	///< remove the restriction imposed by disableRadar
+	virtual Bool hasRadar() const = 0;///< A positive number of radar producers, plus my radar is not disabled
 	Bool okToPlayRadarEdgeSound();///< just like it "sounds"
 	//Battle plans effect the players abilities... so may as well add it here. Also
 	//it's possible for multiple strategy centers to have the same plan, so we need
 	//to keep track of that like radar. Keep in mind multiple strategy centers with
 	//same plan do not stack, but different strategy centers with different plans do.
-	void changeBattlePlan( BattlePlanStatus plan, Int delta, const BattlePlanBonusesData *bonus );
-	Int getNumBattlePlansActive() const { return m_bombardBattlePlans + m_holdTheLineBattlePlans + m_searchAndDestroyBattlePlans; }
-	Int getBattlePlansActiveSpecific( BattlePlanStatus plan ) const;
-	void applyBattlePlanBonusesForObject( Object *obj ) const;	//New object or converted object gaining our current battle plan bonuses.
-	void removeBattlePlanBonusesForObject( Object *obj ) const; //Object left team
-	void applyBattlePlanBonusesForPlayerObjects( const BattlePlanBonusesData *bonus ); //Battle plan bonuses changing, so apply to all of our objects!
-	Bool doesObjectQualifyForBattlePlan( Object *obj ) const;
+	virtual void changeBattlePlan( BattlePlanStatus plan, Int delta, const BattlePlanBonusesData *bonus ) = 0;
+	virtual Int getNumBattlePlansActive() const { return 0; }
+	virtual Int getBattlePlansActiveSpecific( BattlePlanStatus plan ) const = 0;
+	virtual void applyBattlePlanBonusesForObject( Object *obj ) const = 0;	//New object or converted object gaining our current battle plan bonuses.
+	virtual void removeBattlePlanBonusesForObject( Object *obj ) const = 0; //Object left team
+	virtual void applyBattlePlanBonusesForPlayerObjects( const BattlePlanBonusesData *bonus ) = 0; //Battle plan bonuses changing, so apply to all of our objects!
+	virtual Bool doesObjectQualifyForBattlePlan( Object *obj ) const = 0;
 
 	// If apply is false, then we are repealing already granted bonuses.
 	// Note: Should only be called by Object.
-	void friend_applyDifficultyBonusesForObject(Object* obj, Bool apply) const;
+	virtual void friend_applyDifficultyBonusesForObject(Object* obj, Bool apply) const = 0;
 
 	/// Decrement the ref counter on the typeof production list node
-	void removeKindOfProductionCostChange(KindOfMaskType kindOf, Real percent);
+	virtual void removeKindOfProductionCostChange(KindOfMaskType kindOf, Real percent) = 0;
 	/// add type of production cost change (Used for upgrades)
-	void addKindOfProductionCostChange( KindOfMaskType kindOf, Real percent);
+	virtual void addKindOfProductionCostChange( KindOfMaskType kindOf, Real percent) = 0;
 	/// Returns production cost change based on typeof (Used for upgrades)
-	Real getProductionCostChangeBasedOnKindOf( KindOfMaskType kindOf ) const;
+	virtual Real getProductionCostChangeBasedOnKindOf( KindOfMaskType kindOf ) const = 0;
 
 	/** Return bonus or penalty for construction of this thing.
 	*/
-	Real getProductionCostChangePercent( AsciiString buildTemplateName ) const;
+	virtual Real getProductionCostChangePercent( AsciiString buildTemplateName ) const = 0;
 
 	/** Return bonus or penalty for construction of this thing.
 	*/
-	Real getProductionTimeChangePercent( AsciiString buildTemplateName ) const;
+	virtual Real getProductionTimeChangePercent( AsciiString buildTemplateName ) const = 0;
 
 	/** Return starting veterancy level of a newly built thing of this type
 	*/
-	VeterancyLevel getProductionVeterancyLevel( AsciiString buildTemplateName ) const;
+	virtual VeterancyLevel getProductionVeterancyLevel( AsciiString buildTemplateName ) const = 0;
 
 	// Friend function for the script engine's usage.
 	void friend_setSkillset(Int skillSet);
@@ -415,14 +418,14 @@ public:
 	/**
 		the given object has just become (or just ceased to be) a member of one of our teams (or subteams)
 	*/
-	void becomingTeamMember(Object *obj, Bool yes);
+	virtual void becomingTeamMember(Object *obj, Bool yes) = 0;
 
 	/**
 		this is called when the player becomes the local player (yes==true)
 		or ceases to be the local player (yes==false). you can't stop this
 		from happening; you can only react to it.
 	*/
-	void becomingLocalPlayer(Bool yes);
+	virtual void becomingLocalPlayer(Bool yes) = 0;
 
 	/// Is this player the local player?
 	Bool isLocalPlayer() const;
@@ -434,7 +437,7 @@ public:
 	Bool getListInScoreScreen();
 
 	/// A unit was just created and is ready to control
-	void onUnitCreated( Object *factory, Object *unit );
+	virtual void onUnitCreated( Object *factory, Object *unit ) = 0;
 
 	/// A team is about to be destroyed.
 	void preTeamDestroy( const Team *team );
@@ -472,13 +475,13 @@ public:
 	virtual void repairStructure(ObjectID structureID);
 
 	/// a structure was just created, but is under construction
-	void onStructureCreated( Object *builder, Object *structure );
+	virtual void onStructureCreated( Object *builder, Object *structure );
 
 	/// a structure that was under construction has become completed
-	void onStructureConstructionComplete( Object *builder, Object *structure, Bool isRebuild );
+	virtual void onStructureConstructionComplete( Object *builder, Object *structure, Bool isRebuild ) = 0;
 
 	/// a structure that was created has been pre-emptively removed and shouldn't be counted in the score.
-	void onStructureUndone(Object *structure);
+	virtual void onStructureUndone(Object *structure) = 0;
 
 	/**
 		a convenience routine to count the number of owned objects that match a set of ThingTemplates.
@@ -570,14 +573,14 @@ public:
 	Int getMpStartIndex() {return m_mpStartIndex;}
 
 	/// Set that all units should begin hunting.
-	void setUnitsShouldHunt(Bool unitsShouldHunt, CommandSourceType source);
-	Bool getUnitsShouldHunt() const { return m_unitsShouldHunt; }
+	virtual void setUnitsShouldHunt(Bool unitsShouldHunt, CommandSourceType source) = 0;
+	virtual Bool getUnitsShouldHunt() const { return FALSE; }
 
 	/// All of our units are new spied upon; they sight for the given enemy
 	void setUnitsVisionSpied( Bool setting, KindOfMaskType whichUnits, PlayerIndex byWhom );
 
 	/// Destroy all of the teams for this player, causing him to DIE.
-	void killPlayer();
+	virtual void killPlayer() = 0;
 
 	/// Enabled/Disable all objects of type templateTypeToAffect
 	void setObjectsEnabled(AsciiString templateTypeToAffect, Bool enable);
@@ -618,15 +621,15 @@ public:
 	void setCanBuildBase(Bool canProduce) { m_canBuildBase = canProduce; }
 
 	/// Transfer all assets from player that to this
-	void transferAssetsFromThat(Player* that);
+	virtual void transferAssetsFromThat(Player* that) = 0;
 
 	/// Sell everything this player owns.
-	void sellEverythingUnderTheSun();
+	virtual void sellEverythingUnderTheSun() = 0;
 
-	void garrisonAllUnits(CommandSourceType source);
-	void ungarrisonAllUnits(CommandSourceType source);
+	virtual void garrisonAllUnits(CommandSourceType source) = 0;
+	virtual void ungarrisonAllUnits(CommandSourceType source) = 0;
 
-	void setUnitsShouldIdleOrResume(Bool idle);
+	virtual void setUnitsShouldIdleOrResume(Bool idle) = 0;
 
 	Bool isPlayableSide() const;
 
@@ -640,13 +643,13 @@ public:
 	ScoreKeeper* getScoreKeeper() { return &m_scoreKeeper; }
 
 	/// time to create a hotkey team based on this GameMessage
-	void processCreateTeamGameMessage(Int hotkeyNum, const GameMessage *msg);
+	virtual void processCreateTeamGameMessage(Int hotkeyNum, const GameMessage *msg);
 
 	/// time to select a hotkey team based on this GameMessage
-	void processSelectTeamGameMessage(Int hotkeyNum);
+	virtual void processSelectTeamGameMessage(Int hotkeyNum);
 
 	// add to the player's current selection this hotkey team.
-	void processAddTeamGameMessage(Int hotkeyNum);
+	virtual void processAddTeamGameMessage(Int hotkeyNum);
 
 	// fills an AIGroup object that is the currently selected group.
 	void getCurrentSelectionAsAIGroup(AIGroup *group);
@@ -672,7 +675,7 @@ public:
 
 	Real getCashBounty() const { return m_cashBountyPercent; }
 	void setCashBounty(Real percentage) { m_cashBountyPercent = percentage; }
-	void doBountyForKill(const Object* killer, const Object* victim);
+	virtual void doBountyForKill(const Object* killer, const Object* victim) = 0;
 
 	AcademyStats* getAcademyStats() { return &m_academyStats; }
 	const AcademyStats* getAcademyStats() const { return &m_academyStats; }
@@ -692,41 +695,40 @@ protected:
 	 this call externally, you probably don't... you should probably be
 	 using grantScience() instead.
 	*/
-	Bool addScience(ScienceType science);
+	virtual Bool addScience(ScienceType science) = 0;
 
 public:
-	Int getSkillPoints() const						{ return m_skillPoints; }
-	Int getSciencePurchasePoints() const	{ return m_sciencePurchasePoints; }
-	Int getRankLevel() const							{ return m_rankLevel; }
-	Int getSkillPointsLevelUp() const			{ return m_levelUp;	}
-	Int getSkillPointsLevelDown() const			{ return m_levelDown;	}
-	UnicodeString getGeneralName() const	{ return m_generalName; }
-	void setGeneralName( UnicodeString name ){ m_generalName = name;	}
+	// Generals' ranks: none here
+	virtual Int getSkillPoints() const						{ return 0; }
+	virtual Int getSciencePurchasePoints() const	{ return 0; }
+	virtual Int getRankLevel() const							{ return 1; }
+	virtual Int getSkillPointsLevelUp() const			{ return 0x7fffffff; }
+	virtual Int getSkillPointsLevelDown() const		{ return 0; }
 	/// returns TRUE if rank level really changed.
-	Bool setRankLevel(Int level);
+	virtual Bool setRankLevel(Int level) = 0;
 
 	/// returns TRUE if the player gained/lost levels as a result.
-	Bool addSkillPoints(Int delta);
+	virtual Bool addSkillPoints(Int delta) = 0;
 
 	/// returns TRUE if the player gained/lost levels as a result.
-	virtual Bool addSkillPointsForKill(const Object* killer, const Object* victim);
+	virtual Bool addSkillPointsForKill(const Object* killer, const Object* victim) = 0;
 
-	void addSciencePurchasePoints(Int delta);
+	virtual void addSciencePurchasePoints(Int delta) = 0;
 
-	void setSkillPointsModifier(Real expMod) { m_skillPointsModifier = expMod; }
-	Real getSkillPointsModifier() const { return m_skillPointsModifier; }
+	virtual void setSkillPointsModifier(Real expMod) { }
+	virtual Real getSkillPointsModifier() const { return 1.0f; }
 
 	/// reset the sciences to just the intrinsic ones from the playertemplate, if any.
-	void resetSciences();
+	virtual void resetSciences() = 0;
 
 	/// reset rank to 1.
-	void resetRank();
+	virtual void resetRank() = 0;
 
 	/**
 		attempt to purchase the science, but use prereqs, and charge points.
 		return true if successful.
 	*/
-	Bool attemptToPurchaseScience(ScienceType science);
+	virtual Bool attemptToPurchaseScience(ScienceType science) = 0;
 
 	/**
 		grant the science, ignore prereqs & charge no points,
@@ -734,32 +736,27 @@ public:
 		are not allowed)
 		return true if successful.
 	*/
-	Bool grantScience(ScienceType science);
+	virtual Bool grantScience(ScienceType science) = 0;
 
 	/** return true attemptToPurchaseScience() would succeed for this science. */
-	Bool isCapableOfPurchasingScience(ScienceType science) const;
+	virtual Bool isCapableOfPurchasingScience(ScienceType science) const = 0;
 
 protected:
 
-	// snapshot methods
-	virtual void crc( Xfer *xfer ) override;
-	virtual void xfer( Xfer *xfer ) override;
+	// snapshot methods: crc and xfer are each game's own
 	virtual void loadPostProcess() override;
 
-	void deleteUpgradeList();															///< delete all our upgrades
+	virtual void deleteUpgradeList() = 0;															///< delete all our upgrades
 
 	// what a game's own player does differently
-	virtual AIPlayer *createAI( Bool skirmish );											///< the engine's AI of a computer player
+	virtual AIPlayer *createAI( Bool skirmish ) = 0;											///< the engine's AI of a computer player
 	virtual SkirmishAI *createSkirmishAI() { return nullptr; }						///< the game's own skirmish AI beside it; nullptr: none
-	virtual Bool hasPrerequisitesFor( const ThingTemplate *tmplate ) const;			///< canBuild's prerequisites
+	virtual Bool hasPrerequisitesFor( const ThingTemplate *tmplate ) const = 0;			///< canBuild's prerequisites
 	virtual Bool powerOutageStopsRadar() const { return TRUE; }
-	virtual ObjectIterateFunc getPowerDisableFunc() const { return doPowerDisable; }	///< a brown out's change, for each object
-	static void doPowerDisable( Object *obj, void *userData );
+	virtual ObjectIterateFunc getPowerDisableFunc() const = 0;							///< a brown out's change, for each object
 	virtual Bool staysDead() const { return FALSE; }									///< a mission's computer player, once killed
 	virtual void onObjectCaptured( Object *obj ) { }									///< it joined one of our teams (no AutoDepositUpdate)
 	virtual void onObjectBuilt( Object *obj, Bool byProducer ) { }						///< a unit or structure is ready
-	virtual XferVersion getXferVersion() const { return 8; }
-	virtual void xferExtension( Xfer *xfer, XferVersion version ) { }					///< after the rest, versions 9 and up
 
 protected:
 
@@ -774,24 +771,12 @@ protected:
 	AsciiString									m_baseSide;											///< the base side, GLA, USA, or China
 	PlayerType									m_playerType;									///< human/computer control
 	Money												m_money;											///< Player's current wealth
-	Upgrade*										m_upgradeList;								///< list of all upgrades this player has
 	Int													m_radarCount;									///< # of facilities that have a radar under the players control
-	Int													m_disableProofRadarCount;			///< # of disable proof radars.  A disable proof one will be in both refcounts
 	Bool												m_radarDisabled;							///< The radar is disabled regardless of the number of radar objects
-	Int													m_bombardBattlePlans;					///< Number of strategy centers with active bombardment plan
-	Int													m_holdTheLineBattlePlans;			///< Number of strategy centers with active hold the line plan
-	Int													m_searchAndDestroyBattlePlans;///< Number of strategy centers with active search and destroy plan
-	BattlePlanBonuses*					m_battlePlanBonuses;
-	UpgradeMaskType							m_upgradesInProgress;					///< Bit field of in Production status upgrades
-	UpgradeMaskType							m_upgradesCompleted;					///< Bit field of upgrades completed.  Bits are assigned by UpgradeCenter
 	Energy											m_energy;											///< current energy production & consumption
-	MissionStats								m_stats;											///< stats about the current mission (units destroyed, etc)
 	BuildListInfo*							m_pBuildList;									///< linked list of buildings for PLAYER_COMPUTER.
 	Color												m_color;											///< color for our units
 	Color												m_nightColor;	///<tweaked version of regular color to make it easier to see on night maps.
-	ProductionChangeMap					m_productionCostChanges;			///< Map to keep track of Faction specific discounts or penalties on prices of units
-	ProductionChangeMap					m_productionTimeChanges;			///< Map to keep track of Faction specific discounts or penalties on build times of units
-	ProductionVeterancyMap			m_productionVeterancyLevels;	///< Map to keep track of starting level of produced units
 	AIPlayer*										m_ai;													///< if PLAYER_COMPUTER, the entity that does the thinking
 	SkirmishAI*									m_skirmishAI;									///< OpenCNC: the game's own skirmish AI, beside m_ai (SkirmishAI.h)
 	Int													m_mpStartIndex;								///< The player's starting index for multiplayer.
@@ -799,15 +784,7 @@ protected:
 	TunnelTracker*							m_tunnelSystem;								///< All TunnelContain buildings use this part of me for actual containment
 	Team*												m_defaultTeam;								///< our "default" team.
 
-	ScienceVec						m_sciences;					///< (SAVE) sciences that we know (either intrinsically or via later purchases)
-	ScienceVec						m_sciencesDisabled;	///< (SAVE) sciences that we are not permitted to purchase "yet". Controlled by mission scripts.
-	ScienceVec						m_sciencesHidden;		///< (SAVE) sciences that aren't shown. Controlled by mission scripts.
 
-	Int										m_rankLevel;			///< (SAVE) our RankLevel, 1...n
-	Int										m_skillPoints;		///< (SAVE) our cumulative SkillPoint total
-	Int										m_sciencePurchasePoints;		///< (SAVE) our unspent SciencePurchasePoint total
-	Int										m_levelUp, m_levelDown;			///< (NO-SAVE) skill points to go up/down a level (runtime only)
-	UnicodeString					m_generalName;		///< (SAVE) This is the name of the general the player is allowed to change.
 
 	PlayerTeamList				m_playerTeamPrototypes;				///< ALL the teams we control, via prototype
 	PlayerRelationMap			*m_playerRelations;						///< allies & enemies
@@ -819,9 +796,7 @@ protected:
 	Bool									m_canBuildBase;			///< whether the current player is allowed to build Base buildings
 	Bool									m_observer;
 	Bool									m_isPreorder;
-	Real									m_skillPointsModifier;	///< Multiplied by skill points before they are applied
 	Bool									m_listInScoreScreen;	///< should this player be listed in the score screen or not.
-	Bool									m_unitsShouldHunt;
 
 	Bool									m_attackedBy[MAX_PLAYER_COUNT];	///< For each player, have they attacked me?
 	UnsignedInt						m_attackedFrame;	///< Last frame attacked.
@@ -840,14 +815,8 @@ protected:
 
 	ScoreKeeper						m_scoreKeeper;					///< The local scorekeeper for this player
 
-	typedef std::list<KindOfPercentProductionChange*> KindOfPercentProductionChangeList;
-	typedef KindOfPercentProductionChangeList::iterator KindOfPercentProductionChangeListIt;
-	mutable KindOfPercentProductionChangeList m_kindOfPercentProductionChangeList;
 
 
-	typedef std::list<SpecialPowerReadyTimerType> SpecialPowerReadyTimerList;
-	typedef SpecialPowerReadyTimerList::iterator SpecialPowerReadyTimerListIterator;
-	SpecialPowerReadyTimerList m_specialPowerReadyTimerList;
 
 	Squad									*m_squads[NUM_HOTKEY_SQUADS];	///< The hotkeyed squads
 	Squad									*m_currentSelection;		///< This player's currently selected group

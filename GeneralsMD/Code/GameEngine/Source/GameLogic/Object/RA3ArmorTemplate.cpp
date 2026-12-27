@@ -32,6 +32,7 @@
 #include "Common/SageTokenized.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cmath>
 #include <cstdio>
@@ -77,6 +78,7 @@ void RA3ArmorTemplate::clear()
 	m_sideDamageScalar = 1.0f;
 	m_rearDamageScalar = 1.0f;
 	m_flankedPenalty = 1.0f;
+	m_rawScalars[WHOLE] = m_rawScalars[SIDE] = m_rawScalars[REAR] = 1.0f;
 	m_entries.clear();
 }
 
@@ -157,10 +159,14 @@ void RA3ArmorTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game)
 	const Sage::EnumName *damageNames =
 		(game == Sage::Game::Uprising) ? Sage::Enums::Uprising::DamageTypeNames
 		: (game == Sage::Game::RedAlert3) ? Sage::Enums::RedAlert3::DamageTypeNames
+		: (game == Sage::Game::TiberianTwilight) ? Sage::Enums::TiberianTwilight::DamageTypeNames
 		: Sage::DamageTypeNames;
 	m_defaultRaw = t.getFloat("Default", 1.0f);
 	m_defaultPct = quantizePercent(m_defaultRaw);
 
+	m_rawScalars[WHOLE] = t.getFloat("DamageScalar", 1.0f);
+	m_rawScalars[SIDE] = t.getFloat("SideDamageScalar", 1.0f);
+	m_rawScalars[REAR] = t.getFloat("RearDamageScalar", 1.0f);
 	if (t.getFloat("DamageScalar", 1.0f) != 1.0f)
 		m_damageScalar = quantizePercent(t.getFloat("DamageScalar", 1.0f));
 	if (t.getFloat("SideDamageScalar", 1.0f) != 1.0f)
@@ -186,63 +192,72 @@ void RA3ArmorTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6FA100, E1) the first entry of the type, else Default. GGC_RA3_ARMOR_FIRSTMATCH_OLD=1: the last one */
 Real RA3ArmorTemplate::coefficientForRA3Type(Int ra3DamageType, Bool firstMatch, Bool raw) const
 {
-	const Int n = (Int)m_entries.size();
-	for (Int k = 0; k < n; ++k)
-	{
-		const Entry &e = m_entries[firstMatch ? k : (n - 1 - k)];
-		if (e.damageType == ra3DamageType)
-			return raw ? e.raw : e.pct;
-	}
-	return raw ? m_defaultRaw : m_defaultPct;
+	const Entry *found = nullptr;
+	for (const Entry &entry : m_entries)
+		if (entry.damageType == ra3DamageType)
+		{
+			found = &entry;
+			if (firstMatch)
+				break;
+		}
+	if (found == nullptr)
+		return raw ? m_defaultRaw : m_defaultPct;
+	return raw ? found->raw : found->pct;
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (75BF70, E1) UNRESISTABLE: all of it; else times the entry. (DamageScalar comes before it there, with the direction; no data has one.)
+	* GGC_RA3_ARMOR_RAWPCT_OLD=1: the percent as it is written */
 Real RA3ArmorTemplate::adjustRA3Damage(Int ra3DamageType, Real damage) const
 {
 	if (ra3DamageType == (Int)RA3_DAMAGE_UNRESISTABLE)
 		return damage;
+	const Bool raw = rawOn();
+	const Real left = damage * coefficientForRA3Type(ra3DamageType, ra3ArmorPart(GGC_LOGIC_ENV("GGC_RA3_ARMOR_FIRSTMATCH_OLD")), raw) *
+		(raw && sidesOn() ? m_rawScalars[WHOLE] : m_damageScalar);
+	return left < 0.0f && !sidesOn() ? 0.0f : left;
+}
 
-	const Bool firstMatch = ra3ArmorPart(GGC_LOGIC_ENV("GGC_RA3_ARMOR_FIRSTMATCH_OLD"));
-	const Bool raw = ra3ArmorPart(GGC_LOGIC_ENV("GGC_RA3_ARMOR_RAWPCT_OLD"));
-	const Real coefficient = (ra3DamageType >= 0)
-		? coefficientForRA3Type(ra3DamageType, firstMatch, raw)
-		: (raw ? m_defaultRaw : m_defaultPct);
+/// GGC_RA3_ARMOR_SIDE_OLD=1: the sides' and the whole's percent as they are written, just 135 degrees is the rear, the front already from a
+/// thousandth away, nothing below 0
+Bool RA3ArmorTemplate::sidesOn()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ARMOR_SIDE_OLD"));
+}
 
-	damage *= coefficient;
-	if (m_damageScalar != 1.0f)
-		damage *= m_damageScalar;
-	if (damage < 0.0f)
-		damage = 0.0f;
-	return damage;
+Bool RA3ArmorTemplate::rawOn()
+{
+	return ra3ArmorPart(GGC_LOGIC_ENV("GGC_RA3_ARMOR_RAWPCT_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (the data's type of the shot that hits, when it is known: the engine's own has fewer)
 Real RA3ArmorTemplate::adjustDamage(DamageType engineType, Real damage) const
 {
 	if (engineType == DAMAGE_UNRESISTABLE || engineType == DAMAGE_SUBDUAL_UNRESISTABLE)
 		return damage;
-	const Int scopedNative = RA3DamageHitScope::currentRA3DamageType();
-	const Int ra3Type = (scopedNative >= 0) ? scopedNative : mapEngineDamageToRA3(engineType);
-	return adjustRA3Damage(ra3Type, damage);
+	const Int native = RA3DamageHitScope::currentRA3DamageType();
+	return adjustRA3Damage(native >= 0 ? native : mapEngineDamageToRA3(engineType), damage);
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (6FD230, 6DCC10, E1) by the angle the attacker is seen at: more than 135 degrees off its front the rear's, more than 45 the side's; right over
+	* it the front */
 Real RA3ArmorTemplate::directionalScalar(const Coord3D &victimPos, Real victimAngle, const Coord3D &attackerPos) const
 {
-	const Real dx = attackerPos.x - victimPos.x;
-	const Real dy = attackerPos.y - victimPos.y;
-	const Real len = sqrtf(dx * dx + dy * dy);
-	if (len < 0.001f)
+	const Real dx = attackerPos.x - victimPos.x, dy = attackerPos.y - victimPos.y;
+	const Real away = sqrtf(dx * dx + dy * dy);
+	if (away == 0.0f || (away < 0.001f && !sidesOn()))
 		return 1.0f;
 	const Real COS_45 = 0.70710678f;
-	const Real c = (dx * Cos(victimAngle) + dy * Sin(victimAngle)) / len;
-	if (c >= COS_45)
+	const Real ahead = (dx * Cos(victimAngle) + dy * Sin(victimAngle)) / away;
+	if (ahead >= COS_45)
 		return 1.0f;
-	if (c <= -COS_45)
-		return m_rearDamageScalar;
-	return m_sideDamageScalar;
+	const Bool rear = ahead < -COS_45 || (ahead == -COS_45 && !sidesOn());
+	return rawOn() && sidesOn() ? m_rawScalars[rear ? REAR : SIDE] : rear ? m_rearDamageScalar : m_sideDamageScalar;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -358,7 +373,6 @@ void RA3ArmorTemplateStore::clearTemplateArmorSets(NameKeyType templateKey)
 {
 	TemplateArmorTable &tbl = m_objectArmorSets[templateKey];
 	tbl.sets.clear();
-	tbl.finder.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -366,20 +380,31 @@ void RA3ArmorTemplateStore::addTemplateArmorSet(NameKeyType templateKey, const R
 {
 	TemplateArmorTable &tbl = m_objectArmorSets[templateKey];
 	tbl.sets.push_back(set);
-	tbl.finder.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (7E3F10, E1) of the template's sets the one with the most of its Conditions met; of equal ones the one with the fewest not met; of equal ones the
+	* first */
 const RA3ArmorTemplateSet *RA3ArmorTemplateStore::findArmorTemplateSet(const ThingTemplate *tmpl, const RA3ArmorSetFlags &flags) const
 {
 	if (!tmpl || !TheNameKeyGenerator)
 		return &m_emptyArmorSet;
-	const NameKeyType key = TheNameKeyGenerator->nameToKey(tmpl->getName());
-	std::map<NameKeyType, TemplateArmorTable>::const_iterator it = m_objectArmorSets.find(key);
-	if (it == m_objectArmorSets.end() || it->second.sets.empty())
-		return &m_emptyArmorSet;
-	const RA3ArmorTemplateSet *found = it->second.finder.findBestInfo(it->second.sets, flags);
-	return found ? found : &m_emptyArmorSet;
+	const std::map<NameKeyType, TemplateArmorTable>::const_iterator table = m_objectArmorSets.find(TheNameKeyGenerator->nameToKey(tmpl->getName()));
+	const RA3ArmorTemplateSet *best = nullptr;
+	Int most = 0, fewest = 999;
+	if (table != m_objectArmorSets.end())
+		for (const RA3ArmorTemplateSet &set : table->second.sets)
+		{
+			const RA3ArmorSetFlags &conditions = set.getConditions();
+			const Int met = flags.countIntersection(conditions), unmet = flags.countInverseIntersection(conditions);
+			if (met > most || (met == most && unmet < fewest))
+			{
+				best = &set;
+				most = met;
+				fewest = unmet;
+			}
+		}
+	return best != nullptr ? best : &m_emptyArmorSet;
 }
 
 //-------------------------------------------------------------------------------------------------

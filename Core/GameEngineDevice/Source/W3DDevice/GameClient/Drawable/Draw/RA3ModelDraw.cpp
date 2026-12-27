@@ -19,6 +19,7 @@
 // RA3ModelDraw.cpp -- see RA3ModelDraw.h.
 
 #include <windows.h>
+#include "Common/SageTextCase.h"
 #include "Common/LogicSwitch.h"
 #include <stdlib.h>
 
@@ -66,6 +67,7 @@
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
@@ -96,7 +98,12 @@
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
+#include "GameLogic/RA3Locomotor.h"
+#include "GameLogic/RA3Mover.h"
+#include "W3DDevice/GameClient/RA3/RA3TrackMarks.h"
 
 #include <cmath>
 #include <cstddef>
@@ -115,13 +122,13 @@ UnsignedInt s_frame = 1;            // render frame being collected by doDrawMod
 
 bool isRauDrawTag(const AsciiString &s)
 {
-	return TheRauAssetManager != nullptr && s.startsWith("RAU:");
+	return TheRauAssetManager != nullptr && Sage::isDualDrawTag(s.str());
 }
 
 Sage::Game gameForDrawTag(const AsciiString &s)
 {
 	if (isRauDrawTag(s))
-		return Sage::Game::Uprising;
+		return Sage::dualGame();
 	return TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame();
 }
 
@@ -129,17 +136,10 @@ uint32_t idOf(const AsciiString &s)
 {
 	if (s.isEmpty())
 		return 0;
-	const char *p = s.startsWith("RAU:") ? s.str() + 4 : s.str();
+	const char *p = Sage::drawObjectName(s.str());
 	if (p[0] == '#')
 		return (uint32_t)strtoul(p + 1, nullptr, 16);
 	return Sage::instanceHash(p);
-}
-
-std::string upperCase(std::string s)
-{
-	for (char &c : s)
-		c = (char)toupper((unsigned char)c);
-	return s;
 }
 
 // --- the states of a draw module, read from the RA3 GameObject (shared by all its drawables) ---
@@ -234,7 +234,7 @@ struct ModelState
 	// data writes with no bone is "" (kept)
 	std::map<Int, std::vector<std::string>> launchTable, fireFXTable, recoilTable, muzzleFlashTable;
 	// (rules 4, E148 12-04, DRW-2) its Turret entries: TurretID (-1 when not written, the XSD's), TurretNameKey; the default's when
-	// it has none (STAND-IN, as R10.16: whether the original appends to the copied list, E0)
+	// it has none: GGC_RA3_TURRET_MERGE_OLD=1's (else turretsMerged)
 	std::vector<std::pair<Int, std::string>> turrets;
 	// OpenCNC (rules 4, E243 12-13, V1 TURRET_MERGE: R47-11 (a), 9099C0 / 9082F0, E1 + E2) the original's table: the default's m entries,
 	// the first min(n, m) written over by this state's own n (the ones past m unseen: the original's oddity B-D1); hasMerged: a state
@@ -256,7 +256,8 @@ struct ModelState
 	/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39) its ShadowInfo when an ADDITIVE_DECAL / ALPHA_DECAL (Type 3 / 2; 0:
 	/// none): a texture laid on the ground under the object (the repair drones' ring of a selected war factory, naval yard,
 	/// airfield, crane; the Allied engineer's tent's healing range; the commandos' mark). Not taken from the default state
-	/// (STAND-IN: the data's decals are each in a module of their own, its default state without one)
+	/// (no data tells: its decals are each in a module of their own, whose default state has none. 9099C0, which makes a state from the default's,
+	/// was not read for it)
 	int decalType = 0;
 	bool noShadow = false;
 	const Sage::Asset *decalTexture = nullptr;
@@ -341,7 +342,7 @@ bool luaDrawScripts()
 	return !old;
 }
 
-/// GGC_RA3_DRAW_XSD_OLD=1, or not rules 4: tableBarrels and fillPublicNames keep launch+fireFX only (prior STAND-IN)
+/// GGC_RA3_DRAW_XSD_OLD=1, or not rules 4: tableBarrels and fillPublicNames keep launch+fireFX only, as before
 bool ra3DrawXsdBonesOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DRAW_XSD_OLD");
@@ -522,8 +523,8 @@ std::vector<std::string> flagNames(const Sage::TokenObject &t, const char *field
 			size_t j = i;
 			while (j < s.size() && !isspace((unsigned char)s[j]))
 				++j;
-			if (j > i && upperCase(s.substr(i, j - i)) != "NONE")   // ("NONE": no flag)
-				out.push_back(upperCase(s.substr(i, j - i)));
+			if (j > i && Sage::upperCase(s.substr(i, j - i)) != "NONE")   // ("NONE": no flag)
+				out.push_back(Sage::upperCase(s.substr(i, j - i)));
 			i = j;
 		}
 		return out;
@@ -605,10 +606,7 @@ std::string nameOrHash(const Sage::TokenObject &o, const char *field)
 	if (printable)
 		return s;
 	const uint32_t h = o.getU32(field);
-	char b[16] = "";
-	if (h)
-		snprintf(b, sizeof(b), "#%08X", h);
-	return b;
+	return h ? Sage::hashName(h) : std::string();
 }
 
 const Sage::Asset *reference(const Sage::TokenObject &o, const char *field, const char *type)
@@ -708,7 +706,7 @@ void readScript(const std::string &script, std::vector<SubObjectCommand> &out)
 		if (close == std::string::npos)
 			break;
 		SubObjectCommand c;
-		c.name = upperCase(script.substr(open + 1, close - open - 1));
+		c.name = Sage::upperCase(script.substr(open + 1, close - open - 1));
 		c.show = which == 0 || which == 2;
 		c.permanent = which < 2;
 		out.push_back(c);
@@ -741,7 +739,7 @@ void readTransitions(const std::string &script, std::vector<std::vector<Transiti
 			const size_t e = script.find('"', i + 1);
 			if (e == std::string::npos)
 				break;
-			tok.push_back("\"" + upperCase(script.substr(i + 1, e - i - 1)));
+			tok.push_back("\"" + Sage::upperCase(script.substr(i + 1, e - i - 1)));
 			i = e + 1;
 			continue;
 		}
@@ -861,14 +859,6 @@ int transitionFor(const DrawStates &ds, const AnimState &st, const std::string &
 	return -1;
 }
 
-/// (rules 4, E154 12-05, the package 10 A3: DRW-4) lower case
-std::string lowerName(std::string s)
-{
-	for (char &c : s)
-		c = (char)tolower((unsigned char)c);
-	return s;
-}
-
 /// (A3) a draw module's ExtraPublicBone (a StringList: the names apart by spaces, or as list items), lower case
 std::vector<std::string> extraPublicOf(const Sage::TokenObject &d)
 {
@@ -884,7 +874,7 @@ std::vector<std::string> extraPublicOf(const Sage::TokenObject &d)
 			while (q < text.size() && !isspace((unsigned char)text[q]))
 				++q;
 			if (q > p)
-				out.push_back(lowerName(text.substr(p, q - p)));
+				out.push_back(Sage::lowerCase(text.substr(p, q - p)));
 			p = q;
 		}
 	};
@@ -961,48 +951,48 @@ void fillPublicNames(ModelState &m, const std::vector<std::string> &extra)
 	for (const std::string &s : extra)
 		m.publicNames.insert(s);
 	for (const WeaponBone &b : m.launchBones)
-		m.publicNames.insert(lowerName(b.bone));
+		m.publicNames.insert(Sage::lowerCase(b.bone));
 	for (const WeaponBone &b : m.fireFXBones)
-		m.publicNames.insert(lowerName(b.bone));
+		m.publicNames.insert(Sage::lowerCase(b.bone));
 	for (const auto &cells : m.launchTable)
 		for (const std::string &n : cells.second)
 			if (!n.empty())
-				m.publicNames.insert(lowerName(n));
+				m.publicNames.insert(Sage::lowerCase(n));
 	for (const auto &cells : m.fireFXTable)
 		for (const std::string &n : cells.second)
 			if (!n.empty())
-				m.publicNames.insert(lowerName(n));
+				m.publicNames.insert(Sage::lowerCase(n));
 	if (ra3DrawXsdBonesOn())
 	{
 		for (const WeaponBone &b : m.recoilBones)
-			m.publicNames.insert(lowerName(b.bone));
+			m.publicNames.insert(Sage::lowerCase(b.bone));
 		for (const WeaponBone &b : m.muzzleFlashBones)
-			m.publicNames.insert(lowerName(b.bone));
+			m.publicNames.insert(Sage::lowerCase(b.bone));
 		for (const auto &cells : m.recoilTable)
 			for (const std::string &n : cells.second)
 				if (!n.empty())
-					m.publicNames.insert(lowerName(n));
+					m.publicNames.insert(Sage::lowerCase(n));
 		for (const auto &cells : m.muzzleFlashTable)
 			for (const std::string &n : cells.second)
 				if (!n.empty())
-					m.publicNames.insert(lowerName(n));
+					m.publicNames.insert(Sage::lowerCase(n));
 	}
 	for (const std::pair<Int, std::string> &t : m.turrets)
 		if (!t.second.empty())
-			m.publicNames.insert(lowerName(t.second));
+			m.publicNames.insert(Sage::lowerCase(t.second));
 	for (const ModelState::TurretVisual &tv : m.turretVisuals)
 		if (!tv.pitch.empty())
-			m.publicNames.insert(lowerName(tv.pitch));
+			m.publicNames.insert(Sage::lowerCase(tv.pitch));
 	if (!m.turret.empty())
-		m.publicNames.insert(lowerName(m.turret));
+		m.publicNames.insert(Sage::lowerCase(m.turret));
 	if (!m.pitch.empty())
-		m.publicNames.insert(lowerName(m.pitch));
+		m.publicNames.insert(Sage::lowerCase(m.pitch));
 }
 
 /// (A3: 9003F0) the logic may find this bone in that state: a public name, or one with two digits after it
 bool isPublicBone(const ModelState &m, const char *name)
 {
-	const std::string n = lowerName(name ? name : "");
+	const std::string n = Sage::lowerCase(name ? name : "");
 	if (m.publicNames.count(n))
 		return true;
 	const size_t k = n.size();
@@ -1604,7 +1594,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				a.transition = true;
 			}
 			a.rawName = st.getString("StateName");
-			a.name = upperCase(a.rawName);
+			a.name = Sage::upperCase(a.rawName);
 			a.animNickName = st.getString("AnimNickName");
 			a.shareAnimation = st.getBool("ShareAnimation", false);
 			a.allowRepeatInRandomPick = st.getBool("AllowRepeatInRandomPick", false);
@@ -1637,7 +1627,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				const std::string mode = an.isStructure() ? an.getString("AnimationMode") : std::string();
 				if (!mode.empty())
 				{
-					const int v = ra3Value(Sage::Enums::RedAlert3::AnimationModeNames, upperCase(mode));
+					const int v = ra3Value(Sage::Enums::RedAlert3::AnimationModeNames, Sage::upperCase(mode));
 					e.mode = v >= 0 ? v : MODE_LOOP;
 				}
 				for (const std::string &fn : flagNames(an, "Flags", Sage::AnimationStateFlagNames, Sage::AnimationStateFlagWords))
@@ -1794,7 +1784,7 @@ struct RestPose
 			hashes[0] = (uint32_t)strtoul(nameOrHash.c_str() + 1, nullptr, 16);
 		else
 		{
-			std::string lower = nameOrHash, up = upperCase(nameOrHash);
+			std::string lower = nameOrHash, up = Sage::upperCase(nameOrHash);
 			for (char &c : lower)
 				c = (char)tolower((unsigned char)c);
 			hashes[0] = Sage::hash(nameOrHash.c_str());
@@ -1881,7 +1871,7 @@ bool ra3PublicBonesOn()
 }
 
 /// OpenCNC (rules 4, E243 12-13, the third cycle's group 2 no. 16 V1 TURRET_MERGE: R47-11 (a), 9099C0, E1 + E2) GGC_RA3_TURRET_MERGE_OLD=1,
-/// or not rules 4: a state's Turret table its own, else the default's, as before (the E148 DRW-2 STAND-IN). The Red Alert 3 data has no
+/// or not rules 4: a state's Turret table its own, else the default's, as before. The Red Alert 3 data has no
 /// state where the two differ (diag/e243/tools/turretcount.py: 44 states with Turret entries, each as many as its default's)
 bool ra3TurretMergeOn()
 {
@@ -1910,7 +1900,7 @@ std::map<std::pair<uint32_t, std::pair<const void *, int>>, std::unique_ptr<Rest
 /// (rules 4, E148 12-04, DRW-1) a W3DContainer's skeleton posed at a frame of an animation (8EDC30: (float)(int)
 /// FrameForPristineBonePositions; 9A4310: the channels' value at that frame, past the last frame the last, no blending, a pivot
 /// with no channel in its base pose), object space as restPose. The rest pose when there is no animation or it is of another
-/// hierarchy (9003F0's Point_Leaf compares an 8-byte id of the two: STAND-IN, the same hierarchy asset). The original's "pivot
+/// hierarchy (9003F0 compares the hierarchies' ids: here the same hierarchy asset, whose id it is). The original's "pivot
 /// past the animation's pivot count -> identity" cannot happen for the same hierarchy. Read from the assets alone; one per
 /// (container, animation, frame)
 const RestPose *framePose(uint32_t containerId, const Sage::W3DAnimationData *anim, int frame)
@@ -2084,10 +2074,9 @@ ModelConditionFlags logicAnimConditions(const Drawable *draw, const ModelConditi
 	// OpenCNC (rules 4, E201 12-07, 8b-2: R47A-20..22 M-c, MCB1-1) those the original's logic sets itself, the object's own, not the
 	// drawing's: FIRING_OR_PREATTACK_x / FIRING_OR_RELOADING_x as 713310 sets them (GGC_RA3_WEAPON_STATE_MC_OLD), ENGAGED as 7215B0
 	// (GGC_RA3_ENGAGED_MC_OLD), AIM_HIGH as AimWeaponBehavior 7020E0 (GGC_RA3_AIM_WEAPON_OLD: only the Javelin's and the Flak trooper's);
-	// each =1: the drawing's, as before. STAND-IN: the drawing's other conditions (the turns, ACCELERATE, the doors, AFFECTED_BY_EMP,
-	// the ore amounts) kept (which of them the original's logic sets E0)
+	// each =1: the drawing's, as before
 	// (E228 12-11, the third cycle's L3: R49-25 (2) / (3), r49_result_C 2, E2) AIM_HIGH: AimWeaponBehavior 7020E0 its only writer (push 116h,
-	// its 4 places all in 7020E0), the client none: ours the original's, no longer a STAND-IN (the comment only). The others: the original's
+	// its 4 places all in 7020E0), the client none: ours the original's. The others: the original's
 	// logic sets them all (ACCELERATE / DECELERATE / WALKING 777DC0, the turns 7788C0, AFFECTED_BY_EMP 7AE860 / 745A50, the doors 767E60 /
 	// 768570 / 7A56B0, the ore amounts 8496B0 / 844280, E2); the drawing's kept (the coordinator's 12-07 (a): no logic reads them yet)
 	{
@@ -2167,6 +2156,46 @@ int tableBone(const std::map<Int, std::vector<std::string>> &table, Int slotId, 
 	return 1;
 }
 
+/// (8F7C50, 90B7C0) GGC_RA3_WEAPON_FIRE_DRAW_OLD=1: a shot's effects at its launch bone when it has no WeaponFireFXBone, its recoil begun
+/// anew while it goes on, as before
+bool weaponFireDrawOn()
+{
+	static const bool old = getenv("GGC_RA3_WEAPON_FIRE_DRAW_OLD") && getenv("GGC_RA3_WEAPON_FIRE_DRAW_OLD")[0] == '1';
+	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+/// (8F7AA0 on the barrels 90A790 makes, E1) the bone a barrel's shot shows its effects at: <WeaponFireFXBone><barrel + 1>, or the one before's
+/// when it has none but a muzzle flash; without numbered barrels the bone itself. A barrel past the last counts as the first. No launch bone
+/// stands in for it. -1: none
+int fireFXPivot(const ModelState &ms, Int slotId, Int ordering, Int barrel, const RestPose &rp)
+{
+	auto cell = [&](const std::map<Int, std::vector<std::string>> &t) -> std::string
+	{
+		auto it = t.find(slotId);
+		return it != t.end() && ordering >= 0 && ordering < (Int)it->second.size() ? it->second[ordering] : std::string();
+	};
+	const std::string fire = cell(ms.fireFXTable), launch = cell(ms.launchTable), recoil = cell(ms.recoilTable), muzzle = cell(ms.muzzleFlashTable);
+	if (fire.empty() && launch.empty())
+		return -1;
+	std::vector<int> pivots;
+	for (int n = 1; n <= 99; ++n)
+	{
+		char num[16];
+		snprintf(num, sizeof(num), "%02d", n);
+		auto find = [&](const std::string &name) { return name.empty() || name[0] == '#' ? -1 : rp.find(name + num); };
+		const int flash = find(muzzle);
+		int at = find(fire);
+		if (at < 0 && flash >= 0 && !fire.empty() && !pivots.empty())
+			at = pivots.back();
+		if (at < 0 && flash < 0 && find(recoil) < 0 && find(launch) < 0)
+			break;
+		pivots.push_back(at);
+	}
+	if (pivots.empty())
+		return fire.empty() ? -1 : rp.find(fire);
+	return pivots[barrel >= 0 && barrel < (Int)pivots.size() ? barrel : 0];
+}
+
 /// (rules 4, E148 12-04, DRW-3 / DRW-6: 90A790, 8F7A40) a weapon's barrels: its cell (that very WeaponSlotType; past the column 0)
 /// of the launch, FireFX, and (under ra3DrawXsdBonesOn) Recoil and MuzzleFlash columns; <name>01, 02... in any, up to the first missing;
 /// none numbered: 1 if any bone itself is there; else 0
@@ -2232,6 +2261,9 @@ struct Runtime
 	std::map<std::string, bool> destructionBones; // BuildingDestructionBehavior piece bone -> shown (0x6E1E80)
 	bool terrainLike = false;                   // (R10.10) a TERRAIN_LIKE_GROUND_OBJECT: lifted over the ground
 	bool scriptHidden = false;                  // CurDrawableHideModule / CurDrawableShowModule
+	float resumeAt = -1;            // (a loaded game) the part of its first animation that is over, 0 .. 1; -1: none
+	float resumeSpeed = 0;
+	bool resumeParts = false;       // (a loaded game) stateSubObjects are the saved ones: the first state does not clear them
 	uint32_t variationSeed = 0;                 // deterministic per-drawable model variation index (0x008E8F90)
 	UnsignedInt birthFrame = 0;                 // BirthFadeTime start frame
 	std::vector<SubObjectCommand> temporary;    // legacy non-Lua temporary sub-object overrides
@@ -2272,6 +2304,7 @@ struct Runtime
 	std::vector<int> attachChoices;
 	std::vector<uint8_t> hidden;    // per part of the model
 	bool hiddenDirty = true;
+	unsigned trackMarks = 0;		// (RA3TrackMarks)
 	// the particle systems of the states now: the system and where it is emitted from
 	struct ActiveParticles
 	{
@@ -2285,6 +2318,7 @@ struct Runtime
 	std::vector<ActiveParticles> particles;
 	std::vector<ActiveParticles> autoParticles; // AutoParticleSystemSettings (0x90BAC0)
 	uint8_t autoParticleMask = 0;
+	std::vector<RA3Particles::SystemId> boneArcs;	// (RA3DrawableExtension::boneArcs) one each, made once
 	bool particlesDirty = true;
 	uint32_t random = 1;
 	UnsignedInt lastRenderTime = 0;
@@ -2313,6 +2347,7 @@ struct Runtime
 	// (R10.18, the user's issue 22) the size it is drawn at (shrunk: its COLLISION_GEOMETRY_SIZE_MULT), going there
 	// in a few frames; about where it stands
 	float scale = 1;
+	float shrunkTo = 1;			///< the part of it that is the Shrink ray's
 	float scaleOrigin[3] = {0, 0, 0};
 	// (R10.18, the user's issue 24) per part: the Athena's shield dome drawn the shield's size
 	std::vector<float> partScales;
@@ -2458,6 +2493,8 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 			opacity = explicitOp * (1.0f - mut->friend_getEffectiveStealthOpacity());
 	}
 	options.opacity = opacity < 0.0f ? 0.0f : opacity > 1.0f ? 1.0f : opacity;
+	if (RA3DrawableExtension::tintOf(draw, options.tint))
+		return;
 	// (2026-10-29, the user's issue) an object's too: Red Alert 3's tints multiply (its envelope rests at 1 1 1; Drawable's
 	// Red Alert 3 colours are its less one, so one is added back): an EMP or no power a quarter as bright, a sniped pilot's
 	// vehicle 0.8. GGC_RA3_TINT_OLD=1: none on objects, as before
@@ -2590,6 +2627,17 @@ void startAnimation(Runtime &r, bool keepTime)
 		r.startFrame = frames - 1;
 	if (!keepTime)
 		r.animTime = 0;
+	if (r.resumeAt >= 0)
+	{
+		// (0x90DF70 -> 0x90D620) in a loaded game it goes on as far as it was, whichever of the state's it is now
+		const float at = r.resumeAt * (frames - 1);
+		r.startFrame = backwards ? frames - 1 - at : at;
+		r.animTime = 0;
+		r.blendLeft = 0;
+		if (r.resumeSpeed > 0)
+			r.speed = r.resumeSpeed;
+		r.resumeAt = -1;
+	}
 }
 
 /// Retail RA3 1.12 client sub-frame interpolation (0x008F3850 *(float *)(TheGameClient + 96) & 0x006F6CB0 a3=0 render clock):
@@ -3283,9 +3331,9 @@ int runStateScript(Runtime &r, const Drawable *draw, const AnimState &st, const 
 	for (const RA3DrawScripts::SubObject &c : res.subObjects)
 	{
 		if (c.permanent)
-			r.permanent[upperCase(c.name)] = c.show;
+			r.permanent[Sage::upperCase(c.name)] = c.show;
 		else if (temporary)
-			r.stateSubObjects[upperCase(c.name)] = c.show;
+			r.stateSubObjects[Sage::upperCase(c.name)] = c.show;
 	}
 	if (!res.subObjects.empty())
 		r.hiddenDirty = true;
@@ -3300,7 +3348,7 @@ int runStateScript(Runtime &r, const Drawable *draw, const AnimState &st, const 
 	int found = -1;
 	if (!res.transition.empty())
 	{
-		const std::string want = upperCase(res.transition);
+		const std::string want = Sage::upperCase(res.transition);
 		for (size_t i = 0; i < r.states->anims.size() && found < 0; ++i)
 			if (r.states->anims[i].transition && r.states->anims[i].name == want)
 				found = (int)i;
@@ -3410,12 +3458,13 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 		r.modelState = ms;
 		const ModelState *m = currentModelState(r);
 		// 0x0090C3A0 line 7678: clear non-permanent sub-object overrides unless RetainSubObjects is true
-		if (!(m && m->retainSubObjects))
+		if (!(m && m->retainSubObjects) && !r.resumeParts)
 		{
 			r.stateSubObjects.clear();
 			r.temporary.clear();
 			r.hiddenDirty = true;
 		}
+		r.resumeParts = false;
 		const RA3Render::Model *model = m ? m->model : nullptr;
 		if (m && m->variations.size() > 1)
 		{
@@ -3650,6 +3699,9 @@ void stopParticles(Runtime &r)
 	for (const Runtime::ActiveParticles &p : r.autoParticles)
 		RA3Particles::stop(p.id);
 	r.autoParticles.clear();
+	for (RA3Particles::SystemId id : r.boneArcs)
+		RA3Particles::stop(id);
+	r.boneArcs.clear();
 	r.autoParticleMask = 0;
 	if (r.terrainLeftSys)
 	{
@@ -3662,6 +3714,37 @@ void stopParticles(Runtime &r)
 		RA3Particles::stop(r.terrainRightSys);
 		r.terrainRightSys = 0;
 		r.terrainRightTmpl = nullptr;
+	}
+}
+
+/// (7DDB60, 7BC230 -> 7248E0, E1) each lightning goes from its one bone to its other, wherever they are now; without one of them it stays
+void moveBoneArcs(Runtime &r, const Drawable *draw, const RA3Render::Xform &world)
+{
+	const std::vector<RA3DrawableExtension::BoneArc> *arcs = draw && r.model ? RA3DrawableExtension::boneArcs(draw) : nullptr;
+	if (!arcs)
+		return;
+	const bool made = !r.boneArcs.empty();
+	for (size_t i = 0; i < arcs->size(); ++i)
+	{
+		const RA3DrawableExtension::BoneArc &arc = (*arcs)[i];
+		RA3Render::Xform ends[2];
+		bool known = true;
+		for (int e = 0; e < 2; ++e)
+		{
+			const int pivot = r.model->pivotIndex(e == 0 ? arc.from.str() : arc.to.str());
+			known = known && pivot >= 0 && (size_t)pivot < r.pivots.size();
+			if (!known)
+				break;
+			ends[e] = r.pivots[pivot];
+			for (int k = 0; k < 3; ++k)
+				ends[e].t[k] = world.t[k] + (ends[e].t[k] - world.t[k]) * r.scale;
+		}
+		if (!made)
+			r.boneArcs.push_back(RA3Particles::create(RA3Particles::findTemplate(arc.system.str()), known ? ends[0] : world));
+		if (!known || i >= r.boneArcs.size())
+			continue;
+		RA3Particles::move(r.boneArcs[i], ends[0]);
+		RA3Particles::aim(r.boneArcs[i], ends[1].t);
 	}
 }
 
@@ -3930,7 +4013,7 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 				Runtime::ActiveParticles p;
 				p.bone = &b;
 				p.pivot = r.model && !b.bone.empty() ? r.model->pivotIndex(b.bone) : -1;
-				if (log && p.pivot < 0 && !b.bone.empty() && upperCase(b.bone) != "NONE")
+				if (log && p.pivot < 0 && !b.bone.empty() && Sage::upperCase(b.bone) != "NONE")
 				{
 					static std::set<std::string> told;
 					const char *model = r.model && r.model->container ? r.model->container->name : "no model";
@@ -4069,7 +4152,7 @@ void auditParticleBones()
 					for (const ParticleBone &b : list)
 					{
 						++bones;
-						if (b.bone.empty() || upperCase(b.bone) == "NONE")
+						if (b.bone.empty() || Sage::upperCase(b.bone) == "NONE")
 						{
 							++origin;
 							continue;
@@ -4160,7 +4243,10 @@ RA3ModelDraw::RA3ModelDraw( Thing *thing, const ModuleData *moduleData ) : DrawM
 RA3ModelDraw::~RA3ModelDraw()
 {
 	if (m_runtime)
+	{
 		stopParticles(*static_cast<Runtime *>(m_runtime));
+		RA3TrackMarks::release(static_cast<Runtime *>(m_runtime)->trackMarks);
+	}
 	delete static_cast<Runtime *>(m_runtime);
 	m_runtime = nullptr;
 	if (m_prevDraw)
@@ -4267,7 +4353,10 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			options.tint[k] *= 1.0f + selectFlash[k];
 	options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
 	const RA3Render::View &useView = r.scale != 1.0f ? scaledView(view, r.scale, r.scaleOrigin) : view;
-	if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
+	Matrix3D sized = m_transform;
+	if (r.scale > 1.0f)
+		sized.Scale(r.scale);
+	if (modelInView(view, *r.model, sized, pass == RENDER_SHADOW))
 	{
 		RA3Render::draw(*r.model, r.pivots, useView, r.rgb, r.flashes, parts, &options);
 		// ExtraMesh="true" companion models in the active ModelConditionState (0x009035F0)
@@ -4305,6 +4394,55 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			}
 		}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (8F4470, E1) whether what it drives on takes marks: the ground itself, not from a garrison or attached to another, no ship; with
+/// TrackMarksOnlyWhenCorneringQuickly only in a fast turn at over 3/4 of its top speed, else not while it flies
+static bool leavesTrackMarks(const Drawable *draw, const Object *obj, bool onlyCornering)
+{
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(obj->getAIUpdateInterface());
+	const RA3Locomotor *mover = ai != nullptr ? ai->getRA3CurLocomotor() : nullptr;
+	if (mover == nullptr || obj->getLayer() != LAYER_GROUND || RA3WeaponStatuses::isOn(obj, "ATTACHED") || RA3WeaponStatuses::isOn(obj, "INSIDE_GARRISON"))
+		return false;
+	Int ship = -1;
+	for (const Sage::EnumName *e = Sage::AppearanceNames; e->name != nullptr; ++e)
+		if (strcmp(e->name, "SHIP") == 0)
+			ship = e->value;
+	if (mover->getLocomotorTemplate()->getRA3Appearance() == ship || mover->getLocomotorTemplate()->getBehaviorZ() == Z_SEA_LEVEL)
+		return false;
+	if (!onlyCornering)
+		return !RA3WeaponStatuses::isOn(obj, "AIRBORNE_TARGET");
+	const ModelConditionFlags &now = draw->getModelConditionFlags();
+	const PhysicsBehavior *phys = obj->getPhysics();
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const Real most = mover->getMaxSpeedForCondition(body != nullptr ? body->getDamageState() : BODY_PRISTINE);
+	return (now.test(MODELCONDITION_TURN_LEFT_HIGH_SPEED) || now.test(MODELCONDITION_TURN_RIGHT_HIGH_SPEED)) && phys != nullptr && most > 0.0f &&
+		phys->getVelocityMagnitude() / most > 0.75f;
+}
+
+/// (5C2420, 5D1C30, E1) its strip: midway between the two track bones, as wide as they are apart and 4 more; 14 without them; times its size
+static void leaveTrackMarks(Runtime &r, const Drawable *draw, const Object *obj, const RA3Render::Xform &world)
+{
+	if (!RA3TrackMarks::on() || r.states == nullptr || r.states->trackMarksTexture == nullptr || r.model == nullptr || obj == nullptr)
+		return;
+	if (r.trackMarks == 0)
+		r.trackMarks = RA3TrackMarks::create(RA3Render::assetTexture(r.states->trackMarksTexture));
+	if (r.trackMarks == 0)
+		return;
+	const int left = r.states->trackMarksLeftBone.empty() ? -1 : r.model->pivotIndex(r.states->trackMarksLeftBone);
+	const int right = r.states->trackMarksRightBone.empty() ? -1 : r.model->pivotIndex(r.states->trackMarksRightBone);
+	float x = world.t[0], y = world.t[1], width = 14.0f;
+	if (left >= 0 && right >= 0 && (size_t)left < r.pivots.size() && (size_t)right < r.pivots.size())
+	{
+		const float *a = r.pivots[left].t, *b = r.pivots[right].t;
+		x = (a[0] + b[0]) * 0.5f;
+		y = (a[1] + b[1]) * 0.5f;
+		width = sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])) + 4.0f;
+	}
+	if (RA3DrawableExtension::drawsAtItsScale())
+		width *= draw->getInstanceScale();
+	RA3TrackMarks::move(r.trackMarks, x, y, width, leavesTrackMarks(draw, obj, r.states->trackMarksOnlyWhenCorneringQuickly));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4655,7 +4793,8 @@ void RA3ModelDraw::poseNow()
 				ra3Weapon((WeaponSlotType)ws, slotId, ordering);
 				const Int barrel = draw ? RA3DrawableExtension::lastFiredBarrel(draw, (WeaponSlotType)ws) : 0;
 				for (Runtime::RecoilSlot &rc : r.recoils)
-					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || rc.barrel < 0 || barrel < 0))
+					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || rc.barrel < 0 || barrel < 0) &&
+					    (rc.state == 0 || !weaponFireDrawOn()))	// (8F7C50: not while it still recoils)
 					{
 						rc.state = 1;
 						rc.vel = r.states ? r.states->recoilInitSpeed : 2.0f;
@@ -4901,13 +5040,17 @@ void RA3ModelDraw::poseNow()
 	unsigned controlCount = 0;
 	const float yawAxisY = (r.states && r.states->useYAxisForTurretRotation) ? 1.0f : 0.0f;
 	const float yawAxisZ = (r.states && r.states->useYAxisForTurretRotation) ? 0.0f : 1.0f;
-	if (obj && obj->getAI() && RA3AIUpdateInterface::rauMultiTurretOn(obj) && r.turretPivots.size() >= 2)
+	// (a head of the Mecha King's: the one turret of a model of its own)
+	const bool ownHead = obj && obj->getAI() && r.turretPivots.size() == 1 && RA3AIUpdateInterface::fromAI(obj->getAI()) != nullptr &&
+		RA3AIUpdateInterface::fromAI(obj->getAI())->ra3TurretOnTurret(r.turretPivots[0].id);
+	if (obj && obj->getAI() && RA3AIUpdateInterface::rauMultiTurretOn(obj) && (r.turretPivots.size() >= 2 || ownHead))
 	{
 		for (const Runtime::TurretBonePair &bp : r.turretPivots)
 		{
 			Real angle = 0, pitch = 0;
 			if (!RA3AIUpdateInterface::fromAI(obj->getAI())->ra3GetTurretRotAndPitchBySlotId(bp.id, &angle, &pitch))
 				continue;
+			angle += RA3AIUpdateInterface::fromAI(obj->getAI())->ra3TurretJiggle(bp.id);
 			if (bp.yawPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
 				controls[controlCount].pivot = bp.yawPivot;
@@ -4927,6 +5070,8 @@ void RA3ModelDraw::poseNow()
 		Real angle = 0, pitch = 0;
 		if (obj->getAI()->getTurretRotAndPitch(TURRET_MAIN, &angle, &pitch))
 		{
+			if (const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(obj->getAI()))
+				angle += ra3Ai->ra3TurretJiggle(0);
 			if (r.turretPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
 				controls[controlCount].pivot = r.turretPivot;
@@ -5150,12 +5295,22 @@ void RA3ModelDraw::poseNow()
 		const BodyModuleInterface *body = obj->getBodyModule();
 		const float curSpd = phys ? (float)phys->getVelocityMagnitude() : 0.0f;
 		const float maxSpd = (ai && ai->hasCurLocomotor()) ? std::max(0.001f, (float)ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
-		const float spdFrac = curSpd / maxSpd;
-		const float backSign = (ai && ai->isCurLocomotorMovingBackwards()) ? -1.0f : 1.0f;
+		float spdFrac = curSpd / maxSpd;
+		float backSign = (ai && ai->isCurLocomotorMovingBackwards()) ? -1.0f : 1.0f;
+		// (8ED3B0) one that is dragged: by which way it goes against the way it faces, not by how fast
+		Coord3D drawn;
+		const bool dragged = RA3WeaponStatuses::isOn(obj, "IS_BEING_DRAGGED") && RA3ObjectExtension::speedToNext(obj, drawn);
+		if (dragged)
+		{
+			const float length = (float)drawn.length();
+			const Coord3D *faces = obj->getUnitDirectionVector2D();
+			spdFrac = length > 0.0f ? -(faces->x * drawn.x + faces->y * drawn.y) / length : 0.0f;
+			backSign = 1.0f;
+		}
 		const float hx = cosf(obj->getOrientation()), hy = sinf(obj->getOrientation());
 		const float hDot = r.lastHeadingVec[0] * hx + r.lastHeadingVec[1] * hy;
 		const float hCross = r.lastHeadingVec[0] * hy - r.lastHeadingVec[1] * hx;
-		const bool turning = (1.0f - hDot) > 0.0001f;
+		const bool turning = !dragged && (1.0f - hDot) > 0.0001f;
 		r.lastHeadingVec[0] = hx;
 		r.lastHeadingVec[1] = hy;
 		const float step30 = rawDt * 30.0f;
@@ -5171,7 +5326,7 @@ void RA3ModelDraw::poseNow()
 					lu = lu + d - floorf(lu + d);
 					ru = ru - d - floorf(ru - d);
 				}
-				else if (spdFrac >= tm.driveSpeedFrac)
+				else if ((dragged ? fabsf(spdFrac) : spdFrac) >= tm.driveSpeedFrac)
 				{
 					const float d = tm.speedMult * backSign * spdFrac * step30;
 					lu = lu + d - floorf(lu + d);
@@ -5186,11 +5341,15 @@ void RA3ModelDraw::poseNow()
 				r.pivots[rpiv].visibility = ru;
 		}
 	}
+	leaveTrackMarks(r, draw, obj, world);
 	// W3DTruckDraw / W3DTankDraw TreadTerrainParticles (0x008F3160 & 0x008F2FD0)
 	if (r.states && !r.states->terrainParticles.empty() && obj)
 	{
 		const PhysicsBehavior *phys = obj->getPhysics();
-		const float spd = phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
+		Coord3D drawn;		// (8F3160)
+		const bool dragged = RA3WeaponStatuses::isOn(obj, "IS_BEING_DRAGGED") && RA3ObjectExtension::speedToNext(obj, drawn);
+		const float spd = dragged ? (float)drawn.length() * (float)LOGICFRAMES_PER_SECOND :
+			phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
 		const RA3Particles::Template *wantL = nullptr, *wantR = nullptr;
 		if (!particlesHidden && spd > 0.1f)
 		{
@@ -5337,14 +5496,22 @@ void RA3ModelDraw::poseNow()
 	// (R10.18) shrunk: drawn smaller about where it stands, a fifth of the way there a frame (it shrinks and grows back)
 	{
 		const float want = drawnScaleOf(obj);
-		r.scale += (want - r.scale) * 0.2f;
-		if (fabsf(r.scale - want) < 0.01f)
-			r.scale = want;
+		r.shrunkTo += (want - r.shrunkTo) * 0.2f;
+		if (fabsf(r.shrunkTo - want) < 0.01f)
+			r.shrunkTo = want;
+		r.scale = r.shrunkTo;
+		if (draw && RA3DrawableExtension::drawsAtItsScale())
+		{
+			if (want != 1.0f && draw->getInstanceScale() != 1.0f)		// (4ECC60, 4E5C10) it takes the place of the map's
+				getDrawable()->setInstanceScale(1.0f);
+			r.scale *= draw->getInstanceScale();
+		}
 		const Vector3 at = m_transform.Get_Translation();
 		r.scaleOrigin[0] = at.X;
 		r.scaleOrigin[1] = at.Y;
 		r.scaleOrigin[2] = at.Z;
 	}
+	moveBoneArcs(r, draw, world);
 	// (R10.18, the user's issue 24) the Athena's shield up: its dome (what hangs off the shield's bone) drawn the
 	// shield's size, growing with it
 	r.partScales.clear();
@@ -5402,7 +5569,8 @@ Bool RA3ModelDraw::mayShow(const Drawable *draw, const CameraClass &camera)
 	const Matrix3D *m = draw->getTransformMatrix();
 	if (!m)
 		return TRUE;
-	const float scale = std::max(m->Get_X_Vector().Length(), std::max(m->Get_Y_Vector().Length(), m->Get_Z_Vector().Length()));
+	const float scale = std::max(m->Get_X_Vector().Length(), std::max(m->Get_Y_Vector().Length(), m->Get_Z_Vector().Length())) *
+		(RA3DrawableExtension::drawsAtItsScale() ? std::max(1.0f, (float)draw->getInstanceScale()) : 1.0f);
 	for (const DrawModule *const *dm = draw->getDrawModules(); *dm; ++dm)
 	{
 		const RA3ModelDraw *md = dynamic_cast<const RA3ModelDraw *>(*dm);
@@ -6000,8 +6168,8 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	// ShadowInfo ADDITIVE_DECAL, Decal_Rig_CO, SizeX / SizeY $REPAIR_DRONE_HOME_DECAL_SIZE, UseHouseColor, LocalPlayerOnly) the
 	// decals of the models' states now (ModelState::decalType), each a square of SizeX x SizeY at the object (Offset), turned with
 	// it, laid on the ground and the sea as the radius cursor is; drawn first in this pass (W3DScene draws it after the grid), for
-	// the models posed this frame. STAND-IN: OpacityPeak at once (OpacityStart / FadeIn / FadeOut not played), MaxHeight / SunAngle
-	// / OverrideLODVisibility / AdditionalTexture not read. GGC_RA3_STATE_DECAL_OLD=1: none, as before
+	// the models posed this frame. Not here: MaxHeight (how high over the object the original's projector starts: ours lies on the
+	// ground), OverrideLODVisibility (nothing is left out here), SunAngle and AdditionalTexture (no data has them). GGC_RA3_STATE_DECAL_OLD=1: none, as before
 	if (stateDecalOn() && camera && s_first && TheTerrainLogic && RA3Render::ready())
 	{
 		const Player *local = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
@@ -6878,6 +7046,134 @@ static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+// What is picked by 1.12's bits (8EF5B0, 5E5E60, E1). GGC_RA3_PICK_BITS_OLD=1: by the engine's pick types and Zero Hour's KindOfs
+//-------------------------------------------------------------------------------------------------
+static Bool ra3PickBitsOn()
+{
+	static const char *v = getenv("GGC_RA3_PICK_BITS_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
+}
+
+enum RA3PickBit : UnsignedInt
+{
+	RA3PICK_THING = 0x02,			///< SELECTABLE, TARGETABLE or WALK_ON_TOP_OF_WALL
+	RA3PICK_SHRUBBERY = 0x04,
+	RA3PICK_ENEMY = 0x08,
+	RA3PICK_FORCEATTACKABLE = 0x10,
+	RA3PICK_SCRIPTED = 0x20,		///< the scripts made it a target
+	RA3PICK_SMALL = 0x40,			///< MONSTER, DEPLOYED_MINE, a HARVESTER without its pilot
+	RA3PICK_OWN = 0x80,
+	RA3PICK_ROCK = 0x100
+};
+
+static Bool ra3KindIs(const ThingTemplate *t, Int bit) { return bit >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(bit); }
+
+static Int ra3KindBit(const char *name)
+{
+	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
+		if (strcmp(e->name, name) == 0)
+			return e->value;
+	return -1;
+}
+
+static Bool ra3PickTypesOn()
+{
+	static const char *v = getenv("GGC_RA3_PICK_TYPES_OLD");
+	return Sage::isRedAlert3Family() && !(v != nullptr && v[0] == '1');
+}
+
+/** 8EF5B0. (Not here: KeepSelectableWhenDead, that no data has;
+	* a module that is not to be picked is left out by pick()) */
+static UnsignedInt ra3PickBits(const Drawable *draw, const Object *obj)
+{
+	static const Int selectable = ra3KindBit("SELECTABLE"), targetable = ra3KindBit("TARGETABLE"), wallTop = ra3KindBit("WALK_ON_TOP_OF_WALL"),
+		shrubbery = ra3KindBit("SHRUBBERY"), rock = ra3KindBit("ROCK"), rockVendor = ra3KindBit("ROCK_VENDOR"), monster = ra3KindBit("MONSTER"),
+		mine = ra3KindBit("DEPLOYED_MINE"), harvester = ra3KindBit("HARVESTER"), forceAttackable = ra3KindBit("FORCEATTACKABLE"),
+		clickThrough = ra3KindBit("CLICK_THROUGH"), bridge = ra3KindBit("BRIDGE"), structure = ra3KindBit("STRUCTURE");
+	if (obj->getStatusBits().test(OBJECT_STATUS_NO_COLLISIONS) && obj->getStatusBits().test(OBJECT_STATUS_MASKED))		// (the Chronal Rift's)
+		return 0;
+	const ThingTemplate *t = getSelectionTemplate(draw), *own = obj->getTemplate();
+	const Bool thing = ra3PickTypesOn() ? RA3ObjectExtension::canBeClicked(obj) : ra3KindIs(t, selectable) || ra3KindIs(t, targetable) || ra3KindIs(t, wallTop);
+	UnsignedInt bits = thing ? RA3PICK_THING : 0;
+	if (ra3KindIs(t, shrubbery))
+		bits = RA3PICK_SHRUBBERY;
+	else if (ra3KindIs(t, rock) || ra3KindIs(t, rockVendor))
+		bits = RA3PICK_ROCK;
+	if (bits & RA3PICK_THING)
+	{
+		if (ra3KindIs(t, monster) || ra3KindIs(t, mine) || (ra3KindIs(t, harvester) && obj->isDisabledByType(DISABLED_UNMANNED)))
+			bits |= RA3PICK_SMALL;
+		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		if (obj->isLocallyControlled())
+			bits |= RA3PICK_OWN;
+		else if (me && obj->getTeam() && me->getRelationship(obj->getTeam()) == ENEMIES && !ra3KindIs(own, wallTop))
+			bits |= RA3PICK_ENEMY;
+	}
+	if (ra3KindIs(t, forceAttackable))
+		bits = RA3PICK_FORCEATTACKABLE;
+	if (ra3KindIs(t, clickThrough))
+		bits = 0;
+	if (ra3PickTypesOn() && obj->testScriptStatusBit(OBJECT_STATUS_SCRIPT_TARGETABLE))
+		bits = RA3PICK_SCRIPTED;
+	if (!ra3KindIs(own, bridge) && (obj->isEffectivelyDead() || (ra3KindIs(own, structure) && draw->getModelConditionFlags().test(MODELCONDITION_RUBBLE))))
+		bits = 0;
+	return bits;
+}
+
+/// (ABFD00: 0xA2, and what the command asks for) the bits an engine's pick asks for
+static UnsignedInt ra3PickAsked(UnsignedInt pickType)
+{
+	return ((pickType & PICK_TYPE_SELECTABLE) ? 0xA2u : 0u) | (pickType & (PICK_TYPE_SHRUBBERY | PICK_TYPE_FORCEATTACKABLE));
+}
+
+/// (5E5E60) which of what is hit goes first: 0 one's own small thing, 1 one's own, 2 a small thing, 3 an enemy's, 4 the rest asked for; 5: none
+static Int ra3PickOrder(UnsignedInt bits, UnsignedInt asked)
+{
+	if ((asked & 0x80) && (bits & 0xC2) == 0xC2)
+		return 0;
+	if ((asked & 0x80) && (bits & 0x82) == 0x82)
+		return 1;
+	if ((bits & 0x42) == 0x42)
+		return 2;
+	if ((bits & 0x0A) == 0x0A)
+		return 3;
+	return (bits & asked) != 0 ? 4 : 5;
+}
+
+/// (533050, E1) a bridge's middle piece or end cap stands for the bridge, while that is alive
+static Drawable *ra3WholeBridge(Drawable *draw)
+{
+	static const Int s_segment = RA3GameObjectTemplate::kindOfBit("BRIDGE_SEGMENT"), s_endCap = RA3GameObjectTemplate::kindOfBit("BRIDGE_ENDCAP");
+	static const char *old = getenv("GGC_RA3_PICK_BRIDGE_OLD");
+	const Object *obj = draw ? draw->getObject() : nullptr;
+	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || !obj || !(ra3KindIs(obj->getTemplate(), s_segment) || ra3KindIs(obj->getTemplate(), s_endCap)))
+		return draw;
+	const Object *shell = RA3BridgeBuilderBehavior::shellOf(obj);
+	return shell && !shell->isEffectivelyDead() && shell->getDrawable() ? shell->getDrawable() : draw;
+}
+
+/// (5E5E60: CE1A98, CE1A94) what moves faster than 1 a frame stays picked for seven looks that meet nothing: a plane is not lost at once
+static Drawable *ra3PickLingers(Drawable *best)
+{
+	static DrawableID s_last = INVALID_DRAWABLE_ID;
+	static Int s_left = 0;
+	if (best != nullptr)
+	{
+		const Object *obj = best->getObject();
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+		const RA3Mover *mover = ai ? ai->getRA3Mover() : nullptr;
+		const PhysicsBehavior *physics = obj ? obj->getPhysics() : nullptr;
+		const Real speed = mover ? mover->getLoco().speed : physics ? physics->getVelocityMagnitude() : 0.0f;
+		s_last = best->getID();
+		s_left = speed > 1.0f ? 7 : 0;
+		return best;
+	}
+	Drawable *last = s_left > 0 ? TheGameClient->findDrawableByID(s_last) : nullptr;
+	s_left = last != nullptr ? s_left - 1 : 0;
+	return last;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (R10.9) where a segment (start + t dir, t 0..1) first meets a box (centre c, half sizes e) in the space of a drawable's
 /// transform (its rotation and position, as the model is drawn: scale ignored); false: it does not
 static bool segmentHitsBox(const Matrix3D &m, const float c[3], const float e[3], const Vector3 &start, const Vector3 &dir,
@@ -6920,6 +7216,19 @@ static bool segmentHitsBox(const Matrix3D &m, const float c[3], const float e[3]
 	return true;
 }
 
+/// (9A2270, 939700 with 8F3850's matrix, E2) the box as large as the model is drawn, and where it then is
+static bool segmentHitsSizedBox(const Matrix3D &m, const float c[3], const float e[3], float scale, const float origin[3],
+                                const Vector3 &start, const Vector3 &dir, Real &t)
+{
+	if (scale == 1.0f || !RA3DrawableExtension::drawsAtItsScale())
+		return segmentHitsBox(m, c, e, start, dir, t);
+	const float centre[3] = {c[0] * scale, c[1] * scale, c[2] * scale}, extent[3] = {e[0] * scale, e[1] * scale, e[2] * scale};
+	const Vector3 at = m.Get_Translation();
+	Matrix3D placed = m;
+	placed.Set_Translation(Vector3(origin[0] + (at.X - origin[0]) * scale, origin[1] + (at.Y - origin[1]) * scale, origin[2] + (at.Z - origin[2]) * scale));
+	return segmentHitsBox(placed, centre, extent, start, dir, t);
+}
+
 //-------------------------------------------------------------------------------------------------
 /// What a ray from the view meets first. (R10.9) Each drawable is the box of its model's rest pose where it is drawn
 /// (without a model: its geometry's bounding sphere); and a unit met by the ray wins over a structure in front of it:
@@ -6929,6 +7238,8 @@ static bool segmentHitsBox(const Matrix3D &m, const float c[3], const float e[3]
 static Bool ghostPickable(Drawable *draw, UnsignedInt pickType)
 {
 	const Object *obj = draw ? draw->getObject() : nullptr;
+	if (obj && ra3PickBitsOn())
+		return ra3PickOrder(ra3PickBits(draw, obj), ra3PickAsked(pickType)) < 5;
 	return obj && (pickTypes(draw, obj) & pickType) != 0;
 }
 
@@ -6949,6 +7260,8 @@ static Bool ra3PickColBoxOn()
 ///   4 = any other matching hit
 static Int ra3PickClassRank(const Drawable *draw, const Object *obj, UnsignedInt pickType)
 {
+	if (draw && obj && ra3PickBitsOn())
+		return ra3PickOrder(ra3PickBits(draw, obj), ra3PickAsked(pickType));
 	if ((pickType & PICK_TYPE_SELECTABLE) == 0 || !draw || !obj || (pickTypes(draw, obj) & PICK_TYPE_SELECTABLE) == 0)
 		return 4;
 	const ThingTemplate *t = getSelectionTemplate(draw);
@@ -6989,7 +7302,7 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 			continue;
 		Drawable *draw = d->getDrawable();
 		const Object *obj = draw ? draw->getObject() : nullptr;
-		if (!draw || !obj || draw->isDrawableEffectivelyHidden() || !(pickTypes(draw, obj) & pickType))
+		if (!draw || !obj || draw->isDrawableEffectivelyHidden() || !ghostPickable(draw, pickType))
 			continue;
 		const Runtime *rt = static_cast<const Runtime *>(d->m_runtime);
 		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 DRAW_PICKABLE: R51-89, 8EF5B0 ends with "UseFiringArcRotation or not
@@ -7017,7 +7330,7 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 				if (rt && cb->bone < rt->pivots.size())
 					boxMtx = toMatrix3D(rt->pivots[cb->bone]);
 				Real bt = 2;
-				if (segmentHitsBox(boxMtx, cb->center, cb->extent, start, dir, bt) && bt < t)
+				if (segmentHitsSizedBox(boxMtx, cb->center, cb->extent, rt ? rt->scale : 1.0f, rt ? rt->scaleOrigin : cb->center, start, dir, bt) && bt < t)
 				{
 					t = bt;
 					anyHit = TRUE;
@@ -7036,7 +7349,7 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 		}
 		if (model)
 		{
-			if (!segmentHitsBox(d->m_transform, model->center, model->extent, start, dir, t))
+			if (!segmentHitsSizedBox(d->m_transform, model->center, model->extent, rt->scale, rt->scaleOrigin, start, dir, t))
 				continue;
 		}
 		else
@@ -7097,6 +7410,13 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 	{
 		best = bestUnit;
 		bestT = bestUnitT;
+	}
+	if (colBoxOnly && (pickType & PICK_TYPE_SELECTABLE) != 0 && ra3PickBitsOn())
+	{
+		Drawable *const met = ra3WholeBridge(best);
+		best = ra3PickLingers(met);
+		if (best != met)
+			bestT = 1.0f;
 	}
 	if (best && fraction)
 		*fraction = bestT;
@@ -7366,9 +7686,7 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 	const RA3Render::Xform &bone = rp->pivots[pivots[specificBarrelToUse]];
 	{
 		// (rules 4, E148 12-04, DRW-1) GGC_RA3_PRISTINE_LOG=1
-		char hashed[16];
-		snprintf(hashed, sizeof(hashed), "#%08X", rp->names[pivots[specificBarrelToUse]]);
-		logPristine(*ds, st, ms, logicAnimConditions(getDrawable(), condition), hashed);
+		logPristine(*ds, st, ms, logicAnimConditions(getDrawable(), condition), Sage::hashName(rp->names[pivots[specificBarrelToUse]]).c_str());
 	}
 	if (launchPos)
 		*launchPos = toMatrix3D(bone);
@@ -7635,23 +7953,7 @@ Bool RA3ModelDraw::weaponBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) c
 		weaponPivots(ms.launchBones, slotId, ordering, *rp, pivots);
 	if (pivots.empty())
 		return FALSE;
-	const int pivot = pivots[barrel >= 0 && barrel < (Int)pivots.size() ? barrel : 0];
-	const Runtime *r = static_cast<const Runtime *>(m_runtime);
-	if (r && r->poseFrame + 2 >= s_frame && r->model && r->model->container && r->model->container->instanceId == ms.container &&
-	    pivot < (int)r->pivots.size())
-	{
-		out = toMatrix3D(r->pivots[pivot]);
-		// (R10.18) where it is drawn when shrunk
-		if (r->scale != 1.0f)
-		{
-			const Vector3 p = out.Get_Translation();
-			out.Set_Translation(Vector3(r->scaleOrigin[0] + (p.X - r->scaleOrigin[0]) * r->scale,
-			                            r->scaleOrigin[1] + (p.Y - r->scaleOrigin[1]) * r->scale,
-			                            r->scaleOrigin[2] + (p.Z - r->scaleOrigin[2]) * r->scale));
-		}
-	}
-	else
-		out.mul(*draw->getTransformMatrix(), toMatrix3D(rp->pivots[pivot]));
+	pivotWorld(ms.container, pivots[barrel >= 0 && barrel < (Int)pivots.size() ? barrel : 0], out);
 	return TRUE;
 }
 
@@ -7679,12 +7981,98 @@ Bool RA3ModelDraw::namedBone(const char *bone, Matrix3D &out) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3ModelDraw::fireFXBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const
+{
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	const Drawable *draw = getDrawable();
+	if (!draw || d->m_gameObject.isEmpty() || d->m_drawModule < 0)
+		return FALSE;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
+	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
+	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;
+	if (!rp)
+		return FALSE;
+	Int slotId = 1, ordering = 0;
+	ra3Weapon(wslot, slotId, ordering);
+	const int pivot = fireFXPivot(ds->models[st], slotId, ordering, barrel, *rp);
+	if (pivot < 0)
+		return FALSE;
+	if (draw->isDrawableEffectivelyHidden() && draw->getObject())
+		out = *draw->getObject()->getTransformMatrix();
+	else
+		pivotWorld(ds->models[st].container, pivot, out);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** where a bone of the model is now: as it was last drawn, or its rest pose on the drawable when it has not been */
+void RA3ModelDraw::pivotWorld(UnsignedInt container, Int pivot, Matrix3D &out) const
+{
+	const Drawable *draw = getDrawable();
+	const Runtime *r = static_cast<const Runtime *>(m_runtime);
+	if (r && r->poseFrame + 2 >= s_frame && r->model && r->model->container && r->model->container->instanceId == container &&
+	    pivot < (int)r->pivots.size())
+	{
+		out = toMatrix3D(r->pivots[pivot]);
+		// (R10.18) where it is drawn when shrunk
+		if (r->scale != 1.0f)
+		{
+			const Vector3 p = out.Get_Translation();
+			out.Set_Translation(Vector3(r->scaleOrigin[0] + (p.X - r->scaleOrigin[0]) * r->scale,
+			                            r->scaleOrigin[1] + (p.Y - r->scaleOrigin[1]) * r->scale,
+			                            r->scaleOrigin[2] + (p.Z - r->scaleOrigin[2]) * r->scale));
+		}
+	}
+	else
+	{
+		const RestPose *rp = restPose(container);
+		out.mul(*draw->getTransformMatrix(), toMatrix3D(rp->pivots[pivot]));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3ModelDraw::weaponBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out)
 {
 	if (draw)
 		for (const DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 			if (const WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
 				if (static_cast<const RA3ModelDraw *>(wi)->weaponBone(wslot, barrel, out))
+					return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (8F43E0, E1) the cell of its slot ID and WeaponSlotType in the state's table, that bone or its numbered one of the barrel, as the model stands */
+Bool RA3ModelDraw::launchBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const
+{
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	const Drawable *draw = getDrawable();
+	if (!draw || d->m_gameObject.isEmpty() || d->m_drawModule < 0)
+		return FALSE;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
+	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
+	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;
+	if (!rp)
+		return FALSE;
+	Int slotId = 1, ordering = 0;
+	ra3Weapon(wslot, slotId, ordering);
+	Matrix3D rest(true);
+	std::string used;
+	if (tableBone(ds->models[st].launchTable, slotId, ordering, barrel, *rp, rest, &used) <= 0)
+		return FALSE;
+	pivotWorld(ds->models[st].container, rp->find(used), out);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ModelDraw::launchBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out)
+{
+	if (draw)
+		for (const DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+			if (const WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
+				if (static_cast<const RA3ModelDraw *>(wi)->launchBone(wslot, barrel, out))
 					return TRUE;
 	return FALSE;
 }
@@ -7844,7 +8232,7 @@ Int RA3ModelDraw::partShown(const char *name) const
 	if (!name || !m_runtime)
 		return -1;
 	const Runtime &r = *static_cast<const Runtime *>(m_runtime);
-	auto it = r.permanent.find(upperCase(name));
+	auto it = r.permanent.find(Sage::upperCase(name));
 	return it == r.permanent.end() ? -1 : (it->second ? 1 : 0);
 }
 
@@ -7858,7 +8246,7 @@ void RA3ModelDraw::showPart(const char *name, Bool show)
 		m_runtime = new Runtime;
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
 	// (2026-10-29) by the name in upper case, as the scripts' (the parts' names are compared without case: one entry a part)
-	r.permanent[upperCase(name)] = show != FALSE;
+	r.permanent[Sage::upperCase(name)] = show != FALSE;
 	r.hiddenDirty = true;
 	// GGC_RA3_SUBOBJECTS=1: every part shown or hidden so in the log
 	static const bool log = getenv("GGC_RA3_SUBOBJECTS") && getenv("GGC_RA3_SUBOBJECTS")[0] == '1';
@@ -7873,7 +8261,7 @@ void RA3ModelDraw::setDestructionBone(const char *boneName, Bool show)
 	if (!m_runtime)
 		m_runtime = new Runtime;
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
-	r.destructionBones[upperCase(boneName)] = show != FALSE;
+	r.destructionBones[Sage::upperCase(boneName)] = show != FALSE;
 }
 
 Int RA3ModelDraw::destructionBoneShown(const char *boneName) const
@@ -7881,7 +8269,7 @@ Int RA3ModelDraw::destructionBoneShown(const char *boneName) const
 	if (!boneName || !boneName[0] || !m_runtime)
 		return -1;
 	const Runtime &r = *static_cast<const Runtime *>(m_runtime);
-	auto it = r.destructionBones.find(upperCase(boneName));
+	auto it = r.destructionBones.find(Sage::upperCase(boneName));
 	return it == r.destructionBones.end() ? -1 : (it->second ? 1 : 0);
 }
 
@@ -7908,13 +8296,17 @@ Bool RA3ModelDraw::hasSubObject(const char *name) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** A weapon's FireFX at its WeaponFireFXBone (else its launch bone). */
+/** 8F7C50 (E1): a shot's FireFX at its barrel's WeaponFireFXBone as it is posed (of a hidden module: where its object is). FALSE: this
+	* module has no such bone, the next one is asked, and none: the weapon plays it at the object's place. (The barrel's recoil and muzzle flash
+	* begin in the pose step: updateAnimation's look at the last shot) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const SageFXList* fxl, Real weaponSpeed,
 	const Coord3D* victimPos, Real damageRadius)
 {
 	Matrix3D where;
-	if (!fxl || !weaponBone(wslot, specificBarrelToUse, where))
+	if (!fxl)
+		return FALSE;
+	if (weaponFireDrawOn() ? !fireFXBone(wslot, specificBarrelToUse, where) : !weaponBone(wslot, specificBarrelToUse, where))
 		return FALSE;
 	Coord3D pos;
 	pos.x = where.Get_X_Translation();
@@ -7943,6 +8335,79 @@ void RA3ModelDraw::xfer( Xfer *xfer )
 void RA3ModelDraw::loadPostProcess()
 {
 	DrawModule::loadPostProcess();
+}
+
+/// names with a yes or no each
+static void xferNamedMarks(Xfer *xfer, std::map<std::string, bool> &marks)
+{
+	UnsignedInt count = static_cast<UnsignedInt>(marks.size());
+	xfer->xferUnsignedInt(&count);
+	if (xfer->getXferMode() == XFER_LOAD)
+	{
+		marks.clear();
+		for (UnsignedInt i = 0; i < count; ++i)
+		{
+			AsciiString name;
+			Bool mark = FALSE;
+			xfer->xferAsciiString(&name);
+			xfer->xferBool(&mark);
+			marks[name.str()] = mark != FALSE;
+		}
+		return;
+	}
+	for (const auto &one : marks)
+	{
+		AsciiString name(one.first.c_str());
+		Bool mark = one.second;
+		xfer->xferAsciiString(&name);
+		xfer->xferBool(&mark);
+	}
+}
+
+/** 0x90DF70: whether it plays an animation and how much of it is over (0 .. 1 of its frames), at what speed (+192); whether it casts a shadow (+106);
+	* the parts shown or hidden while its state lasts (+136) and for good (+152). What it plays is found anew from its conditions, and begins there
+	* (0x90D620); its state's script is run again on top of the parts. Here also: hidden by a script, a building's pieces */
+void RA3ModelDraw::xferLook(Xfer *xfer)
+{
+	if (!m_runtime)
+		m_runtime = new Runtime;
+	Runtime &r = *static_cast<Runtime *>(m_runtime);
+	const Bool loading = xfer->getXferMode() == XFER_LOAD;
+	const AnimState *state = currentAnimState(r);
+	const Sage::W3DAnimationData *playing = state && r.anim >= 0 && r.anim < (int)state->anims.size() ? state->anims[r.anim].anim : nullptr;
+	Bool plays = playing && playing->frameCount > 1;
+	Real over = 0.0f, speed = r.speed;
+	if (r.resumeAt >= 0)		// (loaded and not drawn yet)
+	{
+		plays = TRUE;
+		over = r.resumeAt;
+		speed = r.resumeSpeed;
+	}
+	else if (plays)
+	{
+		bool done = false;
+		const Drawable *draw = getDrawable();
+		over = animationFrame(r, draw ? draw->getObject() : nullptr, done) / static_cast<Real>(playing->frameCount - 1);
+	}
+	xfer->xferBool(&plays);
+	if (plays)
+	{
+		xfer->xferReal(&over);
+		xfer->xferReal(&speed);
+	}
+	xfer->xferBool(&m_castsShadow);
+	Bool hidden = r.scriptHidden;
+	xfer->xferBool(&hidden);
+	xferNamedMarks(xfer, r.stateSubObjects);
+	xferNamedMarks(xfer, r.permanent);
+	xferNamedMarks(xfer, r.destructionBones);
+	if (!loading)
+		return;
+	r.scriptHidden = hidden != FALSE;
+	r.resumeAt = plays ? std::min(std::max(over, 0.0f), 1.0f) : -1.0f;
+	r.resumeSpeed = speed;
+	r.resumeParts = true;
+	r.hiddenDirty = true;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -8053,6 +8518,14 @@ RA3GhostSnapshot *RA3GhostSnapshot::capture(Drawable *draw, Int playerIndex)
 			info.health = body->getHealth();
 			info.maxHealth = body->getMaxHealth();
 		}
+		info.place = *obj->getPosition();
+		info.kind = obj->getTemplate();
+		info.garrisoned = draw->getModelConditionFlags().test(MODELCONDITION_GARRISONED);
+		info.open = !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !obj->testStatus(OBJECT_STATUS_SOLD);
+		for (const char *shut : {"NOT_IN_WORLD", "DEPLOYED", "IN_STASIS", "UNPACKING"})
+			info.open = info.open && !RA3WeaponStatuses::isOn(obj, shut);
+		info.antiMask[0] = RA3WeaponSet::victimAntiMask(obj, FALSE);
+		info.antiMask[1] = RA3WeaponSet::victimAntiMask(obj, TRUE);
 		info.underConstruction = obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
 		info.constructed = info.underConstruction ? obj->getConstructionPercent() : 100.0f;
 	}
@@ -8147,6 +8620,29 @@ UnsignedInt RA3GhostSnapshot::renderOutlines(const void *viewPtr, UnsignedInt (*
 	return marked;
 }
 
+Bool RA3GhostSnapshot::pickGone(const Vector3 &start, const Vector3 &dir, ObjectID &object, GhostClientInfo &seen)
+{
+	Real nearest = 1.0f;
+	Bool found = FALSE;
+	for (const RA3GhostSnapshot *s = s_shown; s; s = s->m_nextShown)
+	{
+		if (s->m_object == INVALID_ID || TheGameLogic->findObjectByID(s->m_object) != nullptr)
+			continue;
+		for (const Piece &p : *s->m_pieces)
+		{
+			Real hit = 2;
+			if (p.model && segmentHitsSizedBox(p.transform, p.model->center, p.model->extent, p.scale, p.scaleOrigin, start, dir, hit) && hit <= nearest)
+			{
+				nearest = hit;
+				object = s->m_object;
+				seen = s->m_info;
+				found = TRUE;
+			}
+		}
+	}
+	return found;
+}
+
 Drawable *RA3GhostSnapshot::pick(const Vector3 &start, const Vector3 &dir, Real &t, Bool (*pickable)(Drawable *, UnsignedInt),
                                  UnsignedInt pickType)
 {
@@ -8159,7 +8655,7 @@ Drawable *RA3GhostSnapshot::pick(const Vector3 &start, const Vector3 &dir, Real 
 		for (const Piece &p : *s->m_pieces)
 		{
 			Real hit = 2;
-			if (p.model && segmentHitsBox(p.transform, p.model->center, p.model->extent, start, dir, hit) && hit < t)
+			if (p.model && segmentHitsSizedBox(p.transform, p.model->center, p.model->extent, p.scale, p.scaleOrigin, start, dir, hit) && hit < t)
 			{
 				t = hit;
 				best = draw;

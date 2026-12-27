@@ -19,6 +19,7 @@
 // RA3Tutorial.cpp -- OpenCNC (Red Alert 3, Tutorial Module): see RA3Tutorial.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/SageTextCase.h"
 #include "Common/RA3Tutorial.h"
 #include "Common/RA3CampaignData5.h"
 #include "Common/RA3Profile.h"
@@ -73,14 +74,6 @@ const DefaultLesson DEFAULT_LESSONS[] = {
 	{"data\\maps\\official\\TUTORIAL_Advanced_Smith\\TUTORIAL_Advanced_Smith.map", "APT:LESSONSUMMARY_5", "Tutorial5"},
 	{"data\\maps\\official\\TUTORIAL_AICommander_Smith\\TUTORIAL_AICommander_Smith.map", "APT:LESSONSUMMARY_6", "Tutorial6"},
 };
-
-std::string toLowerAscii(const char *s)
-{
-	std::string out = s ? s : "";
-	for (char &c : out)
-		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-	return out;
-}
 
 std::string normalizeMapPath(const std::string &raw)
 {
@@ -160,7 +153,7 @@ bool tutorialPrefFile(bool testFile, AsciiString &outFile)
 
 std::string normalizeCategory(const char *cat)
 {
-	const std::string low = toLowerAscii(cat);
+	const std::string low = Sage::lowerCase(cat);
 	if (low == "attack" || low.find("attack") != std::string::npos || low.find("destroy") != std::string::npos)
 		return "Attack";
 	if (low == "protect" || low.find("protect") != std::string::npos || low.find("defend") != std::string::npos)
@@ -260,8 +253,8 @@ namespace RA3Tutorial
 
 std::string normalizeName(const char *name)
 {
-	std::string low = toLowerAscii(name);
-	const std::string prefix = toLowerAscii(Sage::definitionPrefix().c_str());
+	std::string low = Sage::lowerCase(name);
+	const std::string prefix = Sage::lowerCase(Sage::definitionPrefix().c_str());
 	if (!prefix.empty() && low.size() > prefix.size() && low.compare(0, prefix.size(), prefix) == 0)
 		low = low.substr(prefix.size());
 	else if (low.size() > 4 && low.compare(0, 4, "ra3_") == 0)
@@ -346,7 +339,7 @@ bool startLesson(int index1Based, AsciiString &why)
 	std::string resolved = chosen.map;
 	if (TheFileSystem && !TheFileSystem->doesFileExist(resolved.c_str()))
 	{
-		std::string lower = toLowerAscii(resolved.c_str());
+		std::string lower = Sage::lowerCase(resolved.c_str());
 		if (TheFileSystem->doesFileExist(lower.c_str()))
 			resolved = lower;
 		else
@@ -668,7 +661,7 @@ bool isHudElementDisabled(const char *elementId)
 {
 	if (!g_state.active || !elementId || !*elementId)
 		return false;
-	return g_state.disabledElements.find(toLowerAscii(elementId)) != g_state.disabledElements.end();
+	return g_state.disabledElements.find(Sage::lowerCase(elementId)) != g_state.disabledElements.end();
 }
 
 bool isHotKeySlotBlocked(const char *slot)
@@ -707,14 +700,14 @@ bool hasFinishedVideo(const char *movieName)
 {
 	if (!movieName || !*movieName)
 		return false;
-	return g_state.finishedVideos.find(toLowerAscii(movieName)) != g_state.finishedVideos.end();
+	return g_state.finishedVideos.find(Sage::lowerCase(movieName)) != g_state.finishedVideos.end();
 }
 
 bool takeFinishedVideo(const char *movieName)
 {
 	if (!hasFinishedVideo(movieName))
 		return false;
-	g_state.finishedVideos.erase(toLowerAscii(movieName));
+	g_state.finishedVideos.erase(Sage::lowerCase(movieName));
 	return true;
 }
 
@@ -1018,7 +1011,7 @@ void setFlashHudElement(const char *elementId, bool flash)
 {
 	if (!elementId || !*elementId)
 		return;
-	const std::string k = toLowerAscii(elementId);
+	const std::string k = Sage::lowerCase(elementId);
 	if (flash)
 		g_state.flashElements.insert(k);
 	else
@@ -1076,7 +1069,7 @@ void setDisableHudElement(const char *elementId, bool disable)
 {
 	if (!elementId || !*elementId)
 		return;
-	const std::string k = toLowerAscii(elementId);
+	const std::string k = Sage::lowerCase(elementId);
 	if (disable)
 		g_state.disabledElements.insert(k);
 	else
@@ -1274,6 +1267,20 @@ void setObjectiveLink(const char *id, const MissionLink &link, bool on)
 		changeLink(*obj, link, on);
 }
 
+void replaceObjectiveObject(ObjectID was, ObjectID now)
+{
+	for (Objective &one : g_state.objectives)
+	{
+		const auto at = std::find_if(one.links.begin(), one.links.end(), [was](const MissionLink &link) { return link.objectId == was; });
+		if (at == one.links.end())
+			continue;
+		MissionLink link = *at;
+		changeLink(one, link, false);
+		link.objectId = now;
+		changeLink(one, link, true);
+	}
+}
+
 void setHotSpotLink(const char *id, const MissionLink &link, bool on)
 {
 	HotSpot *hs = findHotSpot(id);
@@ -1428,7 +1435,7 @@ void deactivateHotSpot(const char *id)
 
 static std::string normalizeTimerCounterKey(const char *raw)
 {
-	std::string out = toLowerAscii(raw);
+	std::string out = Sage::lowerCase(raw);
 	while (!out.empty() && out.front() == '/')
 		out.erase(out.begin());
 	return out;
@@ -1685,12 +1692,12 @@ void playRadarMovie(const char *movieName)
 	if (!movieName || !*movieName)
 		return;
 	g_state.radarMovie = movieName;
-	g_state.finishedVideos.erase(toLowerAscii(movieName));
+	g_state.finishedVideos.erase(Sage::lowerCase(movieName));
 	const bool fastMedia = getenv("RA3_TUTORIAL_FAST_AUDIO") && getenv("RA3_TUTORIAL_FAST_AUDIO")[0] == '1';
 	if ((TheGlobalData && TheGlobalData->m_headless) || fastMedia)
 	{
 		g_state.radarMoviePlaying = false;
-		g_state.finishedVideos.insert(toLowerAscii(movieName));
+		g_state.finishedVideos.insert(Sage::lowerCase(movieName));
 		return;
 	}
 	if (RA3Movie::play(movieName, movieName))
@@ -1701,7 +1708,7 @@ void playRadarMovie(const char *movieName)
 	else
 	{
 		g_state.radarMoviePlaying = false;
-		g_state.finishedVideos.insert(toLowerAscii(movieName));
+		g_state.finishedVideos.insert(Sage::lowerCase(movieName));
 		// (ours: an installation without its films still has what is said in them)
 		queueMovieSubtitles(movieName);
 	}
@@ -1709,7 +1716,7 @@ void playRadarMovie(const char *movieName)
 
 void notifyMovieFinished(const char *movieName)
 {
-	const std::string key = toLowerAscii((movieName && *movieName) ? movieName : g_state.radarMovie.c_str());
+	const std::string key = Sage::lowerCase((movieName && *movieName) ? movieName : g_state.radarMovie.c_str());
 	if (!key.empty())
 		g_state.finishedVideos.insert(key);
 	if (!movieName || !*movieName || _stricmp(g_state.radarMovie.c_str(), movieName) == 0)

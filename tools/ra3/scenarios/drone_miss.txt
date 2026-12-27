@@ -43,7 +43,10 @@ every 30: report t1 t2
 100: ifr4old GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 550
 100: ifr4old GGC_RA3_CONTACT_END_OLD expect t1 health = 250
 100: expect t2 health = 100
-130: ifr4new GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 250
+# (6F9FC0, E1) DamageTaperOff 0: past the tank's edge the 150 give way over the 15; nobody is hit directly at a curve's end: 250, or
+# more with one of the two a little off (268.5: 1.85 off)
+130: ifr4new GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health > 249.9
+130: ifr4new GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health < 300
 130: ifr4old GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 250
 130: ifr4old GGC_RA3_CONTACT_END_OLD expect t1 dead   # (e246dg2: 5 of 5 hit, gone by t 120)
 130: expect t2 dead

@@ -24,5 +24,8 @@ every 10: report ef
 250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1016
 250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4old GGC_RA3_BOMBARD_DRAW_OLD ifr4old GGC_RA3_HEIGHT_DIE_OLD ifr4old GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1020
 250: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD ifr4old GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1016
-250: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1014   # (E228: the offsets at its making, e228bk1)
+# (172, 12-26: 7AAAE0, 994770, E1) which buildings a balloon comes down on is measured to the middle of their sphere: two of them go off some frames later, the
+# second one's two draws (what it leaves in the air) after 250
+250: ifr4new GGC_RA3_PART_QUERY_OLD ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1012
+250: ifr4old GGC_RA3_PART_QUERY_OLD ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD ifr4new GGC_RA3_BOMBARD_DRAW_OLD ifr4new GGC_RA3_HEIGHT_DIE_OLD ifr4new GGC_RA3_BALLOON_COLLIDE_OLD expect logicdraws = 1014   # (E228: the offsets at its making, e228bk1)
 260: quit

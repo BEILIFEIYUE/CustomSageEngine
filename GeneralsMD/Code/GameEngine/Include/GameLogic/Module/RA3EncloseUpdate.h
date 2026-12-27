@@ -58,7 +58,41 @@ public:
 	/// original's flag: the place's 20-unit cell's centre within a dome's RING inner radius (m_ra3RingInnerRadius); =1: by the
 	/// radius (E114's STAND-IN)
 	static const Object *domeAt(const Coord3D &p);
+	/// (7D8EA0, 7D8C40, 7A0900 E1 + E2) the dome an object was in at that dome's last look, every frame; INVALID_ID: none.
+	/// GGC_RA3_ENCLOSE_ZONE_OLD=1: no looks, always none
+	static ObjectID zoneOf(const Object *obj);
+	/// (7C9DE0) put somewhere at once: the zone of the dome there, if there is one, till the domes look again
+	static void isPut(const Object *obj);
+	/// (7D1670 E1) whether the place is in another zone than the object, FALSE with no dome up; dome: the place's (INVALID_ID: outside)
+	static Bool placeInOtherZone(const Object *obj, const Coord3D &place, ObjectID *dome = nullptr);
+	/// (6E24C0, E1: the body's +208, which 7A0900 writes) the first belongs to another one than the second. Before, and with GGC_RA3_HIVE_ZONE_OLD=1:
+	/// by the ground under it, which at the rim is not the zone (the cells go by their middles)
+	static Bool inOtherZone(const Object *a, const Object *b);
+	/// (7D1670, E1) the place is not in the one it belongs to; GGC_RA3_HIVE_ZONE_OLD=1: as above
+	static Bool isPlaceBarred(const Object *obj, const Coord3D &place);
+	static Bool goesByZone();	///< GGC_RA3_HIVE_ZONE_OLD not 1, and zonesOn
+	/// (6E6BE0, 5B8550, E1 + E2) a PropBody's zone is a number of its own, 999999, and no dome gives it another: most bombs, shells and torpedoes.
+	/// GGC_RA3_PROP_DOME_OLD=1: FALSE, as any other
+	static Bool standsApart(const Object *obj);
+	static Bool zonesOn();	///< GGC_RA3_ENCLOSE_ZONE_OLD not 1, Red Alert 3's or Uprising's game
+	/// (7A0900, 7D0C10: 985EC0, E1 + E2) how far its zone goes: its ring's inner radius
+	Real reach() const;
+	static const RA3EncloseUpdate *of(const Object *dome);
+	/// its RING shape's inner radius; 0: it is no ring
+	Real ringInner() const { return getRA3EncloseUpdateModuleData()->m_ra3RingInnerRadius; }
+	/// (7D0C10) EnclosureHitFX where a shot stops at it, turned that way
+	static void shotStops(const Object *dome, const Coord3D &at, const Coord3D &turned);
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
+
+private:
+	void letZoneGo();
+	void leaveZone();
+public:
+	/// (7D8EE0, its onDie) an object with a dome of its own has died: what was in it is let go
+	static void domeDied(const Object *dome);
+private:
+
+	std::vector<ObjectID> m_zone;		///< those it has in its zone (made anew every frame, not saved)
 };

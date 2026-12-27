@@ -1,0 +1,12 @@
+# The skirmish AI's expansion (SimpleExpansion): with the ore mines near home taken, its Sputnik unpacks into an outpost by a free one and a refinery is built there (893400
+# then sells the outpost, for the refinery gives the same room to build). Against a player who does nothing, so nobody destroys it: the third refinery, then the fourth.
+# (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
+# (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+players: 2
+observe: on
+ai p2: hard
+faction: Soviet Allies
+3000: expect objects SovietRefinery < 3
+10000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect objects SovietRefinery >= 3
+14000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect objects SovietRefinery >= 4
+14010: quit

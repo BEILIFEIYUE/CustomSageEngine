@@ -10,7 +10,8 @@
 timebase: 15
 faction: Allies Soviet
 0: anchor at 1520 1980
-0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+# (12-25) at 1600, not 1700: 1700 1720 is on the impassable foot of a cliff (from x 1660 there), its dock too: no miner can stand there
+0: spawn ar me AlliedRefinery at 1600 1720 facing 270 nosolid
 0: money 0
 1: rankpoints 3240
 2: protocol PlayerTech_Allied_HighTechnology
@@ -26,14 +27,27 @@ faction: Allies Soviet
 12: expect protocol PlayerTech_ProductionBonus_Allies
 30: find m1 AlliedMiner near ar 0 0
 # the first unload: 10 a frame, the last 22 (0.5 kept)
-194: expect money = 0
-195: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 10
-223: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 290
-223: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
-224: expect money = 312
+# (12-25: the refinery 100 nearer: the unloads 22 and 44 frames sooner, the steps the same)
+# (12-26: the free miner comes a frame later with GGC_RA3_SPAWN_STEPS_OLD=1 or GGC_RA3_SPAWN_BEGINS_OLD=1: 10 less at each look.
+# GGC_RA3_REFINE_STEP_OLD=1 counts in the old dock alone, GGC_RA3_QUEUE_DOCK_OLD=1)
+171: expect money = 0
+173: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_BEGINS_OLD expect money = 20
+173: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 10
+173: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4old GGC_RA3_SPAWN_BEGINS_OLD expect money = 10
+173: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_REFINE_STEP_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 10
+200: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_BEGINS_OLD expect money = 290
+200: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 280
+200: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4old GGC_RA3_SPAWN_BEGINS_OLD expect money = 280
+200: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_REFINE_STEP_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 280
+201: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
+202: expect money = 312
 # the second: the kept half makes its last 23
-418: expect money = 312
-447: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 602
-448: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 625
-448: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 624
+373: expect money = 312
+402: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_BEGINS_OLD expect money = 602
+402: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 592
+402: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4old GGC_RA3_SPAWN_BEGINS_OLD expect money = 592
+402: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_REFINE_STEP_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 592
+404: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect money = 625
+404: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 625
+404: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 624
 1000: quit

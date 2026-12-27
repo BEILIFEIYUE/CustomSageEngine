@@ -57,4 +57,5 @@ private:
 	void stop();
 
 	Bool m_registeredLargeGroup;
+	UnsignedInt m_nextUpdate = 0;		///< the frame it tells the group about itself again
 };

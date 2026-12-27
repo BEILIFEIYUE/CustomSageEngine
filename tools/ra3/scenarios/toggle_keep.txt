@@ -5,6 +5,7 @@
 # after the press drops it, a command before it is dropped by it, r49_result_C-cont 7-1). Rules 4, as the original, four Hammers
 # (SovietAntiVehicleVehicleTech1, the leech beam toggle with no Unpack / PackTime: cmdkeep_toggle's h1; its cannon state carries
 # GENERIC_TOGGLE_STATE, its beam state none):
+# (12-26: what follows on d and o holds for the presses straight at the module: toggle_keep_direct.txt. Here every press waits, both ways as d.)
 #  h1 busy 30 frames from 20 (the test's cheat "busy": AIUpdateInterface::ra3StartBusy, IGNORE_AI_COMMAND on as an ability's
 #     BusyForDuration puts it; till logic 52, over at the AI update of logic 53 = t 51), the beam pressed at 25: d kept, switched at 51
 #     (the busy time's end: ra3GiveKeptCommand through its module); o (the HEAD's) switched at once (TOGGLE_FLOW's STAND-IN, not in 96);
@@ -16,7 +17,10 @@
 # The frames: predicted (cmdkeep_toggle: a scenario command at t runs at the end of logic t + 2, an expect at t sees logic t + 2);
 # the calibration e226kk1 (GGC_RA3_STORED_LOG=1: [ra3stored] busy / power kept / given; GGC_RA3_TOGGLE_LOG=1) confirmed them all (d / o).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# (12-26, 186) the presses are orders, as in the game: for 77 and 93 the order waits at the head of its unit's own list (81D5E0, E1), the ability itself for
+# nothing (73F6E0, 7EE300, E1). Without "messages" they came past that list.
 timebase: 15
+messages: on
 0: anchor at 1520 1980
 0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -450 0 facing 0
 0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -450 -200 facing 0
@@ -37,11 +41,10 @@ every 10: report h1 h2 h3 h4
 20: measure h3
 21: expect h1 status IGNORE_AI_COMMAND
 21: expect h4 disabled EMP
-# h1: the press kept (d) / switched at once (o)
+# h1: the press kept (12-26: with GGC_RA3_DISABLED_TOGGLE_KEEP_OLD=1 too, for it waits before it comes there: that switch is checked in toggle_keep_direct.txt)
 25: h1 ability RA3_SpecialPower_ToggleLeechBeam
-26: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h1 status GENERIC_TOGGLE_STATE
-26: ifr4old GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
-50: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h1 status GENERIC_TOGGLE_STATE
+26: expect h1 status GENERIC_TOGGLE_STATE
+50: expect h1 status GENERIC_TOGGLE_STATE
 50: expect h1 status IGNORE_AI_COMMAND
 51: expect h1 nostatus IGNORE_AI_COMMAND
 51: expect h1 nostatus GENERIC_TOGGLE_STATE
@@ -51,16 +54,14 @@ every 10: report h1 h2 h3 h4
 30: h2 move near h2 300 0
 50: expect h2 moved < 1
 53: expect h2 moving
-80: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 status GENERIC_TOGGLE_STATE
-80: ifr4old GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
+80: expect h2 status GENERIC_TOGGLE_STATE
 # h3: a move, then pressed: d the move dropped by the press (the original's quirk), switched at the busy time's end, standing
 25: h3 move near h3 300 0
 30: h3 ability RA3_SpecialPower_ToggleLeechBeam
-31: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h3 status GENERIC_TOGGLE_STATE
-31: ifr4old GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h3 nostatus GENERIC_TOGGLE_STATE
-50: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h3 status GENERIC_TOGGLE_STATE
-51: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h3 nostatus GENERIC_TOGGLE_STATE
-80: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h3 moved < 1
+31: expect h3 status GENERIC_TOGGLE_STATE
+50: expect h3 status GENERIC_TOGGLE_STATE
+51: expect h3 nostatus GENERIC_TOGGLE_STATE
+80: expect h3 moved < 1
 # h4: EMPed, pressed: refused at the power module both ways (predicted; see above)
 25: h4 ability RA3_SpecialPower_ToggleLeechBeam
 80: expect h4 enabled

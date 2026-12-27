@@ -28,14 +28,14 @@
 
 #pragma once
 
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 
 //-------------------------------------------------------------------------------------------------
 /**
  * Soldier behavior implementation.
  * Override or extend AIUpdate methods to customize the Soldier's behavior.
  */
-class WanderAIUpdate : public AIUpdateInterface
+class WanderAIUpdate : public ZHAIUpdateInterface
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( WanderAIUpdate, "WanderAIUpdate" )

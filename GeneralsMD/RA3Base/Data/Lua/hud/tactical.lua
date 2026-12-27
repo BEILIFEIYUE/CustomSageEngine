@@ -47,6 +47,7 @@ local disconnect = require("hud.disconnect")
 local commandmodebar = require("hud.commandmodebar")
 local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the tooltip
 local tutorial = require("hud.tutorial")
+local allysignals = require("hud.allysignals")
 local objectives = require("hud.objectives")
 local yuriko = require("hud.yuriko")
 
@@ -199,6 +200,7 @@ function hud.onShow(screen)
   end
   objectives.attach(screen, hud.parts["tacticalhudradar"])
   tutorial.attach(screen, skin, faction)
+  allysignals.attach(screen, hud.parts["tacticalhudradar"])
   -- (E182 12-07, the interface package: PT6-C1) the tooltip's movie in the helpBox layer (over the rest; not one of the parts:
   -- it has no faction frames)
   local helpStage = screen:find("main.helpBox")   -- (E193: main's child, depth 27)
@@ -252,6 +254,7 @@ function hud.onUpdate(screen, ms)
   helpbox.update(ms)		-- (E182 12-07)
   objectives.update(ms)
   tutorial.update(ms)
+  allysignals.update()
 end
 
 -- (R11.3) ToggleHUD (END): the interface hidden, or shown again
@@ -267,7 +270,7 @@ end
 function hud.onKey(screen, key, down, repeated, shift, caps, ctrl, alt, slot)
   -- (R9.3) a network game's chat: ENTER opens it (ChatWithEveryone), BACKSPACE (ChatWithAllies) or SHIFT with ENTER to
   -- the allies; its keys are its own while it is open
-  if chat.key(key, down, repeated, shift, caps) then
+  if chat.key(key, down, repeated, shift, caps) or allysignals.key(key, down, repeated, shift, caps) then
     return true
   end
   if tutorial.onKey(key, down, repeated, slot) then
@@ -327,6 +330,7 @@ function hud.onHide(screen)
   aim.cancel()
   objectives.detach()
   tutorial.detach()
+  allysignals.detach()
   helpbox.detach()		-- (E182 12-07)
   if techstore.isOpen() then
     techstore.close()

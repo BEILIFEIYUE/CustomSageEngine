@@ -21,6 +21,8 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "Common/NameKeyGenerator.h"
 
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
@@ -88,6 +90,7 @@ void RA3FireWeaponUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "OneShot",      INI::parseBool,                nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_oneShot ) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_requiredStatus ) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_forbiddenStatus ) },
+		{ "AliveOnly", INI::parseBool, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_aliveOnly ) },
 		{ "ActiveWhenDisabled", parseDisabled, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_activeWhenDisabled ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -101,6 +104,16 @@ static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 		return before;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
 	return (old != nullptr && old[0] == '1') ? before : r4;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (788A80, 73C780, 7AA700 E1 + E2) one clock for the whole module: the frame after it is made, then every FireInterval; at each tick every
+/// weapon whose own delay is over. GGC_RA3_FIREUPDATE_TICK_OLD=1: a clock for each weapon from its delay on, looked at every frame while
+/// the statuses are not right, as before
+static Bool ra3FireOneClockOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREUPDATE_TICK_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -133,7 +146,7 @@ RA3FireWeaponUpdate::RA3FireWeaponUpdate( Thing *thing, const ModuleData *module
 		m_nextFireFrames[0] = now + delay;
 		minDelay = delay;
 	}
-	setWakeFrame(getObject(), minDelay > 0 ? UPDATE_SLEEP(minDelay) : UPDATE_SLEEP_NONE);
+	setWakeFrame(getObject(), minDelay > 0 && !ra3FireOneClockOn() ? UPDATE_SLEEP(minDelay) : UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -142,18 +155,41 @@ RA3FireWeaponUpdate::~RA3FireWeaponUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3FireWeaponUpdate::aimAt( Object *obj, ObjectID target )
+{
+	static const NameKeyType key = NAMEKEY("RA3FireWeaponUpdate");
+	RA3FireWeaponUpdate *fires = static_cast<RA3FireWeaponUpdate *>(obj->findUpdateModule(key));
+	if (fires == nullptr || fires->m_target != INVALID_ID)
+		return;
+	fires->m_target = target;
+	const RA3FireWeaponUpdateModuleData *d = fires->getRA3FireWeaponUpdateModuleData();
+	for (size_t i = 0; i < fires->m_nextFireFrames.size(); ++i)
+		fires->m_nextFireFrames[i] = TheGameLogic->getFrame() + (d->m_nuggets.empty() ? ra3TruncTime(d->m_initialDelay, d->m_initialDelayR4) :
+			ra3TruncTime(d->m_nuggets[i].initialDelay, d->m_nuggets[i].initialDelayR4));
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3FireWeaponUpdate::update()
 {
 	const RA3FireWeaponUpdateModuleData *d = getRA3FireWeaponUpdateModuleData();
 	Object *obj = getObject();
-	if (obj->isEffectivelyDead() || m_nextFireFrames.empty())
+	const Bool oneClock = ra3FireOneClockOn();
+	if (m_nextFireFrames.empty() || (!oneClock && obj->isEffectivelyDead()))
 		return UPDATE_SLEEP_FOREVER;
-	for (const AsciiString &st : d->m_requiredStatus)
-		if (!RA3WeaponStatuses::isOn(obj, st.str()))
-			return UPDATE_SLEEP_NONE;
-	for (const AsciiString &st : d->m_forbiddenStatus)
-		if (RA3WeaponStatuses::isOn(obj, st.str()))
-			return UPDATE_SLEEP_NONE;
+	const auto on = [obj](const AsciiString &status) { return RA3WeaponStatuses::isOn(obj, status.str()); };
+	const UnsignedInt tick = !d->m_nuggets.empty() ? d->m_nuggets.front().interval : d->m_interval;	// (one FireInterval for all of them)
+	if (oneClock)
+	{
+		// (6EA2A0) none of the forbidden, any one of the required when there are some; if not, till the next tick
+		if (std::any_of(d->m_forbiddenStatus.begin(), d->m_forbiddenStatus.end(), on) || (!d->m_requiredStatus.empty() &&
+			std::none_of(d->m_requiredStatus.begin(), d->m_requiredStatus.end(), on)))
+			return UPDATE_SLEEP(tick > 1 ? tick : 1);
+		if (d->m_aliveOnly && obj->isEffectivelyDead())
+			return UPDATE_SLEEP_FOREVER;
+	}
+	else if (!std::all_of(d->m_requiredStatus.begin(), d->m_requiredStatus.end(), on) ||
+		std::any_of(d->m_forbiddenStatus.begin(), d->m_forbiddenStatus.end(), on))
+		return UPDATE_SLEEP_NONE;
 
 	Object *parent = nullptr;
 	if (Sage::currentGame() == Sage::Game::Uprising &&
@@ -182,7 +218,9 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 		{
 			if (const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(wName) : nullptr)
 			{
-				if (parent != nullptr)
+				if (Object *target = m_target != INVALID_ID ? TheGameLogic->findObjectByID(m_target) : nullptr)
+					TheRA3WeaponStore->createAndForceFireTempWeapon(wt, obj, target);
+				else if (parent != nullptr)
 					TheWeaponStore->createAndFireTempWeapon(wt, obj, parent);
 				else
 					TheWeaponStore->createAndFireTempWeapon(wt, obj, obj->getPosition());
@@ -192,6 +230,8 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 				m_fired[i] = TRUE;
 				continue;
 			}
+			if (oneClock)
+				continue;		// (its delay stays over)
 			const UnsignedInt step = interval > 0 ? interval : 1u;
 			m_nextFireFrames[i] = now + step;
 		}
@@ -199,6 +239,8 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 		if (rem < nextSleep)
 			nextSleep = rem;
 	}
+	if (oneClock)
+		return UPDATE_SLEEP(tick > 1 ? tick : 1);
 	if (nextSleep == ~0u)
 		return UPDATE_SLEEP_FOREVER;
 	return UPDATE_SLEEP(nextSleep);
@@ -213,7 +255,7 @@ void RA3FireWeaponUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;		// 3: its target
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -234,6 +276,8 @@ void RA3FireWeaponUpdate::xfer( Xfer *xfer )
 			m_fired[i] = fired;
 		}
 	}
+	if (version >= 3)
+		xfer->xferObjectID(&m_target);
 }
 
 //-------------------------------------------------------------------------------------------------

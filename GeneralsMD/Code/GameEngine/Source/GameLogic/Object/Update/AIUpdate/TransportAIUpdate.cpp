@@ -41,11 +41,11 @@
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* TransportAIUpdate::makeStateMachine()
 {
-	return newInstance(AIStateMachine)( getObject(), "TransportAIUpdateMachine");
+	return newInstance(ZHAIStateMachine)( getObject(), "TransportAIUpdateMachine");
 }
 
 //-------------------------------------------------------------------------------------------------
-TransportAIUpdate::TransportAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+TransportAIUpdate::TransportAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 }
 
@@ -97,7 +97,7 @@ void TransportAIUpdate::privateAttackObject( Object *victim, Int maxShotsToFire,
 		}
 	}
 
-	AIUpdateInterface::privateAttackObject( victim, maxShotsToFire, cmdSource );
+	ZHAIUpdateInterface::privateAttackObject( victim, maxShotsToFire, cmdSource );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -142,7 +142,7 @@ void TransportAIUpdate::privateForceAttackObject( Object *victim, Int maxShotsTo
 		}
 	}
 
-	AIUpdateInterface::privateForceAttackObject( victim, maxShotsToFire, cmdSource );
+	ZHAIUpdateInterface::privateForceAttackObject( victim, maxShotsToFire, cmdSource );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -187,7 +187,7 @@ void TransportAIUpdate::privateAttackPosition( const Coord3D *pos, Int maxShotsT
 		}
 	}
 
-	AIUpdateInterface::privateAttackPosition( pos, maxShotsToFire, cmdSource );
+	ZHAIUpdateInterface::privateAttackPosition( pos, maxShotsToFire, cmdSource );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -203,7 +203,7 @@ AIFreeToExitType TransportAIUpdate::getAiFreeToExit(const Object* exiter) const
 void TransportAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -218,7 +218,7 @@ void TransportAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 }
 
@@ -228,5 +228,5 @@ void TransportAIUpdate::xfer( Xfer *xfer )
 void TransportAIUpdate::loadPostProcess()
 {
  // extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }

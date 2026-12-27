@@ -99,7 +99,7 @@ RailroadBehaviorModuleData::RailroadBehaviorModuleData()
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 RailroadBehavior::RailroadBehavior( Thing *thing, const ModuleData *moduleData )
-											 : PhysicsBehavior( thing, moduleData )
+											 : ZHPhysicsBehavior( thing, moduleData )
 {
 	const RailroadBehaviorModuleData *modData = getRailroadBehaviorModuleData();
 
@@ -1541,7 +1541,7 @@ void RailroadBehavior::xfer( Xfer *xfer )
 	if ( version >= 2 )
 	{
 		// extend base class
-		PhysicsBehavior::xfer( xfer );
+		ZHPhysicsBehavior::xfer( xfer );
 
 		//StationTask m_nextStationTask;
 		xfer->xferUser( &m_nextStationTask, sizeof( StationTask ) );
@@ -1626,7 +1626,7 @@ void RailroadBehavior::PullInfo::xferPullInfo( Xfer *xfer )
 void RailroadBehavior::loadPostProcess()
 {
 	// extend base class
-	PhysicsBehavior::loadPostProcess();
+	ZHPhysicsBehavior::loadPostProcess();
 
 	//Bool m_trackDataLoaded; ///< have I TRIED to load track data, yet? I only try once!
 	m_trackDataLoaded = FALSE;

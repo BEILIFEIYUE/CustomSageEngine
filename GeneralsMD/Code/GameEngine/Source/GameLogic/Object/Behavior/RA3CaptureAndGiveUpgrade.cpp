@@ -20,9 +20,11 @@
 
 #include "GameLogic/Module/RA3CaptureAndGiveUpgrade.h"
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
@@ -75,77 +77,87 @@ RA3CaptureAndGiveUpgrade::~RA3CaptureAndGiveUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Red Alert 3's own steps (72ED70, 7B2080, 74B9D0). GGC_RA3_UNIFY_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath:
+/// RA3CaptureAndGiveUpgradeOld.inl
+static Bool ownStepsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNIFY_STEPS_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// (the module of 1.12 has no create and no die interface: C2EB20. It looks at its going and at its taking only)
 void RA3CaptureAndGiveUpgrade::onBuildComplete()
 {
 	if (!shouldDoOnBuildComplete())
 		return;
 	CreateModule::onBuildComplete();
-	recount(nullptr);
+	if (!ownStepsOn())
+		recount(nullptr);
+}
+
+void RA3CaptureAndGiveUpgrade::onDie( const DamageInfo * )
+{
+	if (!ownStepsOn())
+		recount(getObject());
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (72ED70, E1)
 void RA3CaptureAndGiveUpgrade::onDelete()
 {
-	recount(getObject());
+	if (ownStepsOn())
+		unify(getObject()->getControllingPlayer(), getObject());
+	else
+		recount(getObject());
 	CreateModule::onDelete();
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3CaptureAndGiveUpgrade::onCapture( Player * /*oldOwner*/, Player * /*newOwner*/ )
+/// (7B2080, E1) for the one who had it, then for the one who has it
+void RA3CaptureAndGiveUpgrade::onCapture( Player *oldOwner, Player *newOwner )
 {
-	recount(nullptr);
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3CaptureAndGiveUpgrade::onDie( const DamageInfo * /*damageInfo*/ )
-{
-	recount(getObject());
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3CaptureAndGiveUpgrade::recount(const Object *gone) const
-{
-	const RA3CaptureAndGiveUpgradeModuleData *d = getRA3CaptureAndGiveUpgradeModuleData();
-	if (!ThePlayerList || !TheGameLogic || !TheRA3UpgradeCenter || d->m_grants.empty())
+	if (!ownStepsOn())
+	{
+		recount(nullptr);
 		return;
-	const ThingTemplate *kind = getObject()->getTemplate();
-	const Int players = ThePlayerList->getPlayerCount();
-	// the buildings of this kind each player has (built, alive, not the one that is going)
-	std::vector<Int> own(players, 0);
-	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
-	{
-		if (o == gone || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !o->getTemplate()->isEquivalentTo(kind))
-			continue;
-		const Player *p = o->getControllingPlayer();
-		if (p && p->getPlayerIndex() >= 0 && p->getPlayerIndex() < players)
-			++own[p->getPlayerIndex()];
 	}
-	for (Int i = 0; i < players; ++i)
+	unify(oldOwner, nullptr);
+	unify(newOwner, nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (74B9D0: 72ED90, then 6E2080 or 6E20F0, E1) how many living ones of its kind the player has, SAME_PLAYER, or he and his allies,
+	* ALLIED_PLAYERS; each UpgradeMap in turn: enough of them, and he gets its upgrade if he has not got it; too few, and he loses it.
+	* ALLIED_PLAYERS: his allies likewise, by the same number */
+void RA3CaptureAndGiveUpgrade::unify(Player *player, const Object *gone) const
+{
+	if (player == nullptr || TheRA3UpgradeCenter == nullptr)
+		return;
+	const RA3CaptureAndGiveUpgradeModuleData *d = getRA3CaptureAndGiveUpgradeModuleData();
+	const auto withHim = [=](const Player *other) { return other == player || (d->m_allies && other != nullptr && player->getRelationship(other->getDefaultTeam()) == ALLIES); };
+	Int amount = 0;
+	for (const Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
+		if (o != gone && !o->isEffectivelyDead() && o->getTemplate()->isEquivalentTo(getObject()->getTemplate()) && withHim(o->getControllingPlayer()))
+			++amount;
+	const auto settle = [=](RA3Player *his)
 	{
-		Player *p = ThePlayerList->getNthPlayer(i);
-		if (!p || !p->isPlayableSide())
-			continue;
-		Int total = own[i];
-		if (d->m_allies)
-			for (Int j = 0; j < players; ++j)
-			{
-				const Player *q = ThePlayerList->getNthPlayer(j);
-				if (j != i && q && q->isPlayableSide() && p->getRelationship(q->getDefaultTeam()) == ALLIES &&
-				    q->getRelationship(p->getDefaultTeam()) == ALLIES)
-					total += own[j];
-			}
-		for (const RA3CaptureAndGiveUpgradeModuleData::Grant &g : d->m_grants)
+		for (const RA3CaptureAndGiveUpgradeModuleData::Grant &map : d->m_grants)
 		{
-			const RA3UpgradeTemplate *up = TheRA3UpgradeCenter->findUpgrade(g.upgrade);
-			if (!up || up->getUpgradeType() != RA3_UPGRADE_TYPE_PLAYER)
+			const RA3UpgradeTemplate *upgrade = TheRA3UpgradeCenter->findUpgrade(map.upgrade);
+			if (upgrade == nullptr || his->hasRA3UpgradeComplete(upgrade) == (amount >= map.count))
 				continue;
-			const Bool want = total >= g.count;
-			const Bool has = RA3Player::of(p)->hasRA3UpgradeComplete(up);
-			if (want && !has)
-				RA3Player::of(p)->addRA3Upgrade(up, RA3_UPGRADE_STATUS_COMPLETE);
-			else if (!want && has)
-				RA3Player::of(p)->removeRA3Upgrade(up);
+			if (amount >= map.count)
+				his->addRA3Upgrade(upgrade, RA3_UPGRADE_STATUS_COMPLETE);
+			else
+				his->removeRA3Upgrade(upgrade);
 		}
+	};
+	settle(RA3Player::of(player));
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *other = ThePlayerList->getNthPlayer(i);
+		if (other != player && withHim(other))
+			settle(RA3Player::of(other));
 	}
 }
 
@@ -160,11 +172,11 @@ void RA3CaptureAndGiveUpgrade::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version */
 //-------------------------------------------------------------------------------------------------
+/// (6D5880, E1) its version, and its base's: what it counted is counted anew each time
 void RA3CaptureAndGiveUpgrade::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	XferVersion one = 1;
+	xfer->xferVersion( &one, one );
 	CreateModule::xfer( xfer );
 }
 
@@ -173,3 +185,7 @@ void RA3CaptureAndGiveUpgrade::loadPostProcess()
 {
 	CreateModule::loadPostProcess();
 }
+
+//-------------------------------------------------------------------------------------------------
+// GGC_RA3_UNIFY_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+#include "RA3CaptureAndGiveUpgradeOld.inl"

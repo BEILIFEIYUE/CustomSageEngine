@@ -43,6 +43,12 @@ public:
 	Real m_aiDozerBoredRadiusModifier = 2.0f;	///< +84: 6ED9E0
 	Real m_wadeWaterDepth = 0.0f;				///< +96: 6891F0, 6EF430, 715500 (no asset: 0)
 	Real m_deepWaterDepth = -1.0f;				///< +100: 6891F0, 6EF430 (no asset: all water is deep)
+	Int m_numTeamsToRecruit = 10;				///< +176: 8DB240
+	Real m_timeToKeepMayBoard = 2.0f;			///< +184: 8A89C0
+	Real m_timeToKeepWayToMobile = 1.0f;		///< +188: 8AFB70
+	Real m_timeToKeepWayToImmobile = 1.0f;		///< +192
+	Real m_timeToKeepMetrics = 3.0f;			///< +196: 86D060
+	Real m_tacticsEmergencyKickPeriod = 4.0f;	///< +200: 8C9290, 8C95A0
 	Real m_maxRetaliateDistance = 200.0f;		///< +132: 7EFA70, 8058D0
 	Real m_retaliateFriendsRadius = 120.0f;
 	Bool m_enableRepulsors = FALSE;				///< +204: 7D2310

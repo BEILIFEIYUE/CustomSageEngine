@@ -34,12 +34,20 @@
 #include "GameLogic/RA3ArmorTemplateSet.h"
 
 //-------------------------------------------------------------------------------------------------
-/** (11-02, claude/红警3麻痹来源核对.md) its own paralysis let go: a knock-down meanwhile (WeaponEffect's shock: the same
+/** (11-02, claude/RA3 paralysis sources check) its own paralysis let go: a knock-down meanwhile (WeaponEffect's shock: the same
 	DISABLED_PARALYZED, to the end of its flight, lying and getting up) goes on to its end instead of ending with it (the
 	vehicle on top driving off had the tank buster act while it still lay). GGC_RA3_HOLE_KNOCKDOWN_OLD=1: all of it gone,
 	as before */
 static void releaseHoleParalysis(Object *obj)
 {
+	const DisabledType user = RA3ObjectExtension::userParalyzed();	// (7CEFF0, E1: type 1)
+	if (user != DISABLED_PARALYZED)
+	{
+		obj->clearDisabled(user);
+		if (obj->getDisabledUntil(DISABLED_PARALYZED) == FOREVER)	// (its own, from a save made before they were apart)
+			obj->clearDisabled(DISABLED_PARALYZED);
+		return;
+	}
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
 	const UnsignedInt knock = RA3ObjectExtension::knockdownUntil(obj);
 	// (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) the knock-down holds no paralysis now (R49-10): nothing to renew
@@ -50,6 +58,7 @@ static void releaseHoleParalysis(Object *obj)
 }
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ArmorTemplateSet.h"
+#include "GameLogic/RA3ShapeTest.h"
 #include "GameLogic/PartitionManager.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -105,46 +114,143 @@ static Bool ra3ShapeWithin( const Object *o, const Coord3D *at, Real r )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Its armor set as it goes into the hole and out of it; (IDA round 16) dug in: no collisions, no targets of its own,
-	* the scan for vehicles on top of it (the header) */
+/// GGC_RA3_HOLE_WAKE_OLD=1: it finds out by its status, in its own next update: the first scan and the way out a frame late
+static Bool wokenByList()
+{
+	const char *scanOld = GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_OLD");
+	return !(scanOld != nullptr && scanOld[0] == '1') && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_WAKE_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_HOLE_SCAN_HOLDS_OLD=1: it is frozen once, as the vehicle comes: a freeze that thaws meanwhile sets it free under the vehicle
+static Bool holdsEachScan()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_SCAN_HOLDS_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_HOLE_SCAN_FREES_OLD=1: it takes back only what it did itself
+static Bool freesWhoeverDidIt()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_SCAN_FREES_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D7400, E1, from 70B170) in the frame of the switch: into the hole: the count from the start and the first scan, the rest from its next update on;
+	* out of it: 758A50 */
+void RA3SpiderHoleUpdate::ra3ListWake( Object *obj, Bool on )
+{
+	static const NameKeyType key = NAMEKEY("RA3SpiderHoleUpdate");
+	RA3SpiderHoleUpdate *hole = obj != nullptr && wokenByList() ? static_cast<RA3SpiderHoleUpdate *>(obj->findUpdateModule(key)) : nullptr;
+	if (hole == nullptr)
+		return;
+	if (on)
+		hole->scan();
+	else if (hole->m_inHole)
+	{
+		hole->m_inHole = FALSE;
+		hole->out();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (758A50, E1) none of the three any more (and its own paralysis gone) */
+void RA3SpiderHoleUpdate::out()
+{
+	Object *obj = getObject();
+	RA3ArmorTemplateSet::setObjectFlag(obj, RA3_ARMORSET_IN_SPIDER_HOLE, FALSE);
+	obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
+	if (m_paralyzed)
+	{
+		m_paralyzed = FALSE;
+		releaseHoleParalysis(obj);
+		RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
+	}
+	RA3WeaponStatuses::set(obj, "NO_AUTO_ACQUIRE", FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D7300, E2: machine code; 7D7400, 758A50, 7CEFF0, E1) every frame in the hole: its stance (+896, +56) is AGGRESSIVE: NO_AUTO_ACQUIRE off and no
+	* more, so one that dug in on AGGRESSIVE has neither the hole's armor nor NO_COLLISIONS, one that turned AGGRESSIVE in it keeps both. Any other
+	* stance: NO_AUTO_ACQUIRE, the armor, NO_COLLISIONS. (Its weapon asked to fire, +96, takes the last two off for the frame: never, the hole's state
+	* is NO_ATTACK, 759DF0.) Then the scan, every ScanFrequency. Out of it all three off.
+	* GGC_RA3_HOLE_STANCE_OLD=1: the three on as it digs in, whatever its stance.
+	* The scan (7CEFF0: 9977E0's measure 4, 9969C0) goes by the vehicle's shapes and heights: what flies over it is not on it.
+	* GGC_RA3_HOLE_SCAN_SHAPE_OLD=1: on the ground plane, so an aircraft overhead paralysed it */
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_HOLE_STUN_OLD=1: it goes on whatever its owner is disabled by
+static Bool stopsWhenStunned()
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_STUN_OLD"));
+}
+
+/// (703C50, E2: type 1 alone) it goes on while it is frozen by its own scan; under an EMP (a Rocket Angel's whip) or any other kind it does nothing
+DisabledMaskType RA3SpiderHoleUpdate::getDisabledTypesToProcess() const
+{
+	return stopsWhenStunned() ? MAKE_DISABLED_MASK(RA3ObjectExtension::userParalyzed()) : DISABLEDMASK_ALL;
+}
+
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SpiderHoleUpdate::update()
 {
 	const Bool scanOld = GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_OLD")[0] == '1';
-	const RA3SpiderHoleUpdateModuleData *d = getRA3SpiderHoleUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
+	// (7D73D2, E2) it counts its own updates up to the next scan: the time it was stunned does not count
+	if (stopsWhenStunned() && m_lastRun != 0 && now > m_lastRun + 1)
+		m_nextScan += now - m_lastRun - 1;
+	m_lastRun = now;
 	const Bool inHole = !obj->isEffectivelyDead() && RA3WeaponStatuses::isOn(obj, "IN_SPIDER_HOLE");
+	const Bool byStance = !scanOld && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_STANCE_OLD"));
 	if (inHole != m_inHole)
 	{
 		m_inHole = inHole;
-		RA3ArmorTemplateSet::setObjectFlag(obj, RA3_ARMORSET_IN_SPIDER_HOLE, inHole);
-		if (!scanOld)
+		if (scanOld)
+			RA3ArmorTemplateSet::setObjectFlag(obj, RA3_ARMORSET_IN_SPIDER_HOLE, inHole);
+		else if (!inHole)
+			out();
+		else if (!byStance)
 		{
-			// (7D7300 / 758A50) dug in: intangible, no targets of its own; out: as before (and its own paralysis gone)
-			if (inHole)
-				obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
-			else
-			{
-				obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
-				if (m_paralyzed)
-				{
-					m_paralyzed = FALSE;
-					releaseHoleParalysis(obj);
-					RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
-				}
-			}
-			RA3WeaponStatuses::set(obj, "NO_AUTO_ACQUIRE", inHole);
-			m_nextScan = now;	// (7D7400: a scan at once)
+			RA3ArmorTemplateSet::setObjectFlag(obj, RA3_ARMORSET_IN_SPIDER_HOLE, TRUE);
+			obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
+			RA3WeaponStatuses::set(obj, "NO_AUTO_ACQUIRE", TRUE);
 		}
+		if (!scanOld && !wokenByList())
+			m_nextScan = now;	// (7D7400: a scan at once)
 	}
 	if (scanOld || !inHole)
 		return UPDATE_SLEEP_NONE;
-	if (AIUpdateInterface *ai = obj->getAI())
-		RA3AIUpdateInterface::fromAI(ai)->ra3NoAutoAcquireFor(2);
-	if (now >= m_nextScan && d->m_radius > 0.0f)
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	const Bool aggressive = byStance && ai != nullptr && ai->ra3StancesApply() && ai->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE;
+	if (byStance)
 	{
-		m_nextScan = now + (d->m_scanFrames > 0 ? d->m_scanFrames : 1);
+		static const Int s_noAcquire = RA3WeaponStatuses::statusIndex("NO_AUTO_ACQUIRE");
+		if (RA3WeaponStatuses::isOn(obj, s_noAcquire) == aggressive)
+			RA3WeaponStatuses::set(obj, "NO_AUTO_ACQUIRE", !aggressive);
+		if (!aggressive && !obj->testStatus(OBJECT_STATUS_NO_COLLISIONS))
+		{
+			RA3ArmorTemplateSet::setObjectFlag(obj, RA3_ARMORSET_IN_SPIDER_HOLE, TRUE);
+			obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
+		}
+	}
+	if (ai != nullptr && !aggressive)
+		ai->ra3NoAutoAcquireFor(2);
+	if (now >= m_nextScan)
+		scan();
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7CEFF0, E1; 703C50, its DisabledTypesToProcess: type 1 alone, E2) a vehicle on top of it: it is frozen and heeds no order, set anew at each scan; none: not any more, whoever did
+	* that to it (745A50(1) and 77 off at every scan that finds nothing: one a cryo weapon froze in its hole can go again; an error of the original's, kept).
+	* The next one ScanFrequency later */
+void RA3SpiderHoleUpdate::scan()
+{
+	const RA3SpiderHoleUpdateModuleData *d = getRA3SpiderHoleUpdateModuleData();
+	Object *obj = getObject();
+	if (d->m_radius > 0.0f)
+	{
+		m_nextScan = TheGameLogic->getFrame() + (d->m_scanFrames > 0 ? d->m_scanFrames : 1);
 		Bool found = FALSE;
 		// (the data's Radius is 5: a vehicle on top of it, its own size counted: the bounding circles find the candidates;
 		// test16-1 (E3): the vehicle's own box within Radius of this centre (ra3ShapeWithin, 7CEFF0 mode 4): stopped 27-38
@@ -152,26 +258,32 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 		// were). GGC_RA3_SPIDERSCAN_BOX_OLD=1: the bounding circles, as before)
 		const Bool boxOld = (GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_BOX_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_BOX_OLD")[0] == '1')
 			|| !(OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ));
+		const Bool byShapes = !boxOld && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_SCAN_SHAPE_OLD"));
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_BOUNDINGSPHERE_2D, nullptr);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o && !found; o = iter->next())
 			if (o != obj && !o->isEffectivelyDead() && (!d->m_filter.isSet() || d->m_filter.matches(o, obj))
-				&& (boxOld || ra3ShapeWithin(o, obj->getPosition(), d->m_radius)))
+				&& (boxOld || (byShapes ? RA3ShapeTest::extentsTest(o, *obj->getPosition(), d->m_radius)
+					: ra3ShapeWithin(o, obj->getPosition(), d->m_radius))))
 				found = TRUE;
-		if (found && !m_paralyzed)
+		if (found && (!m_paralyzed || holdsEachScan()))
 		{
+			const Bool first = !m_paralyzed;
 			m_paralyzed = TRUE;
-			obj->setDisabledUntil(DISABLED_PARALYZED, FOREVER);
-			RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", TRUE);
+			if (first || obj->getDisabledUntil(RA3ObjectExtension::userParalyzed()) != FOREVER)
+				obj->setDisabledUntil(RA3ObjectExtension::userParalyzed(), FOREVER);
+			if (first || !RA3WeaponStatuses::isOn(obj, "IGNORE_AI_COMMAND"))
+				RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", TRUE);
 		}
-		else if (!found && m_paralyzed)
+		else if (!found && (m_paralyzed || freesWhoeverDidIt()))
 		{
+			if (m_paralyzed || obj->isDisabledByType(RA3ObjectExtension::userParalyzed()))
+				releaseHoleParalysis(obj);
 			m_paralyzed = FALSE;
-			releaseHoleParalysis(obj);
-			RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
+			if (RA3WeaponStatuses::isOn(obj, "IGNORE_AI_COMMAND"))
+				RA3WeaponStatuses::set(obj, "IGNORE_AI_COMMAND", FALSE);
 		}
 	}
-	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -185,11 +297,12 @@ void RA3SpiderHoleUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version: whether it is in the hole
-	* 2: (IDA round 16) the next scan, whether its scan paralyzed it */
+	* 2: (IDA round 16) the next scan, whether its scan paralyzed it
+	* 3: (7D73D2) the frame it last ran */
 //-------------------------------------------------------------------------------------------------
 void RA3SpiderHoleUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -199,6 +312,8 @@ void RA3SpiderHoleUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_nextScan );
 		xfer->xferBool( &m_paralyzed );
 	}
+	if (version >= 3)
+		xfer->xferUnsignedInt( &m_lastRun );
 }
 
 //-------------------------------------------------------------------------------------------------

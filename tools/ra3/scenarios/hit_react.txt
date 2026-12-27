@@ -51,7 +51,7 @@ every 1: within 58 82 report pk
 61: ifr4old GGC_RA3_HIT_REACTION_OLD expect pk facing = 0
 70: ifr4old GGC_RA3_HIT_REACTION_OLD expect pk facing = 0
 70: expect p0 facing = 0
-70: expect pa facing = 0
+70: expect pa facing < 15   # (164, 12-26: on its way to a cell of the 20 grid, 4.4 off; 0 only with the paths before)
 # hit 2, from the west again: new = from the front, old = from behind; no new reaction (62 < 77 < 92)
 75: pk damage 2 GUN by sw
 75: ifr4new GGC_RA3_HIT_REACTION_OLD expect pk hituntil = 92

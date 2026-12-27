@@ -36,6 +36,7 @@
 
 class Object;
 class PartitionData;
+class ThingTemplate;
 enum GeometryType CPP_11(: Int);
 enum ObjectID CPP_11(: Int);
 
@@ -50,6 +51,11 @@ struct GhostClientInfo
 	Real maxHealth = 0;
 	Real constructed = 100;      ///< how far it was built then (percent)
 	Bool underConstruction = FALSE;
+	Coord3D place = {0.0f, 0.0f, 0.0f};	///< where it stood
+	const ThingTemplate *kind = nullptr;	///< what it was
+	Bool garrisoned = FALSE;     ///< it looked GARRISONED
+	Bool open = FALSE;           ///< finished, there, not sold nor packing, neither DEPLOYED nor IN_STASIS: what one may be sent into (83AC60)
+	Int antiMask[2] = {0, 0};    ///< which weapons may be for it (RA3WeaponSet::victimAntiMask), without and with Red Alert 3's surfaces
 };
 
 class GhostObject : public Snapshot

@@ -38,4 +38,7 @@ public:
 	RA3SpawnedSlaveUpdate( Thing *thing, const ModuleData *moduleData );
 
 	virtual UpdateSleepTime update() override;
+
+private:
+	UpdateSleepTime spray();
 };

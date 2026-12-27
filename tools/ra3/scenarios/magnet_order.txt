@@ -9,6 +9,8 @@
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor;
 # the Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers
 # (e178cal .. e178ca5); "within <a> <b>": the scenario's frames a .. b (the test aid of this package).
+# (164, 12-26) Every other frame as before, but the even ones: it is within 200 from its step to 1330 on (42), and the armor looks after the frame's moves (its
+# update is of the third group, the AI's of the first; r48, E3: all move, then the rest).
 faction: Allies Soviet
 timebase: 15
 0: anchor at 1520 1980
@@ -24,9 +26,9 @@ every 10: report ad hm
 # the even ones. Before (=1): told at 43 to attack the destroyer, stopped there, 485 short)
 every 1: within 20 260 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm attacking none
 every 1: within 21 138 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm moving
-43: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm status MAGNETIZED
-44: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm nostatus MAGNETIZED
-45: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm status MAGNETIZED
+43: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm nostatus MAGNETIZED
+44: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm status MAGNETIZED
+45: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm nostatus MAGNETIZED
 150: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm distance near start 300 60 < 30
 150: ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm distance near start 300 60 > 60
 150: ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking ad

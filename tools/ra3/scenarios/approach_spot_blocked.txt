@@ -15,11 +15,12 @@
 0: everyone stance HOLD_FIRE
 5: mc stop
 every 30: report mc pp
-20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2430
+# (196_3, 12-26) the place as a player's order has it: on the placement grid for its facing (544E40, E2), where the original puts it whatever the order says
+20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1376.0 2442.4 facing 135
 30: expect pp here
 30: expect mc moving
 700: expect mc gone
-700: find ay AlliedConstructionYard at 1370 2430
+700: find ay AlliedConstructionYard at 1376.0 2442.4
 700: report ay
-700: expect ay distance at 1370 2430 < 2
+700: expect ay distance at 1376.0 2442.4 < 2
 710: quit

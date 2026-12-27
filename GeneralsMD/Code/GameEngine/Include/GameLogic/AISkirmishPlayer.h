@@ -29,16 +29,16 @@
 #pragma once
 
 #include "Common/GameMemory.h"
-#include "GameLogic/AIPlayer.h"
+#include "GameLogic/ZHAIPlayer.h"
 
 class BuildListInfo;
 class SpecialPowerTemplate;
 
 
 /**
- * The computer-controlled opponent.
+ * The computer-controlled opponent of a skirmish, by Generals' rules.
  */
-class AISkirmishPlayer : public AIPlayer
+class AISkirmishPlayer : public ZHAIPlayer
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( AISkirmishPlayer, "AISkirmishPlayer"  )
 

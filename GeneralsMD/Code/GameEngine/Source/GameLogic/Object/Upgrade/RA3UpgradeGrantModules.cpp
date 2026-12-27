@@ -47,12 +47,12 @@ void RA3GrantUpgradeCreateModuleData::buildFieldParse( MultiIniFieldParse &p )
 RA3GrantUpgradeCreate::RA3GrantUpgradeCreate( Thing *thing, const ModuleData *moduleData ) : CreateModule( thing, moduleData ) { }
 RA3GrantUpgradeCreate::~RA3GrantUpgradeCreate() { }
 void RA3GrantUpgradeCreate::crc( Xfer *xfer ) { CreateModule::crc( xfer ); }
-/** Xfer method: version 1, initial version */
+//-------------------------------------------------------------------------------------------------
+/// (6D6DF0, E1) its version, and its base's
 void RA3GrantUpgradeCreate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	XferVersion one = 1;
+	xfer->xferVersion( &one, one );
 	CreateModule::xfer( xfer );
 }
 void RA3GrantUpgradeCreate::loadPostProcess() { CreateModule::loadPostProcess(); }
@@ -78,16 +78,17 @@ void RA3GrantUpgradeCreate::onBuildComplete()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// its own, or, a PLAYER upgrade, its player's
+/// (783640, 7836B0, E1) an OBJECT upgrade is its own (779650), a PLAYER one its player's, done at once (84D7C0)
 void RA3GrantUpgradeCreate::grant()
 {
-	const RA3UpgradeTemplate *upgrade = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( getRA3GrantUpgradeCreateModuleData()->m_upgrade ) : nullptr;
-	if (upgrade == nullptr)
-		return;
-	if (upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT)
-		RA3ObjectExtension::giveUpgrade( getObject(), upgrade );
-	else if (RA3Player *player = RA3Player::of( getObject()->getControllingPlayer() ))
-		player->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
+	Object *us = getObject();
+	const AsciiString &name = getRA3GrantUpgradeCreateModuleData()->m_upgrade;
+	const RA3UpgradeTemplate *upgrade = TheRA3UpgradeCenter != nullptr ? TheRA3UpgradeCenter->findUpgrade( name ) : nullptr;
+	RA3Player *owner = RA3Player::of( us->getControllingPlayer() );
+	if (upgrade != nullptr && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT)
+		RA3ObjectExtension::giveUpgrade( us, upgrade );
+	else if (upgrade != nullptr && owner != nullptr)
+		owner->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -106,12 +107,12 @@ void RA3UpgradeDieModuleData::buildFieldParse( MultiIniFieldParse &p )
 RA3UpgradeDie::RA3UpgradeDie( Thing *thing, const ModuleData *moduleData ) : RA3DieModule( thing, moduleData ) { }
 RA3UpgradeDie::~RA3UpgradeDie() { }
 void RA3UpgradeDie::crc( Xfer *xfer ) { RA3DieModule::crc( xfer ); }
-/** Xfer method: version 1, initial version */
+//-------------------------------------------------------------------------------------------------
+/// (6D7020, E1) its version, and its base's
 void RA3UpgradeDie::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
+	XferVersion one = 1;
+	xfer->xferVersion( &one, one );
 	RA3DieModule::xfer( xfer );
 }
 void RA3UpgradeDie::loadPostProcess() { RA3DieModule::loadPostProcess(); }
@@ -153,13 +154,8 @@ RA3RemoveUpgradeUpgrade::RA3RemoveUpgradeUpgrade( Thing *thing, const ModuleData
 RA3RemoveUpgradeUpgrade::~RA3RemoveUpgradeUpgrade() { }
 void RA3RemoveUpgradeUpgrade::crc( Xfer *xfer ) { RA3UpgradeModule::crc( xfer ); }
 /** Xfer method: version 1, initial version */
-void RA3RemoveUpgradeUpgrade::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3UpgradeModule::xfer( xfer );
-}
+/// (6F8130, E1) its version, and what every upgrade module saves
+void RA3RemoveUpgradeUpgrade::xfer( Xfer *xfer ) { xferPlain(xfer); }
 void RA3RemoveUpgradeUpgrade::loadPostProcess() { RA3UpgradeModule::loadPostProcess(); }
 
 //-------------------------------------------------------------------------------------------------

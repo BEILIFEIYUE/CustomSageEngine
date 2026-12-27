@@ -40,7 +40,10 @@ every 3: report ra rb s1 s2
 43: ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra facing = 18
 every 1: within 45 120 ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra facing = 0
 every 1: within 41 120 ifr4old GGC_RA3_ROTATE_AIM_OLD expect ra facing = 90
-every 1: within 47 120 ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra turret2 = 0
+# (172, 12-26: 831410 -> 6FEDD0, E1) a turret aims at the point its weapon has chosen on the ship, not at its middle: anywhere in its arc
+every 1: within 47 120 ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_ROTATE_AIM_OLD ifr4new GGC_RA3_TURRET_AIMPOINT_OLD expect ra turret2 < 20
+every 1: within 47 120 ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_ROTATE_AIM_OLD ifr4new GGC_RA3_TURRET_AIMPOINT_OLD expect ra turret2 > -20
+every 1: within 47 120 ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_ROTATE_AIM_OLD ifr4old GGC_RA3_TURRET_AIMPOINT_OLD expect ra turret2 = 0
 every 1: within 47 120 ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4old GGC_RA3_ROTATE_AIM_OLD expect ra turret2 = 0
 120: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_ROTATE_AIM_OLD expect ra shots = 19
 120: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4old GGC_RA3_ROTATE_AIM_OLD expect ra shots = 14   # (the chaingun alone: the torpedoes never in their arc)

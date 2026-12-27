@@ -35,7 +35,7 @@ timebase: 15
 16: ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
 17: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
 19: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 0
-19: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
+# (172, 12-26) not at 19 whatever is drawn: its reload is 9 to 15 frames, its PreFire 2 to 3, asked for one update and begun in the next (7AD200, E1): by 20, below
 20: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD ifr4new GGC_RA3_INSTANT_CLIP_OLD expect tk shots = 1
 1: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g nostatus IS_RELOADING_WEAPON
 4: ifr4old GGC_RA3_INSTANT_CLIP_OLD expect g shots = 0

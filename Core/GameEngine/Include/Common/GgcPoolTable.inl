@@ -16,9 +16,13 @@
 { "SpecialPowerTemplate", 84, 32 },
 { "StateMachinePool", 32, 32 },
 { "TeamPool", 128, 32 },
+{ "RA3TeamPool", 128, 32 },	// OpenCNC: RA3Team.h, SageTeam.h
+{ "SageTeamPool", 128, 32 },
 { "PlayerRelationMapPool", 128, 32 },
 { "TeamRelationMapPool", 128, 32 },
 { "TeamPrototypePool", 256, 32 },
+{ "RA3TeamPrototypePool", 256, 32 },
+{ "SageTeamPrototypePool", 256, 32 },
 { "TerrainType", 256, 32 },
 { "ThingTemplatePool", 2120, 32 },
 { "TunnelTracker", 16, 16 },
@@ -53,6 +57,8 @@
 { "RA3AIPlayer", 16, 16 }, // Red Alert 3's skirmish AI (RA3AIPlayer.h, R8)
 { "RA3EngineAIPlayer", 16, 16 }, // the engine's AI classes as Red Alert 3 has them (RA3EngineAIPlayer.h)
 { "RA3EngineSkirmishPlayer", 16, 16 },
+{ "RA3EngineAIPlayerOld", 16, 16 },	// for two old switches (RA3EngineAIPlayerOld.h)
+{ "RA3EngineSkirmishPlayerOld", 16, 16 },
 { "AIStateMachine", 600, 32 },
 { "JetAIStateMachine", 64, 32 },
 { "RA3StateMachine", 600, 32 },	// OpenCNC (S2): Red Alert 3 units' AI state machine
@@ -61,15 +67,15 @@
 { "SageGapState", 64, 32 },	// OpenCNC (rules 4, F0): their states the engine has no class for yet
 { "SageResetState", 32, 32 },	// OpenCNC (rules 4, IDA round 17 17.2.4): their machines' "reset the machine" (999997)
 { "SageEmptyState", 32, 32 },	// OpenCNC (rules 4, F2 part 3, IDA round 19 19.6.3.1): a child machine's number none of its rows is (609B20)
-{ "RA3UnitIdleState", 600, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
+{ "RA3UnitIdleState", 600, 32 }, { "RA3UnitIdleOldState", 64, 32 }, { "RA3PlainIdleState", 128, 32 }, { "RA3DeleteUnitState", 256, 32 }, { "RA3PlainGarrisonedIdleState", 128, 32 }, { "RA3PlainGarrisonedState", 128, 32 }, { "RA3PickTargetFromSquadState", 256, 32 }, { "RA3UnitAttackSquadState", 256, 32 }, { "RA3AttackMoveRestState", 256, 32 }, { "RA3PlainGuardReturnState", 128, 32 }, { "RA3PlainGuardPassState", 128, 32 }, { "RA3PlainGuardIdleState", 128, 32 }, { "RA3PlainGuardState", 128, 32 }, { "RA3MoveToAndDeleteState", 256, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
 { "RA3UnitBusyState", 600, 32 },
-{ "RA3UnitDeadState", 600, 32 },
+{ "RA3UnitDeadState", 600, 32 }, { "RA3UnitDeadOldState", 64, 32 },
 { "RA3UnitMoveOutOfTheWayState", 600, 32 },	// OpenCNC (rules 4, M3 item 3): 26 and its child's states (RA3FsmTable.cpp)
 { "RA3TimedIdleState", 64, 32 },
 { "RA3GetMoveAwayFromPathState", 64, 32 },
 { "RA3StartMoveState", 64, 32 },
 { "RA3RotateToPathState", 64, 32 },
-{ "RA3MoveOnPathState", 64, 32 },
+{ "RA3MoveOnPathOldState", 64, 32 },
 { "RA3UnitMoveToGoalState", 600, 32 },	// OpenCNC (rules 4, F2): 1 and its child 803CB0's states (RA3FsmTable.cpp)
 { "RA3AttemptSkipMoveState", 256, 32 },
 { "RA3CreatePathState", 256, 32 },
@@ -117,7 +123,7 @@
 { "RA3UnitGarrisonedState", 256, 32 },	// OpenCNC (rules 4, F9): root 77 and its child 8205F0's 0 (RA3FsmTable.cpp)
 { "RA3HostedJetState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3ReturnForLandingState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3ParkedState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3ParkedState", 128, 32 }, { "RA3ParkedOldState", 32, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3RequestClearanceState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3WaitForClearanceState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3AirRunPointState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
@@ -125,6 +131,8 @@
 { "RA3AirHoverOrientState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
 { "RA3ReturnToSourceState", 128, 32 },	// OpenCNC (rules 4, F10, round 24 B C): mode 14's 54 (RA3FsmTable.cpp)
 { "RA3EnterAndDieState", 128, 32 },	// OpenCNC (rules 4, F10, round 24 B C): 804220's 15 (RA3FsmTable.cpp)
+{ "RA3AirLandingState", 128, 32 },	// 1.12's 1019, 28 and 68 with their children (RA3FsmTable.cpp)
+{ "RA3ChuteState", 32, 32 },	// 1.12's 107 with its children (RA3FsmTable.cpp)
 { "RA3MoveToRallyPointState", 128, 32 },	// OpenCNC (rules 4, SM-14 1007): the aircraft roots' 1007 (RA3FsmTable.cpp)
 { "RA3GarrisonedIdleState", 256, 32 },
 { "RA3UnitHoldGroundState", 256, 32 },	// OpenCNC (rules 4, F8): root 94 (RA3FsmTable.cpp)
@@ -469,8 +477,6 @@
 { "RA3DestroyObjectsUpdate", 32, 16 }, // Red Alert 3 objects taken off the map round an object (RA3PlayerPowers.h)
 { "RA3ParabolicCurveUpdate", 32, 16 }, // Red Alert 3 an airstrike's bomber (RA3PlayerPowers.h)
 { "RA3StrafeAreaUpdate", 32, 16 }, // Red Alert 3 a plane sent at a place (RA3PlayerPowers.h)
-{ "SageChronoSpecialPower", 32, 16 }, // C&C3 Mastermind teleport (SageChronoSpecialPower.h)
-{ "RA3ChronoUpdate", 32, 16 }, // C&C3 Mastermind teleport timer (RA3ChronoUpdate.h)
 { "RA3StoreObjectsSpecialPower", 32, 16 }, // Red Alert 3 StoreObjectsSpecialPower (RA3StoreObjectsSpecialPower.h)
 { "RA3TeleportStoredObjectsSpecialPower", 32, 16 }, // Red Alert 3 TeleportStoredObjectsSpecialPower (RA3TeleportStoredObjectsSpecialPower.h)
 { "RA3TeleportStoredObjectsUpdate", 32, 16 }, // Red Alert 3 TeleportStoredObjectsUpdate (RA3TeleportStoredObjectsUpdate.h)
@@ -573,13 +579,9 @@
 { "CC3SupplyCenterDockUpdate", 32, 16 }, // Command & Conquer 3 (CC3SupplyCenterDockUpdate.h)
 { "CC3ShieldBody", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Scrin's force field (CC3ShieldBody.h)
 { "CC3ShieldBodyUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath the force field's status and recharge (CC3ShieldBody.h)
-{ "CC3CreateAndEnterSpecialPower", 128, 64 }, // Command & Conquer 3, Kane's Wrath digging in, calling for a transport (CC3TransportPowers.h)
-{ "CC3MoveAndEvacuateSpecialPower", 32, 16 }, // Command & Conquer 3, Kane's Wrath a transport's move and evacuate (CC3TransportPowers.h)
 { "CC3FlyOffAfterUnloadUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath a called transport leaving (CC3TransportPowers.h)
 { "CC3TunnelContain", 32, 16 }, // Command & Conquer 3, Kane's Wrath a subway station (CC3TunnelContain.h)
 { "CC3TemporaryOwnerSpecialPower", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Mastermind's mind control (CC3TemporaryOwnerSpecialPower.h)
-{ "CC3CombineUpdate", 64, 32 }, // Command & Conquer 3, Kane's Wrath buzzers combining with a vehicle (CC3Combine.h)
-{ "CC3UncombineSpecialPower", 64, 32 }, // Command & Conquer 3, Kane's Wrath a vehicle letting its buzzers go (CC3Combine.h)
 { "CC3TiberiumField", 64, 32 }, // Command & Conquer 3, Kane's Wrath a Tiberium field growing its crystals (CC3Tiberium.h)
 { "CC3DistributedMoney", 64, 32 }, // Command & Conquer 3, Kane's Wrath a refinery's, a silo's storage (CC3Tiberium.h)
 { "W3DTruckDraw", 128, 32 },
@@ -800,7 +802,7 @@
 { "RA3TurretAIRecenterTurretState", 600, 32 },
 { "RA3TurretAIHoldTurretState", 600, 32 },
 { "RA3TurretAIBusyState", 600, 32 },
-{ "RA3TurretAIBusyFireState", 600, 32 },
+{ "RA3TurretAIBusyFireState", 600, 32 }, { "RA3TurretAIFireState", 256, 32 },
 { "RA3TurretAIData", 256, 32 },
 { "TurretAIData", 256, 32 },
 { "NetCommandMsg", 32, 32 },
@@ -1001,7 +1003,6 @@
 { "RA3JetTaxiState", 64, 32 },
 { "RA3JetTakeoffOrLandingState", 64, 32 },
 { "RA3HeliTakeoffOrLandingState", 64, 32 },
-{ "RA3JetParkOrientState", 64, 32 },
 { "RA3JetPauseBeforeTakeoffState", 64, 32 },
 { "RA3JetReloadAmmoState", 64, 32 },
 { "RA3JetReturnForLandingState", 64, 32 },
@@ -1038,3 +1039,87 @@
 { "RA3EvaCheckInfo", 256, 64 },
 { "RA3Bridge", 16, 8 },
 { "RA3Path", 256, 16 },
+{ "SageAIStateMachine", 600, 32 },
+{ "SageAIAttackMoveStateMachine", 2048, 32 },
+{ "SageAIIdleState", 2400, 32 },
+{ "SageAIBusyState", 600, 32 },
+{ "SageAIMoveToState", 600, 32 },
+{ "SageAIMoveOutOfTheWayState", 600, 32 },
+{ "SageAIMoveAndTightenState", 600, 32 },
+{ "SageAIMoveAwayFromRepulsorsState", 600, 32 },
+{ "SageAIMoveAwayPanicState", 600, 32 },
+{ "SageAIFearState", 600, 32 },
+{ "SageAIPickUpCrateState", 4096, 32 },
+{ "SageAIAttackMoveToState", 600, 32 },
+{ "SageAIFollowWaypointPathState", 1200, 32 },
+{ "SageAIFollowWaypointPathExactState", 1200, 32 },
+{ "SageAIAttackFollowWaypointPathState", 1200, 32 },
+{ "SageAIWanderState", 600, 32 },
+{ "SageAIWanderInPlaceState", 600, 32 },
+{ "SageAIPanicState", 600, 32 },
+{ "SageAIFollowPathState", 1200, 32 },
+{ "SageAIMoveAndEvacuateState", 1200, 32 },
+{ "SageAIMoveAndDeleteState", 600, 32 },
+{ "SageAIWaitState", 600, 32 },
+{ "SageAIAttackFireWeaponState", 256, 32 },
+{ "SageAIDeadState", 600, 32 },
+{ "SageAIEnterState", 600, 32 }, { "SageAIMoveToAndEnterState", 64, 32 },
+{ "SageAIExitState", 600, 32 },
+{ "SageAIFaceState", 1200, 32 },
+{ "SageAIDockMachinePool", 256, 32 },
+{ "SageAIDockApproachState", 256, 32 },
+{ "SageAIDockWaitForClearanceState", 256, 32 },
+{ "SageAIDockAdvancePositionState", 256, 32 },
+{ "SageAIDockMoveToEntryState", 256, 32 },
+{ "SageAIDockMoveToDockState", 256, 32 },
+{ "SageAIDockMoveToRallyState", 256, 32 },
+{ "SageAIDockProcessDockState", 256, 32 },
+{ "SageAIDockMoveToExitState", 256, 32 },
+{ "SageAIGuardMachinePool", 32, 32 },
+{ "SageAIGuardInnerState", 32, 32 },
+{ "SageAIGuardIdleState", 32, 32 },
+{ "SageAIGuardOuterState", 32, 32 },
+{ "SageAIGuardReturnState", 32, 32 },
+{ "SageAIGuardPickUpCrateState", 32, 32 },
+{ "SageAIGuardAttackAggressorState", 32, 32 },
+{ "SageAIGuardRetaliateMachinePool", 32, 32 },
+{ "SageAIGuardRetaliateInnerState", 32, 32 },
+{ "SageAIGuardRetaliateIdleState", 32, 32 },
+{ "SageAIGuardRetaliateOuterState", 32, 32 },
+{ "SageAIGuardRetaliateReturnState", 32, 32 },
+{ "SageAIGuardRetaliatePickUpCrateState", 32, 32 },
+{ "SageAIGuardRetaliateAttackAggressorState", 32, 32 },
+{ "SageAITNGuardMachinePool", 32, 32 },
+{ "SageAITNGuardInnerState", 32, 32 },
+{ "SageAITNGuardIdleState", 32, 32 },
+{ "SageAITNGuardOuterState", 32, 32 },
+{ "SageAITNGuardReturnState", 32, 32 },
+{ "SageAITNGuardPickUpCrateState", 32, 32 },
+{ "SageAITNGuardAttackAggressorState", 32, 32 },
+{ "SageAttackStateMachine", 512, 32 },
+{ "SageAIAttackApproachTargetState", 96, 32 },
+{ "SageAIAttackPursueTargetState", 96, 32 },
+{ "SageAIAttackAimAtTargetState", 96, 32 },
+{ "SageAIAttackState", 4096, 32 },
+{ "SageAIAttackSquadState", 600, 32 },
+{ "SageAIDockState", 600, 32 },
+{ "SageAIExitInstantlyState", 600, 32 },
+{ "SageAIGuardState", 600, 32 },
+{ "SageAIGuardRetaliateState", 600, 32 },
+{ "SageAITunnelNetworkGuardState", 600, 32 },
+{ "SageAIHuntState", 600, 32 },
+{ "SageAIAttackAreaState", 600, 32 },
+{ "SageAIRappelState", 600, 32 },
+{ "SageAIAttackThenIdleStateMachine", 512, 32 },
+{ "RA3InactiveBody", 256, 32 },
+{ "RA3SupplyCenterCreate", 16, 16 },
+{ "CC3SupplyCenterCreate", 32, 32 },
+{ "RA3FaceAngleState", 64, 32 },
+{ "RA3MinefieldBehavior", 32, 32 },
+{ "CC3MinefieldBehavior", 64, 64 },
+{ "RA3HordeTransportContain", 32, 16 },
+{ "RA3HordeGarrisonContain", 32, 16 },
+{ "RA3TunnelContain", 16, 16 },
+{ "RA3CollectState", 64, 32 },
+{ "RA3AbilityApproachState", 64, 32 },
+{ "RA3AbilityStepState", 512, 128 },

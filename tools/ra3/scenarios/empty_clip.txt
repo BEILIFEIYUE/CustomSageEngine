@@ -37,9 +37,14 @@ every 15: report cb tg sg e1
 300: expect sg distance at 345 1700 < 60
 # the Century bomber
 75: cb attack tg
-156: cb move near start -600 -700
-157: ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb status IGNORE_AI_COMMAND
-157: ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb nostatus IGNORE_AI_COMMAND
+# (172, 12-26: 80F710, 8377B0, 812610, E1) one made in the air climbs in its own state and circles meanwhile, so it is on its way to the tank 17 frames sooner: the order
+# to leave goes with it, to come between the bombs as before
+139: ifr4new GGC_RA3_BORN_RISE_OLD cb move near start -600 -700
+156: ifr4old GGC_RA3_BORN_RISE_OLD cb move near start -600 -700
+140: ifr4new GGC_RA3_BORN_RISE_OLD ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb status IGNORE_AI_COMMAND
+157: ifr4old GGC_RA3_BORN_RISE_OLD ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb status IGNORE_AI_COMMAND
+140: ifr4new GGC_RA3_BORN_RISE_OLD ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb nostatus IGNORE_AI_COMMAND
+157: ifr4old GGC_RA3_BORN_RISE_OLD ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb nostatus IGNORE_AI_COMMAND
 200: expect cb nostatus IGNORE_AI_COMMAND
 200: ifr4new GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb shots >= 3
 200: ifr4old GGC_RA3_EMPTY_CLIP_HOLD_OLD expect cb shots <= 2

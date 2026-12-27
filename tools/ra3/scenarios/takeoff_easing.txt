@@ -90,7 +90,8 @@ timebase: 15
 250: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 3.1
 251: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height > 1
 251: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 2
-252: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 1
+# (744BA0, 744170, E1) down to its PreferredHeight, 0.1, not to 0: 0.1 + 0.92
+252: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk height < 1.1
 256: ifenv GGC_RA3_TAKEOFF_EASING_OLD!=1 expect sk grounded
 256: expect sk health = 350
 300: expect tg grounded

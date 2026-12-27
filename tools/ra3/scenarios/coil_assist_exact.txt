@@ -25,7 +25,8 @@ messages: on
 0: spawn p3 me SovietPowerPlant near start -250 1200 facing 270
 0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
 0: spawn ta me SovietHeavyAntiVehicleInfantry near c1 -120 0 facing 0
-0: spawn c2 me SovietBaseDefenseAdvanced near start -500 -700 facing 0
+# (172, 12-26) moved: at -700 the trooper stood in the sea (the map: 167 high, the water 200), on cells that no man passes (6891F0, 813540, E1)
+0: spawn c2 me SovietBaseDefenseAdvanced near start -500 1080 facing 0
 0: spawn tc me SovietHeavyAntiVehicleInfantry near c2 -120 0 facing 0
 0: spawn c3 me SovietBaseDefenseAdvanced near start -500 1500 facing 0
 0: spawn td me SovietHeavyAntiVehicleInfantry near c3 -120 0 facing 0

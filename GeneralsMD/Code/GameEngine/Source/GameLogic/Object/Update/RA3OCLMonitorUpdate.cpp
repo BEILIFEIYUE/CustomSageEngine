@@ -25,6 +25,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -45,16 +46,28 @@ static RA3OCLMonitorUpdate *findOCLMonitorModule(const Object *obj)
 	return nullptr;
 }
 
-static const Object *ra3MasterTarget(const Object *master)
-{
-	const AIUpdateInterface *ai = master != nullptr ? master->getAI() : nullptr;
-	return ai != nullptr ? ai->getCurrentVictim() : nullptr;
-}
-
 static Bool ra3MonitorWeaponTargetOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_WEAPON_TARGET_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// the AI that has 1.12's target record; nullptr: none. GGC_RA3_MONITOR_CHOSEN_OLD=1: as if none had: its AI's victim, else what its weapons are aimed at
+static const RA3AIUpdateInterface *ra3Chooses(const Object *master)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_CHOSEN_OLD");
+	const AIUpdateInterface *ai = master != nullptr && ra3MonitorWeaponTargetOn() && !(old != nullptr && old[0] == '1') ? master->getAI() : nullptr;
+	const RA3AIUpdateInterface *own = ai != nullptr ? RA3AIUpdateInterface::fromAI(ai) : nullptr;
+	return own != nullptr && own->ra3TargetRecord() != nullptr ? own : nullptr;
+}
+
+/// (771170, 771310: 829810, 6F7D90; E1) whom it fights: its record's target, else the first of its turrets' that has one
+static const Object *ra3MasterTarget(const Object *master)
+{
+	if (const RA3AIUpdateInterface *own = ra3Chooses(master))
+		return own->ra3ChosenTarget();
+	const AIUpdateInterface *ai = master != nullptr ? master->getAI() : nullptr;
+	return ai != nullptr ? ai->getCurrentVictim() : nullptr;
 }
 
 static const Object *ra3WeaponsTarget(const Object *master, ObjectID kept)
@@ -134,6 +147,61 @@ void RA3OCLMonitorUpdate::ra3Release(Object *o)
 		o->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
 }
 
+/// (7575D0)
+void RA3OCLMonitorUpdate::ra3ReleaseAll()
+{
+	const std::vector<ObjectID> held = m_watched;
+	m_watched.clear();
+	m_monitorDue = 0;
+	for (ObjectID id : held)
+		if (Object *o = TheGameLogic->findObjectByID(id))
+			ra3Release(o);
+}
+
+/// by anything but being HELD (771250: what its update does not go on under, 6DB520)
+Bool RA3OCLMonitorUpdate::ra3DisabledNow() const
+{
+	for (Int k = 0; k < DISABLED_COUNT; ++k)
+		if (k != (Int)DISABLED_HELD && getObject()->isDisabledByType((DisabledType)k))
+			return TRUE;
+	return FALSE;
+}
+
+/// GGC_RA3_MONITOR_AT_ONCE_OLD=1: what it made is let go when it looks next, a frame later; not at all once it is gone itself
+static Bool ra3LetsGoAtOnce()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_AT_ONCE_OLD");
+	return RA3OCLMonitorUpdate::ra3MonitorOn() && !(old != nullptr && old[0] == '1');
+}
+
+/** (7576B0, 771250, 7576D0, E2) its object dies, is disabled, or is taken out of the world: what it made is let go in that moment */
+void RA3OCLMonitorUpdate::onDie( const DamageInfo * )
+{
+	if (ra3LetsGoAtOnce())
+		ra3ReleaseAll();
+}
+
+void RA3OCLMonitorUpdate::onDisabledEdge( Bool nowDisabled )
+{
+	UpdateModule::onDisabledEdge( nowDisabled );
+	if (nowDisabled && !m_watched.empty() && ra3LetsGoAtOnce() && ra3DisabledNow())
+		ra3ReleaseAll();
+}
+
+void RA3OCLMonitorUpdate::ra3NoteBusy( Object *obj )
+{
+	RA3OCLMonitorUpdate *monitor = findOCLMonitorModule( obj );
+	if (monitor != nullptr && !monitor->m_watched.empty() && ra3LetsGoAtOnce())
+		monitor->ra3ReleaseAll();
+}
+
+void RA3OCLMonitorUpdate::onDelete()
+{
+	if (!m_watched.empty() && !TheGameLogic->isClearingGameData() && ra3LetsGoAtOnce())
+		ra3ReleaseAll();
+	UpdateModule::onDelete();
+}
+
 UnsignedInt RA3OCLMonitorUpdate::monitorStep()
 {
 	Object *master = getObject();
@@ -152,15 +220,13 @@ UnsignedInt RA3OCLMonitorUpdate::monitorStep()
 		release = !any;
 	}
 	const Object *target = master->isEffectivelyDead() ? nullptr : ra3MasterTarget(master);
-	if (target == nullptr && !master->isEffectivelyDead() && ra3MonitorWeaponTargetOn())
+	if (target == nullptr && !master->isEffectivelyDead() && ra3MonitorWeaponTargetOn() && ra3Chooses(master) == nullptr)
 		target = ra3WeaponsTarget(master, m_watchedTarget);
 	if ((d->m_options & 4u) != 0 && (target == nullptr || target->getID() != m_watchedTarget))
 		release = TRUE;
 	if (!RA3WeaponStatuses::isOn(master, "IS_FIRING_WEAPON") || master->isEffectivelyDead())
 		release = TRUE;
-	for (Int k = 0; k < DISABLED_COUNT && !release; ++k)
-		if (k != (Int)DISABLED_HELD && master->isDisabledByType((DisabledType)k))
-			release = TRUE;
+	release = release || ra3DisabledNow();
 	if (release)
 	{
 		for (ObjectID id : m_watched)

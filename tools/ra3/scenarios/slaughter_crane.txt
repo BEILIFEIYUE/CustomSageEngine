@@ -27,7 +27,8 @@ faction: Soviet Allies
 0: spawn t1 me SovietAntiVehicleVehicleTech1 near cr -300 0 facing 0
 0: spawn t2 me SovietAntiVehicleVehicleTech1 near cr -300 -120 facing 0
 0: spawn td me SovietScoutVehicle near cr -420 -120 facing 0
-0: spawn sk me SovietAntiInfantryVehicle near cr -420 0 facing 0
+# (at -420 0 it stood at the foot of the cliff: 57 farther north the ground is 70 higher)
+0: spawn sk me SovietAntiInfantryVehicle near cr -300 -240 facing 0
 0: spawn cs me SovietAntiInfantryInfantry near cr -540 -120 facing 0
 0: spawn en me SovietEngineer near cr -540 -240 facing 0
 0: spawn mg me SovietFighterAircraft near cr -660 0 facing 0
@@ -52,27 +53,26 @@ every 15: report t1 t2 td sk cr
 6: expect en cannotenter cr
 # t1 (half health)
 10: t1 enter cr
-62: expect money = 0
-62: expect t1 alive
-63: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 750
-63: ifr4new GGC_RA3_SLAUGHTER_OLD expect t1 dead
-64: ifr4new GGC_RA3_SLAUGHTER_OLD expect t1 gone
-64: ifr4new GGC_RA3_SLAUGHTER_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse >= 1
+50: expect money = 0
+50: expect t1 alive
+70: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 750
+70: ifr4new GGC_RA3_SLAUGHTER_OLD expect t1 gone
+70: ifr4new GGC_RA3_SLAUGHTER_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse >= 1
 # t2 (full health): the same 750
 200: t2 enter cr
-255: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 750
+245: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 750
 256: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 1500
 257: ifr4new GGC_RA3_SLAUGHTER_OLD expect t2 gone
 # td (the Terror Drone, its +THING): 450
 400: td enter cr
-441: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 1950
+442: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 1950
 442: ifr4new GGC_RA3_SLAUGHTER_OLD expect td gone
 # sk with the crane frozen: 406
 590: cr addmodifier AttributeModifer_CryoBeam_04
 600: sk enter cr
-703: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 1950
-704: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 2355
-705: ifr4new GGC_RA3_SLAUGHTER_OLD expect sk gone
+601: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 1950
+890: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 2355
+890: ifr4new GGC_RA3_SLAUGHTER_OLD expect sk gone
 # the end: the crane stands; the HEAD: nobody in, no money
 900: expect cr alive
 900: ifr4new GGC_RA3_SLAUGHTER_OLD expect money = 2355

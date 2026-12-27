@@ -18,7 +18,8 @@ messages: on
 0: anchor at 1520 1980
 0: money 20000
 0: find ne OreNode at 1662 1456
-0: spawn aw me AlliedWarFactory at 1700 1720 facing 320
+# (12-26) on flat ground, its door away from the node: at 1700 1720 the miner is made on a cliff cell (84, 87) and has no way out
+0: spawn aw me AlliedWarFactory at 1560 1900 facing 140
 0: spawn sw me SovietWarFactory at 1100 1720 facing 0
 0: spawn p1 me AlliedPowerPlant at 1215 1934 facing 90
 0: spawn p2 me AlliedPowerPlant at 1215 2234 facing 90
@@ -28,10 +29,10 @@ messages: on
 320: find sv SovietSurveyor near sw 0 0
 every 60: report am sv
 # the Allied miner: new: not toward the rally point; before: at it (logic 350)
-330: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1790.5 1680.5 > 100
-340: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1790.5 1680.5 > 100
-348: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1790.5 1680.5 > 100
-348: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect am distance at 1790.5 1680.5 < 4
+330: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
+340: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
+348: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
+348: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect am distance at 1470.5 1940.5 < 4
 600: expect am cargo = 250   # it got to the ore either way (no refinery here: it waits loaded)
 # the Surveyor: its exit path's end
 # (the exit package 2, MR-1 a, E44 11-24) the original's end now ((80, 0) 40 out, 691500's snap: (1221, 1721); t22b's war factory

@@ -21,7 +21,9 @@
 #include "PreRTS.h"
 
 #include "Common/INI.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
@@ -33,6 +35,7 @@
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -48,6 +51,14 @@ Bool ra3DeathWeaponChanceOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATHWEAPON_CHANCE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (7A0C90 E2) the killer that fires and the target at the destination only have to exist, dying ones too; the ground's height is for
+/// the shot at the object's own place alone. GGC_RA3_DEATHWEAPON_LIVE_OLD=1: both alive, the height for either shot, as before
+Bool ra3DeathWeaponLiveOnly()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATHWEAPON_LIVE_OLD");
+	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (v != nullptr && v[0] == '1');
 }
 }
 
@@ -101,6 +112,18 @@ RA3FireWeaponWhenDeadBehavior::~RA3FireWeaponWhenDeadBehavior()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3FireWeaponWhenDeadBehavior::aimAt( Object *obj, ObjectID target )
+{
+	static const NameKeyType key = NAMEKEY("RA3FireWeaponWhenDeadBehavior");
+	for (BehaviorModule **module = obj->getBehaviorModules(); *module != nullptr; ++module)
+		if ((*module)->getModuleNameKey() == key)
+		{
+			static_cast<RA3FireWeaponWhenDeadBehavior *>(*module)->m_target = target;
+			return;
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 {
 	const RA3FireWeaponWhenDeadBehaviorModuleData *d = getRA3FireWeaponWhenDeadBehaviorModuleData();
@@ -113,6 +136,8 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 		return;
 
 	if (obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;
+	if (!ra3DeathWeaponLiveOnly() && RA3WeaponStatuses::isOn(obj, "BUILD_BEING_CANCELED"))	// (7A0C90 E2)
 		return;
 
 	RA3UpgradeMaskType activation, conflicting;
@@ -144,7 +169,7 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 	const Object *source = obj;
 	if (d->m_killerIsSource && damageInfo)
 		if (const Object *killer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
-			if (!killer->isEffectivelyDead())
+			if (!ra3DeathWeaponLiveOnly() || !killer->isEffectivelyDead())
 				source = killer;
 
 	const Coord3D *at = obj->getPosition();
@@ -170,13 +195,13 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 			const Bool focusOld = GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD")[0] == '1';
 			if (!focusOld && d->m_focusFireKindOf.any() && ra3V4AimOn())
 				if (Object *t = TheGameLogic->findObjectByID(storedTarget))
-					if (!t->isEffectivelyDead() && t->getTemplate()->isAnyKindOf(d->m_focusFireKindOf))
+					if ((!ra3DeathWeaponLiveOnly() || !t->isEffectivelyDead()) && t->getTemplate()->isAnyKindOf(d->m_focusFireKindOf))
 						focus = t;
 		}
 	}
 
 	Coord3D groundPos;
-	if (d->m_fireAtGround && TheTerrainLogic && RA3Pathfinder::ra3Rules4Game() &&
+	if (d->m_fireAtGround && (!d->m_atDestination || ra3DeathWeaponLiveOnly()) && TheTerrainLogic && RA3Pathfinder::ra3Rules4Game() &&
 	    !(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 	{
 		groundPos = *at;
@@ -204,6 +229,12 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 			w->forceFireWeapon(source, at);
 		deleteInstance(w);
 	}
+	else if (Object *target = m_target != INVALID_ID ? TheGameLogic->findObjectByID(m_target) : nullptr)
+	{
+		// (7A10F5 names the bridge's part in the request for the place, 79F9F0 fires it as any shot, no warhead, and 75A692 puts the part's place for the
+		// one asked, E2) a shot at that part: its blast is round the part, not round the one that dies
+		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_deathWeapon, source, target);
+	}
 	else
 	{
 		TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, source, at);
@@ -220,11 +251,13 @@ void RA3FireWeaponWhenDeadBehavior::crc(Xfer *xfer)
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponWhenDeadBehavior::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;		// 2: its target
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	BehaviorModule::xfer(xfer);
 	RA3UpgradeMux::upgradeMuxXfer(xfer);
+	if (version >= 2)
+		xfer->xferObjectID(&m_target);
 }
 
 //-------------------------------------------------------------------------------------------------

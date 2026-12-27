@@ -43,4 +43,12 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	static RA3ProductionUpdateInfo *of( const Object *obj );
+
+	enum { PAGES = 7 };
+	Int getPlace( Int page ) const;
+	void setPlace( Int page, Int place );
+	static void carry( const Object *from, Object *to );
+
+private:
+	Int m_places[PAGES];	///< by the page of the build bar (its queue's type)
 };

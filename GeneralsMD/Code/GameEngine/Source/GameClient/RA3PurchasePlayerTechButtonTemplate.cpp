@@ -79,7 +79,7 @@ Bool RA3PurchasePlayerTechButtonTemplate::initFromAsset(const Sage::Asset &asset
 	if (!asset.data || asset.size < 12)
 		return FALSE;
 
-	SageAssetManager *mgr = (game == Sage::Game::Uprising && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *mgr = SageAssetManager::forGame(game);
 	m_game = game;
 	m_instanceId = asset.instanceId;
 	m_name = asset.instanceName();

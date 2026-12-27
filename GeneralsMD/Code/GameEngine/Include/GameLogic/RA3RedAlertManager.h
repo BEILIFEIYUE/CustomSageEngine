@@ -26,8 +26,10 @@
 
 #include "Common/GameCommon.h"
 #include "Common/Snapshot.h"
+#include <vector>
 
 class Object;
+class DamageInfo;
 class Player;
 class RA3RedAlertTemplate;
 class Xfer;
@@ -39,7 +41,12 @@ public:
 	virtual ~RA3RedAlertManager();
 
 	void init(const RA3RedAlertTemplate *tmpl);
-	void updateOneSecond();
+	void update();				///< every frame
+	void updateOneSecond();		///< before GGC_RA3_REDALERT_STEPS_OLD
+	void onStructureCreated(Object *structure);
+	void onObjectCreated(Object *obj);
+	Bool keepsBuildings() const;
+	static void died(const Object *victim, const DamageInfo *damageInfo);
 
 	const RA3RedAlertTemplate *getTemplate() const { return m_template; }
 
@@ -73,9 +80,27 @@ public:
 	virtual void loadPostProcess() override {}
 
 private:
+	std::vector<Object *> hisStructures() const;
+	static void wearAway(Object *obj, Real damage);
+	void chargeFaster();
+	static Bool effectsOn();
+	std::vector<Object *> hisObjects() const;
+	void showLevel();
+	void showAlert();
+	Int threatLevelOld() const;
+	void setThreatOld(Real threat);
+	void updateOneSecondOld();
+	void activateRedAlertOld();
+
 	Player *m_owner;
 	const RA3RedAlertTemplate *m_template;
 	Real m_threat;
 	UnsignedInt m_redAlertStartFrame;
-	UnsignedInt m_deposit;		///< startDeposit: what is still to come (not saved: a challenge cannot be, 0xA90E60)
+	UnsignedInt m_lastDecayFrame = 0;
+	Int m_level = 0;
+	Bool m_damageRaised = FALSE;
+	Int m_shownLevel = NONE_SHOWN;	///< whose area effect his objects have
+	Bool m_alertShown = FALSE;			///< RedAlertEffect was put on them
+	enum { NONE_SHOWN = -1 };
+	UnsignedInt m_deposit = 0;		///< startDeposit: what is still to come (not saved: a challenge cannot be, 0xA90E60)
 };

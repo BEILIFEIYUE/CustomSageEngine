@@ -133,6 +133,9 @@ public:
 	void setAIProfile( Int level, const AsciiString &personality ) { m_aiLevel = level; m_aiPersonality = personality; }
 	Int getAILevel() const { return m_aiLevel; }
 	const AsciiString &getAIPersonality() const { return m_aiPersonality; }
+	/// OpenCNC: Red Alert 3's handicap, 0 or -5 .. -100 by fives (anything else is none)
+	Int getHandicap() const { return m_handicap; }
+	void setHandicap( Int percent ) { m_handicap = percent < 0 && percent >= -100 && percent % 5 == 0 ? percent : 0; }
 protected:
 	SlotState m_state;
 	Bool m_isAccepted;
@@ -154,6 +157,7 @@ protected:
 	Bool m_disconnected;						// only valid for human players
 	Int m_aiLevel;								///< OpenCNC (R8.2): getAILevel
 	AsciiString m_aiPersonality;	///< OpenCNC (R8.2): getAIPersonality
+	Int m_handicap;								///< OpenCNC: getHandicap
 };
 
 /**
@@ -271,6 +275,10 @@ public:
 	/// OpenCNC: the RulesVersion of this game: the recorded one (replays, saves, a host's slot list),
 	/// otherwise the one for new games (OpenCNCRules::newGameRulesVersion(), see RulesVersion)
 	Int getRulesVersion() const;
+	/// OpenCNC: Red Alert 3's random crates
+	Bool hasRandomCrates() const { return m_randomCrates; }
+	Bool hasHandicaps() const;
+	void setRandomCrates( Bool on ) { m_randomCrates = on; }
 	void setRulesVersion( Int rulesVersion ) { m_rulesVersion = rulesVersion; }	///< -1: decide by the slots
 
 protected:
@@ -294,6 +302,7 @@ protected:
   Money         m_startingCash;
   UnsignedShort m_superweaponRestriction;
   Bool m_oldFactionsOnly; // Only USA, China, GLA -- not USA Air Force General, GLA Toxic General, et al
+	Bool m_randomCrates = FALSE;
 	Int m_rulesVersion;	///< OpenCNC: see getRulesVersion; -1 when not recorded
 };
 

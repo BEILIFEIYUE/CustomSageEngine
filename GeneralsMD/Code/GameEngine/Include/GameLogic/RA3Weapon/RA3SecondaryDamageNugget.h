@@ -40,5 +40,7 @@ protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 
 private:
+	/// (778D00 with the Amount and no damage) its owner hears that it is under attack
+	static void noteAttack(const RA3WeaponHitContext &hit, Object *victim, Real amount);
 	void reachExact(const RA3WeaponHitContext &hit, Real rr, Bool taperNew) const;
 };

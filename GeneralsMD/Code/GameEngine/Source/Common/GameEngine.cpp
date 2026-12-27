@@ -87,7 +87,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/ObjectCreationList.h"
-#include "GameLogic/Weapon.h"
+#include "GameLogic/ZHWeapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3ArmorTemplate.h"
@@ -550,7 +550,11 @@ void GameEngine::init()
 			const AsciiString primaryDir = TheGlobalData->m_ra3GameDir.isNotEmpty()
 				? TheGlobalData->m_ra3GameDir
 				: TheGlobalData->m_rauGameDir;
-			Sage::setDualRauMode(dualRau != FALSE);
+			// Switch 3 (-ra3game + -cc4game): Tiberian Twilight in TheRauAssetManager instead (one second game at a time)
+			const Bool dualCC4 = !dualRau && TheGlobalData->m_ra3GameDir.isNotEmpty() && TheGlobalData->m_cc4GameDir.isNotEmpty();
+			if (TheGlobalData->m_cc4GameDir.isNotEmpty() && !dualCC4)
+				fprintf(stderr, "[ra3] -cc4game is not loaded: it needs -ra3game and no -raugame\n");
+			Sage::setDualGame(dualRau ? Sage::Game::Uprising : Sage::Game::RedAlert3);
 			if (TheGlobalData->m_ra3Language.isEmpty() && primaryDir.isNotEmpty())
 			{
 				TheWritableGlobalData->m_ra3Language = SageAssetManager::installedLanguage(primaryDir);
@@ -579,7 +583,21 @@ void GameEngine::init()
 				{
 					delete TheRauAssetManager;
 					TheRauAssetManager = nullptr;
-					Sage::setDualRauMode(false);
+					Sage::setDualGame(Sage::Game::RedAlert3);
+				}
+			}
+			if (dualCC4)
+			{
+				// (the newest .skudef in whatever language it has: CNC4_<language>.SkuDef; a folder with another game is refused)
+				Sage::setDualGame(Sage::Game::TiberianTwilight);
+				TheRauAssetManager = new SageAssetManager;
+				const Bool loaded = TheRauAssetManager->load(TheGlobalData->m_cc4GameDir, AsciiString::TheEmptyString, AsciiString::TheEmptyString, TRUE);
+				if (!loaded || TheRauAssetManager->game() != Sage::Game::TiberianTwilight || TheSageAssetManager->game() != Sage::Game::RedAlert3)
+				{
+					fprintf(stderr, "[ra3] -cc4game is not loaded: it needs a Tiberian Twilight folder beside Red Alert 3's\n");
+					delete TheRauAssetManager;
+					TheRauAssetManager = nullptr;
+					Sage::setDualGame(Sage::Game::RedAlert3);
 				}
 			}
 		}
@@ -680,7 +698,11 @@ void GameEngine::init()
 
 
 		initSubsystem(TheFXListStore,"TheFXListStore", MSGNEW("GameEngineSubsystem") FXListStore(), &xferCRC, "Data\\INI\\Default\\FXList", "Data\\INI\\FXList");
-		initSubsystem(TheWeaponStore,"TheWeaponStore", static_cast<WeaponStore *>(MSGNEW("GameEngineSubsystem") RA3WeaponTemplateStore()), &xferCRC, nullptr, "Data\\INI\\Weapon");
+		// OpenCNC: SAGE 2's store whenever its data is loaded (a Generals game beside it keeps its own weapons there too), else Zero Hour's
+		const Bool sageWeapons = TheGlobalData->m_ra3Only || TheGlobalData->m_ra3GameDir.isNotEmpty() || TheGlobalData->m_rauGameDir.isNotEmpty() ||
+			TheGlobalData->m_ra3ModSkuDef.isNotEmpty();
+		initSubsystem(TheWeaponStore,"TheWeaponStore", sageWeapons ? static_cast<WeaponStore *>(MSGNEW("GameEngineSubsystem") RA3WeaponTemplateStore()) :
+			static_cast<WeaponStore *>(MSGNEW("GameEngineSubsystem") ZHWeaponStore()), &xferCRC, nullptr, "Data\\INI\\Weapon");
 		initSubsystem(TheObjectCreationListStore,"TheObjectCreationListStore", MSGNEW("GameEngineSubsystem") ObjectCreationListStore(), &xferCRC, "Data\\INI\\Default\\ObjectCreationList", "Data\\INI\\ObjectCreationList");
 		initSubsystem(TheLocomotorStore,"TheLocomotorStore", MSGNEW("GameEngineSubsystem") LocomotorStore(), &xferCRC, nullptr, "Data\\INI\\Locomotor");
 		initSubsystem(TheSpecialPowerStore,"TheSpecialPowerStore", MSGNEW("GameEngineSubsystem") SpecialPowerStore(), &xferCRC, "Data\\INI\\Default\\SpecialPower", "Data\\INI\\SpecialPower");
@@ -755,7 +777,7 @@ void GameEngine::init()
 		RA3Game::importAIData();
 		SageSettings::logEngineValues();
 		initSubsystem(TheGameLogic,"TheGameLogic", createGameLogic(), nullptr);
-		initSubsystem(TheTeamFactory,"TheTeamFactory", MSGNEW("GameEngineSubsystem") TeamFactory(), nullptr);
+		initSubsystem(TheTeamFactory,"TheTeamFactory", TeamFactory::create(), nullptr);
 		initSubsystem(TheCrateSystem,"TheCrateSystem", MSGNEW("GameEngineSubsystem") CrateSystem(), &xferCRC, "Data\\INI\\Default\\Crate", "Data\\INI\\Crate");
 		initSubsystem(ThePlayerList,"ThePlayerList", MSGNEW("GameEngineSubsystem") PlayerList(), nullptr);
 		initSubsystem(TheRecorder,"TheRecorder", createRecorder(), nullptr);

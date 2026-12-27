@@ -21,12 +21,12 @@
 #include "GameLogic/Module/CollideModule.h"
 
 //-------------------------------------------------------------------------------------------------
-// RA3EnableDynamicsCollide -- 1:1 module for EnableDynamicsCollide.xsd (IDA 0x007900A0)
+// RA3EnableDynamicsCollide -- 1:1 module for EnableDynamicsCollide.xsd (77E4C0; made by 7E1F20)
 //-------------------------------------------------------------------------------------------------
 class RA3EnableDynamicsCollideModuleData : public CollideModuleData
 {
 public:
-	Real m_weight = 100.0f;
+	Real m_weight = 0.1f;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -40,6 +40,7 @@ public:
 	RA3EnableDynamicsCollide(Thing *thing, const ModuleData *moduleData);
 
 	virtual void onCollide(Object *other, const Coord3D *loc, const Coord3D *normal) override;
+	void knockOff(Object *other);								///< (77E4C0)
 
 private:
 	UnsignedInt m_lastImpactFrame = 0;

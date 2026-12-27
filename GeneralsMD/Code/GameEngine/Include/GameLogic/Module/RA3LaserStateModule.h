@@ -52,6 +52,9 @@ public:
 
 	static void activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime, Bool onlyIfInactive = FALSE);
 
+	/// (6E35E0) it has a laser of that number, whatever its statuses
+	static Bool has(const Object *obj, Int laserId);
+
 	virtual Bool isLaserStateFamily() const { return TRUE; }
 	virtual void onActivateLaser(const Coord3D &target, UnsignedInt lifetime, Bool onlyIfInactive);
 	virtual UpdateSleepTime update() override;

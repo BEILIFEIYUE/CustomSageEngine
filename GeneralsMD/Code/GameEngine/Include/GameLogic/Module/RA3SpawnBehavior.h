@@ -159,11 +159,13 @@ public:
 	virtual CanAttackResult getCanAnySlavesUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *victim, const Coord3D *pos, CommandSourceType cmdSource ) override;
 	virtual Bool canAnySlavesAttack() override;
 	virtual void orderSlavesToGoIdle( CommandSourceType cmdSource ) override;
-	virtual void orderSlavesDisabledUntil( DisabledType type, UnsignedInt frame ) override;
-	virtual void orderSlavesToClearDisabled( DisabledType type ) override;
-	virtual void giveSlavesStealthUpgrade( Bool grantStealth ) override;
-	virtual Bool areAllSlavesStealthed() const override;
-	virtual void revealSlaves() override;
+	// (Generals' building whose spawns are its weapons. The original's interface, C37C38, has none of these five, and nothing of ours asks them
+	// of a Red Alert 3 or a Command & Conquer 3 object: no SPAWNS_ARE_THE_WEAPONS, no StealthUpdate)
+	virtual void orderSlavesDisabledUntil( DisabledType, UnsignedInt ) override {}
+	virtual void orderSlavesToClearDisabled( DisabledType ) override {}
+	virtual void giveSlavesStealthUpgrade( Bool ) override {}
+	virtual Bool areAllSlavesStealthed() const override { return TRUE; }
+	virtual void revealSlaves() override {}
 	virtual Bool doSlavesHaveFreedom() const override { return getRA3SpawnBehaviorModuleData()->m_slavesHaveFreeWill; }
 	virtual Int getSlaveCount() const override { return m_spawnCount; }
 
@@ -174,13 +176,22 @@ public:
 
 	void stopSpawning();
 	void startSpawning();
-	void computeAggregateStates();
 
 private:
 	Bool shouldTryToSpawn();
 	Bool createSpawn();
 	void killSlaves( const char *why );
+	template <class F> void eachSlave( F f ) const;
+	template <class F> CanAttackResult askSlaves( F ask ) const;
+	Bool statusAllows() const;
+	void planFirstSpawns( UnsignedInt now );
+
+	// RA3SpawnBehaviorOld.inl
+	UpdateSleepTime updateOld();
+	Bool shouldTryToSpawnOld();
+	Bool createSpawnOld();
 	Object *reclaimOrphanSpawn();
+	void computeAggregateStates();
 
 	const ThingTemplate *m_spawnTemplate;
 	Int m_oneShotCountdown;

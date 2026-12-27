@@ -29,6 +29,8 @@
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
+#include <algorithm>
+
 namespace
 {
 Bool ra3DieStatusOn(const Object *obj, const AsciiString &status)
@@ -73,34 +75,21 @@ const FieldParse *RA3DieMuxData::getFieldParse()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (734E00, E1) the kind of death, then every status it must have, then none that it must not. (769120, E1) CreateObjectDie's
+	* upgrades: all it must have, none that it must not. DamageAmountRequired and the killer's angles have no data; the levels
+	* are Zero Hour's and Command & Conquer 3's data only */
 Bool RA3DieMuxData::isDieApplicable(const Object *obj, const DamageInfo *damageInfo) const
 {
-	if (!getDeathTypeFlag(m_deathTypes, damageInfo->in.m_deathType))
-		return FALSE;
-
-	if (!getVeterancyLevelFlag(m_veterancyLevels, obj->getVeterancyLevel()))
-		return FALSE;
-
-	if (!obj->getStatusBits().testForNone(m_exemptStatus))
-		return FALSE;
-
-	if (!obj->getStatusBits().testForAll(m_requiredStatus))
-		return FALSE;
-
-	for (const AsciiString &st : m_ra3ExemptStatus)
-		if (ra3DieStatusOn(obj, st))
-			return FALSE;
-	for (const AsciiString &st : m_ra3RequiredStatus)
-		if (!ra3DieStatusOn(obj, st))
-			return FALSE;
-	for (const AsciiString &u : m_ra3UpgradeRequired)
-		if (!ra3DieHasUpgrade(obj, u))
-			return FALSE;
-	for (const AsciiString &u : m_ra3UpgradeForbidden)
-		if (ra3DieHasUpgrade(obj, u))
-			return FALSE;
-
-	return TRUE;
+	const auto on = [obj](const AsciiString &status) { return ra3DieStatusOn(obj, status); };
+	const auto has = [obj](const AsciiString &upgrade) { return ra3DieHasUpgrade(obj, upgrade); };
+	return getDeathTypeFlag(m_deathTypes, damageInfo->in.m_deathType) &&
+		getVeterancyLevelFlag(m_veterancyLevels, obj->getVeterancyLevel()) &&
+		obj->getStatusBits().testForAll(m_requiredStatus) &&
+		std::all_of(m_ra3RequiredStatus.begin(), m_ra3RequiredStatus.end(), on) &&
+		obj->getStatusBits().testForNone(m_exemptStatus) &&
+		std::none_of(m_ra3ExemptStatus.begin(), m_ra3ExemptStatus.end(), on) &&
+		std::all_of(m_ra3UpgradeRequired.begin(), m_ra3UpgradeRequired.end(), has) &&
+		std::none_of(m_ra3UpgradeForbidden.begin(), m_ra3UpgradeForbidden.end(), has);
 }
 
 //-------------------------------------------------------------------------------------------------

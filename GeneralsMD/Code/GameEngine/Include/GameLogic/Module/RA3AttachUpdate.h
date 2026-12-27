@@ -183,6 +183,7 @@ public:
 		RA3_ABSORB_ALL_DAMAGE = 22,
 		RA3_DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS = 23,
 		RA3_DEFECT_WHEN_PARENT_DEFECTS = 24,
+		RAU_USE_BONE_POSITION = 27,		///< (Uprising's)
 	};
 	UnsignedInt m_ra3Flags = 0;           ///< (E214) RA3Flags
 	Bool m_ra3HasFlags = FALSE;           ///< (E214) RA3Flags given (Red Alert 3 / Uprising, a switch of 9-2a unset at the import)
@@ -194,6 +195,7 @@ public:
 	std::vector<AsciiString> m_ra3NoDieIfStatus;    ///< (E214, FLAGS2: data +272) NoDieIfStatusActive
 	UnsignedInt m_ra3BounceFrames = 4;    ///< (E214, FLAGS2: data +308) trunc(BounceTimeout x 15) (the XSD's 0.33 s: 4)
 	Real m_ra3BounceAmount = 0.2f;        ///< (E214, FLAGS2: data +304) BounceAmount (the drawable's; not drawn)
+	AsciiString m_rauAttachBone;          ///< Uprising's AttachBoneName
 	AsciiString m_ra3SourceId;            ///< Original <AttachUpdate id="..."> tag or hash for AttachNugget.AttachModuleId
 	AsciiString m_ra3ParentOwnerAttachEva;
 	AsciiString m_ra3ParentAllyAttachEva;
@@ -224,9 +226,23 @@ public:
 
 	/// onto that parent (the Attach effect); FALSE when it cannot
 	Bool attachTo(Object *parent);
+	/// (820CB0, from 820DB0, E1) a move starts (83 UnitAIStartMoveState): one with a parent bumps into nothing for 1.5 s; with
+	/// MOVE_ORDER_FORCES_DETACH (the burst drone) it looks past its parent till its path is there (AI+0x184), neither does the parent
+	/// bump into anything for 1.5 s, and it lets go now. GGC_RA3_ATTACHMOVE_OLD=1: only that it lets go once it moves, as before
+	static void ra3StartMove(Object *obj);
+	static Bool ra3StartMoveOn();
 	/// Uprising SlavesAttackNugget: detach from current parent when retargeted
-	void forceDetach() { if (m_parent != INVALID_ID) detach(TheGameLogic->findObjectByID(m_parent)); }
+	void forceDetach();
+	/// (776A20) it flies itself as a projectile: with MOVE_ORDER_FORCES_DETACH (the burst drone) it lets go of its parent first
+	void letGoToFly();
+	/** (7457F0, the end of 745940 and 7AE770; E1) that object was put where it is now, at once: its trail starts anew there (LineSegmentDamageUpdate,
+		7DEB20), and what is attached to it goes along in the same moment, a DRONE lets go of it (76F8F0). GGC_RA3_PLACED_TELLS_OLD=1: nobody hears of it */
+	static void placedAtOnce(Object *obj);
+	/// (70D990) where it would stick on that one
+	void stickPlace(const Object *parent, Coord3D &out) const;
 	ObjectID getParentID() const { return m_parent; }
+	/// 6DE1B0: that is the one obj was told to attach to (+48), by an order or by its weapon. GGC_RA3_ASSIGNED_INSIDE_OLD=1: never
+	static Bool ra3ToldToTake(const Object *obj, const Object *target);
 	/// (R6.6 (3)) on its way to a parent it chose
 	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }
 	/// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-34, E1 + E3) the original's status 102 (7980F0 / 7A9BE0):
@@ -246,24 +262,29 @@ public:
 	static Bool activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio);
 	static Bool ra3AbsorbOn();	///< (E214) a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_ABSORB_OLD not 1
 	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
-	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign; STAND-IN: found in the object list's order, ours has no parent's list)
+	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign), in the object list's order (7D8FA0: in that of the replaced one's list of
+	/// them, +1208; what the data gives that flag, the chrono marker, the vision observer and the kickback helper, does the same either way)
 	static void ra3TransferOnReplace(Object *oldObj, Object *newObj);
 	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached/chosen DEFECT_WHEN_PARENT_DEFECTS children
+	static Bool ra3FollowsDefect();		///< only with its parent's defecting, not with every change of its team
+	static void ra3OnParentDefected( Object *parent, Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut );
 	static void ra3OnParentTeamChanged(Object *parent, Team *newTeam);
 	/// OpenCNC (Route 1 Batch R1-3, GGC_RA3_ATTACH_DIE_SYNC_OLD: 79ECB0 -> 73BBC0 -> 7A9BE0(0), E1 + E2) synchronous parent-death detach/kill
 	static Bool ra3AttachDieSyncOn();
 	static void ra3OnParentDied(Object *parent, const DamageInfo *damageInfo);
 	/// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
-	/// taken at its next update (ra3PickAssigned). STAND-IN: one without a parent is not run at once, woken
+	/// one that has none, chosen or taken, runs its update at once, and then not again this frame; else taken at its next update (ra3PickAssigned).
+	/// GGC_RA3_ATTACH_AT_ONCE_OLD=1: always at its next update
 	void ra3Assign(Object *target);
 	/// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0, E1) ra3Assign, and one without a chosen parent (+0x2C) takes it at
 	/// once: 73B5E0 runs its update then, whose first step (7980F0 -> 797AF0's assigned way) is ra3PickAssigned, run here alone; its update
-	/// not run again this frame (setWakeTick(next frame): m_ra3PickedAtOnce). STAND-IN: the rest of that update (the follow's first
-	/// order) at its next frame's update
+	/// not run again this frame (setWakeTick(next frame): m_ra3PickedAtOnce). The same as ra3Assign now; GGC_RA3_ATTACH_AT_ONCE_OLD=1: only the
+	/// picking at once, the rest of that update (the follow's first order) at its next frame's
 	void ra3AssignAtOnce(Object *target);
 	Bool ra3Flags2On() const;	///< (E214) RA3Flags given, a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_FLAGS2_OLD not 1
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	virtual void onDelete() override;
 
 protected:
@@ -279,6 +300,8 @@ private:
 	void claim(Object *target, Bool on);
 	UpdateSleepTime scan();
 	UpdateSleepTime afterDetach();
+	UpdateSleepTime lookNext();
+	void takeWhomTold();
 	// (rules 4, M-36) the original's scan and approach (GGC_RA3_ATTACH_SCAN_OLD), its follow (GGC_RA3_ATTACH_MOVEGATE_OLD)
 	Bool ra3ScanOn() const;
 	Bool ra3GateOn() const;
@@ -298,6 +321,7 @@ private:
 	// the follow's part (73B7F0 / 6F0860), the assigned parent (797AF0), the defect (7B7CA0)
 	void ra3Select(Object *target);
 	void ra3Unregister(Object *parent);
+	void goWithParent( Object *parent );
 	UpdateSleepTime ra3AfterDetach(Int reason, Bool listened = FALSE);
 	UpdateSleepTime ra3ParentGone(Object *parent);
 	UpdateSleepTime ra3DieLaterStep();

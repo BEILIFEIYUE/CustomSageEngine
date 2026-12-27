@@ -22,7 +22,8 @@
 0: find ne OreNode at 1662 1456
 0: find nj OreNode at 5756 1477
 0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
-0: spawn ar me AlliedRefinery at 1700 1720 facing 270 nosolid
+# (12-25) at 1600, not 1700: 1700 1720 is on the impassable foot of a cliff (from x 1660 there), its dock too: no miner can stand there
+0: spawn ar me AlliedRefinery at 1600 1720 facing 270 nosolid
 0: spawn jr enemy JapanRefinery at 5640 1720 facing 270 nosolid
 0: money 0
 0: money 0 enemy

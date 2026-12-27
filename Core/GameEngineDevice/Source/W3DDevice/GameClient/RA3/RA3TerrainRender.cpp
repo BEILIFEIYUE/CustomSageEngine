@@ -20,6 +20,10 @@
 
 #include <windows.h>
 
+#include <string>
+
+#include <string>
+
 #include "GameLogic/RA3Scripts.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 
@@ -28,9 +32,13 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageTokenized.h"
 #include "Common/SageW3D.h"
+#include "Common/SageGame.h"
+#include "GameClient/ClientRandomValue.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
+#include "W3DDevice/GameClient/RA3/RA3TrackMarks.h"
 #include "W3DDevice/GameClient/TileData.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "WW3D2/camera.h"
@@ -121,6 +129,8 @@ struct Scorch
 {
 	float x = 0, y = 0, radius = 10;
 	int type = 1;                                   // 1..16
+	float turnX = 1, turnY = 0;                     // its angle's cosine and sine
+	float turn = 0;
 };
 
 /// (V4, step 3) a decal for a while (DynamicDecal)
@@ -710,6 +720,78 @@ struct ScorchVertex
 	uint8_t binormal[4];
 };
 
+#include "RA3TerrainRenderOld.inl"
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_SCORCH_MARKS_OLD=1 (and Command & Conquer 3, Kane's Wrath): a scorch mark at any height but none over water, never turned, on a grid of its own, the oldest first
+static bool scorchMarksOn()
+{
+	static const bool old = getenv("GGC_RA3_SCORCH_MARKS_OLD") && getenv("GGC_RA3_SCORCH_MARKS_OLD")[0] == '1';
+	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5DE5D0, 5D11D0 (E1): the newest first, each over the grid's own corners round it, a foot above them; the picture spans those and is turned by
+	* its angle; no more than 24576 corners and 147450 indices together */
+void scorchGrids(WorldHeightMap *map, std::vector<ScorchVertex> &vertices, std::vector<uint32_t> &indices)
+{
+	auto pack = [](float v) { return (uint8_t)(int)((v + 1.0f) * 100.0f); };
+	const int border = map->getBorderSizeInline(), across = map->getXExtent(), up = map->getYExtent();
+	for (size_t at = g.scorches.size(); at-- > 0; )
+	{
+		const Scorch &s = g.scorches[at];
+		const int tile = s.type - 1;
+		const float left = (float)(tile & 3) * 0.25f, top = (float)(tile / 4) * 0.25f;
+		const int x0 = greater(-1 - (int)((s.x - s.radius) * -0.1f), -border), y0 = greater(-1 - (int)((s.y - s.radius) * -0.1f), -border);
+		const int x1 = lesser((int)ceilf((s.x + s.radius) * 0.1f) + 1, across - border), y1 = lesser((int)ceilf((s.y + s.radius) * 0.1f) + 1, up - border);
+		const int w = x1 - x0, h = y1 - y0;
+		if (w < 2 || h < 2)
+			continue;
+		if (vertices.size() + w * h > 24576 || indices.size() + (w - 1) * (h - 1) * 6 > 147450)
+			break;
+		const uint32_t first = (uint32_t)vertices.size();
+		const float du = 1.0f / ((w - 1) * 10.0f) * 0.25f, dv = 1.0f / ((h - 1) * 10.0f) * 0.25f;
+		for (int y = y0; y < y1; ++y)
+			for (int x = x0; x < x1; ++x)
+			{
+				ScorchVertex v;
+				v.position[0] = x * 10.0f;
+				v.position[1] = y * 10.0f;
+				v.position[2] = (float)(int)(heightAt(map, x + border, y + border) + 1.0f);
+				v.position[3] = 1;
+				const float a = (x - x0) * 10.0f * du - 0.125f, b = (y - y0) * 10.0f * dv - 0.125f;
+				v.uv[0] = (a * s.turnX - b * s.turnY + left + 0.125f) * UV_SCALE;
+				v.uv[1] = (a * s.turnY + b * s.turnX + top + 0.125f) * UV_SCALE;
+				Coord3D n;
+				n.set(0, 0, 1);
+				TheTerrainLogic->getGroundHeight(v.position[0], v.position[1], &n);
+				const Vector3 normal(n.x, n.y, n.z);
+				Vector3 along(-(n.z * s.turnY), n.z * s.turnX, n.x * s.turnY - n.y * s.turnX), across_;
+				along.Normalize();
+				Vector3::Cross_Product(normal, along, &across_);
+				across_.Normalize();
+				v.color[0] = v.color[1] = v.color[2] = v.color[3] = 255;
+				for (int k = 0; k < 3; ++k)
+				{
+					v.normal[k] = pack(normal[k]);
+					v.tangent[k] = pack(across_[k]);
+					v.binormal[k] = pack(along[k]);
+				}
+				v.normal[3] = v.tangent[3] = v.binormal[3] = 0;
+				vertices.push_back(v);
+			}
+		for (int j = 0; j + 1 < h; ++j)
+			for (int i = 0; i + 1 < w; ++i)
+			{
+				const uint32_t a = first + j * w + i, b = a + 1, d = a + w, e = d + 1;
+				const bool flip = map->getFlipState(border + x0 + i, border + y0 + j) != FALSE;
+				const uint32_t quad[6] = {flip ? b : a, flip ? d : e, flip ? a : d, flip ? b : a, flip ? e : b, flip ? d : e};
+				for (uint32_t k : quad)
+					indices.push_back(k);
+			}
+	}
+}
+
 void drawScorches(const RA3Render::View &view)
 {
 	static const bool on = !getenv("GGC_RA3_SCORCH") || getenv("GGC_RA3_SCORCH")[0] != '0';
@@ -732,64 +814,10 @@ void drawScorches(const RA3Render::View &view)
 	static std::vector<uint32_t> indices;
 	vertices.clear();
 	indices.clear();
-	auto pack = [](float v) { const float b = (v + 1.0f) * 100.0f; return (uint8_t)(b < 0 ? 0 : b > 255 ? 255 : b + 0.5f); };
-	for (const Scorch &s : g.scorches)
-	{
-		// (seen: its square against the view's frustum, roughly by its centre and radius)
-		const float c[4] = {s.x, s.y, TheTerrainLogic->getGroundHeight(s.x, s.y), 1};
-		float clip[4] = {0, 0, 0, 0};
-		for (int j = 0; j < 4; ++j)
-			for (int i = 0; i < 4; ++i)
-				clip[j] += c[i] * view.viewProj.m[i][j];
-		if (clip[3] <= 0)
-			continue;
-		const float margin = s.radius * 2 * fabsf(view.viewProj.m[0][0]) + 0.2f * clip[3];
-		if (clip[0] < -clip[3] - margin || clip[0] > clip[3] + margin || clip[1] < -clip[3] - margin || clip[1] > clip[3] + margin)
-			continue;
-		const int n = lesser(8, greater(2, (int)ceilf(2 * s.radius / 10.0f)));
-		const int tile = s.type - 1;
-		const float u0 = (float)(tile % 4) / 4.0f, v0 = (float)(tile / 4) / 4.0f;
-		const uint32_t first = (uint32_t)vertices.size();
-		for (int j = 0; j <= n; ++j)
-			for (int i = 0; i <= n; ++i)
-			{
-				const float fu = (float)i / n, fv = (float)j / n;
-				const float x = s.x - s.radius + 2 * s.radius * fu, y = s.y - s.radius + 2 * s.radius * fv;
-				Coord3D nrm;
-				nrm.set(0, 0, 1);
-				const float z = TheTerrainLogic->getGroundHeight(x, y, &nrm);
-				ScorchVertex v;
-				v.position[0] = x;
-				v.position[1] = y;
-				v.position[2] = z + 0.1f;
-				v.position[3] = 1;
-				v.normal[0] = pack(nrm.x);
-				v.normal[1] = pack(nrm.y);
-				v.normal[2] = pack(nrm.z);
-				v.normal[3] = 0;
-				v.color[0] = v.color[1] = v.color[2] = v.color[3] = 255;
-				// (V down the texture: north is up in the picture)
-				v.uv[0] = (u0 + fu * 0.25f) * UV_SCALE;
-				v.uv[1] = (v0 + (1 - fv) * 0.25f) * UV_SCALE;
-				v.tangent[0] = pack(1);
-				v.tangent[1] = pack(0);
-				v.tangent[2] = pack(0);
-				v.tangent[3] = 0;
-				v.binormal[0] = pack(0);
-				v.binormal[1] = pack(1);
-				v.binormal[2] = pack(0);
-				v.binormal[3] = 0;
-				vertices.push_back(v);
-			}
-		for (int j = 0; j < n; ++j)
-			for (int i = 0; i < n; ++i)
-			{
-				const uint32_t a = first + j * (n + 1) + i, b = a + 1, d = a + (n + 1), e = d + 1;
-				const uint32_t quad[6] = {a, b, e, a, e, d};
-				for (uint32_t k : quad)
-					indices.push_back(k);
-			}
-	}
+	if (scorchMarksOn() && g.map)
+		scorchGrids(g.map, vertices, indices);
+	else
+		scorchGridsOld(view, vertices, indices);
 	if (vertices.empty())
 		return;
 	RA3Render::EffectDraw fx;
@@ -979,6 +1007,7 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 	if (!reflection)
 	{
 		drawScorches(view);
+		RA3TrackMarks::draw(view);
 		drawDecals(view);
 	}
 	if (!g.logged && drawn && !reflection)
@@ -1054,6 +1083,7 @@ void drawShadowCasters(const RA3Render::View &view)
 
 void reset()
 {
+	RA3TrackMarks::reset();
 	destroy();
 }
 
@@ -1098,7 +1128,7 @@ int terrainClassAt(float x, float y)
 	return kind;
 }
 
-void addScorch(float x, float y, float radius, int type)
+void addScorch(float x, float y, float radius, int type, float turn)
 {
 	if (type < 1 || type > 16 || radius <= 0 || !g.map)
 		return;
@@ -1111,6 +1141,7 @@ void addScorch(float x, float y, float radius, int type)
 	s.y = y;
 	s.radius = radius;
 	s.type = type;
+	s.turn = turn;
 	g.scorches.push_back(s);
 	// GGC_RA3_SCORCH_TEST=1: with the first one, the 16 marks in a row east of it, 60 apart (types 1..16, radius 25)
 	static bool test = getenv("GGC_RA3_SCORCH_TEST") != nullptr;
@@ -1127,6 +1158,35 @@ void addScorch(float x, float y, float radius, int type)
 			g.scorches.push_back(m);
 		}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** 5C1C50 (E1): only of what is within 20 of the ground; not one more like one that is there (its place, its size within a quarter of its radius);
+	* 500 of them, the oldest goes */
+void addScorch(const float at[3], float radius, int type, float turn)
+{
+	if (!scorchMarksOn())
+	{
+		if (!TheTerrainLogic || !TheTerrainLogic->isUnderwater(at[0], at[1]))
+			addScorch(at[0], at[1], radius, type, turn);
+		return;
+	}
+	if (!g.map || !TheTerrainLogic || !(fabsf(at[2] - TheTerrainLogic->getGroundHeight(at[0], at[1])) <= 20.0f))
+		return;
+	const float near_ = radius * 0.25f;
+	for (const Scorch &s : g.scorches)
+		if (fabsf(at[0] - s.x) < near_ && fabsf(at[1] - s.y) < near_ && fabsf(radius - s.radius) < near_ && s.type == type)
+			return;
+	if (g.scorches.size() >= 500)
+		g.scorches.pop_front();
+	Scorch s;
+	s.x = at[0];
+	s.y = at[1];
+	s.radius = radius;
+	s.type = type >= 1 && type <= 16 ? type : 1;
+	s.turnX = cosf(-turn);
+	s.turnY = sinf(-turn);
+	g.scorches.push_back(s);
 }
 
 void addDecal(float x, float y, const DecalSpec &d)

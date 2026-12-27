@@ -19,6 +19,7 @@
 #include "GameClient/RA3FXList/RA3TerrainScorchFXNugget.h"
 
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleBaseModule.h"
@@ -49,8 +50,6 @@ void RA3TerrainScorchFXNugget::doFX(const RA3FXPlayContext &ctx) const
 		return;
 	const float x = ctx.where->t[0];
 	const float y = ctx.where->t[1];
-	if (TheTerrainLogic && TheTerrainLogic->isUnderwater(x, y))
-		return;
 
 	static uint32_t s_random = 12345u;
 	auto pick = [](int lo, int hi) {
@@ -62,6 +61,7 @@ void RA3TerrainScorchFXNugget::doFX(const RA3FXPlayContext &ctx) const
 	if (type == 16)
 	{
 		static std::map<int, std::vector<int>> byClass;
+		static std::vector<int> firstClass;		// (521160, E1) a class without marks takes the first setting's
 		static bool read = false;
 		if (!read)
 		{
@@ -74,13 +74,16 @@ void RA3TerrainScorchFXNugget::doFX(const RA3FXPlayContext &ctx) const
 					std::vector<int> &marks = byClass[m.getInt("TerrainClass", 0)];
 					for (uint32_t off : m.valueList("Scorch"))
 						marks.push_back((int)m.u32At(off) + 1);
+					if (firstClass.empty())
+						firstClass = marks;
 				}
 			}
 			fprintf(stderr, "[ra3fx] scorch marks for %d terrain classes%s\n", (int)byClass.size(), s ? "" : " (no ScorchMarkSettings)");
 			fflush(stderr);
 		}
 		const auto it = byClass.find(RA3TerrainRender::terrainClassAt(x, y));
-		type = (it != byClass.end() && !it->second.empty()) ? it->second[pick(0, (int)it->second.size() - 1)] : pick(1, 4);
+		type = (it != byClass.end() && !it->second.empty()) ? it->second[pick(0, (int)it->second.size() - 1)]
+			: !firstClass.empty() && !Sage::tiberiumGame() && !(getenv("GGC_RA3_SCORCH_MARKS_OLD") && getenv("GGC_RA3_SCORCH_MARKS_OLD")[0] == '1') ? firstClass[pick(0, (int)firstClass.size() - 1)] : pick(1, 4);
 	}
 	else if (type < 0)
 	{
@@ -90,5 +93,8 @@ void RA3TerrainScorchFXNugget::doFX(const RA3FXPlayContext &ctx) const
 	{
 		type += 1;
 	}
-	RA3TerrainRender::addScorch(x, y, m_radius, type);
+	// (52A4B0, E1) turned at random. GGC_RA3_FX_PLACE_OLD=1: not
+	static const bool old = getenv("GGC_RA3_FX_PLACE_OLD") != nullptr && getenv("GGC_RA3_FX_PLACE_OLD")[0] == '1';
+	const float turn = !old && Sage::isRedAlert3Family() ? 6.2831853f * RA3FXUtil::rand01() - 3.1415927f : 0.0f;
+	RA3TerrainRender::addScorch(ctx.where->t, m_radius, type, turn);
 }

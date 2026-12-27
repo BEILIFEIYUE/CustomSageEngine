@@ -29,7 +29,7 @@
 #pragma once
 
 #include "Common/StateMachine.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 #include "GameClient/RadiusDecal.h"
 
 class DeliverPayloadData;
@@ -300,7 +300,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class DeliverPayloadAIUpdate : public AIUpdateInterface
+class DeliverPayloadAIUpdate : public ZHAIUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( DeliverPayloadAIUpdate, "DeliverPayloadAIUpdate"  )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( DeliverPayloadAIUpdate, DeliverPayloadAIUpdateModuleData )

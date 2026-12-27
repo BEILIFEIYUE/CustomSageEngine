@@ -210,6 +210,17 @@ void startGame(Int rulesVersion, Bool networkGame)
 		}
 		for (Int i = 0; i < PHYS_PART_COUNT; ++i)
 			s_physPart[i] = s_has[FEATURE_NEW_PHYSICS] && (physForcedOn || rulesVersion >= s_physSince[i]);
+
+		// Red Alert 3's own units ask none of the new pathfinding's parts (their way is the search on its 20-unit cells; one in
+		// the air has no mesh): not made, not kept up. They stay for the command line's switches, GGC_RULES_ON=path, and with any old way
+		// (GGC_RA3_NAV_PARTS_OLD=1: for themselves)
+		const Bool pathForced = !networkGame && (on & (1u << FEATURE_NEW_PATHFINDING)) != 0;
+		if (ruleSetOf(nullptr) == RULESET_RA3 && !Sage::tiberiumGame() && s_physPart[PHYS_PUSH] && !pathForced && !s_pathFromSwitches)
+		{
+			const Bool asked = LogicSwitch::anyOld();
+			for (Int i = 0; i < PATH_PART_COUNT && !asked; ++i)
+				s_pathPart[i] = false;
+		}
 	}
 
 	// the logic's transcendental functions: CORE-MATH (the same bits on every CPU) or the C runtime (as before)
@@ -287,9 +298,7 @@ const char *ruleSetName(RuleSet ruleSet)
 	switch (ruleSet)
 	{
 	case RULESET_GENERALS: return "Generals";
-	case RULESET_RA3: return "Red Alert 3";
-	case RULESET_CC3: return "C&C 3";
-	case RULESET_CC4: return "C&C 4";
+	case RULESET_RA3: return "SAGE 2.0";
 	}
 	return "?";
 }
@@ -298,18 +307,6 @@ RuleSet ruleSetOf(const Object *)
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only)
 		return RULESET_GENERALS;
-	switch (Sage::currentGame())
-	{
-	case Sage::Game::RedAlert3:
-	case Sage::Game::Uprising:
-		return RULESET_RA3;
-	case Sage::Game::TiberiumWars:
-		return Sage::cc3Sage2() ? RULESET_RA3 : RULESET_CC3;	// (SAGE 2.0's: SageGame.h)
-	case Sage::Game::KanesWrath:
-		return RULESET_CC3;
-	case Sage::Game::TiberianTwilight:
-		return RULESET_CC4;
-	}
 	return RULESET_RA3;
 }
 
@@ -435,6 +432,23 @@ bool isNetworkGame()
 bool ignoring()
 {
 	return s_ignoring;
+}
+
+bool anyOld()
+{
+	if (s_ignoring)
+		return false;
+	bool any = false;
+	if (char *env = GetEnvironmentStringsA())
+	{
+		for (const char *e = env; *e != 0 && !any; e += strlen(e) + 1)
+		{
+			const char *eq = strchr(e, '=');
+			any = eq != nullptr && eq - e > 8 && strncmp(e, "GGC_", 4) == 0 && strncmp(eq - 4, "_OLD", 4) == 0 && eq[1] == '1';
+		}
+		FreeEnvironmentStringsA(env);
+	}
+	return any;
 }
 
 unsigned fingerprint()

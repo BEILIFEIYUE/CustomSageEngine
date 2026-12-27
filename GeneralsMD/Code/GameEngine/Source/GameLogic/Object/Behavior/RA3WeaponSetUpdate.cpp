@@ -23,13 +23,19 @@
 #include "GameLogic/Module/RA3WeaponSetUpdate.h"
 
 #include "Common/Player.h"
+#include "Common/LogicSwitch.h"
 #include "Common/RA3Player.h"
 #include "Common/Xfer.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameNetwork/NetworkDefs.h"
+#include "GameLogic/RA3GameLogic.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 namespace
 {
@@ -51,6 +57,14 @@ void setUpgradeIndex(Object *obj, Int index)
 			on.set(UPGRADE_BITS[b]);
 	}
 	RA3ObjectExtension::setWeaponSetFlags(obj, which, on);
+}
+
+/// (776670, 776710, E1; C458E8, E2) the object's weapon slots ask for the upgrades themselves: the module has no part in it.
+/// GGC_RA3_WEAPONSET_UPGRADES_OLD=1: it sets the index bits beside them, as before
+Bool slotsAskThemselves(const Object *obj)
+{
+	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WEAPONSET_UPGRADES_OLD")) && RA3WeaponSet::ra3NativeWeaponSlotsOn() &&
+		!RA3GameObjectTemplate::of(obj->getTemplate()).getWeaponSlots().empty();
 }
 
 void parseWeaponUpgrades(INI *, void *, void *store, const void *)
@@ -91,9 +105,11 @@ void RA3WeaponSetUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3WeaponSetUpdate::RA3WeaponSetUpdate( Thing *thing, const ModuleData *moduleData )
-	: BehaviorModule( thing, moduleData )
+RA3WeaponSetUpdate::RA3WeaponSetUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
+	const RA3GameLogic *game = RA3GameLogic::get();
+	m_runsWeapons = game != nullptr && game->weaponSetsRun() && RA3ObjectExtension::claimWeapons( getObject() );
+	setWakeFrame( getObject(), m_runsWeapons ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -102,8 +118,18 @@ RA3WeaponSetUpdate::~RA3WeaponSetUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (7114B0: HELD alone; Uprising's data may name more) but in the frame its own reload begins to hold its unit
+Bool RA3WeaponSetUpdate::worksWhileBusy() const
+{
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( getObject() );
+	return ai == nullptr || ai->ra3WeaponsWorkWhileBusy();
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3WeaponSetUpdate::testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const
 {
+	if (slotsAskThemselves( getObject() ))
+		return FALSE;
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	for (const RA3WeaponSetUpdateModuleData::Entry &e : d->m_weaponUpgrades)
 	{
@@ -117,6 +143,8 @@ Bool RA3WeaponSetUpdate::testUpgradeConditions( const RA3UpgradeMaskType &keyMas
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponSetUpdate::wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const
 {
+	if (slotsAskThemselves( getObject() ))
+		return FALSE;
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	Int found = 0;
 	for (size_t i = 0; i < d->m_weaponUpgrades.size(); ++i)
@@ -131,6 +159,8 @@ Bool RA3WeaponSetUpdate::wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponSetUpdate::attemptUpgrade( const RA3UpgradeMaskType &keyMask )
 {
+	if (slotsAskThemselves( getObject() ))
+		return FALSE;
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	if (d->m_weaponUpgrades.empty())
 		return FALSE;
@@ -203,21 +233,54 @@ void RA3WeaponSetUpdate::forceRefreshUpgrade()
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponSetUpdate::crc( Xfer *xfer )
 {
-	BehaviorModule::crc( xfer );
+	UpdateModule::crc( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponSetUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	// version 2: it is an update
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	BehaviorModule::xfer( xfer );
+	if (version >= 2)
+		UpdateModule::xfer( xfer );
+	else
+		BehaviorModule::xfer( xfer );
 	xfer->xferInt( &m_activeIndex );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponSetUpdate::loadPostProcess()
 {
-	BehaviorModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3WeaponSetUpdate::update()
+{
+	if (!m_runsWeapons)
+		return UPDATE_SLEEP_FOREVER;
+	Object *obj = getObject();
+	// (6F7B30, 7AD200; E1) a slot does all it has to before the next begins. Only where something may fire does it matter which is first
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	// (SHOT_GOES) one asked for the last time goes now, though nothing is asked this time
+	const RA3WeaponSet &weapons = RA3WeaponSet::of( obj );
+	const Bool slotBySlot = ai != nullptr && ai->ra3RunsSlotBySlot() && (RA3GameLogic::get()->firesThisRound( obj ) ||
+		((weapons.ra3AnyAsked() || weapons.ra3HasShotHanded()) && ai->ra3ShotsGo()));
+	// (7AD200 asks 75A070 before it runs any weapon, E1)
+	if (!slotBySlot && RA3AIUpdateInterface::ra3SetSyncsTargets( obj ))
+	{
+		RA3Weapon::ra3TargetSyncStep( obj );
+		RA3Weapon::ra3ReacquireStep( obj );
+		RA3WeaponSet::of( obj ).ra3ChoiceWithout( obj );
+	}
+	if (!slotBySlot)
+		RA3WeaponSet::of( obj ).ra3RunWeapons( obj );
+	if (obj->isDestroyed())
+		return UPDATE_SLEEP_NONE;
+	RA3GameLogic::get()->runFireRoundOf( obj, slotBySlot );
+	if (!obj->isDestroyed())
+		RA3ObjectExtension::lookAtWeaponsOf( obj );
+	return UPDATE_SLEEP_NONE;
 }

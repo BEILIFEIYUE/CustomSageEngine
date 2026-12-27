@@ -88,6 +88,7 @@
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3AutoHealBehavior.h"
@@ -95,12 +96,16 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/Module/RA3FireWeaponCollide.h"
+#include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
+#include "GameLogic/Module/RA3MovementSpecialPower.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3PowerUpgrade.h"
 #include "GameLogic/Module/RA3ReplaceDrawModuleBehavior.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SquishCollide.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
@@ -129,6 +134,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3LogicCommandSet.h"
@@ -183,6 +189,8 @@ RA3ObjectExtension::RA3ObjectExtension(Object *obj) : m_object(obj)
 RA3ObjectExtension::~RA3ObjectExtension()
 {
 	RA3WeaponStatuses::destroyForObject(m_object);
+	if (RA3Pathfinder *grid = RA3Pathfinder::get())	// (7C2700 -> 6A0980)
+		grid->giveBackWithoutAI( m_object->getID() );
 	if (TheRA3DOTManager && m_object->getID() != INVALID_ID)
 		TheRA3DOTManager->clearForObject(m_object->getID());
 	deleteInstance(m_experienceTracker);
@@ -247,13 +255,13 @@ Bool RA3ObjectExtension::isPhysicsModule(const Module *made) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ObjectExtension::createExperienceTracker(const Player *controller)
+/// (7C1C90, 6FA160, E1) every object keeps its own experience and starts below the first rank, whose grant comes with the frame. No player
+/// has units that are made with a rank (7DF7E0: no such field). 1.12 makes none for what is INERT; ours has one that never learns
+Bool RA3ObjectExtension::createExperienceTracker(const Player *)
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!ownRules())
 		return FALSE;
 	m_experienceTracker = newInstance(RA3ExperienceTracker)(m_object);
-	if (controller)
-		m_experienceTracker->setVeterancyLevel(controller->getProductionVeterancyLevel(m_object->getTemplate()->getName()));
 	return TRUE;
 }
 
@@ -283,6 +291,8 @@ void RA3ObjectExtension::createdModules()
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::created()
 {
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( m_object ))
+		ai->showLocomotorState();
 	if (TheGlobalData->m_ra3Only)
 	{
 		// (Red Alert 3, R10.10) the game's object scripts' OnCreated (what they do is drawn only: the drawable is made)
@@ -295,9 +305,29 @@ void RA3ObjectExtension::created()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (79DCC0, 716DA0, E1 + E2) a player's handicap is on his units and the buildings of a base, not on a wall, a civilian's house or a shot.
+/// GGC_RA3_HANDICAP_KINDS_OLD=1: on all he has
+static Bool takesHandicap(const Object *obj)
+{
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HANDICAP_KINDS_OLD")))
+		return TRUE;
+	static const Int KINDS[] = { RA3GameObjectTemplate::kindOfBit("FS_POWER"), RA3GameObjectTemplate::kindOfBit("FS_FACTORY"),
+		RA3GameObjectTemplate::kindOfBit("FS_BASE_DEFENSE"), RA3GameObjectTemplate::kindOfBit("FS_TECHNOLOGY"),
+		RA3GameObjectTemplate::kindOfBit("FS_CASH_PRODUCER"), RA3GameObjectTemplate::kindOfBit("FS_MONEY_STORAGE"),
+		RA3GameObjectTemplate::kindOfBit("INFANTRY"), RA3GameObjectTemplate::kindOfBit("VEHICLE"), RA3GameObjectTemplate::kindOfBit("CAVALRY"),
+		RA3GameObjectTemplate::kindOfBit("MONSTER"), RA3GameObjectTemplate::kindOfBit("MACHINE"), RA3GameObjectTemplate::kindOfBit("AIRCRAFT") };
+	const RA3GameObjectTemplate &its = RA3GameObjectTemplate::of(obj->getTemplate());
+	for (const Int kind : KINDS)
+		if (kind >= 0 && its.hasKindOfBit(kind))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::initStarted()
 {
-	RA3GlobalSettings1C::applyObjectHandicapModifier(m_object);
+	if (takesHandicap(m_object))
+		RA3GlobalSettings1C::applyObjectHandicapModifier(m_object);
 	RA3GlobalSettings1C::onObjectAdded(m_object);
 }
 
@@ -324,12 +354,18 @@ void RA3ObjectExtension::teamSet(const Team *oldTeam)
 	RA3GlobalSettings1C::onObjectTeamChanged(m_object);
 	if (oldTeam == nullptr && m_firstOwner < 0 && m_object->getControllingPlayer() != nullptr)
 		m_firstOwner = m_object->getControllingPlayer()->getPlayerIndex();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectExtension::askUpgradesAgain(const Team *oldTeam)
+{
 	// (rules 4, E256 12-14, the fourth cycle's no. 6 CAPTURE_UPGRADES; R51-37 = R51C-37-1, r51_result_C-cont R51-37: 7AEDB0 -> 7AE280
 	// (its 31 callers: every team change) -> 7AE3BF call 779220 with the new team valid = the upgrade modules again, mask = the player's
 	// +0x58 with the object's +0x3F8, one done skipped, E2 call + E1 body; corrects round 50's "no upgrades at a capture") a team change, not
 	// the birth's (initObject's own): the upgrade modules run again with the new owner's upgrades (updateUpgradeModules: the tech and civilian
 	// buildings' faction flags USER_1 / 2 / 3 from Upgrade_*Faction); none undone (ModelConditionUpgrade's are not: both flags of two
-	// captures stay, the original's quirk). Before onCapture (7AE280 before 7AEDB0's own steps). GGC_RA3_CAPTURE_UPGRADES_OLD=1: none, as before
+	// captures stay, the original's quirk). After the modules were told (78DBB0, 779710), before 7AEDB0's own steps. GGC_RA3_CAPTURE_UPGRADES_OLD=1:
+	// none, as before
 	{
 		const char *ra3UpgOld = GGC_LOGIC_ENV( "GGC_RA3_CAPTURE_UPGRADES_OLD" );
 		if( oldTeam && m_object->getTeam() && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( ra3UpgOld != nullptr && ra3UpgOld[0] == '1' ) )
@@ -340,7 +376,8 @@ void RA3ObjectExtension::teamSet(const Team *oldTeam)
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::teamChanged(Team *newTeam)
 {
-	RA3AttachUpdate::ra3OnParentTeamChanged( m_object, newTeam );
+	if (!RA3AttachUpdate::ra3FollowsDefect())
+		RA3AttachUpdate::ra3OnParentTeamChanged( m_object, newTeam );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -355,8 +392,7 @@ void RA3ObjectExtension::idleForNewOwner(AIUpdateInterface *ai)
 /// (rules 4, E148 12-04, GOA-1 release list; R44A-13 / R45B-7 E3: units move out of the factory through their JustBuiltTime
 /// HELD) the factory's HELD alone (timed, with MC JUST_BUILT; not another's: a container's, a slow death's, the chrono bombers'
 /// wait) does not stop an object moving.
-/// STAND-IN: the original's "can move" (717410) is false with any HELD; which of its 59 callers our commands are, E0.
-/// GGC_RA3_JUSTBUILT_HELD_OLD=1: as before
+/// Only with GGC_RA3_HELD_MOBILE_OLD=1 (canMoveWhenDisabled). GGC_RA3_JUSTBUILT_HELD_OLD=1: no such HELD
 static Bool ra3TimedHeldMoves( const Object *obj )
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
@@ -372,42 +408,58 @@ static Bool ra3TimedHeldMoves( const Object *obj )
 
 //-------------------------------------------------------------------------------------------------
 /// (Command & Conquer 3 5DF0FE) TIBERIUM_VIBRATING (only CC3RadarScanMapSpecialAbilityUpdate sets it), to a player who has scanned
+/// (6FBA90, 83EED0, E1) the fog is for a playable side that a human or the skirmish AI plays; the others (civilians, onlookers, a
+/// mission's computer) see everything. GGC_RA3_ONLOOKER_SEES_OLD=1: the fog for all
 Bool RA3ObjectExtension::seenThroughFog(Int playerIndex) const
 {
-	const Player *p = ThePlayerList->getNthPlayer(playerIndex);
+	Player *p = ThePlayerList->getNthPlayer(playerIndex);
+	if (p != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_ONLOOKER_SEES_OLD") ) &&
+			!(p->isPlayableSide() && (p->getPlayerType() == PLAYER_HUMAN || p->isSkirmishAIPlayer())))
+		return TRUE;
 	return p != nullptr && RA3Player::of(p)->getRA3ScanTime() != 0 && RA3WeaponStatuses::isOn(m_object, "TIBERIUM_VIBRATING");
 }
 
 Bool RA3ObjectExtension::canMoveWhenDisabled() const
 {
-	return ra3TimedHeldMoves( m_object );
+	// (717410, E1 + E2) nothing HELD may be sent anywhere, one just made neither: an order to go is dropped. It leaves the factory by the order it
+	// had before it was HELD (7BA770), and what is on its way goes on. GGC_RA3_HELD_MOBILE_OLD=1: the factory's HELD lets an order through
+	return !isNew( GGC_LOGIC_ENV("GGC_RA3_HELD_MOBILE_OLD") ) && ra3TimedHeldMoves( m_object );
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6FDB00, E1) the first of its containers but the chief one that takes such a rider, full or not; else the chief one.
+/// GGC_RA3_CONTAIN_PICK_OLD=1: those anyone may enter, the engineers' and the infiltrators', then the first with room, the chief one too
 ContainModuleInterface *RA3ObjectExtension::getContainFor(const Object *rider, Bool checkCapacity) const
 {
-	for (ContainModuleInterface *c : m_object->getContains())
-		if (c != nullptr && RA3OpenContain::canAlwaysEnter(c, rider) && c->isValidContainerFor(rider, FALSE))
-			return c;
-	for (ContainModuleInterface *c : m_object->getContains())
-		if (c != nullptr && (RA3OpenContain::isEngineerContain(c) || RA3OpenContain::isInfiltratorContain(c)) && c->isValidContainerFor(rider, checkCapacity))
-			return c;
-	return nullptr;
+	if (!isNew(GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PICK_OLD")))
+		return getContainForOld(rider, checkCapacity);
+	ContainModuleInterface *chief = m_object->getContain();
+	for (ContainModuleInterface *contain : m_object->getContains())
+		if (contain != nullptr && contain != chief && contain->isValidContainerFor(rider, FALSE))
+			return contain;
+	return chief;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (78EC20, 75C200, E1) what a map says of an object, after its health: its rank, by the points it lacks and without a sound; its stance,
+/// if it has any to choose from. GGC_RA3_MAP_RANK_OLD=1: no rank; GGC_RA3_MAP_STANCE_OLD=1: a stance for one that has none, too
 void RA3ObjectExtension::applyMapStance(Dict *properties)
 {
-	Bool exists;
-	// (Red Alert 3): WorldBuilder initial stance (0=GUARD, 1=AGGRESSIVE, 2=HOLD_POSITION, 3=HOLD_FIRE)
-	const Int valInt = properties->getInt(NAMEKEY("objectInitialStance"), &exists);
-	if (exists && valInt >= 0 && valInt < AIUpdateInterface::UNIT_STANCE_COUNT)
-	{
-		if (RA3StancesBehavior *sb = RA3StancesBehavior::of(m_object))
-			sb->setStance(valInt);
-		if (AIUpdateInterface *ai = m_object->getAIUpdateInterface())
-			ai->setUnitStance(valInt);
-	}
+	Bool said;
+	const Int rank = properties->getInt(NAMEKEY("objectExperienceLevel"), &said);
+	if (said && rank > 1 && m_experienceTracker != nullptr && isNew(GGC_LOGIC_ENV("GGC_RA3_MAP_RANK_OLD")))
+		m_experienceTracker->setMinVeterancyLevel(static_cast<VeterancyLevel>(rank - 1), FALSE);
+
+	const Int stance = properties->getInt(NAMEKEY("objectInitialStance"), &said);
+	if (!said || stance < 0 || stance >= RA3AIUpdateInterface::UNIT_STANCE_COUNT)
+		return;
+	RA3StancesBehavior *stances = RA3StancesBehavior::of(m_object);
+	if (stances != nullptr)
+		stances->setStance(stance);
+	else if (isNew(GGC_LOGIC_ENV("GGC_RA3_MAP_STANCE_OLD")))
+		return;
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(m_object->getAIUpdateInterface()))
+		ai->setUnitStance(stance);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -421,69 +473,41 @@ void RA3ObjectExtension::applyMapRecruitable(Bool recruitable)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (78EC20, 79EB50, E1; the key at 0xCB0820 has no reader, E2) a map's objectGrantUpgrade0, 1... are not read, only its objectUpgradesList.
+/// GGC_RA3_MAP_GRANT_OLD=1: they are given
 Bool RA3ObjectExtension::applyMapUpgrade(const AsciiString &name)
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
+	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
+	if (isNew(GGC_LOGIC_ENV("GGC_RA3_MAP_GRANT_OLD")))
+		return TRUE;
 	if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr)
 		giveUpgrade(m_object, ut);
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (79EB50, E1) every upgrade of the map's list, one after the other. An upgrade is only that: a rank is the map's own property.
+/// GGC_RA3_MAP_UPGRADE_RANK_OLD=1: one called VETERAN, ELITE or HEROIC gives the rank too
 void RA3ObjectExtension::applyMapUpgrades(Dict *properties)
 {
-	Bool exists;
-	// (Red Alert 3): space-separated objectUpgradesList from map dictionary
-	const AsciiString valStr = properties->getAsciiString(NAMEKEY("objectUpgradesList"), &exists);
-	if (exists && !valStr.isEmpty())
+	if (!isNew(GGC_LOGIC_ENV("GGC_RA3_MAP_UPGRADE_RANK_OLD")))
 	{
-		const char *p = valStr.str();
-		while (*p)
-		{
-			while (*p == ' ' || *p == '\t' || *p == ',' || *p == ';')
-				++p;
-			const char *start = p;
-			while (*p && *p != ' ' && *p != '\t' && *p != ',' && *p != ';')
-				++p;
-			if (p > start)
-			{
-				std::string tok(start, static_cast<size_t>(p - start));
-				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game())
-				{
-					const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(tok.c_str())) : nullptr;
-					if (ut)
-						giveUpgrade(m_object, ut);
-					if (m_experienceTracker && m_experienceTracker->isTrainable())
-					{
-						if (tok.find("HEROIC") != std::string::npos)
-							m_experienceTracker->setVeterancyLevel(LEVEL_HEROIC);
-						else if (tok.find("ELITE") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_ELITE)
-							m_experienceTracker->setVeterancyLevel(LEVEL_ELITE);
-						else if (tok.find("VETERAN") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_VETERAN)
-							m_experienceTracker->setVeterancyLevel(LEVEL_VETERAN);
-					}
-				}
-				else
-				{
-					const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(AsciiString(tok.c_str()));
-					if (!ut && tok.rfind("RA3_", 0) != 0)
-						ut = TheUpgradeCenter->findUpgrade(AsciiString(("RA3_" + tok).c_str()));
-					if (ut)
-						m_object->giveUpgrade(ut);
-					ExperienceTracker *xp = m_object->getExperienceTracker();
-					if (xp && xp->isTrainable())
-					{
-						if (tok.find("HEROIC") != std::string::npos)
-							xp->setVeterancyLevel(LEVEL_HEROIC);
-						else if (tok.find("ELITE") != std::string::npos && xp->getVeterancyLevel() < LEVEL_ELITE)
-							xp->setVeterancyLevel(LEVEL_ELITE);
-						else if (tok.find("VETERAN") != std::string::npos && xp->getVeterancyLevel() < LEVEL_VETERAN)
-							xp->setVeterancyLevel(LEVEL_VETERAN);
-					}
-				}
-			}
-		}
+		applyMapUpgradesOld(properties);
+		return;
+	}
+	Bool said;
+	const AsciiString list = properties->getAsciiString(NAMEKEY("objectUpgradesList"), &said);
+	if (!said || TheRA3UpgradeCenter == nullptr)
+		return;
+	static const char BETWEEN[] = " \t,;";		// (OpenCNC: the list comes here as one line)
+	for (const char *at = list.str() + strspn(list.str(), BETWEEN); *at != 0; at += strspn(at, BETWEEN))
+	{
+		const size_t length = strcspn(at, BETWEEN);
+		const std::string name(at, length);
+		if (const RA3UpgradeTemplate *upgrade = TheRA3UpgradeCenter->findUpgrade(AsciiString(name.c_str())))
+			giveUpgrade(m_object, upgrade);
+		at += length;
 	}
 }
 
@@ -511,9 +535,16 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (779470, E1 + E2) the upgrade's own conditions hold, and a module of its takes it, or something inside takes it, asked in the same way.
+	* A weapon slot's Upgrade alone does not count: 1.12's WeaponSetUpdate has no upgrade interface (C458E8 +48 is 8805C0, which gives none).
+	* GGC_RA3_UPGRADE_ALLOWED_OLD=1: the conditions are the caller's to ask. GGC_RA3_UPGRADE_SLOT_OLD=1: a weapon slot counts.
+	* GGC_RA3_UPGRADE_INSIDE_OLD=1: nothing inside is asked */
 /*static*/ Bool RA3ObjectExtension::affectedByUpgrade(const Object *obj, const RA3UpgradeTemplate *upgradeT)
 {
 	if (!upgradeT)
+		return FALSE;
+	const Bool original = Sage::isRedAlert3Family();
+	if (original && isNew(GGC_LOGIC_ENV("GGC_RA3_UPGRADE_ALLOWED_OLD")) && (obj->getControllingPlayer() == nullptr || !upgradeT->allows(obj)))
 		return FALSE;
 
 	RA3UpgradeMaskType maskToCheck;
@@ -531,7 +562,13 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 		if (upgrade->wouldUpgrade(maskToCheck))
 			return TRUE;
 	}
-	if (RA3WeaponSet::ra3NativeWeaponSlotsOn())
+	if (original && isNew(GGC_LOGIC_ENV("GGC_RA3_UPGRADE_INSIDE_OLD")))
+		if (const ContainModuleInterface *contain = obj->getContain())
+			if (const ContainedItemsList *inside = contain->getContainedItemsList())
+				for (const Object *one : *inside)
+					if (affectedByUpgrade(one, upgradeT))
+						return TRUE;
+	if (RA3WeaponSet::ra3NativeWeaponSlotsOn() && !(original && isNew(GGC_LOGIC_ENV("GGC_RA3_UPGRADE_SLOT_OLD"))))
 	{
 		const std::vector<RA3GameObjectTemplate::WeaponSlotSpec> &slots = RA3GameObjectTemplate::of(obj->getTemplate()).getWeaponSlots();
 		for (size_t s = 0; s < slots.size(); ++s)
@@ -561,6 +598,18 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 {
 	make(obj).m_upgradesCompleted.set( make(const_cast<Object *>(from)).m_upgradesCompleted );
 	obj->updateUpgradeModules();
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void RA3ObjectExtension::takeUpgradesBack(Object *obj)
+{
+	RA3ObjectExtension *x = get(obj);
+	if (x == nullptr)
+		return;
+	x->m_upgradesCompleted = RA3UpgradeMaskType();
+	for (BehaviorModule **module = obj->getBehaviorModules(); *module; ++module)
+		if (RA3UpgradeMuxInterface *upgrade = dynamic_cast<RA3UpgradeMuxInterface *>(*module))
+			upgrade->takeBack();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -617,10 +666,8 @@ void RA3ObjectExtension::statusChanged()
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ObjectExtension::updateUpgradeModules()
+void RA3ObjectExtension::updateUpgradeModules()
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
-		return FALSE;
 	RA3UpgradeMaskType ra3Mask;
 	ra3Mask.clear();
 	if( const RA3PlayerTechManager *ptm = RA3Player::techManagerOf(m_object->getControllingPlayer()) )
@@ -634,23 +681,21 @@ Bool RA3ObjectExtension::updateUpgradeModules()
 			continue;
 		if (!ra3Upg->isAlreadyUpgraded())
 			ra3Upg->attemptUpgrade(ra3Mask);
+		if (RA3UpgradeMuxData::ownSteps())
+			ra3Upg->lookAgain(ra3Mask);
 	}
 	refreshNativeWeaponSet(m_object);
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ObjectExtension::refreshSubObjectUpgrades()
+void RA3ObjectExtension::refreshSubObjectUpgrades()
 {
-	if (!TheGlobalData->m_ra3Only || !Sage::sage2Game())
-		return FALSE;
 	for (BehaviorModule** module = m_object->getBehaviorModules(); *module; ++module)
 	{
 		RA3UpgradeMuxInterface *ra3Upg = dynamic_cast<RA3UpgradeMuxInterface *>(*module);
 		if (ra3Upg && ra3Upg->isSubObjectsUpgrade())
 			ra3Upg->forceRefreshUpgrade();
 	}
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -698,40 +743,53 @@ Bool RA3ObjectExtension::resetExperience()
 {
 	if (!m_experienceTracker)
 		return FALSE;
-	m_experienceTracker->setExperienceAndLevel( 0, FALSE );
+	if (isNew(GGC_LOGIC_ENV("GGC_RA3_NEW_CREW_OLD")) && lostPilot())
+		m_experienceTracker->startOver();
+	else
+		m_experienceTracker->setExperienceAndLevel( 0, FALSE );
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (745EF0, E1) for a kill: nothing to one that keeps no experience and hands it to nobody, to one that has changed sides only for a while
+/// (TEMPORARILY_DEFECTED), or for what is still being built. Else the victim's award, times its player's bonus and its own modifiers.
+/// (A container that counts as a squad gives its members its points: no Red Alert 3 object is one.) GGC_RA3_DEFECTED_XP_OLD=1: the
+/// one that changed sides too. FALSE: it has no tracker of this kind that takes any
 Bool RA3ObjectExtension::gainExperience(const Object *victim)
 {
-	if (!m_experienceTracker || !m_experienceTracker->isAcceptingExperiencePoints())
+	if (m_experienceTracker == nullptr || !m_experienceTracker->isAcceptingExperiencePoints())
 		return FALSE;
-	const Player *controller = m_object->getControllingPlayer();
-	if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
-	{
-		const Int experienceValue = experienceTracker(victim)
-			? experienceTracker(victim)->getExperienceValue(m_object)
-			: (victim->getExperienceTracker() ? victim->getExperienceTracker()->getExperienceValue(m_object) : 0);
-		Real scale = controller ? RA3Player::of(controller)->getRA3ThreatModifier(SageAttributeModifierPool::EXPERIENCE) : 1.0f;
-		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(m_object))
-			scale *= pool->multiplier(SageAttributeModifierPool::EXPERIENCE);
-		if (RA3ExperienceTracker::floatXPOn())
-		{
-			const Real ra3Gain = experienceValue * scale;
-			if (ra3Gain > 0.0f)
-				m_experienceTracker->addExperienceFloat(ra3Gain);
-			return TRUE;
-		}
-		const Int scaledValue = REAL_TO_INT_FLOOR(experienceValue * scale + 0.5f);
-		m_experienceTracker->addExperiencePoints(scaledValue);
-	}
+	if (RA3WeaponStatuses::isOn(m_object, "TEMPORARILY_DEFECTED") && isNew(GGC_LOGIC_ENV("GGC_RA3_DEFECTED_XP_OLD")))
+		return TRUE;
+	if (victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return TRUE;
+
+	Int award = 0;
+	if (const RA3ExperienceTracker *learned = experienceTracker(victim))
+		award = learned->getExperienceValue(m_object);
+	else if (victim->getExperienceTracker() != nullptr)
+		award = victim->getExperienceTracker()->getExperienceValue(m_object);
+
+	const Player *player = m_object->getControllingPlayer();
+	Real factor = player != nullptr ? RA3Player::of(player)->getRA3ThreatModifier(SageAttributeModifierPool::EXPERIENCE) : 1.0f;
+	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(m_object))
+		factor *= pool->multiplier(SageAttributeModifierPool::EXPERIENCE);
+
+	const Real gain = award * factor;
+	if (!RA3ExperienceTracker::floatXPOn())
+		m_experienceTracker->addExperiencePoints(REAL_TO_INT_FLOOR(gain + 0.5f));
+	else if (gain > 0.0f)
+		m_experienceTracker->addExperienceFloat(gain);
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (777350, 4D7990, E1) no step of its own: what a rank brought goes with the rank's upgrade, and a vehicle that repairs itself from the start
+/// goes on with it. GGC_RA3_NEW_CREW_OLD=1, and with GGC_RA3_UNMANNED_XP_OLD=1: its first AutoHealBehavior is as never upgraded
 void RA3ObjectExtension::undoAutoHeal()
 {
+	if (isNew(GGC_LOGIC_ENV("GGC_RA3_NEW_CREW_OLD")) && lostPilot())
+		return;
 	if (RA3AutoHealBehavior *autoHeal = RA3AutoHealBehavior::of(m_object))
 		autoHeal->undoUpgrade();
 }
@@ -812,15 +870,24 @@ static const RA3CrusherInfo::ExtraLevels *ra3ExtraCrush(const Object *obj, const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (716770, E1) a clone runs over nothing; else the level of the first ExtraCrushLevels that fits, or the template's. Not here: the
+/// modifier CRUSHER_LEVEL, which none of the data has. GGC_RA3_CLONE_CRUSH_OLD=1: a clone as the one it copies.
+/// One with CrushOnlyWhileCharging that is not CHARGING runs over nothing either: here, so the paths (75CD30), the push, the crush (7A34E0)
+/// and the topple (7BCC70) all have it, as all eight callers of 716770 (none of the games' data has it on).
+/// GGC_RA3_CRUSH_ONLY_CHARGE_OLD=1: only the crush asks
 UnsignedByte RA3ObjectExtension::getCrusherLevel(const Object *victim) const
 {
-	if (victim && RA3CrusherInfo::of(m_object->getTemplate()).getCannotCrushTarget())
-		if (AIUpdateInterface *ai = m_object->getAI())
-			if (ai->getGoalObject() == victim)
-				return 0;
-	if (const RA3CrusherInfo::ExtraLevels *e = ra3ExtraCrush(m_object, victim))
-		return e->crusher;
-	return RA3CrusherInfo::of(m_object->getTemplate()).getCrusherLevel();
+	const RA3CrusherInfo &info = RA3CrusherInfo::of(m_object->getTemplate());
+	if (RA3WeaponStatuses::isOn(m_object, "CLONED") && isNew(GGC_LOGIC_ENV("GGC_RA3_CLONE_CRUSH_OLD")))
+		return 0;
+	AIUpdateInterface *ai = m_object->getAI();
+	if (victim != nullptr && info.getCannotCrushTarget() && ai != nullptr && ai->getGoalObject() == victim)
+		return 0;
+	const RA3CrusherInfo::ExtraLevels *extra = ra3ExtraCrush(m_object, victim);
+	const UnsignedByte level = extra != nullptr ? extra->crusher : info.getCrusherLevel();
+	if (level != 0 && isNew(GGC_LOGIC_ENV("GGC_RA3_CRUSH_ONLY_CHARGE_OLD")) && RA3Crush::waitsForItsCharge(m_object))
+		return 0;
+	return level;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -902,8 +969,23 @@ static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
 
 /// (E201) 713310(state, n) for the slot's letter: PREATTACK / FIRING / BETWEEN_FIRING_SHOTS / RELOADING / USING_WEAPON /
 /// FIRING_OR_PREATTACK / FIRING_OR_RELOADING of it off, then n's: 1 PREATTACK, 2 FIRING, 3 BETWEEN_FIRING_SHOTS, 5 RELOADING; not 0:
-/// USING_WEAPON (STAND-IN: no WEAPONSLOTID_0n, the engine has none); 1 / 2 FIRING_OR_PREATTACK; 2 / 5 FIRING_OR_RELOADING. Before it,
+/// USING_WEAPON and WEAPONSLOTID_0n of its slot's ID; 1 / 2 FIRING_OR_PREATTACK; 2 / 5 FIRING_OR_RELOADING. Before it,
 /// 727740 on 1 / 2 when 14 comes on (STAND-IN for 14: no slot in 1 / 2 till now): FIRING_OR_PREATTACK off for every letter
+/// SLOT_CONDITIONS (713310's tables CB1790, C374A4, C37460, C37448 and C37478; E2): five letters, a weapon's its Ordering's (none for the sixth), and the
+/// slot's ID, 1 to 5 (the Shogun Executioner's three attacks, the Hammer Tank's stolen fourth weapon). GGC_RA3_SLOT_CONDITIONS_OLD=1, and
+/// Command & Conquer 3's: three letters, no slot
+static Int weaponLetters()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_CONDITIONS_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? 5 : 3;
+}
+
+static ModelConditionFlagType slotCondition(const Object *obj, Int slot)
+{
+	const Int id = obj != nullptr && weaponLetters() == 5 ? RA3WeaponSet::of(obj).getRA3SlotIdOf((WeaponSlotType)slot) : 0;
+	return id >= 1 && id <= 5 ? (ModelConditionFlagType)(MODELCONDITION_WEAPONSLOTID_01 + id - 1) : MODELCONDITION_INVALID;
+}
+
 static Bool ra3LaserTargetBoneOrderingOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
@@ -931,29 +1013,96 @@ static Int ra3WeaponOrderingLetter(const Object *obj, Int engineSlot)
 			if (specs[s].slotId != wantSlotId)
 				continue;
 			for (size_t e = 0; e < specs[s].entries.size(); ++e)
-				if (specs[s].entries[e].weaponName == wName && specs[s].entries[e].ordering >= 0 && specs[s].entries[e].ordering < 3)
+				if (specs[s].entries[e].weaponName == wName && specs[s].entries[e].ordering >= 0 && specs[s].entries[e].ordering < weaponLetters())
 					return specs[s].entries[e].ordering;
 		}
 	}
 	for (size_t s = 0; s < specs.size(); ++s)
 		for (size_t e = 0; e < specs[s].entries.size(); ++e)
-			if (specs[s].entries[e].weaponName == wName && specs[s].entries[e].ordering >= 0 && specs[s].entries[e].ordering < 3)
+			if (specs[s].entries[e].weaponName == wName && specs[s].entries[e].ordering >= 0 && specs[s].entries[e].ordering < weaponLetters())
 				return specs[s].entries[e].ordering;
 	return engineSlot;
 }
 
+/// MC_BY_WEAPON (713310, E1): each weapon tells its unit's drawing as it enters a state, one that is not in use now too, and the last to tell is what is
+/// seen: one that becomes Ready takes its letter's conditions away though another with that letter is firing. Before (=1): not while that one is, and
+/// what no weapon in use stands for is taken away
+static Bool eachWeaponShows()
+{
+	return weaponLetters() == 5 && ra3LaserTargetBoneOrderingOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MC_BY_WEAPON_OLD"));
+}
+
+/// (the weapon's +20) its Ordering in its slot; -1: it is in none of the unit's
+static Int orderingOf(const Object *obj, const RA3Weapon *weapon, Int slotId)
+{
+	const AsciiString &name = weapon->getTemplate()->getName();
+	Int elsewhere = -1;
+	for (const RA3GameObjectTemplate::WeaponSlotSpec &slot : RA3GameObjectTemplate::of(obj->getTemplate()).getWeaponSlots())
+		for (const RA3GameObjectTemplate::WeaponSlotEntry &entry : slot.entries)
+			if (entry.weaponName == name)
+			{
+				if (slotId <= 0 || slot.slotId == slotId)
+					return entry.ordering;
+				if (elsewhere < 0)
+					elsewhere = entry.ordering;
+			}
+	return elsewhere;
+}
+
+/// 713310(n) for a weapon of that Ordering in that slot
+static void showWeaponState(Drawable *draw, Int ordering, Int slotId, Int n)
+{
+	static const ModelConditionFlagType PRE[5] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C,
+		MODELCONDITION_PREATTACK_D, MODELCONDITION_PREATTACK_E};
+	static const ModelConditionFlagType FIR[5] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C,
+		MODELCONDITION_FIRING_D, MODELCONDITION_FIRING_E};
+	static const ModelConditionFlagType BET[5] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
+		MODELCONDITION_BETWEEN_FIRING_SHOTS_C, MODELCONDITION_BETWEEN_FIRING_SHOTS_D, MODELCONDITION_BETWEEN_FIRING_SHOTS_E};
+	static const ModelConditionFlagType REL[5] = {MODELCONDITION_RELOADING_A, MODELCONDITION_RELOADING_B, MODELCONDITION_RELOADING_C,
+		MODELCONDITION_RELOADING_D, MODELCONDITION_RELOADING_E};
+	static const ModelConditionFlagType USE[5] = {MODELCONDITION_USING_WEAPON_A, MODELCONDITION_USING_WEAPON_B, MODELCONDITION_USING_WEAPON_C,
+		MODELCONDITION_USING_WEAPON_D, MODELCONDITION_USING_WEAPON_E};
+	static const ModelConditionFlagType FOP[5] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+		MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_PREATTACK_D, MODELCONDITION_FIRING_OR_PREATTACK_E};
+	static const ModelConditionFlagType FORL[5] = {MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
+		MODELCONDITION_FIRING_OR_RELOADING_C, MODELCONDITION_FIRING_OR_RELOADING_D, MODELCONDITION_FIRING_OR_RELOADING_E};
+	ModelConditionFlags off, on;
+	if (slotId >= 1 && slotId <= 5)
+		(n != 0 ? on : off).set((ModelConditionFlagType)(MODELCONDITION_WEAPONSLOTID_01 + slotId - 1));
+	if (ordering >= 0 && ordering < 5)
+	{
+		for (const ModelConditionFlagType *each : { PRE, FIR, BET, REL, USE, FOP, FORL })
+			off.set(each[ordering]);
+		const ModelConditionFlagType *its = n == 1 ? PRE : n == 2 ? FIR : n == 3 ? BET : n == 5 ? REL : nullptr;
+		if (its != nullptr)
+			on.set(its[ordering]);
+		if (n != 0)
+			on.set(USE[ordering]);
+		if (n == 1 || n == 2)
+			on.set(FOP[ordering]);
+		if (n == 2 || n == 5)
+			on.set(FORL[ordering]);
+	}
+	draw->clearAndSetModelConditionFlags(off, on);
+}
+
 static void ra3ApplyWeaponState(const Object *obj, Drawable *d, std::vector<Byte> &last, Int slot, Int n, Int letterOverride = -1)
 {
-	static const ModelConditionFlagType PRE[3] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C};
-	static const ModelConditionFlagType FIR[3] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C};
-	static const ModelConditionFlagType BET[3] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
-		MODELCONDITION_BETWEEN_FIRING_SHOTS_C};
-	static const ModelConditionFlagType REL[3] = {MODELCONDITION_RELOADING_A, MODELCONDITION_RELOADING_B, MODELCONDITION_RELOADING_C};
-	static const ModelConditionFlagType USE[3] = {MODELCONDITION_USING_WEAPON_A, MODELCONDITION_USING_WEAPON_B, MODELCONDITION_USING_WEAPON_C};
-	static const ModelConditionFlagType FOP[3] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
-		MODELCONDITION_FIRING_OR_PREATTACK_C};
-	static const ModelConditionFlagType FORL[3] = {MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
-		MODELCONDITION_FIRING_OR_RELOADING_C};
+	static const ModelConditionFlagType PRE[5] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C,
+		MODELCONDITION_PREATTACK_D, MODELCONDITION_PREATTACK_E};
+	static const ModelConditionFlagType FIR[5] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C,
+		MODELCONDITION_FIRING_D, MODELCONDITION_FIRING_E};
+	static const ModelConditionFlagType BET[5] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
+		MODELCONDITION_BETWEEN_FIRING_SHOTS_C, MODELCONDITION_BETWEEN_FIRING_SHOTS_D, MODELCONDITION_BETWEEN_FIRING_SHOTS_E};
+	static const ModelConditionFlagType REL[5] = {MODELCONDITION_RELOADING_A, MODELCONDITION_RELOADING_B, MODELCONDITION_RELOADING_C,
+		MODELCONDITION_RELOADING_D, MODELCONDITION_RELOADING_E};
+	static const ModelConditionFlagType USE[5] = {MODELCONDITION_USING_WEAPON_A, MODELCONDITION_USING_WEAPON_B, MODELCONDITION_USING_WEAPON_C,
+		MODELCONDITION_USING_WEAPON_D, MODELCONDITION_USING_WEAPON_E};
+	static const ModelConditionFlagType FOP[5] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+		MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_PREATTACK_D, MODELCONDITION_FIRING_OR_PREATTACK_E};
+	static const ModelConditionFlagType FORL[5] = {MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
+		MODELCONDITION_FIRING_OR_RELOADING_C, MODELCONDITION_FIRING_OR_RELOADING_D, MODELCONDITION_FIRING_OR_RELOADING_E};
+	const Int letters = weaponLetters();
 	if (d == nullptr || slot < 0 || slot >= (Int)last.size())
 		return;
 	const Int letter = letterOverride >= 0 ? letterOverride : ra3WeaponOrderingLetter(obj, slot);
@@ -966,14 +1115,17 @@ static void ra3ApplyWeaponState(const Object *obj, Drawable *d, std::vector<Byte
 		if (!on14)
 		{
 			ModelConditionFlags all;
-			for (Int j = 0; j < 3; ++j)
+			for (Int j = 0; j < letters; ++j)
 				all.set(FOP[j]);
 			d->clearModelConditionFlags(all);
 		}
 	}
-	if (letter >= 0 && letter < 3)
+	if (letter >= 0 && letter < letters)
 	{
 		ModelConditionFlags clr, set;
+		const ModelConditionFlagType slotIs = slotCondition(obj, slot);
+		if (slotIs != MODELCONDITION_INVALID)
+			(n != 0 ? set : clr).set(slotIs);
 		clr.set(PRE[letter]);
 		clr.set(FIR[letter]);
 		clr.set(BET[letter]);
@@ -1001,7 +1153,7 @@ static void ra3ApplyWeaponState(const Object *obj, Drawable *d, std::vector<Byte
 	static const Bool log = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
 	if (log && obj != nullptr)
 		fprintf(stderr, "[wmc] f%u %u %s slot %c state %d\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
-			obj->getTemplate()->getName().str(), (char)('A' + (letter >= 0 && letter < 3 ? letter : slot)), n);
+			obj->getTemplate()->getName().str(), (char)('A' + (letter >= 0 && letter < letters ? letter : slot)), n);
 }
 
 //=============================================================================
@@ -1055,6 +1207,17 @@ void RA3ObjectExtension::noteWeaponState(Int slot)
 	return busy;
 }
 
+/*static*/ Int RA3ObjectExtension::weaponBusy(const Object *obj)
+{
+	const RA3ObjectExtension *x = get(obj);
+	if (x == nullptr || obj->getDrawable() == nullptr || !ra3WeaponStateMcOn())
+		return -1;
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+		if (x->m_weaponState[i] > RA3_WSTATE_BASE && x->m_weaponState[i] <= RA3_WSTATE_BASE + 5)
+			return 1;
+	return 0;
+}
+
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::setFiringCondition()
@@ -1065,6 +1228,16 @@ Bool RA3ObjectExtension::setFiringCondition()
 	if (draw && ra3WeaponStateMcOn())
 	{
 		keepWeaponStateBefore();	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: the states as at the frame's start)
+		RA3Weapon *shot = eachWeaponShows() ? RA3Weapon::of(m_object->getCurrentWeapon()) : nullptr;
+		if (shot != nullptr)
+		{
+			const Int slot = (Int)shot->getWeaponSlot(), id = RA3WeaponSet::of(m_object).getRA3SlotIdOf((WeaponSlotType)slot);
+			showWeaponState(draw, orderingOf(m_object, shot, id), id, 2);
+			shot->m_ra3Shown = 2;
+			if (slot >= 0 && slot < (Int)lastWeaponConditionOf(m_object).size())
+				lastWeaponConditionOf(m_object)[slot] = (Byte)(RA3_WSTATE_BASE + 2);
+		}
+		else
 		ra3ApplyWeaponState(m_object, draw, lastWeaponConditionOf(m_object), (Int)m_object->getWeaponSet()->getCurWeaponSlot(), 2);
 		noteWeaponState( (Int)m_object->getWeaponSet()->getCurWeaponSlot() );	// (E233)
 		return TRUE;
@@ -1085,20 +1258,92 @@ static ModelConditionFlags allFireFlags(size_t slot)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// 713310 alone touches a weapon's conditions, and only the weapon's own states call it (its nine callers, E2): the end of an attack leaves them as
+/// they are, so a reload is seen to its end. GGC_RA3_ATTACK_END_LOOKS_OLD=1: they go with the attack (and come back as the weapons are looked at)
+static Bool attackEndLeavesLooks()
+{
+	return ra3WeaponStateMcOn() && eachWeaponShows() && RA3Weapon::ra3MachineOn() &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACK_END_LOOKS_OLD")) &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STOP_FIRE_LOOKS_OLD")) &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WEAPON_CACHE_OLD"));		// (=1: the weapons themselves go)
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::clearWeaponFiringConditions(Object *obj)
 {
+	if (attackEndLeavesLooks())
+		return;
 	std::vector<Byte> &last = lastWeaponConditionOf(obj);
 	for (size_t i = 0; i < last.size(); ++i)
 	{
 		if (obj->getDrawable())
 			obj->getDrawable()->clearModelConditionFlags(allFireFlags(i));
 		last[i] = WSF_NONE;
+		if (RA3Weapon *weapon = RA3Weapon::of(obj->getWeaponInWeaponSlot((WeaponSlotType)i)))
+			weapon->m_ra3Shown = -1;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectExtension::showWeaponStates(Drawable *draw)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	std::vector<Byte> &last = lastWeaponConditionOf(m_object);
+	const RA3WeaponSet &set = RA3WeaponSet::of(m_object);
+	auto show = [this, draw, now, &set](RA3Weapon *w, Int slotId)
+	{
+		Int n = ra3WeaponStateOf(w, now);
+		if (n == 0 && w->isRA3PreFired() && w->m_ra3Shown == 1)		// (its aiming over, its shot still to come: 1 goes on to 2 in one step)
+			n = 1;
+		if (w->m_ra3Shown == n)
+			return FALSE;
+		keepWeaponStateBefore();
+		if (n == 1)		// (727740) as the unit begins to aim: no slot's was
+		{
+			Bool busy = FALSE;
+			for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
+				if (const RA3Weapon *other = RA3Weapon::of(m_object->getWeaponInWeaponSlot((WeaponSlotType)k)))
+					busy = busy || other->m_ra3Shown == 1 || other->m_ra3Shown == 2;
+			if (!busy)
+				draw->clearModelConditionFlags(MAKE_MODELCONDITION_MASK5(MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+					MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_PREATTACK_D, MODELCONDITION_FIRING_OR_PREATTACK_E));
+		}
+		showWeaponState(draw, orderingOf(m_object, w, slotId), slotId, n);
+		w->m_ra3Shown = n;
+		return TRUE;
+	};
+	for (Int i = 0; i < (Int)last.size(); ++i)
+	{
+		RA3Weapon *w = RA3Weapon::of(m_object->getWeaponInWeaponSlot((WeaponSlotType)i));
+		if (w == nullptr)
+		{
+			last[i] = WSF_NONE;
+			continue;
+		}
+		draw->updateDrawableClipStatus(w->getRemainingAmmo(), w->getClipSize(), w->getWeaponSlot());
+		const Bool told = show(w, set.getRA3SlotIdOf((WeaponSlotType)i));
+		const Byte is = (Byte)(RA3_WSTATE_BASE + w->m_ra3Shown);
+		if (told || last[i] != is)
+		{
+			keepWeaponStateBefore();
+			last[i] = is;
+			noteWeaponState(i);
+		}
+		if (told && w->m_ra3Shown == 1 && w->getPreAttackFinishedFrame() > now)
+			draw->setAnimationLoopDuration(w->getPreAttackFinishedFrame() - now);
+	}
+	for (RA3Weapon *w : set.ra3Parked())
+		show(w, max(w->m_ra3ParkedOf, 0));
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::adjustModelConditionForWeaponStatus()
 {
+	if (m_object->getDrawable() != nullptr && ra3WeaponStateMcOn() && eachWeaponShows())
+	{
+		showWeaponStates(m_object->getDrawable());
+		return TRUE;
+	}
 	Drawable *draw = m_object->getDrawable();
 	std::vector<Byte> &last = lastWeaponConditionOf(m_object);
 	// (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: R47A-20 713310, E1 + E2) each slot's weapon (attacking or not, current or
@@ -1109,8 +1354,10 @@ Bool RA3ObjectExtension::adjustModelConditionForWeaponStatus()
 	{
 		const UnsignedInt nowMc = TheGameLogic->getFrame();
 		const Bool orderingOn = ra3LaserTargetBoneOrderingOn();
-		Int letterActiveState[3] = {0, 0, 0};
-		Bool letterPresent[3] = {FALSE, FALSE, FALSE};
+		const Int letters = weaponLetters();
+		Int letterActiveState[5] = {0, 0, 0, 0, 0};
+		Bool letterPresent[5] = {FALSE, FALSE, FALSE, FALSE, FALSE};
+		ModelConditionFlags slotsInUse;
 		for (Int i = 0; i < (Int)last.size(); ++i)
 		{
 			const Weapon *w = m_object->getWeaponSet()->getWeaponInWeaponSlot((WeaponSlotType)i);
@@ -1126,18 +1373,20 @@ Bool RA3ObjectExtension::adjustModelConditionForWeaponStatus()
 			if (n == 0 && RA3Weapon::orNone(w).isRA3PreFired() && last[i] == (Byte)(RA3_WSTATE_BASE + 1))
 				n = 1;
 			const Int letter = orderingOn ? ra3WeaponOrderingLetter(m_object, i) : i;
-			if (letter >= 0 && letter < 3)
+			if (letter >= 0 && letter < letters)
 			{
 				letterPresent[letter] = TRUE;
 				if (n != 0)
 					letterActiveState[letter] = n;
 			}
+			if (n != 0 && slotCondition(m_object, i) != MODELCONDITION_INVALID)
+				slotsInUse.set(slotCondition(m_object, i));
 			if (last[i] == (Byte)(RA3_WSTATE_BASE + n))
 				continue;
 			keepWeaponStateBefore();	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: the states as at the frame's start)
 			// When two engine slots share the same retail Ordering letter (e.g. ground PRIMARY + AA PRIMARY),
 			// do not let a Ready slot overwrite an active non-Ready sibling slot's model condition on that letter.
-			if (orderingOn && n == 0 && letter >= 0 && letter < 3)
+			if (orderingOn && n == 0 && letter >= 0 && letter < letters)
 			{
 				Bool siblingBusy = FALSE;
 				for (Int j = 0; j < (Int)last.size(); ++j)
@@ -1167,14 +1416,25 @@ Bool RA3ObjectExtension::adjustModelConditionForWeaponStatus()
 		if (orderingOn)
 		{
 			// Clear any _A/_B/_C weapon flags left behind by a weapon set toggle (e.g. Javelin switching RadarLock _B <-> normal _A).
-			static const ModelConditionFlagType ALL_WMC[3][7] = {
+			static const ModelConditionFlagType ALL_WMC[5][7] = {
 				{MODELCONDITION_PREATTACK_A, MODELCONDITION_FIRING_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_RELOADING_A, MODELCONDITION_USING_WEAPON_A, MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_RELOADING_A},
 				{MODELCONDITION_PREATTACK_B, MODELCONDITION_FIRING_B, MODELCONDITION_BETWEEN_FIRING_SHOTS_B, MODELCONDITION_RELOADING_B, MODELCONDITION_USING_WEAPON_B, MODELCONDITION_FIRING_OR_PREATTACK_B, MODELCONDITION_FIRING_OR_RELOADING_B},
-				{MODELCONDITION_PREATTACK_C, MODELCONDITION_FIRING_C, MODELCONDITION_BETWEEN_FIRING_SHOTS_C, MODELCONDITION_RELOADING_C, MODELCONDITION_USING_WEAPON_C, MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_RELOADING_C}
+				{MODELCONDITION_PREATTACK_C, MODELCONDITION_FIRING_C, MODELCONDITION_BETWEEN_FIRING_SHOTS_C, MODELCONDITION_RELOADING_C, MODELCONDITION_USING_WEAPON_C, MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_RELOADING_C},
+				{MODELCONDITION_PREATTACK_D, MODELCONDITION_FIRING_D, MODELCONDITION_BETWEEN_FIRING_SHOTS_D, MODELCONDITION_RELOADING_D, MODELCONDITION_USING_WEAPON_D, MODELCONDITION_FIRING_OR_PREATTACK_D, MODELCONDITION_FIRING_OR_RELOADING_D},
+				{MODELCONDITION_PREATTACK_E, MODELCONDITION_FIRING_E, MODELCONDITION_BETWEEN_FIRING_SHOTS_E, MODELCONDITION_RELOADING_E, MODELCONDITION_USING_WEAPON_E, MODELCONDITION_FIRING_OR_PREATTACK_E, MODELCONDITION_FIRING_OR_RELOADING_E}
 			};
 			ModelConditionFlags orphanClr;
 			Bool anyOrphan = FALSE;
-			for (Int L = 0; L < 3; ++L)
+			for (Int id = 0; letters == 5 && id < 5; ++id)		// (and a slot's, whose weapon has gone)
+			{
+				const ModelConditionFlagType slotIs = (ModelConditionFlagType)(MODELCONDITION_WEAPONSLOTID_01 + id);
+				if (!slotsInUse.test(slotIs) && draw->getModelConditionFlags().test(slotIs))
+				{
+					orphanClr.set(slotIs);
+					anyOrphan = TRUE;
+				}
+			}
+			for (Int L = 0; L < letters; ++L)
 			{
 				if (!letterPresent[L] || letterActiveState[L] == 0)
 				{
@@ -1206,7 +1466,7 @@ Object *RA3ObjectExtension::redirectShot(Object *target)
 	// bomb at the owner 120 away, out of its 5, not fired). GGC_RA3_MAGNET_PULL_OLD=1: never
 	// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-35 = r50_result_B R50B-20, 75A5D0, E2: +0x3C's only reader, at the shot
 	// (790D80), the shot's target and point made the owner's, no range looked at) the shot at the owner whatever the range: the
-	// original's (SHD-17), no longer a STAND-IN (the comment only); 757060's mark is not the target the slot fires at (above)
+	// original's (SHD-17), settled; 757060's mark is not the target the slot fires at (above)
 	// (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: 75A460, E2) the mark held till the weapon's Ready
 	// entry, let go there unless it is MAGNETIZED or its target IN_SHIELD_SPHERE (RA3MagneticEffectUpdate::ra3StickyReadyCheck: the entry
 	// found at m_object shot, STAND-IN). GGC_RA3_MAGNET_STICKY_OLD=1: nothing (the HEAD's "m_object frame or the last")
@@ -1328,42 +1588,66 @@ Bool RA3ObjectExtension::holdsRadarEvent(const DamageInfo *damageInfo) const
 		  TheGameLogic->findObjectByID(damageInfo->in.m_sourceID)->getRelationship(m_object) != ENEMIES));
 }
 
+#include "RA3ObjectExtensionOld.inl"
+
 //-------------------------------------------------------------------------------------------------
+/// (538C50, E1) what the announcer says when it is hurt, to the one at this machine: of an ally's damagedAlly; of his own, in this order,
+/// ambushed (by one he cannot see), by fire, from the fog, or just damaged. Nothing for a clone, for harm of his own making, for a
+/// penalty, healing or a fade, nor for what is UNATTACKABLE and MOVE_ONLY. The attacker need not be an enemy, nor be known.
+/// One that attacks, is ENGAGED or on the alert is not ambushed. A weapon may keep it quiet, or have something of its own said to the
+/// owner. Not here: a second amount in the record that counts as harm too (+152: who writes it was not found).
+/// GGC_RA3_SECOND_DAMAGE_OLD=1: hurt far from where it was first, that is said besides, by the one place all of his share
+void RA3ObjectExtension::sayHurt(const DamageInfo *damageInfo) const
+{
+	const Int SELF_INFLICTED = 2;	// (DamageSubType)
+	const Player *owner = m_object->getControllingPlayer();
+	const DamageInfoInput &in = damageInfo->in;
+	if (TheEva == nullptr || owner == nullptr || damageInfo->out.m_actualDamageDealt <= 0.0f)
+		return;
+	if (in.m_damageType == DAMAGE_PENALTY || in.m_damageType == DAMAGE_HEALING || in.m_deathType == DEATH_FADED ||
+			BitIsSet(in.m_sourcePlayerMask, owner->getPlayerMask()) || RA3WeaponStatuses::isOn(m_object, "CLONED"))
+		return;
+	if (in.m_ra3SubType == SELF_INFLICTED || in.m_underAttackSilent)
+		return;
+	const ThingTemplate *kind = m_object->getTemplate();
+	if (RA3GameObjectTemplate::isNamedKindOf(kind, "UNATTACKABLE") && RA3GameObjectTemplate::isNamedKindOf(kind, "MOVE_ONLY"))
+		return;
+
+	const RA3GameObjectTemplate &says = RA3GameObjectTemplate::of(kind);
+	const Object *attacker = TheGameLogic->findObjectByID(in.m_sourceID);
+	const char *what = "damagedOwner";
+	static const Int onGuard[] = { ModelConditionFlags::getSingleBitFromName("ATTACKING"), ModelConditionFlags::getSingleBitFromName("ENGAGED"),
+		ModelConditionFlags::getSingleBitFromName("EMOTION_ALERT") };
+	const Drawable *draw = m_object->getDrawable();
+	Bool wary = FALSE;
+	for (const Int bit : onGuard)
+		wary = wary || (draw != nullptr && bit >= 0 && draw->getModelConditionFlags().test((ModelConditionFlagType)bit));
+	if (attacker != nullptr && !wary && says.hasEva("ambushed") && RA3Visibility::hiddenFrom(attacker, owner))
+		what = "ambushed";
+	else if (in.m_damageType == DAMAGE_LOGICAL_FIRE)
+		what = says.hasEva("damagedByFireOwner") ? "damagedByFireOwner" : what;
+	else if (attacker != nullptr && says.hasEva("damagedFromShroudedSourceOwner") &&
+			attacker->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED)
+		what = "damagedFromShroudedSourceOwner";
+	if (owner == rts::getObservedOrLocalPlayer_Safe() && isNew(GGC_LOGIC_ENV("GGC_RA3_SECOND_DAMAGE_OLD")))
+		RA3Eva::get()->playRA3Hurt(m_object, what, in.m_underAttackEva);
+	else if (in.m_underAttackEva.isNotEmpty() && owner == rts::getObservedOrLocalPlayer_Safe())
+		RA3Eva::get()->playRA3(in.m_underAttackEva, m_object->getPosition());
+	else
+		RA3Eva::get()->playRA3About(m_object, what, "damagedAlly", nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// it is hurt: the announcer, the battle music, the scripts. GGC_RA3_HURT_SAYS_OLD=1: the announcer as before
 void RA3ObjectExtension::damaged(const DamageInfo *damageInfo)
 {
-	// (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): attacked -- by fire, by a
-	// stealth unit not detected (ambushed), by something its owner does not see, or else (its owner); its owner's ally
-	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->out.m_actualDamageDealt > 0.0f &&
-			damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING &&
-			m_object->getControllingPlayer() && !BitIsSet(damageInfo->in.m_sourcePlayerMask, m_object->getControllingPlayer()->getPlayerMask()) &&
-			!m_object->isKindOf( KINDOF_NO_ATTACK_WARNING ))
-	if (const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
-	if (source->getRelationship(m_object) == ENEMIES)
+	if (isNew(GGC_LOGIC_ENV("GGC_RA3_HURT_SAYS_OLD")))
 	{
-		// (by an enemy: not a kill or a scenario's health)
-		Player *owner = m_object->getControllingPlayer();
-		const char *ownerType = "damagedOwner";
-		if (damageInfo->in.m_damageType == DAMAGE_FLAME && RA3GameObjectTemplate::of(m_object->getTemplate()).hasEva("damagedByFireOwner"))
-			ownerType = "damagedByFireOwner";
-		// (R6.10 (3)) by a stealth unit not detected: ambushed. (R11.5 (6)) Or one that is hidden but for its firing
-		// (CAN_STEALTH, firing now): its stealth goes off while it fires (STEALTH_NOT_WHILE_ATTACKING) -- at 15 frames a
-		// second its shot lands after that, on the frame the stealth goes
-		else if ((source->testStatus(OBJECT_STATUS_STEALTHED) ||
-		          (source->testStatus(OBJECT_STATUS_CAN_STEALTH) && source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON))) &&
-		         !source->testStatus(OBJECT_STATUS_DETECTED) && RA3GameObjectTemplate::of(m_object->getTemplate()).hasEva("ambushed"))
-			ownerType = "ambushed";
-		else if (source->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED &&
-		         RA3GameObjectTemplate::of(m_object->getTemplate()).hasEva("damagedFromShroudedSourceOwner"))
-			ownerType = "damagedFromShroudedSourceOwner";
-		// (R11.5 (6), a test aid) GGC_RA3_EVALOG=1: what each hurt says, and why
-		static const Bool evaLog = getenv("GGC_RA3_EVALOG") != nullptr;
-		if (evaLog)
-			fprintf(stderr, "[ra3eva] frame %u %u hurt by %u (stealthed %d can %d firing %d detected %d): %s\n",
-				TheGameLogic->getFrame(), (unsigned)m_object->getID(), (unsigned)source->getID(),
-				(int)source->testStatus(OBJECT_STATUS_STEALTHED), (int)source->testStatus(OBJECT_STATUS_CAN_STEALTH),
-				(int)source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON), (int)source->testStatus(OBJECT_STATUS_DETECTED), ownerType);
-		RA3Eva::get()->playRA3About(m_object, ownerType, "damagedAlly", nullptr);
+		if (isHeardOf(damageInfo))
+			sayHurt(damageInfo);
 	}
+	else
+		sayHurtOld(damageInfo);
 
 	if (RA3AudioSettings4::pathMusicDynamicOn() && damageInfo->out.m_actualDamageDealt > 0.0f &&
 	    damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING)
@@ -1396,7 +1680,7 @@ void RA3ObjectExtension::dying(const DamageInfo *damageInfo)
 	// (Command & Conquer 3, 61EB48 -> 60C1D1) one that is with another, or those with it, are not any more
 	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(m_object))
 		ai->uncombineAll();
-	// (0x0079ECB0) killed on the move: DYING_WASMOVING, for its death's look (AIDeadState takes MOVING off)
+	// (0x0079ECB0) killed on the move: DYING_WASMOVING, for its death's look (its dead state may take MOVING off before died comes to it)
 	if (const Drawable *draw = m_object->getDrawable())
 		if (draw->getModelConditionFlags().test(MODELCONDITION_MOVING))
 			m_object->setModelConditionState(MODELCONDITION_DYING_WASMOVING);
@@ -1426,6 +1710,7 @@ void RA3ObjectExtension::diedModules(const DamageInfo *damageInfo)
 	// (Route 1 Batch R1-3, GGC_RA3_ATTACH_DIE_SYNC_OLD: 0x79ECB0 lines 2053-2118 -> 0x73BBC0 -> 0x7A9BE0(0), E1 + E2)
 	// retail Object::onDie synchronously detaches/kills children in parent+0x4B8 right after DieModule::onDie
 	RA3AttachUpdate::ra3OnParentDied(m_object, damageInfo);
+	RA3EncloseUpdate::domeDied(m_object);
 
 	// (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's centre piece: the bridge breaks there, after the
 	// piece's own die modules (its *_Dying, its DestroyDie): RA3BridgeBuilderBehavior::onPieceDied (7D1030)
@@ -1436,15 +1721,29 @@ void RA3ObjectExtension::diedModules(const DamageInfo *damageInfo)
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::died(const DamageInfo *damageInfo)
 {
+	// (79ECB0, E1 + E2) after its modules, out of whatever held it: DYING, whether it has an AI or not (the balloons that fly off, a tent that falls
+	// in, a stadium), DYING_WASMOVING if it was moving, and it moves no more. GGC_RA3_DYING_LOOK_OLD=1: only what has an AI, by its dead state
+	const Drawable *draw = m_object->getDrawable();
+	if (draw != nullptr && isNew(GGC_LOGIC_ENV("GGC_RA3_DYING_LOOK_OLD")))
+	{
+		ModelConditionFlags off, on;
+		on.set(MODELCONDITION_DYING);
+		off.set(MODELCONDITION_MOVING);
+		if (draw->getModelConditionFlags().test(MODELCONDITION_MOVING))
+			on.set(MODELCONDITION_DYING_WASMOVING);
+		m_object->clearAndSetModelConditionFlags(off, on);
+	}
+
 	const Bool selfInflicted = damageInfo->in.m_sourceID == m_object->getID();
 	// (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79ED48 / 79F1CC-79F29C, E2 + E1) announced iff all five hold:
-	// (1) killer != self (STAND-IN: keep != DEATH_SUICIDED too because sold/cancelled structures call kill(UNRESISTABLE, SUICIDED) with
-	//     sourceID == INVALID_ID), (2) deathType != DEATH_FADED (Precision Strike bomber fly-out), (3) not status 76 CLONED, (4) has a
+	// (1) killer != self (one that is sold or given up dies of nobody: no building of the data has a dieOwner), (2) deathType != DEATH_FADED (Precision Strike bomber fly-out), (3) not status 76 CLONED, (4) has a
 	//     drawable, (5) no killing weapon template or its ShouldPlayTargetDeadEvaEvent is true (false on Shinobi shuriken / sword)
 	if (ra3DeathEvaOn() && TheEva)
 	{
 		const WeaponTemplate *killWpn = RA3DamageWeaponScope::current();
-		if (!selfInflicted && damageInfo->in.m_deathType != DEATH_SUICIDED && damageInfo->in.m_deathType != DEATH_FADED &&
+		// (GGC_RA3_KILL_SHOOTER_OLD=1: one that kills itself dies of nobody, and is not announced either)
+		const Bool suicide = damageInfo->in.m_deathType == DEATH_SUICIDED && !isNew(GGC_LOGIC_ENV("GGC_RA3_KILL_SHOOTER_OLD"));
+		if (!selfInflicted && !suicide && damageInfo->in.m_deathType != DEATH_FADED &&
 		    !RA3WeaponStatuses::isOn(m_object, "CLONED") && m_object->getDrawable() != nullptr &&
 		    (killWpn == nullptr || RA3WeaponTemplate::of(killWpn).isRA3PlayTargetDeadEva()))
 		{
@@ -1496,12 +1795,42 @@ void RA3ObjectExtension::collided(const Object *other) const
 	x.m_poseSaved = *obj->getPosition();
 	x.m_poseHasSaved = TRUE;
 	x.m_poseStamp = frame;
+	x.m_poseHasNext = FALSE;
+}
+
+Bool RA3ObjectExtension::nextPlaceOn()
+{
+	return isNew( GGC_LOGIC_ENV("GGC_RA3_POSE_NEXT_OLD") ) && RA3PhysicsBehavior::ra3NewUpdate();
+}
+
+void RA3ObjectExtension::setNextPlace(Object *obj, const Coord3D &next)
+{
+	if (!nextPlaceOn())
+		return;
+	RA3ObjectExtension &x = make(obj);
+	x.m_poseNext = next;
+	x.m_poseHasNext = TRUE;
+}
+
+Bool RA3ObjectExtension::speedToNext(const Object *obj, Coord3D &v)
+{
+	if (!nextPlaceOn())
+		return FALSE;
+	const RA3ObjectExtension *x = get(obj);
+	if (x == nullptr || !x->m_poseHasNext)
+	{
+		poseVelocity(obj, v, FALSE);
+		return TRUE;
+	}
+	const Coord3D *at = obj->getPosition();
+	v.set(x->m_poseNext.x - at->x, x->m_poseNext.y - at->y, x->m_poseNext.z - at->z);
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (rules 4, E178 12-06: 6FD340, E1; r22_results_C 22.7.6) a speed a frame: (where it is - what was saved) / the frames since,
-	when saved before obj frame; else (where it is - the last) / (the frames since + 1); else none. steppedNow (STAND-IN for 6FD340's
-	first test, the mover's own step obj frame +0x228 / +0x236): where it is less what was saved obj frame */
+	when saved before obj frame; else (where it is - the last) / (the frames since + 1); else none. 6FD340's first test is speedToNext's;
+	steppedNow, getVelocity's own: where it is less what was saved obj frame */
 //-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::poseVelocity(const Object *obj, Coord3D &v, Bool steppedNow)
 {
@@ -1558,6 +1887,16 @@ static Bool ra3DisablePauseOn() { return RA3SpecialPowerModule::ra3DisablePauseO
 /// mask census, E2) see the header. Red Alert 3 deals no subdual damage: its SUBDUED is the freeze's only. STAND-IN: kept in the SUBDUED
 /// slot (ours PARALYZED holds the original's 1 and 4 together: the knock-down's and the paralyse nuggets' timed disable would cut a freeze
 /// short, a thaw would end them)
+/*static*/ DisabledType RA3ObjectExtension::userParalyzed()
+{
+	return freezeTypeOn() && isNew(GGC_LOGIC_ENV("GGC_RA3_PARALYZED_SPLIT_OLD")) ? DISABLED_SUBDUED : DISABLED_PARALYZED;
+}
+
+/*static*/ Bool RA3ObjectExtension::isUserParalyzed(const Object *obj)
+{
+	return obj->isDisabledByType(userParalyzed()) || (freezeTypeOn() && obj->isDisabledByType(DISABLED_SUBDUED));
+}
+
 /*static*/ Bool RA3ObjectExtension::freezeTypeOn()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
@@ -1594,6 +1933,13 @@ static Bool ra3KnockLog()
 /// (E252, KNOCK_NOFIRE) see the header; GGC_RA3_KNOCK_LOG=1: each request held, a line (prints only)
 /*static*/ Bool RA3ObjectExtension::knockHoldsFire(const Object *obj)
 {
+	// STUNNED_FIRE (759DF0, E1): by the model conditions 228 and 229 alone. Before (=1): only one knocked down, by its times
+	const char *stunnedOld = GGC_LOGIC_ENV("GGC_RA3_STUNNED_FIRE_OLD");
+	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(stunnedOld != nullptr && stunnedOld[0] == '1') && obj->getDrawable() != nullptr)
+	{
+		const ModelConditionFlags &now = obj->getDrawable()->getModelConditionFlags();
+		return now.test(MODELCONDITION_STUNNED_FLAILING) || now.test(MODELCONDITION_STUNNED);
+	}
 	if (knockdownUntil(obj) == 0 || standUpFrame(obj) == 0 || !knockNoFireOn())
 		return FALSE;
 	if (ra3KnockLog())
@@ -1616,11 +1962,10 @@ static Bool ra3KnockLog()
 /// IgnoreDisabledBitsForRiders), on till the same frame or off; a rider that is a container passes it on in turn
 static void ra3PassDisabledToRiders( ContainModuleInterface *contain, DisabledType type, UnsignedInt frame, Bool on )
 {
-	// STAND-IN: not HELD. The engine's containers hold their riders HELD themselves (GarrisonContain / TransportContain::
-	// onContaining, FOREVER): the container's timed HELD would write their deadline over and its end, or any clearing of the
-	// container's HELD, free them inside (the calibration e79ap3c1: a bunker's 20 frames of HELD). They are HELD meanwhile
-	// all the same, as the original's riders would be
-	if( type == DISABLED_HELD )
+	// (7AE860, 745A50, 6E8C60, E1) HELD too, though a rider is HELD for good by the container itself (7C6060, 7C6310): the container's timed one
+	// writes that deadline over, and its end, or any clearing of the container's, frees the riders where they are, inside (the original's error,
+	// kept). GGC_RA3_RIDERS_HELD_OLD=1, and Command & Conquer 3: never HELD
+	if( type == DISABLED_HELD && ( Sage::tiberiumGame() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_RIDERS_HELD_OLD" ) ) ) )
 		return;
 	if( !RA3OpenContain::passesDisabledToRiders( contain, type ) )
 		return;
@@ -1662,25 +2007,59 @@ void RA3ObjectExtension::pausePowers()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3ObjectExtension::weaponsAreClaimed(const Object *obj)
+{
+	const RA3ObjectExtension *of = get( obj );
+	return of != nullptr && of->m_weaponsClaimed;
+}
+
+/// (7AE860, 6B1B40, E1; 7C1C90: an IMMOBILE one has no record) the grid says who may claim (claimGoal: not a dead one, one that is HELD already,
+/// or one in the air that keeps no place). GGC_RA3_DISABLED_WHO_OLD=1: by the kinds below, as before
+static Bool gridSaysWhoClaims()
+{
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	return grid != nullptr && grid->claimsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DISABLED_WHO_OLD")) &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD"));
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::disabling(DisabledType type, UnsignedInt frame)
 {
+	if (gridSaysWhoClaims())
+	{
+		if (frame > TheGameLogic->getFrame())
+		{
+			RA3Pathfinder *grid = RA3Pathfinder::get();
+			grid->noteGoal( m_object );
+			grid->claimGoal( m_object, *m_object->getPosition(), (Int)m_object->getLayer() );
+		}
+		return;
+	}
 	// (rules 4, the push package P-C, Q5; the coordinator 11-18; IDA round 34 A_p2 Q5: E2 7AE860 7AE890-7AE8C4, E1
 	// 6B1B40 / 688470) a disable till a later frame, on every call (before the edge test, whatever the type): the goal claim
 	// moves to where the unit stands (6B1B40 with its position and layer: our Pathfinder::updateGoal), not for one dead or a
-	// HORDE (6B1B40 only records the cell then). Not mapped: 688470's backup of the old goal, 6B1B40's AI vt+628 /
-	// Slot_code234 gate, the LARGE_RECTANGLE facing. STAND-IN: which objects hold the claim record (+0x10C, not known): one
+	// HORDE (6B1B40 only records the cell then). The old goal noted first (688470), claimed again at the end (745A50: enabling). Not
+	// mapped: 6B1B40's AI vt+628 / Slot_code234 gate. STAND-IN: which objects hold the claim record (+0x10C, not known): one
 	// with an AI, not an aircraft, not contained. GGC_RA3_DISABLED_GOAL_OLD=1: as before
 	if( frame > TheGameLogic->getFrame() && m_object->getAI() != nullptr && !m_object->isKindOf( KINDOF_AIRCRAFT ) && m_object->getContainedBy() == nullptr &&
 		!m_object->isEffectivelyDead() && !RA3GameObjectTemplate::of(m_object->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ) &&
 		RA3Pathfinder::ra3Rules4Game() &&
 		!( GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD")[0] == '1' ) &&
 		TheAI != nullptr && TheAI->pathfinder() != nullptr )
+	{
+		if( RA3Pathfinder *grid = RA3Pathfinder::get() )
+			grid->noteGoal( m_object );
 		TheAI->pathfinder()->updateGoal( m_object, m_object->getPosition(), m_object->getLayer() );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::disabledSet(DisabledType type, Bool was)
 {
+	if( !was && m_attributeModifiers && m_object->isDisabledByType( type ) )
+		m_attributeModifiers->disablingBegins( type );
+	if( !was && m_object->isDisabledByType( type ) )
+		RA3LifetimeUpdate::ra3NoteDisabled( m_object, type, TRUE );
 	// (rules 4, S-A3c; 741020 / 7410F0, E1) a building's unpack paused / resumed as the type comes on / goes off
 	if( was != m_object->isDisabledByType( type ) && TheGlobalData->m_ra3Only )
 		RA3StructureUnpackUpdate::ra3NoteDisabled( m_object, type, m_object->isDisabledByType( type ) );
@@ -1697,7 +2076,8 @@ void RA3ObjectExtension::disabledSet(DisabledType type, Bool was)
 	// status 145 USER_PARALYZED with its type 1 USER_PARALYZED (ours PARALYZED: Red Alert 3's 1 and 4 in one, STAND-IN), 141
 	// POWERED_DOWN_EMP with 2 EMP; off in clearDisabled (745D27 / 745D59). No reader of either in the data. Not here: their
 	// model conditions 379 / 380 (the drawing's) and the EMP's Lua events. GGC_RA3_DISABLED_STATUS_OLD=1: none, as before
-	if( m_object->isDisabledByType( type ) && ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() )
+	// (7AE860, E1: 145 is type 1's alone; SUBDUED's is below)
+	if( m_object->isDisabledByType( type ) && ( type == DISABLED_EMP || ( type == DISABLED_PARALYZED && userParalyzed() == type ) ) && ra3DisabledStatusOn() )
 		RA3WeaponStatuses::set( m_object, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", TRUE );
 	// (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze is the original's type 1: status 145
 	// USER_PARALYZED with it (7AE860, masks41 7AEB70, E2). GGC_RA3_FREEZE_TYPE_OLD=1: none, as before
@@ -1711,7 +2091,12 @@ void RA3ObjectExtension::disabledSet(DisabledType type, Bool was)
 	// bit goes from 0 to 1, E2 + E1) a non-infantry disguised unit revealed by its disabling (RA3DisguiseUpdate::ra3NoteDisabled: the
 	// types, the switch GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD)
 	if( !was && m_object->isDisabledByType( type ) && TheGlobalData->m_ra3Only )
+	{
 		RA3SpecialDisguiseUpdate::ra3NoteDisabled( m_object, type );
+		RA3MagneticEffectUpdate::ra3NoteDisabled( m_object, type );
+		RA3GrapplingHookUpdate::ra3NoteDisabled( m_object, type );
+		RA3MovementSpecialPower::ra3NoteDisabled( m_object );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1724,11 +2109,15 @@ void RA3ObjectExtension::disabledDone(DisabledType type)
 	if( type == DISABLED_UNDERPOWERED && m_object->isDisabledByType( type ) && ra3IgnorePowerDownOn() &&
 		RA3WeaponStatuses::isOn( m_object, "IGNORING_POWER_DOWN" ) )
 		m_object->clearDisabled( DISABLED_UNDERPOWERED );
+	powerMayChange();		// (7AE860 -> 7191D0)
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::enabling(DisabledType type)
 {
+	// (745A50 -> 6B1E60, E1) first, whatever the type: the goal it had claimed again
+	if( RA3Pathfinder *grid = RA3Pathfinder::get() )
+		grid->claimNotedGoal( m_object );
 	// (Red Alert 3, R5.7): up again after being thrown down (setRA3StandUpFrame)
 	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE) not while a knock-down runs its look on its own frames: a paralysis of another source
 	// ending then leaves it alone
@@ -1749,11 +2138,13 @@ void RA3ObjectExtension::enabled(DisabledType type)
 		!( type == DISABLED_PARALYZED && freezeTypeOn() && m_object->isDisabledByType( DISABLED_SUBDUED ) ) )
 		RA3WeaponStatuses::set( m_object, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", FALSE );
 	// (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the thaw: 145 off (745A50(1)) unless a paralysis holds
-	if( type == DISABLED_SUBDUED && freezeTypeOn() && ra3DisabledStatusOn() && !m_object->isDisabledByType( DISABLED_PARALYZED ) )
+	if( type == DISABLED_SUBDUED && freezeTypeOn() && ra3DisabledStatusOn() &&
+		( userParalyzed() == DISABLED_SUBDUED || !m_object->isDisabledByType( DISABLED_PARALYZED ) ) )
 		RA3WeaponStatuses::set( m_object, "USER_PARALYZED", FALSE );
 	// (rules 4, S-A3c; 7410F0, E1) the type gone: a building's unpack resumed
 	if( TheGlobalData->m_ra3Only )
 		RA3StructureUnpackUpdate::ra3NoteDisabled( m_object, type, FALSE );
+	RA3LifetimeUpdate::ra3NoteDisabled( m_object, type, FALSE );
 	// (rules 4, E91 11-29, GD-5; 7AD0D0, E1) a tech source well again: the receivers within its reach without the upgrade
 	// or with a broken source look again (RA3TechUpgrade::ra3NoteDisabled; GGC_RA3_DEP_TECH_SOURCE_OLD=1: nothing)
 	RA3TechUpgrade::ra3NoteDisabled( m_object, type, FALSE );
@@ -1765,6 +2156,7 @@ void RA3ObjectExtension::enabled(DisabledType type)
 	// not underpowered (STAND-IN for 381): OnPowerRestore (the lights on). GGC_RA3_EMP_LUA_OLD=1: none, as before
 	if( type == DISABLED_EMP && !m_object->isDisabledByType( DISABLED_UNDERPOWERED ) && ra3EmpLuaOn() )
 		RA3ObjectScripts::powerChanged( m_object, TRUE );
+	powerMayChange();		// (745A50 -> 7191D0)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1831,6 +2223,22 @@ static Bool ra3DisableExpiryLog()
 }
 
 /// (E271, DISABLE_EXPIRY) see the header
+/*static*/ void RA3ObjectExtension::setNoCollisionsUntil(Object *obj, UnsignedInt frame)
+{
+	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_NO_COLLISIONS ) );
+	make(obj).m_noCollisionsUntil = frame;
+}
+
+/*static*/ void RA3ObjectExtension::expireNoCollisions(Object *obj, UnsignedInt now)
+{
+	const RA3ObjectExtension *x = get(obj);
+	if (x == nullptr || x->m_noCollisionsUntil == 0 || now <= x->m_noCollisionsUntil)
+		return;
+	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_NO_COLLISIONS ) );
+	make(obj).m_noCollisionsUntil = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::expireDisabled(Object *obj)
 {
 	s_ra3ExpiryPass = TRUE;
@@ -1907,8 +2315,8 @@ Real RA3ObjectExtension::getSurfaceHeight(Real groundHeight) const
 Real RA3ObjectExtension::getRevealToAllRange(Real range) const
 {
 	Player *controller = m_object->getControllingPlayer();
-	// (Red Alert 3, R6.9 (4)): in his red alert everything of a player is seen by all (just itself)
-	if( TheGlobalData->m_ra3Only && RA3Player::of(controller)->getRA3RedAlertManager() &&
+	// (GGC_RA3_REDALERT_SIGHT_OLD=1, and Command & Conquer 3) in his red alert everything of a player is seen by all, just itself. Else: redAlertShares
+	if( TheGlobalData->m_ra3Only && !isNew( GGC_LOGIC_ENV("GGC_RA3_REDALERT_SIGHT_OLD") ) && RA3Player::of(controller)->getRA3RedAlertManager() &&
 	    RA3Player::of(controller)->getRA3RedAlertManager()->isShowAllActive() )
 	{
 		const Real itself = m_object->getGeometryInfo().getBoundingCircleRadius() + 10.0f;
@@ -1923,9 +2331,15 @@ void RA3ObjectExtension::getHealthBoxTop(Coord3D &pos) const
 {
 	// (R10.2 / E273 12-18, HEALTHBOX_OFFSET: R52-31 = R52C-6, 5277A0 / 52EA60, E2): over the highest of its UsedForHealthBox shapes +
 	// HealthBoxHeightOffset (default 10; GGC_RA3_HEALTHBOX_OFFSET_OLD=1: +10 when no RA3HealthBoxHeight)
+	// (5277A0, 985D00, E1 + E2) by the object's own shapes as they are now (its scale, those that are switched off); the offset may be below 0 (the
+	// Statue of Liberty's -400). None in the data has UsedForHealthBox="false". GGC_RA3_BAR_PLACE_OLD=1: by the data's shapes, at least 0
+	static const Bool barPlaceSwitch = getenv("GGC_RA3_BAR_PLACE_OLD") != nullptr && getenv("GGC_RA3_BAR_PLACE_OLD")[0] == '1';
+	const Bool barPlaceOld = barPlaceSwitch || !Sage::isRedAlert3Family();
 	static const Bool hbOffsetOld = getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD") && getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD")[0] == '1';
 	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
-	if (RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxHeight() >= 0.0f)
+	if (hbOffsetNew && !barPlaceOld)
+		pos.z += RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxOffset() + m_object->getGeometryInfo().getMaxHeightAbovePosition();
+	else if (RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxHeight() >= 0.0f)
 	{
 		if (hbOffsetNew)
 			pos.z += RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxHeight();
@@ -1947,22 +2361,32 @@ void RA3ObjectExtension::getHealthBoxSize(Real size, Real &healthBoxHeight, Real
 {
 	// (R10.2): Red Alert 3's are a little shorter (a construction yard's, 60 by 60: 197 pixels) and taller (a
 	// pixel of black around two of colour)
+	// (52EA60, E2) 5 high, from 2.5 above its place; its width is its HealthBarTemplate's (RA3UIData::healthBarWidth), this one only without any.
+	// GGC_RA3_BAR_PLACE_OLD=1: 4
+	static const Bool barPlaceSwitch = getenv("GGC_RA3_BAR_PLACE_OLD") != nullptr && getenv("GGC_RA3_BAR_PLACE_OLD")[0] == '1';
+	const Bool barPlaceOld = barPlaceSwitch || !Sage::isRedAlert3Family();
 	if (TheGlobalData->m_ra3Only)
 	{
-		healthBoxHeight = 4.0f;
+		healthBoxHeight = barPlaceOld ? 4.0f : 5.0f;
 		healthBoxWidth = MAX(20.0f, size * 1.64f);
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ObjectExtension::getDisguise(Bool &disguised, const ThingTemplate *&as, Int &playerIndex) const
+Bool RA3ObjectExtension::getDisguise(const ThingTemplate *&as, Int &playerIndex) const
 {
 	const RA3SpecialDisguiseUpdate *d = RA3SpecialDisguiseUpdate::of( m_object );
-	if ( d == nullptr )
+	as = d != nullptr ? d->getDisguisedTemplate() : nullptr;
+	playerIndex = d != nullptr ? d->getDisguisedPlayerIndex() : -1;
+	return as != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ObjectExtension::getHidden(const Object *viewer, Bool &hidden) const
+{
+	if ( !TheGlobalData->m_ra3Only )
 		return FALSE;
-	disguised = d->isDisguised();
-	as = d->getDisguisedTemplate();
-	playerIndex = d->getDisguisedPlayerIndex();
+	hidden = RA3Visibility::hiddenInScan( m_object, viewer );
 	return TRUE;
 }
 
@@ -1983,7 +2407,7 @@ Bool RA3ObjectExtension::getDisguise(Bool &disguised, const ThingTemplate *&as, 
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::crcUpgrades(Xfer *xfer)
 {
-	if (TheGlobalData->m_ra3Only && Sage::sage2Game())
+	if (TheGlobalData->m_ra3Only)
 		xfer->xferUser(&m_upgradesCompleted, sizeof(m_upgradesCompleted));
 }
 
@@ -1996,7 +2420,7 @@ Snapshot *RA3ObjectExtension::getExperienceSnapshot()
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::xferUpgrades(Xfer *xfer)
 {
-	if (TheGlobalData->m_ra3Only && Sage::sage2Game())
+	if (TheGlobalData->m_ra3Only)
 		RA3UpgradeCenter::xferUpgradeMask( xfer, &m_upgradesCompleted );
 }
 
@@ -2014,7 +2438,8 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 2;	// 2: its first owner
+	XferVersion currentVersion = 9;		// 8: any hit kept, not only a kill; 9: a shock wave's push too
+	//	// 2: its first owner; 3: how long it has NO_COLLISIONS; 4: its shots in a row, its loss counted; 5: in no team; 6: a kill kept; 7: till when, and its place among the things kept
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2040,5 +2465,50 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 		RA3BuildabilityGrid::setUnsettled(m_object, unsettled);
 	if (version >= 2)
 		xfer->xferInt(&m_firstOwner);
+	if (version >= 3)
+		xfer->xferUnsignedInt(&m_noCollisionsUntil);
+	if (version >= 4)
+	{
+		xfer->xferInt(&m_shotsInRow);
+		xfer->xferObjectID(&m_shotVictim);
+		xfer->xferBool(&m_scored);
+	}
+	if (version >= 5)
+	{
+		xfer->xferBool(&m_inNoTeam);
+		if (m_inNoTeam && xfer->getXferMode() == XFER_LOAD)
+			leaveTeam();		// (the object has just put it into the list)
+	}
+	if (version >= 6)
+	{
+		xfer->xferBool(&m_killKept);
+		xfer->xferInt(&m_keptDamageType);
+		xfer->xferInt(&m_keptDeathType);
+	}
+	if (version >= 7)
+	{
+		xfer->xferUnsignedInt(&m_keptFrame);
+		xfer->xferUnsignedInt(&m_keptOrder);
+	}
+	if (version >= 8)
+		xferKeptHits(xfer);
+	if (version >= 9)
+	{
+		Int shocks = (Int)m_keptShocks.size();
+		xfer->xferInt(&shocks);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_keptShocks.assign(shocks, Shock());
+		for (Shock &shock : m_keptShocks)
+		{
+			xfer->xferCoord3D(&shock.way);
+			xfer->xferCoord3D(&shock.from);
+			xfer->xferReal(&shock.amount);
+			xfer->xferReal(&shock.radius);
+			xfer->xferReal(&shock.taperOff);
+			xfer->xferReal(&shock.zMult);
+			xfer->xferUnsignedInt(&shock.frame);
+			xfer->xferUnsignedInt(&shock.order);
+		}
+	}
 }
 

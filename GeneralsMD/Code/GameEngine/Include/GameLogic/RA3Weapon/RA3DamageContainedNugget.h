@@ -30,7 +30,10 @@ public:
 	virtual const char *getTypeName() const override { return "DamageContained"; }
 	virtual Bool fixesVictims() const override { return TRUE; }
 	virtual Bool recordsWhole() const override { return FALSE; }
+	virtual Real estimateOnTemplate(const RA3ArmorTemplate *, const ThingTemplate *) const override { return 0.0f; }	///< (6DC290)
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const override;
+	virtual void strikePlace(const RA3WeaponHitContext &hit) const override;
 	
 	Int m_maxUnits = 100;				///< MaxUnitsToDamage
 	RA3ObjectFilter m_damageObjectFilter;	///< DamageObjectFilter: which of those inside
@@ -38,4 +41,13 @@ public:
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
+
+private:
+	static Bool blastOn();
+	Bool takesRider(const Object *rider, const Object *source) const;
+	void hurtInside(const RA3WeaponHitContext &hit, Object *container, Object *source, ObjectID creditID) const;
+	void hurtRider(const RA3WeaponHitContext &hit, Object *container, Object *rider, Object *source, ObjectID creditID) const;
+	// as before GGC_RA3_CONTAINED_BLAST_OLD
+	Bool legalAgainstOld(const Object *source, const Object *victim) const;
+	void executeOnImpactOld(const RA3WeaponHitContext &hit) const;
 };

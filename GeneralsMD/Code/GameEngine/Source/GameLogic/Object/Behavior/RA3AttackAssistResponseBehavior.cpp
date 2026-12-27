@@ -20,6 +20,7 @@
 #include "Common/LogicSwitch.h"
 
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
+#include "Common/RA3Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
@@ -29,8 +30,10 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Orders.h"
 #include <cstdio>
 #include <cstdlib>
+#include "Common/SageGame.h"
 
 static Bool ra3AttackAssistOn()
 {
@@ -79,12 +82,54 @@ Bool RA3AttackAssistResponseBehavior::hasAssist(const Object *obj)
 	return findAssistModule(obj) != nullptr;
 }
 
+/** ASSIST_ORDER (7C34D0, E1): its statuses, then the target to its AI and its weapon slots (717480), then command 11, an attack, not by force: a weapon that affects
+	allies takes one without. Before (=1): command 12 alone */
+static void orderToAssist( Object *responder, AIUpdateInterface *ai, Object *initiator )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_ORDER_OLD");
+	RA3AIUpdateInterface *own = RA3AIUpdateInterface::fromAI( ai );
+	if (own == nullptr || !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+	{
+		ai->aiForceAttackObject( initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+		return;
+	}
+	own->giveTarget( initiator );
+	{
+		const RA3Orders::AsCommand asCommand;	// (7C34D0 -> 787500)
+		ai->aiAttackObject( initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+	}
+}
+
 Bool RA3AttackAssistResponseBehavior::ra3AssistExactOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_EXACT_OLD");
 	return ra3AttackAssistOn() && !(old != nullptr && old[0] == '1');
 }
 
+/// (7C34D0, E1) whether it is at the caller already is asked of its AI's target, then of its weapon slots' (829810, 6F7D90); a caller without power is turned on
+/// (7C2E80: said to its player, its scripts told), and is IGNORING_POWER_DOWN after that. GGC_RA3_ASSIST_START_OLD=1: its AI's target alone, the power silently
+static Bool startsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_START_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+static const Object *targetOf( const AIUpdateInterface *ai )
+{
+	const RA3AIUpdateInterface *own = startsAsOriginal() ? RA3AIUpdateInterface::fromAI( ai ) : nullptr;
+	return own != nullptr ? own->ra3ChosenTarget() : ai->getCurrentVictim();
+}
+
+/// (E1) 7C34D0 reads neither WeaponSlotID nor WeaponSlotType: its statuses and its target choose the weapon. A lock is Command & Conquer 3's, and
+/// GGC_RA3_WEAPON_LOCK_OLD=1's (RA3WeaponSet::setWeaponLock does nothing else)
+static void oldLock( Object *responder, Int slotType )
+{
+	if (slotType >= 0 && slotType < RA3_WEAPONSLOT_COUNT)
+		responder->setWeaponLock((WeaponSlotType)slotType, LOCKED_TEMPORARILY);
+}
+
+/** (7C34D0, E1) dead, it has no target, and does nothing. At it already: TRUE, and nothing done. Else, idle or with the caller for its target: the caller
+	* remembered, its statuses, the target, the order; assisting. A caller without power has it again */
 Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *initiator)
 {
 	RA3AttackAssistResponseBehavior *mod = findAssistModule(responder);
@@ -102,15 +147,14 @@ Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *ini
 				fprintf(stderr, "[assist] f%u %u: already assisting (TRUE, nothing done)\n", TheGameLogic->getFrame(), (unsigned)responder->getID());
 			return TRUE;
 		}
-		const Object *at = ai->getCurrentVictim();
+		const Object *at = targetOf(ai);
 		if (!ai->isIdle() && !(at != nullptr && at->getID() == initiator->getID()))
 			return FALSE;
 		mod->m_assistTarget = initiator->getID();
 		for (const AsciiString &s : d->m_assistStatus)
 			RA3WeaponStatuses::set(responder, s.str(), TRUE);
-		if (d->m_assistSlotType >= 0 && d->m_assistSlotType < RA3_WEAPONSLOT_COUNT)
-			responder->setWeaponLock((WeaponSlotType)d->m_assistSlotType, LOCKED_TEMPORARILY);
-		ai->aiForceAttackObject(initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		oldLock(responder, d->m_assistSlotType);
+		orderToAssist(responder, ai, initiator);
 		const Bool cut = mod->m_assistTarget != initiator->getID();
 		if (cut)
 		{
@@ -124,7 +168,12 @@ Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *ini
 		if (ra3AssistLog())
 			fprintf(stderr, "[assist] f%u %u: start for %u%s\n", TheGameLogic->getFrame(), (unsigned)responder->getID(),
 				(unsigned)initiator->getID(), cut ? " (cut by its own command: assisting, no status, no target)" : "");
-		if (initiator->isDisabledByType(DISABLED_UNDERPOWERED))
+		if (initiator->isDisabledByType(DISABLED_UNDERPOWERED) && startsAsOriginal())
+		{
+			RA3Player::turnPowerOf(initiator, FALSE);
+			RA3WeaponStatuses::set(initiator, "IGNORING_POWER_DOWN", TRUE);
+		}
+		else if (initiator->isDisabledByType(DISABLED_UNDERPOWERED))
 		{
 			RA3WeaponStatuses::set(initiator, "USER_POWERED_DOWN", FALSE);
 			RA3WeaponStatuses::set(initiator, "IGNORING_POWER_DOWN", TRUE);
@@ -141,8 +190,7 @@ Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *ini
 	mod->m_assistTarget = initiator->getID();
 	for (const AsciiString &s : d->m_assistStatus)
 		RA3WeaponStatuses::set(responder, s.str(), TRUE);
-	if (d->m_assistSlotType >= 0 && d->m_assistSlotType < RA3_WEAPONSLOT_COUNT)
-		responder->setWeaponLock((WeaponSlotType)d->m_assistSlotType, LOCKED_TEMPORARILY);
+	oldLock(responder, d->m_assistSlotType);
 	ai->aiForceAttackObject(initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	if (initiator->isDisabledByType(DISABLED_UNDERPOWERED))
 	{
@@ -190,6 +238,24 @@ Bool RA3AttackAssistResponseBehavior::assistOff(Object *responder)
 	if (ra3AssistLog())
 		fprintf(stderr, "[assist] f%u %u: off (its target %u cleared)\n", TheGameLogic->getFrame(), (unsigned)responder->getID(),
 			(unsigned)(v ? v->getID() : INVALID_ID));
+	// (717480, E1) every slot's too, and their count of shots begins anew. GGC_RA3_ASSIST_OFF_TARGET_OLD=1: its own and its turrets' only
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_OFF_TARGET_OLD");
+	RA3AIUpdateInterface *its = Sage::tiberiumGame() || (old != nullptr && old[0] == '1') ? nullptr : RA3AIUpdateInterface::fromAI(ai);
+	if (its != nullptr)
+	{
+		its->giveTarget(nullptr);
+		// (835720, E1; 6D5280, E2: only orders, 76EA80 and 82CB60, and an attack's or an ability's own steps write the place) one that shoots at the ground loses that as well: it goes on
+		// aiming there and fires no more till it is told something else
+		if (startsAsOriginal())
+		{
+			for (Int t = 0; t < MAX_TURRETS; ++t)
+				ai->setTurretTargetPosition((WhichTurretType)t, nullptr);
+			its->ra3SetSlotTurretTargetPositions(nullptr);
+			if (ai->getAIStateType() == AI_ATTACK_POSITION)
+				its->ra3NoteAssistDropped(responder->getID());		// (itself: the place)
+		}
+		return TRUE;
+	}
 	ai->setCurrentVictim(nullptr);
 	for (Int t = 0; t < MAX_TURRETS; ++t)
 		ai->setTurretTargetObject((WhichTurretType)t, nullptr, FALSE);

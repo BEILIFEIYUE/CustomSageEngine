@@ -73,6 +73,7 @@ void SageUnitAISettings::load(SageAssetManager *mgr)
 	m_partitionCellSize = s.real("PartitionCellSize", 40.0f);
 	m_movementPenaltyDamageState = s.integer("MovementPenaltyDamageState", 2);
 	m_parachuteDriftSpeed = s.real("ParachuteDriftSpeed", 2.0f);
+	m_parachuteLandTime = s.real("ParachuteLandTime", 1.5f);
 	s.filter("VictoryConditionUnitObjectFilter", m_victoryUnitFilter);
 	s.filter("VictoryConditionStructureObjectFilter", m_victoryStructureFilter);
 }
@@ -107,7 +108,7 @@ void SageUnitAISettings::applyToEngine() const
 void SageUnitAISettings::setFromGameDataIni(const std::map<std::string, float> &values)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_GAMEDATA_OLD");
-	if (m_loaded || values.empty() || !TheWritableGlobalData || Sage::currentGame() != Sage::Game::TiberiumWars ||
+	if (m_loaded || values.empty() || !TheWritableGlobalData || !Sage::tiberiumGame() ||
 	    (old != nullptr && old[0] == '1'))
 		return;
 	m_fromGameDataIni = TRUE;

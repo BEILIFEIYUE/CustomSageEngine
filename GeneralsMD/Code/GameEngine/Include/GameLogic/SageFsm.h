@@ -69,6 +69,7 @@
 #include "Common/OpenCNCRules.h"
 #include "Common/StateMachine.h"
 #include "GameLogic/AIStateMachine.h"
+#include "GameLogic/SageAIStates.h"
 
 #include <vector>
 
@@ -107,6 +108,8 @@ enum StateFlags
 	SF_ATTACK = 2,
 	SF_GUARD_IDLE = 4,
 	SF_BUSY = 8,
+	SF_WAS_GENERALS_4 = 64,		///< the same of version 4
+	SF_WAS_GENERALS = 128,		///< a row that was Generals' state in saves of SageMachine's version 3 and before
 };
 
 struct StateDef
@@ -247,6 +250,10 @@ Bool rowNative( const StateDef &row );
 /// (F1) does this object's SageMachine run its root state of that number from a native row (GGC_FSM_ONLY counted).
 /// The guard of an old patch for a state a native row now has: it is per state, not per object
 Bool nativeRow( const Object *obj, StateID id );
+/// small things of 1.12's machines that ours left out, each at its place. GGC_RA3_FSM_REST_OLD=1, and Command & Conquer 3's games: as before
+Bool restOf112();
+/// (787500, E1) the AI's root machine is in its own update: an order that comes now waits
+Bool rootIsRunning( const AIUpdateInterface *ai );
 /// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the object's AI module changed (AIUpdateInterface::ra3BecomeObjectsAI): its machine (a
 /// SageMachine; else nothing) is the object's machine here from now (xferCRC, describeObject, nativeRow). One AI module: never called
 void ra3SetObjectMachine( const Object *obj, AIStateMachine *machine );
@@ -254,12 +261,21 @@ void ra3SetObjectMachine( const Object *obj, AIStateMachine *machine );
 /// 6018B0: 96's power id), set just before it and taken (once, then 0) by the root state it enters
 void setCommandArg( Int arg );
 Int takeCommandArg();
+/// the machine of owner's special ability of that power
+SageChildMachine *makeAbilityMachine( Object *owner, UnsignedInt power );
+/// its unit's machine is in 96 for that power
+Bool waitsForPower( const AIUpdateInterface *ai, UnsignedInt power );
+/// an ability is over: its unit's machine back to its default state
+void endWaitForPower( AIUpdateInterface *ai );
 
 /// -dumpFsmTables: the tables built in, to a file (nullptr / "": stdout)
 void dumpTables( const char *path );
 
-/// the neutral row: Generals' state of AIStateType def.param, as AIStateMachine's constructor makes it
+/// the neutral row: the plain state of AIStateType def.param (SageAIStates.h), or Generals' where that has none yet
 State *makeGenerals( StateMachine *machine, const StateDef &def );
+/// the row a root had in saves before version 6 of SageMachine's and has no more; nullptr: it never had one of that number
+const StateDef *droppedRow( const MachineDef *root, StateID id );
+Bool rowsAreDropped();
 /// the gap row: behaves as the idle state; written to the gap log ("[ra3gap]") the first time it is entered
 State *makeGap( StateMachine *machine, const StateDef &def );
 /// the name of Generals' class makeGenerals makes for an AIStateType ("" when none)
@@ -273,11 +289,12 @@ void registerRA3Tables();		///< RA3FsmTable.cpp: Red Alert 3 and Uprising
 
 //-----------------------------------------------------------------------------------------------------------
 /// the root machine of an AI module, from its game's table
-class SageMachine : public AIStateMachine
+class SageMachine : public SageAIStateMachine, public SageOwnPoint
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageMachine, "SageMachine" );
 
 public:
+	virtual State *internalGetState( StateID id ) override;
 	SageMachine( Object *owner, const SageFsm::GameTable *table, Int mode, const SageFsm::MachineDef *root, AsciiString name );
 
 	virtual StateID machineStateFor( StateID aiStateType ) const override;
@@ -287,8 +304,13 @@ public:
 	virtual StateReturnType setState( StateID newStateID ) override;
 	virtual StateReturnType resetToDefaultState() override;
 	virtual StateReturnType initDefaultState() override;
+	/// its object is where its maker put it: the conditions of its first state, which wait while it is made (RA3AIUpdateInterface::ra3MachineCreating)
+	void goOnFromBirth();
+	virtual StateReturnType setTemporaryState( StateID newStateID, Int frameLimit ) override;
 	virtual void clear() override;
 	virtual void halt() override;
+	/// its object goes: the state it is in is left (601870), once no call of the machine's is under way
+	void leaveForGood();
 
 	const SageFsm::GameTable *getTable() const { return m_table; }
 	Int getMode() const { return m_mode; }
@@ -316,18 +338,11 @@ public:
 	/// have it (rules 2 / 3 and Generals have no SageMachine)
 	ObjectID getRA3OreNode() const { return m_ra3OreNode; }
 	void setRA3OreNode( ObjectID id ) { m_ra3OreNode = id; }
-	/// (rules 4, the dock package: 104's skip test) 85's last adjust of a point (the machine's point and where it went; 6114D0's
-	/// pick, which 7F4C20 tests); saved with the machine (version 2), not in the CRC
+	/// (rules 4, the dock package) the last point 83 or 85 picked a place for, and the place: only GGC_RA3_PICK_ALWAYS_OLD=1 reads it; saved with the machine
+	/// (version 2), not in the CRC
 	void setRA3LastAdjust( const Coord3D &from, const Coord3D &to ) { m_ra3AdjustFrom = from; m_ra3AdjustTo = to; m_ra3HasAdjust = TRUE; }
-	Bool getRA3LastAdjust( const Coord3D &from, Coord3D &to ) const
-	{
-		const Real dx = from.x - m_ra3AdjustFrom.x;
-		const Real dy = from.y - m_ra3AdjustFrom.y;
-		if ( !m_ra3HasAdjust || dx > 0.01f || dx < -0.01f || dy > 0.01f || dy < -0.01f )
-			return FALSE;
-		to = m_ra3AdjustTo;
-		return TRUE;
-	}
+	/// (the same) FALSE: none for this very point
+	Bool getRA3LastAdjust( const Coord3D &from, Coord3D &to ) const;
 
 protected:
 	// snapshot interface (crc: AIStateMachine's, nothing)
@@ -335,6 +350,31 @@ protected:
 
 private:
 	void noteChange( const char *reason );
+
+	// what 1.12's AIStateMachine (vtable C528E0) does, for Red Alert 3 and Uprising (runsAs112)
+	StateReturnType updateOfRoot();
+	StateReturnType setStateOfRoot( StateID machineState );
+	StateReturnType resetOfRoot();
+	Bool endTemporaryState();
+	void giveGoalBack();
+
+	/// one of the machine's own calls is under way: it stays till that is over, and so does a state that is to be left for good
+	class Call
+	{
+	public:
+		explicit Call( SageMachine &machine ) : m_hold( &machine ), m_machine( machine ) { ++machine.m_calls; }
+		~Call()
+		{
+			if ( --m_machine.m_calls != 0 || !m_machine.m_leaving )
+				return;
+			m_machine.m_leaving = FALSE;
+			m_machine.leaveForGood();
+		}
+	private:
+		RefCountPtr<StateMachine> m_hold;
+		SageMachine &m_machine;
+	};
+	friend class Call;
 
 	const SageFsm::GameTable *m_table;
 	const SageFsm::MachineDef *m_root;
@@ -346,11 +386,20 @@ private:
 	Bool m_ra3HasAdjust;						///< (the dock package: 104, see setRA3LastAdjust)
 	Coord3D m_ra3AdjustFrom;
 	Coord3D m_ra3AdjustTo;
+	std::vector<State *> m_oldRows;		///< while an old save is read: the states it is in that this root has no more
+	Bool m_readsOldRows = FALSE;
+	Bool m_readsRowsOf4 = FALSE;
+	Bool m_readsRowsOf5 = FALSE;
+	ObjectID m_keptGoalObject;			///< (+144, +148) the goal as a temporary state began, given back as it ends
+	Coord3D m_keptGoalPosition;
+	SageOwnPoint m_keptOwn;					///< (+148) its own point then
+	Int m_calls = 0;								///< (Call) how deep in its own calls it is
+	Bool m_leaving = FALSE;					///< (leaveForGood) asked for in one of them
 };
 
 //-----------------------------------------------------------------------------------------------------------
 /// a machine owned by a SageState
-class SageChildMachine : public StateMachine
+class SageChildMachine : public SageStateMachine, public SageOwnPoint
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageChildMachine, "SageChildMachine" );
 
@@ -360,6 +409,8 @@ public:
 	const SageFsm::MachineDef *getDef() const { return m_def; }
 	/// the current state (nullptr: none)
 	State *getCurrent() const;
+	/// (609B20) it has gone to a number that is none of its rows and is in no state, till its next update fails (SageEmptyState)
+	Bool isBetweenStates() const { return getCurrentStateID() != INVALID_STATE_ID && getCurrent() == nullptr; }
 
 	/// (F2 part 2) the original's own fields of its path machines (8026D0 FollowPathStateMachine, 802830
 	/// FollowWaypointPathStateMachine): +128 the point's index or the waypoint (here its ID, -1: none), +136 / +140 the
@@ -424,11 +475,15 @@ public:
 	virtual StateReturnType update() override;				///< runs the child machine
 	virtual void onExit( StateExitType status ) override;	///< releases the child machine
 
-	/// (F5) also its child machine's current state's (the original's 7F10A0, IDA round 21 B: a state with a child machine
-	/// is idle as its child's state is: 16 in 0 GuardIdle)
+	/// 7F10A0 (E1): as its child machine's state is (16 in 0 GuardIdle), and idle when that is in none
 	virtual Bool isIdle() const override
 	{
-		return ( m_def->flags & SageFsm::SF_IDLE ) != 0 || ( m_child && m_child->getCurrent() && m_child->getCurrent()->isIdle() );
+		if ( ( m_def->flags & SageFsm::SF_IDLE ) != 0 )
+			return true;
+		if ( m_child == nullptr )
+			return false;
+		const State *state = m_child->getCurrent();
+		return state != nullptr ? state->isIdle() : m_child->isBetweenStates() && SageFsm::restOf112();
 	}
 	/// (F4) also while its child machine's current state is one (attack-move's / guard's 10: as Generals'
 	/// AIAttackMoveToState, whose isAttack is its attack machine's)
@@ -445,6 +500,8 @@ public:
 
 	const SageFsm::StateDef &getDef() const { return *m_def; }
 	SageChildMachine *getChild() const { return m_child; }
+	/// (+44) the point its machine was given, in place of State's: a goal object's place is asked of the object
+	const Coord3D *getMachineGoalPosition() const { return SageStateKernel::point( *const_cast<SageState *>( this )->getMachine() ); }
 	/// (F3) the definition of the child machine this state builds: its row's, unless the class picks another (the
 	/// original's factory slot of the state, vt+80: the attack roots ask the main machine's +0x50 / +0x54 / +0x58)
 	virtual const SageFsm::MachineDef *childDef() { return m_def->child; }
@@ -509,7 +566,7 @@ protected:
 };
 
 //-----------------------------------------------------------------------------------------------------------
-/// a gap row: a state the engine does not have yet; behaves as Generals' idle state (it is one inside)
+/// a gap row: a state the engine does not have yet; it is idle and does nothing
 class SageGapState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageGapState, "SageGapState" )
@@ -528,6 +585,4 @@ protected:
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
-private:
-	AIIdleState *m_idle;
 };

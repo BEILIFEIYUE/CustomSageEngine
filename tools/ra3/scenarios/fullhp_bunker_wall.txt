@@ -40,10 +40,11 @@ every 30: report en
 # B. the wall
 300: cy build SovietWallPiece
 303: expect cy construct SovietWallPiece ready
-305: cy wall w1 SovietWallPiece near start -100 -150 to near start 110 -150
-307: expect objects SovietWallPiece = 5
+# (4E7480, E1: each piece by the cells of the build areas; the start yard's ended in the middle of the line at -150. Along the grid, as the original's: 6E6900)
+305: cy wall w1 SovietWallPiece near start -100 -500 to near start 48.5 -351.5
+307: expect objects SovietWallPiece = 8
 307: expect w1 status UNDER_CONSTRUCTION
-307: find w4 SovietWallPiece near start -10 -150
+307: find w4 SovietWallPiece near start -36.4 -436.4
 307: ifr4new GGC_RA3_WALL_FULLHP_OLD expect w1 healthpct >= 99.9
 307: ifr4new GGC_RA3_WALL_FULLHP_OLD expect w4 healthpct >= 99.9
 307: ifr4old GGC_RA3_WALL_FULLHP_OLD expect w1 healthpct < 5

@@ -40,6 +40,8 @@ public:
 	Real getVisionRange() const { return m_visionRange; }
 	/// negative: the vision range
 	Real getShroudClearingRange() const { return m_shroudClearingRange; }
+	/// how high its eyes are over it (717F70)
+	Real getShroudClearingHeight() const { return m_shroudClearingHeight; }
 	/// its target chooser's multiple of the vision for the second scan (max(1, its ObjectVisionRange ranges)); 1: none given
 	Real getScanMultiplier() const { return m_scanMultiplier; }
 
@@ -47,5 +49,6 @@ private:
 
 	Real m_visionRange = 0.0f;
 	Real m_shroudClearingRange = -1.0f;
+	Real m_shroudClearingHeight = 50.0f;
 	Real m_scanMultiplier = 1.0f;
 };

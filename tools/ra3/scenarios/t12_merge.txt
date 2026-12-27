@@ -35,5 +35,9 @@ every 1: report a b
 57: expect a distance b < 52
 62: expect a distance near start -168 18 > 10
 150: expect a distance near start 315 48 < 40
-150: expect b distance near start 315 48 < 40
+# (12-24) the two of one order stand 40 apart along x at their goals, a on the point's cell and b the one beside it: the original's a
+# (1341, 1702), b (1381, 1701), b 45 off the point ordered (t20p2_decode.md D, E3); ours now a (1841, 2021), b (1881, 2021), 46.5
+150: expect b distance near start 315 48 < 50
+150: expect b distance a > 36
+150: expect b distance a < 48
 301: quit

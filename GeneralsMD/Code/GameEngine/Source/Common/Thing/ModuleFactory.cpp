@@ -129,6 +129,7 @@
 #include "GameLogic/Module/HeightDieUpdate.h"
 #include "GameLogic/Module/HordeUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
+#include "GameLogic/Module/ZHAIUpdate.h"
 #include "GameLogic/Module/LaserUpdate.h"
 #include "GameLogic/Module/PointDefenseLaserUpdate.h"
 #include "GameLogic/Module/CleanupHazardUpdate.h"
@@ -171,8 +172,6 @@
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Module/RA3StrafeChooser.h"
 #include "GameLogic/Module/RA3LineSegmentDamageUpdate.h"
-#include "GameLogic/Module/SageChronoSpecialPower.h"
-#include "GameLogic/Module/RA3ChronoUpdate.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsUpdate.h"
@@ -355,7 +354,12 @@
 #include "GameLogic/Module/CC3ReturnToDockSpecialPower.h"
 #include "GameLogic/Module/CC3CombineSpecialPowerModule.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
-#include "GameLogic/Module/CC3Combine.h"
+#include "GameLogic/Module/RA3InactiveBody.h"
+#include "GameLogic/Module/RA3SupplyCenterCreate.h"
+#include "GameLogic/Module/CC3SupplyCenterCreate.h"
+#include "GameLogic/Module/RA3HordeContainers.h"
+#include "GameLogic/Module/RA3MinefieldBehavior.h"
+#include "GameLogic/Module/CC3MinefieldBehavior.h"
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
@@ -363,7 +367,7 @@
 #include "GameLogic/Module/MissileAIUpdate.h"
 #include "GameLogic/Module/NeutronMissileUpdate.h"
 #include "GameLogic/Module/OCLUpdate.h"
-#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/ZHPhysicsBehavior.h"
 #ifdef ALLOW_SURRENDER
 #include "GameLogic/Module/POWTruckAIUpdate.h"
 #endif
@@ -584,7 +588,8 @@ void ModuleFactory::init()
 	addModule( BridgeTowerBehavior );
 	addModule( CountermeasuresBehavior );
 	addModule( DumbProjectileBehavior );
-	addModule( PhysicsBehavior );
+	addModuleInternal( ZHPhysicsBehavior::friend_newModuleInstance, ZHPhysicsBehavior::friend_newModuleData,
+		ZHPhysicsBehavior::getModuleType(), AsciiString( "PhysicsBehavior" ), ZHPhysicsBehavior::getInterfaceMask() );
 	addModule( InstantDeathBehavior );
 	addModule( SlowDeathBehavior );
 	addModule( HelicopterSlowDeathBehavior );
@@ -669,7 +674,8 @@ void ModuleFactory::init()
 	addModule( HeightDieUpdate );
 	addModule( ChinookAIUpdate );
 	addModule( JetAIUpdate );
-	addModule( AIUpdateInterface );
+	addModuleInternal( ZHAIUpdateInterface::friend_newModuleInstance, ZHAIUpdateInterface::friend_newModuleData, ZHAIUpdateInterface::getModuleType(),
+		AsciiString( "AIUpdateInterface" ), ZHAIUpdateInterface::getInterfaceMask() );
 	addModule( SupplyTruckAIUpdate );
 	addModule( DeliverPayloadAIUpdate );
 	addModule( HackInternetAIUpdate );
@@ -844,8 +850,6 @@ void ModuleFactory::init()
 	addModule( RA3DestroyObjectsUpdate );
 	addModule( RA3ParabolicCurveUpdate );
 	addModule( RA3StrafeAreaUpdate );
-	addModule( SageChronoSpecialPower );
-	addModule( RA3ChronoUpdate );
 	addModule( RA3StoreObjectsSpecialPower );
 	addModule( RA3TeleportStoredObjectsSpecialPower );
 	addModule( RA3TeleportStoredObjectsUpdate );
@@ -971,8 +975,6 @@ void ModuleFactory::init()
 	addModule( CC3AIUpdateInterface );
 	addModule( CC3JetAIUpdate );
 	addModule( CC3ShieldBodyUpdate );
-	addModule( CC3CreateAndEnterSpecialPower );
-	addModule( CC3MoveAndEvacuateSpecialPower );
 	addModule( CC3FlyOffAfterUnloadUpdate );
 	addModule( CC3TunnelContain );
 	addModule( CC3TemporaryOwnerSpecialPower );
@@ -1013,8 +1015,6 @@ void ModuleFactory::init()
 	addModule( CC3CombineSpecialPowerModule );
 	addModule( CC3UncombineSpecialPowerModule );
 	addModule( RA3TemporaryOwnerSpecialPower );
-	addModule( CC3CombineUpdate );
-	addModule( CC3UncombineSpecialPower );
 	addModule( CC3TiberiumField );
 	addModule( CC3DistributedMoney );
 	// OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate (the Japanese miners' ore dump:
@@ -1112,6 +1112,14 @@ void ModuleFactory::init()
 	addModule( RA3ObjectDefectionHelper );
 	addModule( RA3HordeAIUpdate );
 	addModule( RA3SpecialPowerAssistResponseBehavior );
+	addModule( RA3InactiveBody );
+	addModule( RA3SupplyCenterCreate );
+	addModule( CC3SupplyCenterCreate );
+	addModule( RA3MinefieldBehavior );
+	addModule( CC3MinefieldBehavior );
+	addModule( RA3HordeTransportContain );
+	addModule( RA3HordeGarrisonContain );
+	addModule( RA3TunnelContain );
 
 }
 
@@ -1222,8 +1230,8 @@ Module *ModuleFactory::newModule( Thing *thing, const AsciiString& name, const M
 			DEBUG_ASSERTCRASH(
 				((mt->m_whichInterfaces & (MODULEINTERFACE_SPECIAL_POWER)) != 0) == (bm->getSpecialPower() != nullptr),
 				("getInterfaceMask bad for MODULE_SPECIAL_POWER (%s)",name.str()));
-			DEBUG_ASSERTCRASH(
-				((mt->m_whichInterfaces & (MODULEINTERFACE_UPDATE)) != 0) == (bm->getUpdate() != nullptr),
+			DEBUG_ASSERTCRASH(		// (RA3SquishCollide says COLLIDE alone, and is an update too)
+				((mt->m_whichInterfaces & (MODULEINTERFACE_UPDATE)) != 0) == (bm->getUpdate() != nullptr) || bm->getCollide() != nullptr,
 				("getInterfaceMask bad for MODULE_UPDATE (%s)",name.str()));
 			DEBUG_ASSERTCRASH(
 				((mt->m_whichInterfaces & (MODULEINTERFACE_UPGRADE)) != 0) == (bm->getUpgrade() != nullptr),

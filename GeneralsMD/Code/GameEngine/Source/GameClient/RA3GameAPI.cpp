@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3InGameUI.h"
+#include "GameClient/RA3PickAndPlayInfo.h"
 #include "GameClient/RA3MouseCursors.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3TacticalUIData.h"
@@ -55,12 +56,14 @@
 #include "Common/Money.h"
 #include "Common/PerfStats.h"
 #include "Common/Player.h"
+#include "Common/RA3BuildAssistant.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/RA3CampaignData5.h"
 #include "Common/Radar.h"
 #include "GameLogic/GhostObject.h"
+#include "GameLogic/RA3Bridge.h"
 #include "Common/Recorder.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -85,7 +88,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3AllySignals.h"
 #include "GameLogic/RA3Commands.h"
+#include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3GameDependency.h"
 #include "GameLogic/RA3ObjectFilter.h"
@@ -115,6 +120,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3ProductionUpdateInfo.h"
 #include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
@@ -260,6 +266,40 @@ const Object *resolveAimSource()
 	}
 	return source;
 }
+/// GGC_RA3_AIM_STEPS_OLD=1: the pointer by the button's relationships and filter, and a place under a thing the power does not take is good
+bool aimStepsOn()
+{
+	static const bool old = getenv("GGC_RA3_AIM_STEPS_OLD") && getenv("GGC_RA3_AIM_STEPS_OLD")[0] == '1';
+	return !old && s_powerTmpl != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && !Sage::tiberiumGame();
+}
+/// (A86C20 over 838500, A86CE0 over 838460) one of those it is aimed for may use the power on that thing, or there
+bool aimTakes(const Coord3D *at, const Object *target)
+{
+	if (s_sourceID == INVALID_ID && TheInGameUI)
+	{
+		bool any = false;
+		for (const Drawable *draw : *TheInGameUI->getAllSelectedDrawables())
+		{
+			const Object *obj = draw ? draw->getObject() : nullptr;
+			if (!obj || !RA3ObjectExtension::specialPowerModule(obj, s_powerTmpl))
+				continue;
+			any = true;
+			if (RA3SpecialPowerModule::ra3TargetValid(obj, s_powerTmpl, at, target, nullptr))
+				return true;
+		}
+		if (any)
+			return false;
+	}
+	const Object *source = resolveAimSource();
+	return source == nullptr || RA3SpecialPowerModule::ra3TargetValid(source, s_powerTmpl, at, target, nullptr);
+}
+/// (7192F0) a bridge, or a part of one
+bool isBridgePart(const Object *obj)
+{
+	const ThingTemplate *t = obj->getTemplate();
+	return RA3GameObjectTemplate::isNamedKindOf(t, "BRIDGE") || RA3GameObjectTemplate::isNamedKindOf(t, "BRIDGE_SEGMENT") ||
+	       RA3GameObjectTemplate::isNamedKindOf(t, "BRIDGE_ENDCAP") || RA3GameObjectTemplate::isNamedKindOf(t, "BRIDGE_GATEHOUSE");
+}
 bool validAimLocation(const Coord3D *worldPos)
 {
 	if (!RA3SpecialAbilityUpdate::spMinRangeCursorOn() || !worldPos || !s_powerTmpl)
@@ -306,9 +346,8 @@ int pointer(const Object *hovered, const Coord3D *worldPos)
 	}
 	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35; the user's report of the original, E3: "while the circle is shown
 	// the original's mouse cursor is not drawn") while the power's radius cursor is drawn under the mouse (game.aimCursor gave it
-	// parts and a radius): no cursor (Mouse::NONE, InGameUI::setMouseCursor takes it; over the interface its own). STAND-IN: over
-	// any object too (the original's cursor over an object a power may not take, with the circle: E0). GGC_RA3_AIM_HIDE_POINTER_OLD=1:
-	// the button's cursors, as before
+	// parts and a radius): no cursor (Mouse::NONE, InGameUI::setMouseCursor takes it; over the interface its own), whatever is under
+	// the mouse (B14480, E1: the circle's mode always puts the pointer away). GGC_RA3_AIM_HIDE_POINTER_OLD=1: the button's cursors
 	if (hidePointerOn() && !s_components.empty() && s_radius > 0)
 		return Mouse::NONE;
 	// GGC_RA3_AIM_LOG=1: what is under the mouse while aiming (each change)
@@ -321,6 +360,16 @@ int pointer(const Object *hovered, const Coord3D *worldPos)
 		fprintf(stderr, "[ra3ui] aiming over %s (relationship %d), target kind %d, relations %u\n",
 		        hovered ? hovered->getTemplate()->getName().str() : "nothing", hovered && me ? (int)me->getRelationship(hovered->getTeam()) : -1,
 		        s_target, s_relations);
+	}
+	if (RA3InGameUI::cursorChainOn() && aimStepsOn())
+	{
+		// (B14480, E1) what is under the mouse first: one it takes is good, one it does not take is bad, though a click there gives the
+		// place (B0F7C0); a bridge is ground to a power with TREAT_BRIDGES_AS_LOCATIONS. Then the place
+		const Object *thing = s_target != TARGET_POSITION && hovered && !hovered->isEffectivelyDead() ? hovered : nullptr;
+		if (thing && s_powerTmpl->ra3TreatBridgesAsLocations() && isBridgePart(thing))
+			thing = nullptr;
+		const bool good = thing ? aimTakes(nullptr, thing) : s_target != TARGET_OBJECT && (!worldPos || aimTakes(worldPos, nullptr));
+		return good || s_invalid < 0 ? s_valid : s_invalid;
 	}
 	if (RA3InGameUI::cursorChainOn())
 	{
@@ -485,7 +534,7 @@ int engineCursor(const std::string &ra3)
 		{"Enter", Mouse::ENTER_FRIENDLY}, {"CaptureBuilding", Mouse::CAPTUREBUILDING}, {"Dock", Mouse::DOCK},
 		{"ToggleRepair", Mouse::DO_REPAIR}, {"CantToggleRepair", (Mouse::MouseCursor)RA3Cursor::CANT_REPAIR}, {"ExplosiveCharge", Mouse::PLACE_REMOTE_CHARGE},
 		{"Disguise", Mouse::DISGUISE_AS_VEHICLE}, {"Waypoint", Mouse::WAYPOINT}, {"SetRallyPoint", Mouse::SET_RALLY_POINT},
-		{"PlaceMpBeacon", Mouse::PLACE_BEACON}, {"ChronoSwapSelect", (Mouse::MouseCursor)RA3Cursor::CHRONO_SWAP_SELECT},
+		{"PlaceMpBeacon", Mouse::PLACE_BEACON}, {"PlaceMpBeaconAttached", (Mouse::MouseCursor)RA3Cursor::PLACE_MP_BEACON_ATTACHED}, {"ChronoSwapSelect", (Mouse::MouseCursor)RA3Cursor::CHRONO_SWAP_SELECT},
 		{"ChronoSwapTeleport", (Mouse::MouseCursor)RA3Cursor::CHRONO_SWAP_TELEPORT},
 	};
 	for (const Pair &m : map)
@@ -529,9 +578,9 @@ Player *localPlayer()
 
 Sage::Game gameForPlayerOrName(const Player *p, const char *name = nullptr)
 {
-	if (name && (Sage::isDualRauEngineName(name) || Sage::isDualRauSide(name)))
-		return Sage::Game::Uprising;
-	if (Sage::isDualRauMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
+	if (name && (Sage::isDualEngineName(name) || Sage::isDualRauSide(name)))
+		return Sage::dualGame();
+	if (Sage::isDualMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
 		return TheSageAssetManager->game();
 	if (p && Sage::isDualRauSide(p->getSide().str()))
 		return Sage::Game::Uprising;
@@ -631,7 +680,7 @@ void pushPlayer(lua_State *L, Player *p)
 	setNumber(L, "threat", RA3Player::of(p)->getRA3Threat());
 	setNumber(L, "threatMax", rat ? rat->getMaxAllowedThreat() : 0);	// (R7.6)
 	setInteger(L, "threatLevel", RA3Player::of(p)->getRA3ThreatLevel());
-	setBool(L, "radar", p->hasRadar() != FALSE);
+	setBool(L, "radar", p->hasRadar() != FALSE && !RA3UI::isRadarDisabled());
 	setInteger(L, "radarJam", static_cast<lua_Integer>(RA3Player::of(p)->ra3RadarJamSeconds()));	// (B198A0)
 	setBool(L, "active", p->isPlayerActive() != FALSE);
 	setInteger(L, "spellBook", static_cast<lua_Integer>(RA3Player::of(p)->getRA3SpellBook()));
@@ -661,6 +710,8 @@ void uiPowerState(const Object *o, const RA3SpecialPowerModule *sp, Real &outRea
 	{
 		const RA3SpecialPowerUpdateInterface *spu = dynamic_cast<const RA3SpecialPowerUpdateInterface *>(*m);
 		const RA3SpecialAbilityUpdate *ra3sa = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m);
+		if (dynamic_cast<const RA3ToggleAbilityUpdate *>(*m) != nullptr)		// (it may be pressed while it packs up)
+			continue;
 		if (spu && RA3SpecialPowerModule::isUpdateForPower(*m, tpl) && spu->isActive() && !(ra3sa && ra3sa->ra3CanRetriggerReplace()))
 		{
 			outRunning = true;
@@ -741,6 +792,29 @@ int gPlayers(lua_State *L)
 		lua_rawseti(L, -2, ++n);
 	}
 	return 1;
+}
+
+/// (A8E160, A87130, E1) its commands have an attack move: without one the attack move's button and key do nothing. GGC_RA3_ATTACK_MOVE_KEY_OLD=1: TRUE
+Bool attackMoves(const Object *o)
+{
+	if (!RA3ObjectExtension::isNew(getenv("GGC_RA3_ATTACK_MOVE_KEY_OLD")))
+		return TRUE;
+	const RA3LogicCommandSet *set = TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject(o) : nullptr;
+	if (!set)
+		return FALSE;
+	for (const RA3LogicCommand *command : set->getCommands())
+		if (command && command->getCommandType() == RA3_LOGIC_COMMAND_ATTACK_MOVE)
+			return TRUE;
+	return FALSE;
+}
+
+/// (B0E5C0, A81E50, E1) the repair mode's click does something to it: the local player's, or an ally's
+Bool isRepairable(const Object *o)
+{
+	const RA3RepairUpdate *repair = RA3RepairUpdate::of(o);
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	return repair && me && repair->canToggle() && (o->isLocallyControlled() ||
+		(RA3Commands::repairsAllies() && o->getTeam() && me->getRelationship(o->getTeam()) == ALLIES));
 }
 
 int gObject(lua_State *L)
@@ -825,6 +899,8 @@ int gObject(lua_State *L)
 	// (R10.14) whether it can be sold at all: not what the game marks NOT_SELLABLE (its tech buildings, civilian
 	// buildings...: BuildAssistant::isSellable)
 	setBool(L, "sellable", TheBuildAssistant->isSellable(o) != FALSE);
+	setBool(L, "attackMoves", attackMoves(o) != FALSE);
+	setBool(L, "repairable", isRepairable(o) != FALSE);
 	// (R7.8 (2)) on water (a building floating on the sea, a ship): its OVER_WATER condition
 	setBool(L, "onWater", o->getDrawable() && o->getDrawable()->getModelConditionFlags().test(MODELCONDITION_OVER_WATER));
 	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
@@ -1135,7 +1211,7 @@ int gCommands(lua_State *L)
 			{
 				const AsciiString &qt = RA3GameObjectTemplate::of(t).getQueueType();
 				if (qt == "MAIN_STRUCTURE" || qt == "OTHER_STRUCTURE")
-					if (const ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
+					for (const RA3ProductionUpdate *pu : RA3ProductionUpdate::queuesOf(o))
 						for (const ProductionEntry *pe = pu->firstProduction(); pe; pe = pu->nextProduction(pe))
 							if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && RA3GameObjectTemplate::of(pe->getProductionObject()).getQueueType() == qt) ||
 							    (pe->getProductionType() == PRODUCTION_UPGRADE && qt == "MAIN_STRUCTURE"))
@@ -1170,7 +1246,7 @@ int gCommands(lua_State *L)
 								break;
 							}
 					if (!why)
-						if (const ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
+						for (const RA3ProductionUpdate *pu : RA3ProductionUpdate::queuesOf(o))
 							for (const ProductionEntry *pe = pu->firstProduction(); pe; pe = pu->nextProduction(pe))
 								if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && RA3GameObjectTemplate::of(pe->getProductionObject()).getQueueType() == qt) ||
 								    (pe->getProductionType() == PRODUCTION_UPGRADE && qt == "MAIN_STRUCTURE"))
@@ -1194,13 +1270,14 @@ int gCommands(lua_State *L)
 			// upgrade's only), and the button was grey for the rest of the game; and what it needs (allows: a
 			// refinery), grey before. GGC_RA3_UPGRADE_BUTTON_OLD=1: as before
 			static const bool buttonOld = getenv("GGC_RA3_UPGRADE_BUTTON_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_OLD")[0] == '1';
-			const RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::of(o);
+			const RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::upgradeQueueOf(o);
 			const Bool researching = buttonOld || u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? (owner && RA3Player::of(owner)->hasRA3UpgradeInProduction(u))
 			                                                                                     : (ra3Pu && ra3Pu->isRA3UpgradeInQueue(u));
 			why = had ? "already had" : !RA3ObjectExtension::canProduceUpgrade(o, u) ? "no button for it"
 			    : researching ? "being researched"
 			    : !buttonOld && !u->allows(o) ? "no prerequisite"
-			    // (rules 4, E83 11-29, UG-1) not grey for the money when it is paid for as it is made (Q2: STAND-IN as the units')
+			    // (rules 4, E83 11-29, UG-1) not grey for the money when it is paid for as it is made (ABB360, E1: a unit's button looks
+			    // at the money only for what takes no BuildTime; the upgrades' own button was not found: not ABB6F0, not ABBA10)
 			    : owner && !RA3ProductionUpdate::upgradePaysAsBuilt(o) && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
 			// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 15, Q13 E3: the yard's upgrade grey while it builds) not
 			// while its producer cannot take it now: a construction yard's main queue busy (building, held or built and waiting:
@@ -1335,7 +1412,8 @@ int gQueue(lua_State *L)
 	if (!pu)
 		return 1;
 	lua_Integer n = 0;
-	for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
+	for (const RA3ProductionUpdate *each : RA3ProductionUpdate::queuesOf(o))
+	for (const ProductionEntry *e = each->firstProduction(); e; e = each->nextProduction(e))
 	{
 		const bool unit = e->getProductionType() == PRODUCTION_UNIT;
 		const RA3UpgradeTemplate *ra3Upg = unit ? nullptr : RA3ProductionUpdate::getEntryRA3Upgrade(e);
@@ -2475,6 +2553,7 @@ int gStartSkirmish(lua_State *L)
 			s.color = integer("color", -1);
 			s.team = integer("team", -1);
 			s.position = integer("position", -1);
+			s.handicap = integer("handicap", 0);
 			lua_getfield(L, -1, "personality");
 			if (const char *p = lua_tostring(L, -1))
 				strncpy(s.personality, p, sizeof(s.personality) - 1);
@@ -2486,9 +2565,12 @@ int gStartSkirmish(lua_State *L)
 	lua_getfield(L, 1, "scenario");
 	const std::string challenge = luaL_optstring(L, -1, "");
 	lua_pop(L, 1);
+	lua_getfield(L, 1, "randomCrates");
+	const bool randomCrates = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
 	AsciiString why;
 	if (!RA3Game::startSkirmish(map.c_str(), static_cast<unsigned>(money > 0 ? money : 0), slots.data(),
-	                            static_cast<int>(slots.size()), why, challenge.c_str()))
+	                            static_cast<int>(slots.size()), why, challenge.c_str(), randomCrates))
 		return fail(L, why.str());
 	lua_pushboolean(L, 1);
 	return 1;
@@ -2553,6 +2635,7 @@ int gSkirmishSaved(lua_State *L)
 	lua_pushstring(L, p.getAsciiString("map", AsciiString::TheEmptyString).str());
 	lua_setfield(L, -2, "map");
 	setInteger(L, "money", p.getInt("money", 0));
+	setBool(L, "randomCrates", p.getInt("randomCrates", 0) != 0);
 	lua_newtable(L);
 	for (Int i = 1; i <= MAX_SLOTS; ++i)
 	{
@@ -2570,6 +2653,7 @@ int gSkirmishSaved(lua_State *L)
 		setInteger(L, "position", atoi(w[4].c_str()));
 		lua_pushstring(L, w[5] == "-" ? "" : w[5].c_str());
 		lua_setfield(L, -2, "personality");
+		setInteger(L, "handicap", w.size() > 6 ? atoi(w[6].c_str()) : 0);
 		lua_rawseti(L, -2, i);
 	}
 	lua_setfield(L, -2, "slots");
@@ -2601,6 +2685,9 @@ int gSaveSkirmish(lua_State *L)
 	lua_getfield(L, 1, "money");
 	p.setInt("money", lua_type(L, -1) == LUA_TNUMBER ? static_cast<Int>(lua_tonumber(L, -1)) : 0);
 	lua_pop(L, 1);
+	lua_getfield(L, 1, "randomCrates");
+	p.setInt("randomCrates", lua_toboolean(L, -1) ? 1 : 0);
+	lua_pop(L, 1);
 	lua_getfield(L, 1, "slots");
 	if (lua_istable(L, -1))
 		for (lua_Integer i = 1; i <= MAX_SLOTS; ++i)
@@ -2625,8 +2712,8 @@ int gSaveSkirmish(lua_State *L)
 			lua_pop(L, 1);
 			AsciiString key, value;
 			key.format("slot%d", static_cast<int>(i));
-			value.format("%s %d %d %d %d %s", state.c_str(), integer("faction", -1), integer("color", -1), integer("team", 0),
-						 integer("position", -1), person.c_str());
+			value.format("%s %d %d %d %d %s %d", state.c_str(), integer("faction", -1), integer("color", -1), integer("team", 0),
+						 integer("position", -1), person.c_str(), integer("handicap", 0));
 			p.setAsciiString(key, value);
 			lua_pop(L, 1);
 		}
@@ -4065,8 +4152,7 @@ int gAbilities(lua_State *L)
 				// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 45) the object throws its passengers out by its power
 				// (RA3EjectPassengersUpdate: Red Alert 3's EjectPassengersSpecialAbilityUpdate, the Century bomber's paratroopers,
 				// the Bullfrog's man-cannon): hud/selection.lua greys its button while none of the selected ones carries anyone.
-				// STAND-IN: the object's power is that module's (the data's every such object has that one power alone, E2)
-				if (o->findUpdateModule(NAMEKEY("RA3EjectPassengersUpdate")))
+				if (RA3SpecialPowerModule::isUpdateForPower(o->findUpdateModule(NAMEKEY("RA3EjectPassengersUpdate")), sp))
 					setBool(L, "ejects", true);
 			}
 			// OpenCNC (E121 11-30, BTN-1; r43_result_A-cont 8-1, R43A-12, E1) an Unpack / AssembleStructure button places a building:
@@ -4206,6 +4292,20 @@ Coord3D ground(lua_Number x, lua_Number y)
 	return c;
 }
 
+/// where an order goes to: on a bridge's deck, when one is over the place (the original's orders on a deck carry its height, t38d, E3). (Only the
+/// place on the map comes from the pointer: one that points at the ground under a deck gets the deck.) GGC_RA3_UI_DECK_OLD=1: always the ground
+Coord3D orderPlace(lua_Number x, lua_Number y)
+{
+	Coord3D c = ground(x, y);
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UI_DECK_OLD");
+	if (TheTerrainLogic == nullptr || Sage::tiberiumGame() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return c;
+	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext())
+		if (RA3Bridge::of(b) != nullptr && b->peekBridgeInfo()->curDamageState != BODY_RUBBLE && b->isPointOnBridge(&c))
+			c.z = std::max(c.z, b->getBridgeHeight(&c, nullptr));
+	return c;
+}
+
 
 int cPlace(lua_State *L)
 {
@@ -4287,7 +4387,8 @@ int gCanUnpack(lua_State *L)
 /// OpenCNC (E121 11-30, BTN-3; r43_result_A-cont 8-2, R43A-13: the original's A86C20, the power's check of an object, E1)
 /// game.powerTakes(power, target [, source]) -> true, or nil and why: whether the power may be aimed at that object: its
 /// ObjectFilter (when it has one; from the source, by default the local player's spell book) and its target's statuses
-/// (SpecialPowerTemplate::ra3TargetAllows). STAND-IN: A86C20's other parts as the logic's own check of the command
+/// (SpecialPowerTemplate::ra3TargetAllows), and all else the logic asks (838500: the power's module, ra3TargetValid; not with
+/// GGC_RA3_AIM_STEPS_OLD=1)
 int gPowerTakes(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 1);
@@ -4307,6 +4408,10 @@ int gPowerTakes(lua_State *L)
 		return fail(L, "its ObjectFilter does not take it");
 	if (!sp->ra3TargetAllows(target))
 		return fail(L, "not on its target's state");
+	static const bool stepsOld = getenv("GGC_RA3_AIM_STEPS_OLD") && getenv("GGC_RA3_AIM_STEPS_OLD")[0] == '1';
+	const char *why = nullptr;
+	if (!stepsOld && source && !Sage::tiberiumGame() && !RA3SpecialPowerModule::ra3TargetValid(source, sp, nullptr, target, &why))
+		return fail(L, why ? why : "not on that");
 	lua_pushboolean(L, 1);
 	return 1;
 }
@@ -4336,7 +4441,6 @@ const ThingTemplate *gGhostOf = nullptr;
 DrawableID gGhostRallyId = INVALID_DRAWABLE_ID;
 const Drawable *gGhostRallyDrawable = nullptr;
 Coord3D gGhostRallyLocal = {0.0f, 0.0f, 0.0f};
-const RGBColor GHOST_REFUSED = {1.0f, 0.0f, 0.0f};
 
 bool ghostRallyRefinementGridOn()
 {
@@ -4469,8 +4573,7 @@ void dropMarkers(size_t keep = 0)
 }
 
 /// game.powerMarkers(power, { {x, y}, ... }): the power's marker at each (its FXList played at each new one); game.powerMarkers():
-/// none -> how many are shown. STAND-IN: PlayerPowerTargetMarker is not imported (a new template would renumber the others:
-/// RA3Game::prepareMap imports RallyPointMarker alone of such): RallyPointMarker is drawn (the same RallyFlag model, E0)
+/// none -> how many are shown. The marker is the button's own TargetMarkerTemplate (RA3Game::prepareMap reads it in, last)
 int gPowerMarkers(lua_State *L)
 {
 	std::vector<Coord3D> at;
@@ -4766,7 +4869,7 @@ int gGhost(lua_State *L)
 	const Real angleRad = static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES);
 	const bool placeOk = lua_isnoneornil(L, 5) || lua_toboolean(L, 5);
 	d->setOrientation(angleRad);
-	d->colorTint(placeOk ? nullptr : &GHOST_REFUSED);
+	RA3DrawableExtension::tintPlaced(d, !placeOk);
 	Drawable *rd = ghostRally();
 	Coord3D rallyAt = at;
 	if (rd)
@@ -4780,7 +4883,7 @@ int gGhost(lua_State *L)
 		const bool keepFlagUnrotated = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(refRallyOld != nullptr && refRallyOld[0] == '1');
 		rd->setOrientation(keepFlagUnrotated ? 0.0f : angleRad);
-		rd->colorTint(placeOk ? nullptr : &GHOST_REFUSED);
+		RA3DrawableExtension::tintPlaced(rd, !placeOk);
 	}
 	lua_pushboolean(L, 1);
 	// (E229 12-11) and whether it floats (its OVER_WATER: the tests')
@@ -4888,6 +4991,20 @@ bool groundTakes(Real x, Real y, UnsignedInt buildOn, const Region3D &extent)
 	const Real edge = TheGlobalData->m_MinDistFromEdgeOfMapForBuild;
 	if (x < extent.lo.x + edge || x > extent.hi.x - edge || y < extent.lo.y + edge || y > extent.hi.y - edge)
 		return false;
+	if (RA3Pathfinder::get() != nullptr && !RA3Pathfinder::get()->ra3Map10())
+	{
+		Coord3D p;
+		p.x = x;
+		p.y = y;
+		p.z = 0.0f;
+		const Int on = RA3Pathfinder::get()->ra3TypeAt(1, p);
+		Real level = 0;
+		if (on < 0)
+			return false;
+		if (TheTerrainLogic->isUnderwater(x, y, &level) && level > TheTerrainLogic->getGroundHeight(x, y))
+			return (buildOn & (on == 7 ? RA3ProjectedBuildabilityInfo::BUILD_ON_DEEP_WATER : RA3ProjectedBuildabilityInfo::BUILD_ON_WATER)) != 0;
+		return (buildOn & RA3ProjectedBuildabilityInfo::BUILD_ON_LAND) && on != 1 && on != 2 && on != 5 && on != 6 && on != 7;
+	}
 	PathfindCell *cell = TheAI->pathfinder()->getCell(LAYER_GROUND, REAL_TO_INT_FLOOR(x / PATHFIND_CELL_SIZE_F),
 	                                                  REAL_TO_INT_FLOOR(y / PATHFIND_CELL_SIZE_F));
 	if (!cell)
@@ -4987,8 +5104,9 @@ bool gridDrawOn()
 /// recording of 11-27 21:56, E3) the original's grid: every cell judged on its own. The footprint's cells (the logic's, its
 /// PlacementShape under rules 4) and round them the display cells (the circle of the building's bounding radius + 90:
 /// RA3BuildabilityGrid::displayCells), by j then i, each through RA3BuildabilityGrid::cellVerdicts (4E7590: out of range 3, kept out 1,
-/// a corner off the map 1, the slope 2, the 30 -> 20 ground 1), then what stands in the cell (blockersNear: STAND-IN for
-/// 4D9550's objects; under GGC_RA3_BUILD_CELL20_OLD=1 the ground's 3 x 3 samples too, as cellFree). A cell is drawn bad when
+/// a corner off the map 1, the slope 2, the 30 -> 20 ground 1), then the units that stand in the cell (4D9550:
+/// RA3BuildAssistant::isKeptOutByUnits, as when it is built; GGC_RA3_GRID_UNITS_OLD=1: what blockersNear finds, and under
+/// GGC_RA3_BUILD_CELL20_OLD=1 the ground's 3 x 3 samples too, as cellFree). A cell is drawn bad when
 /// not 0 (the slope, out of range, refused: the same red), not drawn when its centre is off the map, drawn good when only
 /// refused (1) and the player does not see it now (its shroud not clear). GGC_RA3_GRID_CELLCHECK_OLD=1: makeGrid as before
 bool gridCellCheckOn()
@@ -5056,7 +5174,10 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 	Real blockerReach = t->getTemplateGeometryInfo().getBoundingCircleRadius() + 90.0f + 3 * GRID;
 	if (!exitFoot.empty())
 		blockerReach += 120.0f;
-	blockersNear(at, blockerReach, player, blockers);
+	static const bool unitsOld = getenv("GGC_RA3_GRID_UNITS_OLD") && getenv("GGC_RA3_GRID_UNITS_OLD")[0] == '1';
+	const bool byUnits = !unitsOld && RA3BuildAssistant::placesByCells() != FALSE;
+	if (!byUnits)
+		blockersNear(at, blockerReach, player, blockers);
 	const Real tx = RA3BuildabilityGrid::gridTranslation(), S = 0.70710677f;
 	const Int me = player ? player->getPlayerIndex() : -1;
 	std::vector<RA3PlacementGrid::Cell> &cells = RA3PlacementGrid::s_cells;
@@ -5080,6 +5201,8 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 		int code = exitUnder ? exitCodes[static_cast<size_t>(exitIt - exitFoot.begin())] : codes[k];
 		if (isWallAuto)
 			code = 0;
+		else if (code == 0 && byUnits)
+			code = RA3BuildAssistant::isKeptOutByUnits(all[k], player, RA3BuildAssistant::PLACE_BY_YARD) ? 1 : 0;
 		else if (code == 0 && !(cell20 ? cellClearOf(u0, v0, blockers) : cellFree(u0, v0, buildOn, extent, blockers)))
 			code = 1;
 		int kind = -1;
@@ -5308,6 +5431,113 @@ int gAimBeacon(lua_State *L)
 	if (TheInGameUI && RA3InGameUI::cursorChainOn())
 		RA3InGameUI::get()->refreshWorldCursor();
 	return 0;
+}
+
+/// the marks for one's allies (GameLogic/RA3AllySignals.h). game.allySignals() -> whether the player may set them; game.signalTakes(object)
+/// -> whether one goes on it (B10C10, B13140: what the data's filter lets through); game.signal(x, y [, object]); game.dropSignals(): the
+/// selected ones of his go (ABEA70). Not in a tutorial (ABAD50). game.signalText(number, text); game.allySignalMarks() -> those he sees:
+/// { { number, player, mine, color, text, x, y, z }, ... }
+int gAllySignals(lua_State *L)
+{
+	lua_pushboolean(L, RA3AllySignals::mayUse(localPlayer()) && TheGameLogic && !TheGameLogic->isInReplayGame() && RA3Tutorial::state().lesson == 0);
+	return 1;
+}
+
+int gAllySignalMarks(lua_State *L)
+{
+	lua_newtable(L);
+	const Player *me = localPlayer();
+	if (!RA3AllySignals::isOn() || !me || !ThePlayerList || !TheGameLogic)
+		return 1;
+	int n = 0;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *owner = ThePlayerList->getNthPlayer(i);
+		if (!owner || !RA3AllySignals::sees(me, owner))
+			continue;
+		for (const RA3Player::AllySignal &signal : RA3Player::of(owner)->m_allySignals)
+		{
+			const Object *marker = TheGameLogic->findObjectByID(signal.marker);
+			if (!marker || marker->isEffectivelyDead())
+				continue;
+			lua_createtable(L, 0, 8);
+			setInteger(L, "number", signal.number);
+			setInteger(L, "player", i);
+			setBool(L, "mine", owner == me);
+			setInteger(L, "color", owner->getPlayerColor() & 0xffffff);
+			setUtf8(L, "text", signal.text);
+			setNumber(L, "x", marker->getPosition()->x);
+			setNumber(L, "y", marker->getPosition()->y);
+			setNumber(L, "z", marker->getPosition()->z);
+			lua_rawseti(L, -2, ++n);
+		}
+	}
+	return 1;
+}
+
+/// game.worldToRadar(x, y, x0, y0, x1, y1): radarToWorld's other way
+int gWorldToRadar(lua_State *L)
+{
+	const lua_Number x0 = luaL_checknumber(L, 3), y0 = luaL_checknumber(L, 4), x1 = luaL_checknumber(L, 5), y1 = luaL_checknumber(L, 6);
+	Region3D map;
+	if (!TheRadar || !TheTerrainLogic || x1 - x0 < 1 || y1 - y0 < 1)
+		return 0;
+	TheTerrainLogic->getExtent(&map);
+	ICoord2D ul, lr;
+	TheRadar->findDrawPositions(static_cast<Int>(x0), static_cast<Int>(y0), static_cast<Int>(x1 - x0), static_cast<Int>(y1 - y0), &ul, &lr);
+	if (map.width() <= 0 || map.height() <= 0)
+		return 0;
+	lua_pushnumber(L, ul.x + (luaL_checknumber(L, 1) - map.lo.x) / map.width() * (lr.x - ul.x));
+	lua_pushnumber(L, ul.y + (1 - (luaL_checknumber(L, 2) - map.lo.y) / map.height()) * (lr.y - ul.y));
+	return 2;
+}
+
+int cSignalText(lua_State *L)
+{
+	UnicodeString text;
+	text.translate(AsciiString(luaL_checkstring(L, 2)));		// (the box takes letters of the keyboard only, as the chat's)
+	RA3AllySignals::postText(static_cast<Int>(luaL_checkinteger(L, 1)), text);
+	return posted(L);
+}
+
+int gSignalTakes(lua_State *L)
+{
+	static RA3AI::ObjectFilter s_filter;
+	static bool s_known = false;
+	const Object *o = objectArg(L, 1);
+	const RA3TacticalUIData::BeaconTypeCursorSpec &spec = RA3TacticalUIData::allySignal();
+	if (!s_known && spec.attachable.valid())
+	{
+		s_filter.compile(spec.attachable);
+		s_known = true;
+	}
+	lua_pushboolean(L, o && !o->isEffectivelyDead() && (!s_filter.isSet() || s_filter.matches(o, localPlayer())));
+	return 1;
+}
+
+int cSignal(lua_State *L)
+{
+	const Coord3D at = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	RA3AllySignals::post(lua_isnoneornil(L, 3) ? nullptr : objectArg(L, 3), at);
+	return posted(L);
+}
+
+int cDropSignals(lua_State *L)
+{
+	Int dropped = 0;
+	const DrawableList *selected = TheInGameUI ? TheInGameUI->getAllSelectedDrawables() : nullptr;
+	if (selected)
+		for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
+		{
+			const Object *o = (*it)->getObject();
+			const Int number = o ? RA3AllySignals::numberOf(localPlayer(), o->getID()) : -1;
+			if (number < 0)
+				continue;
+			RA3AllySignals::postRemove(number);
+			++dropped;
+		}
+	lua_pushinteger(L, dropped);
+	return 1;
 }
 
 int gBeaconTakes(lua_State *L)
@@ -5635,8 +5865,8 @@ void dropWallGhosts(size_t keep = 0)
 /// from x0, y0 towards x1, y1 (one every RA3WallPiece::spacingOf, at most its MaxSegments, turned along the line; each where
 /// RA3BuildabilityGrid::canPlace and the build assistant take it, the money for each after the first), drawn see-through, red where
 /// one would not stand, one between two that stand drawn as a segment (WALL_SEGMENT, as RA3WallPiece::refresh makes them);
-/// game.wallGhost(): none. STAND-IN: the spacing, the cap and the angle are our placeLine's (the original's wall builder, 7A3130,
-/// and its line drawing E0: UIDecalGrid's WallTexture / WallDecalColor 50 150 50 / WallOpacity 0.75 not drawn); the money as the
+/// game.wallGhost(): none. The spacing, the cap and the angle are placeLine's, what is built is what is shown. (Not found: where
+/// the original shows a line. 546500 makes its table of MaxLineBuildObjects places; 7A3130 only gives the money back); the money as the
 /// player has it now; at most 64 drawn
 int gWallGhost(lua_State *L)
 {
@@ -5726,7 +5956,7 @@ int gWallGhost(lua_State *L)
 		Drawable *d = gWallDrawables[i];
 		d->setPosition(&at[i]);
 		d->setOrientation(angle);
-		d->colorTint(stands[i] ? nullptr : &GHOST_REFUSED);
+		RA3DrawableExtension::tintPlaced(d, !stands[i]);
 		if (stands[i] && i > 0 && i + 1 < pieces && stands[i - 1] && stands[i + 1])
 			d->setModelConditionState(MODELCONDITION_WALL_SEGMENT);
 		else
@@ -5757,6 +5987,23 @@ int cHold(lua_State *L)
 		return fail(L, "no such object or upgrade");
 	RA3Commands::postHold(o, t, u, lua_isnoneornil(L, 3) || lua_toboolean(L, 3));
 	return posted(L);
+}
+
+/// game.tabPlace(id, page [, place]) -> its place among that page's producers as its ProductionUpdateInfo keeps it (AA9A90), nil: it has no
+/// such module, or no place yet. GGC_RA3_TAB_PLACE_OLD=1: nil, nothing kept, as before
+int cTabPlace(lua_State *L)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TAB_PLACE_OLD");
+	const Object *o = objectArg(L, 1);
+	RA3ProductionUpdateInfo *info = o && !(old && old[0] == '1') ? RA3ProductionUpdateInfo::of(o) : nullptr;
+	const Int page = static_cast<Int>(luaL_checkinteger(L, 2));
+	if (info && !lua_isnoneornil(L, 3))
+		info->setPlace(page, static_cast<Int>(luaL_checkinteger(L, 3)));
+	if (info && info->getPlace(page) >= 0)
+		lua_pushinteger(L, info->getPlace(page));
+	else
+		lua_pushnil(L);
+	return 1;
 }
 
 int cProduce(lua_State *L)
@@ -5845,6 +6092,37 @@ int cStance(lua_State *L)
 	return posted(L);
 }
 
+/// the selected ones that have the power answer once for the order (the interface gives it to each of them in turn, in one frame)
+void answerPower(Object *source, const RA3SpecialPowerTemplate *sp)
+{
+	if (!RA3SpecialPowerModule::ra3ClickVoiceOn() || !TheInGameUI || !TheGameClient || TheGlobalData->m_headless)
+		return;
+	static UnsignedInt s_frame = ~0u;
+	static const RA3SpecialPowerTemplate *s_power = nullptr;
+	const UnsignedInt frame = TheGameClient->getFrame();
+	Drawable *draw = source->getDrawable();
+	if (!draw || (frame == s_frame && sp == s_power))
+		return;
+	s_frame = frame;
+	s_power = sp;
+	DrawableList users;
+	if (draw->isSelected())
+	{
+		const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+		for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
+		{
+			const Object *one = (*it)->getObject();
+			if (one && one->isLocallyControlled() && RA3ObjectExtension::specialPowerModule(one, sp))
+				users.push_back(*it);
+		}
+	}
+	else if (source->isLocallyControlled())
+		users.push_back(draw);
+	RA3PickAndPlayInfo info;
+	info.m_ra3SpecialPowerTemplate = sp;
+	pickAndPlayUnitVoiceResponse(&users, GameMessage::MSG_DO_SPECIAL_POWER, &info);
+}
+
 int cPower(lua_State *L)
 {
 	NEED_OBJECT(source, 1);
@@ -5854,7 +6132,7 @@ int cPower(lua_State *L)
 		return fail(L, "no such power");
 	if (lua_type(L, 3) == LUA_TNUMBER && lua_type(L, 4) == LUA_TNUMBER)
 	{
-		const Coord3D at = ground(lua_tonumber(L, 3), lua_tonumber(L, 4));
+		const Coord3D at = orderPlace(lua_tonumber(L, 3), lua_tonumber(L, 4));
 		const Real angle = lua_isnoneornil(L, 5) ? INVALID_ANGLE : static_cast<Real>(luaL_checknumber(L, 5) / DEGREES);
 		// OpenCNC (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14 / T24-9, E1 + E3: one command with every
 		// point) game.power(source, power, x, y, degrees | nil, { {x, y}, ... }): the places picked after the first
@@ -5870,7 +6148,7 @@ int cPower(lua_State *L)
 				}
 				lua_rawgeti(L, -1, 1);
 				lua_rawgeti(L, -2, 2);
-				more.push_back(ground(lua_tonumber(L, -2), lua_tonumber(L, -1)));
+				more.push_back(orderPlace(lua_tonumber(L, -2), lua_tonumber(L, -1)));
 				lua_pop(L, 3);
 			}
 		RA3Commands::postPower(source, sp, &at, nullptr, angle, more.empty() ? nullptr : &more);
@@ -5895,6 +6173,7 @@ int cPower(lua_State *L)
 	}
 	else
 		RA3Commands::postPower(source, sp, nullptr, nullptr, INVALID_ANGLE);
+	answerPower(source, sp);
 	return posted(L);
 }
 
@@ -5912,7 +6191,7 @@ int cCancelPower(lua_State *L)
 int cRally(lua_State *L)
 {
 	NEED_OBJECT(o, 1);
-	RA3Commands::postRallyPoint(o, ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3)));
+	RA3Commands::postRallyPoint(o, orderPlace(luaL_checknumber(L, 2), luaL_checknumber(L, 3)));
 	return posted(L);
 }
 
@@ -5955,13 +6234,13 @@ int cSelect(lua_State *L)
 
 int cMove(lua_State *L)
 {
-	RA3Commands::postMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	RA3Commands::postMoveTo(orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
 	return posted(L);
 }
 
 int cAttackMove(lua_State *L)
 {
-	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	const Coord3D dest = orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
 	RA3Commands::postAttackMoveTo(dest);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
 	{
@@ -5996,7 +6275,7 @@ int cForceAttack(lua_State *L)
 
 int cForceAttackGround(lua_State *L)
 {
-	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	const Coord3D dest = orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
 	RA3Commands::postForceAttackGround(dest);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
 		pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_FORCE_ATTACK_GROUND);
@@ -6005,7 +6284,7 @@ int cForceAttackGround(lua_State *L)
 
 int cForceMove(lua_State *L)
 {
-	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	const Coord3D dest = orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
 	RA3Commands::postForceMoveTo(dest);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
 	{
@@ -6018,13 +6297,13 @@ int cForceMove(lua_State *L)
 
 int cAddWaypoint(lua_State *L)
 {
-	RA3Commands::postAddWaypoint(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	RA3Commands::postAddWaypoint(orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
 	return posted(L);
 }
 
 int cReverseMove(lua_State *L)
 {
-	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	const Coord3D dest = orderPlace(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
 	RA3Commands::postReverseMoveTo(dest);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
 	{
@@ -6170,6 +6449,7 @@ int lSetup(lua_State *L)
 	setString(L, "name", setup.name.c_str());
 	setString(L, "map", setup.map.c_str());
 	setInteger(L, "money", setup.money);
+	setBool(L, "randomCrates", setup.randomCrates);
 	setBool(L, "host", setup.host);
 	setInteger(L, "localSlot", setup.localSlot + 1);
 	setBool(L, "starting", setup.starting);
@@ -6185,6 +6465,7 @@ int lSetup(lua_State *L)
 		setInteger(L, "color", sl.color);
 		setInteger(L, "team", sl.team);
 		setInteger(L, "position", sl.position);
+		setInteger(L, "handicap", sl.handicap);
 		setBool(L, "local", sl.local);
 		setBool(L, "accepted", sl.accepted);
 		setBool(L, "hasMap", sl.hasMap);
@@ -6213,6 +6494,20 @@ int lSetMoney(lua_State *L)
 {
 	AsciiString why;
 	const bool ok = RA3Lan::setMoney(static_cast<unsigned>(luaL_checkinteger(L, 1)), why);
+	return lanResult(L, ok, why);
+}
+
+int lSetHandicap(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::setHandicap(static_cast<int>(luaL_checkinteger(L, 1)) - 1, static_cast<int>(luaL_checkinteger(L, 2)), why);
+	return lanResult(L, ok, why);
+}
+
+int lSetRandomCrates(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::setRandomCrates(lua_toboolean(L, 1) != 0, why);
 	return lanResult(L, ok, why);
 }
 
@@ -7867,6 +8162,8 @@ const luaL_Reg LAN_FUNCTIONS[] = {
 	{"leave", lLeave},
 	{"setMap", lSetMap},
 	{"setMoney", lSetMoney},
+	{"setRandomCrates", lSetRandomCrates},
+	{"setHandicap", lSetHandicap},
 	{"setSlot", lSetSlot},
 	{"setSlotOptions", lSetSlotOptions},
 	{"setMine", lSetMine},
@@ -7915,6 +8212,10 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"aimCursor", gAimCursor},
 	{"aimBeacon", gAimBeacon},
 	{"beaconTakes", gBeaconTakes},
+	{"allySignals", gAllySignals},
+	{"allySignalMarks", gAllySignalMarks},
+	{"worldToRadar", gWorldToRadar},
+	{"signalTakes", gSignalTakes},
 	{"lookAt", gLookAt},
 	{"camera", gCamera},
 	{"radarToWorld", gRadarToWorld},
@@ -7971,6 +8272,11 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"debugPause", gDebugPause},
 	{"debugStep", gDebugStep},
 	{"debugText", gDebugText},
+	/// game.ownSwitch(name) -> whether what the switch turns off is on, and the game Red Alert 3 or Uprising (ruleSwitch: whichever game)
+	{"ownSwitch", [](lua_State *L) -> int {
+		lua_pushboolean(L, RA3ObjectExtension::isNew(getenv(luaL_checkstring(L, 1))));
+		return 1;
+	}},
 	{"ruleSwitch", [](lua_State *L) -> int {
 		const char *envName = luaL_checkstring(L, 1);
 		const char *v = envName ? getenv(envName) : nullptr;
@@ -8064,9 +8370,10 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 			lua_pushnil(L);
 			return 1;
 		}
-		const ICoord2D *c = ai->getCurPathfindCell();
-		lua_pushinteger(L, c->x);
-		lua_pushinteger(L, c->y);
+		ICoord2D c, to;
+		RA3PathGrid::cellsOfTen(o, c, to);
+		lua_pushinteger(L, c.x);
+		lua_pushinteger(L, c.y);
 		lua_pushboolean(L, ai->isDoingGroundMovement() != FALSE);
 		return 3;
 	}},
@@ -8192,7 +8499,11 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"cancelBuild", cCancelBuild},
 	{"place", cPlace},
 	{"placeWall", cPlaceWall},
+	{"signal", cSignal},
+	{"signalText", cSignalText},
+	{"dropSignals", cDropSignals},
 	{"hold", cHold},
+	{"tabPlace", cTabPlace},
 	{"produce", cProduce},
 	{"cancelProduce", cCancelProduce},
 	{"research", cResearch},
@@ -8590,9 +8901,24 @@ Filter parseFilter(const AsciiString &line)
 	return f;
 }
 
-/// the steps WeaponObjectFilter::matchesRA3 takes, on a template (6E0740's ObjectFilter on the building placed, 4DFF50 not
-/// exported: STAND-IN): the named things take it, the excluded kinds refuse it, then the rule on the included kinds; the kinds
-/// by the game's names (gameKindOf: REFINERY is not the engine's); statuses not looked at
+/// (AA31C0, 6E0740, 71BC40) GGC_RA3_HINT_STEPS_OLD=1: the hints by the filters below, not by the original's (RA3ObjectFilter)
+bool hintStepsOn()
+{
+	return !switchSet(getenv("GGC_RA3_HINT_STEPS_OLD")) && !Sage::tiberiumGame();
+}
+
+const RA3ObjectFilter &hintFilter(const AsciiString &line)
+{
+	static std::map<std::string, RA3ObjectFilter> s_read;
+	const auto it = s_read.find(line.str());
+	if (it != s_read.end())
+		return it->second;
+	RA3ObjectFilter &made = s_read[line.str()];
+	made.parseString(line.str());
+	return made;
+}
+
+/// as before GGC_RA3_HINT_STEPS_OLD: the named things take it, the excluded kinds refuse it, then the rule on the included kinds
 bool templatePasses(const Filter &f, const ThingTemplate *t)
 {
 	if (!f.set)
@@ -8644,12 +8970,22 @@ bool objectPasses(const Filter &f, const Object *o, const Player *player)
 	return templatePasses(f, o->getTemplate());
 }
 
-/// 71BC40: an object its PlacementRestriction's filter takes near the place (STAND-IN, 9977E0 not exported: the objects whose
-/// centres are within FilterRadius, 2D; the dead left out)
+/// 71BC40 -> 9977E0 (E1): an object its PlacementRestriction's filter takes for that player, its centre within FilterRadius of the place
+/// (2D), dead or not
 bool restrictedSet(bool set, Real radius, const AsciiString &filterLine, const Player *player, const Coord3D &pos)
 {
 	if (!set || !ThePartitionManager)
 		return false;
+	if (hintStepsOn())
+	{
+		const RA3ObjectFilter &filter = hintFilter(filterLine);
+		SimpleObjectIterator *around = ThePartitionManager->iterateObjectsInRange(&pos, radius, FROM_CENTER_2D);
+		MemoryPoolObjectHolder holdAround(around);
+		for (Object *o = around->first(); o; o = around->next())
+			if (filter.matchesForPlayer(o, player))
+				return true;
+		return false;
+	}
 	const Filter f = parseFilter(filterLine);
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, radius, FROM_CENTER_2D);
 	MemoryPoolObjectHolder hold(iter);
@@ -8672,7 +9008,7 @@ const ThingTemplate *hintForInfo(const RA3AssistedPlacementInfoBehaviorModuleDat
 			    !(pt && (pt->getRawName().compareNoCase(h.playerTemplate) == 0 || pt->getSide().compareNoCase(h.playerTemplate) == 0)))
 				continue;
 		}
-		if (h.filter.isNotEmpty() && !templatePasses(parseFilter(h.filter), placed))
+		if (h.filter.isNotEmpty() && !(hintStepsOn() ? hintFilter(h.filter).matchesTemplate(placed, player, nullptr) : templatePasses(parseFilter(h.filter), placed)))	// (6E0796: 4DFF50)
 			continue;
 		opacity = h.opacity;
 		shaders = h.shaders != FALSE;
@@ -8715,12 +9051,12 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 	out.clear();
 	if (!placed || !player || !TheGameLogic)
 		return;
-	// (9970D0: the objects with AssistedPlacementInfoBehavior; STAND-IN: in the order of their ids, the query's own order not
-	// exported)
+	// (9970D0 -> 996FC0, E1: every object on the map with AssistedPlacementInfoBehavior, dead or not, in the partition's own list; here in the
+	// order of their ids: it tells only between two hints that are both within the building's SnappingDistance)
 	std::vector<Object *> nodes;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
-		if (o->isEffectivelyDead())
+		if (hintStepsOn() ? o->isOffMap() : o->isEffectivelyDead())
 			continue;
 		if (RA3AssistedPlacementInfoBehavior::dataOf(o->getTemplate()) != nullptr)
 			nodes.push_back(o);
@@ -8766,7 +9102,7 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 		if (!h.hint)
 			continue;
 		h.node = static_cast<unsigned>(node->getID());
-		// facing the node (|node - place|^2 <= 1e-4: the hint template's own angle, its +100: STAND-IN, its PlacementViewAngle)
+		// facing the node (|node - place|^2 <= 1e-4: the hint template's own angle, its data's +100: taken as PlacementViewAngle, not checked against the layout)
 		const Coord3D *n = node->getPosition();
 		const float dx = n->x - pos.x, dy = n->y - pos.y, dz = n->z - pos.z;
 		h.angle = dx * dx + dy * dy + dz * dz > 0.0001f ? atan2f(dy, dx) : h.hint->getPlacementViewAngle();
@@ -8962,6 +9298,14 @@ int show(const ThingTemplate *placed)
 		if (!d)
 			continue;
 		d->setDrawableOpacity(h.opacity);
+		if (hintStepsOn())
+		{
+			// (A8D3F0, E1) in its player's colour, as being placed, and with the placement's shader where the HintObject says so
+			d->setIndicatorColor(player->getPlayerColor());
+			d->setModelConditionState(MODELCONDITION_BUILD_PLACEMENT_CURSOR);
+			if (h.shaders)
+				RA3DrawableExtension::setRiftShader(d, ghostPlacementShader());
+		}
 		Coord3D at = h.pos;
 		d->setPosition(&at);
 		d->setOrientation(h.angle);

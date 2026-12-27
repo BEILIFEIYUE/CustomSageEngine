@@ -26,6 +26,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -128,8 +129,11 @@ void RA3TeleportToCasterSpecialPower::teleport( const std::vector<ObjectID> &who
 		if (!d->m_killInBadSpot)
 			continue;
 		const PathfindCell *cell = TheAI->pathfinder()->getCell( LAYER_GROUND, &to );
-		const PathfindCell::CellType type = cell ? cell->getType() : PathfindCell::CELL_IMPASSABLE;
-		if (!found || type == PathfindCell::CELL_IMPASSABLE || type == PathfindCell::CELL_CLIFF || type == PathfindCell::CELL_WATER)
+		const PathfindCell::CellType cellType = cell ? cell->getType() : PathfindCell::CELL_IMPASSABLE;
+		const Bool cells20 = RA3Pathfinder::get() != nullptr && !RA3Pathfinder::get()->ra3Map10();
+		const Int type = cells20 ? RA3Pathfinder::get()->ra3TypeAt( 1, to ) : 0;
+		if (!found || (cells20 ? type < 0 || type == 1 || type == 2 || type == 5 || type == 6 || type == 7
+			: cellType == PathfindCell::CELL_IMPASSABLE || cellType == PathfindCell::CELL_CLIFF || cellType == PathfindCell::CELL_WATER))
 			obj->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
 	}
 }

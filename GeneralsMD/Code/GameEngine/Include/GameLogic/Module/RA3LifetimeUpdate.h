@@ -76,15 +76,21 @@ public:
 	void setLifetimeRange(UnsignedInt minFrames, UnsignedInt maxFrames);
 	UnsignedInt getDieFrame() const { return m_dieFrame; }
 	Real getLifetimeProgress() const;
+	/// (6F3370, 6F33A0: the second and third of its interface at +36, called by 6DD630 and 6DD670) a kind of disabling came on, or went
+	static void ra3NoteDisabled(Object *obj, DisabledType type, Bool on);
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 private:
 	UnsignedInt calcSleepDelay(UnsignedInt minFrames, UnsignedInt maxFrames);
 	UnsignedInt scheduleNextCountdown(UnsignedInt now);
+	void planCountdown();
+	UnsignedInt framesToNextEvent() const;
 
 	UnsignedInt m_dieFrame;
 	UnsignedInt m_startFrame = 0;
 	UnsignedInt m_nextCountdownFrame = 0;
 	Int m_countdownRemaining = 0;
+	Bool m_paused = FALSE;		///< (+53)
 };

@@ -21,7 +21,11 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3AIBuild.h"
+#include "GameLogic/RA3ConquerMetrics.h"
+#include "GameLogic/RA3Visibility.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/PerfStats.h"
@@ -54,6 +58,8 @@
 #include "GameLogic/RA3Orders.h"	// (AI timing package) its waiting orders in its CRC
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/TerrainLogic.h"
@@ -61,7 +67,10 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3LureObjectsUpdate.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3WallPiece.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameNetwork/GameInfo.h"
 
 #include <algorithm>
@@ -213,9 +222,10 @@ void printProfile()
 	g_profile.since = t;
 }
 
+/// the slot a skirmish or network player plays (-1 none)
 Int slotOf(const Player *p)
 {
-	return RA3Game::slotOfPlayer(p);
+	return RA3Player::slotOf(p);
 }
 
 /// what an object is worth: its cost, as much of it as it has health
@@ -367,24 +377,17 @@ std::map<const RA3AIPlayer *, CampaignPreStartFlags> g_preStartFlags;
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+/// his own, of those there are (84D460, E1: the original's player holds it himself, at +144)
 RA3AIPlayer *RA3AIPlayer::of( Player *p )
 {
-	if (!p)
-		return nullptr;
-	for (RA3AIPlayer *ai : livePlayers())
-		if (ai && ai->m_player == p)
-			return ai;
-	return nullptr;
+	const std::vector<RA3AIPlayer *> &all = livePlayers();
+	const auto his = std::find_if(all.begin(), all.end(), [p](const RA3AIPlayer *ai) { return ai != nullptr && ai->m_player == p; });
+	return p != nullptr && his != all.end() ? *his : nullptr;
 }
 
 const RA3AIPlayer *RA3AIPlayer::of( const Player *p )
 {
-	if (!p)
-		return nullptr;
-	for (RA3AIPlayer *ai : livePlayers())
-		if (ai && ai->m_player == p)
-			return ai;
-	return nullptr;
+	return of(const_cast<Player *>(p));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -458,6 +461,7 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 		m_buildStarted = FALSE;
 		m_useRepairs = FALSE;
 	}
+	forgetRates();		// (another game, or one loaded)
 	// (R8.8) the ones there are (RA3AI::noticePower tells them of the powers used)
 	livePlayers().push_back(this);
 }
@@ -487,11 +491,65 @@ void RA3AIPlayer::onUnitProduced( Object *factory, Object *unit )
 		if (AIUpdateInterface *ai = unit->getAI())
 			ai->setIsRecruitable(TRUE);
 	}
+	if (m_build && unit)
+		m_build->noteBuilt(unit->getTemplate());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::onProductionCancelled( Object *factory, const ThingTemplate *what, ProductionID id )
+{
+	if (m_build)
+		m_build->queueCancelled(factory, what);
+}
+
+void RA3AIPlayer::onProductionFinished( Object *factory, const ThingTemplate *what, const RA3UpgradeTemplate *upgrade, ProductionID id )
+{
+	if (m_build)
+		m_build->queueFinished(factory, what);
+}
+
+void RA3AIPlayer::onProductionLeft( Object *factory, const AsciiString &queueType )
+{
+	if (m_build)
+		m_build->queueLeft(factory, RA3AIBuild::queueByName(queueType.str()));
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::yardPaysByAccount()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_YARD_PAID_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3AIPlayer::notePayment( Player *by, const ThingTemplate *what, Bool upgrade, UnsignedInt amount )
+{
+	if (RA3AIPlayer *ai = of(by))
+		if (ai->m_build)
+			ai->m_build->notePaid(what, upgrade, amount);
+}
+
+void RA3AIPlayer::notePowerPayment( Player *by, UnsignedInt amount )
+{
+	if (RA3AIPlayer *ai = of(by))
+		if (ai->m_build)
+			ai->m_build->notePowerPaid(amount);
+}
+
+void RA3AIPlayer::noteKill( const Object *killer, const Object *victim )
+{
+	RA3AIPlayer *his = of(victim->getControllingPlayer());
+	if (his && his->m_build)
+		his->m_build->noteLoss(victim);
+	RA3AIPlayer *ai = killer ? of(killer->getControllingPlayer()) : nullptr;
+	if (ai && ai->m_build)
+		ai->m_build->noteKill(killer, victim);
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::onStructureProduced( Object *factory, Object *structure )
 {
+	if (m_build && structure)
+		m_build->noteBuilt(structure->getTemplate());
 	if (structure && m_useRebuildSystem && RA3AI::campaignSkirmishAINew())
 	{
 		for (RebuildSlot &slot : m_rebuildSlots)
@@ -506,6 +564,29 @@ void RA3AIPlayer::onStructureProduced( Object *factory, Object *structure )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_AI_HEURISTIC_OLD=1, and the other games (not read): the conditions below as before, and the states looked at twice a second
+static Bool heuristicsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_HEURISTIC_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (859D50, E1) all of 8CC130 first: the tactics, the emergencies, the powers; then his teams, one by one (852FD0), each one's micromanager (8D98D0).
+	* That one asks for no manager's switch, but only the tactics make such teams. GGC_RA3_AI_MICRO_ORDER_OLD=1, and with the old micromanagers:
+	* right after the tactics, as before */
+static Bool microComesLast()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_ORDER_OLD");
+	return !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// GGC_RA3_AI_<name>_OLD=1, and the other games: as before
+static Bool as112( const char *old )
+{
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
 void RA3AIPlayer::update()
 {
 	Sage::ScopedGame sg(m_player && Sage::isDualRauSide(m_player->getSide().str())
@@ -522,8 +603,19 @@ void RA3AIPlayer::update()
 	const Bool campNew = m_campaignMode && RA3AI::campaignSkirmishAINew();
 	// (Phase 2: 0x008CC130) +2228 m_paused (PLAYER_TOGGLE_SKIRMISH_AI) & player-dead check gate the entire SkirmishAI::update
 	if (campNew && (m_paused || (m_player && m_player->isPlayerDead())))
+	{
+		// (859D50, E1) only what 8CC130 does stands still: the player goes on with his teams (852FD0), and they fight on
+		if (!m_player->isPlayerDead() && teamMicroAsOriginal() && microComesLast())
+		{
+			look();
+			updateMicro();
+		}
 		return;
-	if (campNew)
+	}
+	// (8CC130, E1) its states come before the co-commander's two looks, its emergencies and whom to help before its powers.
+	// GGC_RA3_AI_PART_ORDER_OLD=1: the other way round
+	const Bool ordered = as112(GGC_LOGIC_ENV("GGC_RA3_AI_PART_ORDER_OLD"));
+	if (campNew && !ordered)
 	{
 		updateCoopMonitor();
 		updateMonitorStatus();
@@ -535,7 +627,8 @@ void RA3AIPlayer::update()
 	ra3EnemyTable(FALSE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
 	if (hunts)
 		updateScriptHunts();
-	updateBank();
+	if (!m_build)
+		updateBank();
 	{
 		// (what it sees: once a frame, whichever part asks first; here, to time it apart)
 		ProfilePart pp(Profile::LOOK);
@@ -545,11 +638,29 @@ void RA3AIPlayer::update()
 	{
 		ProfilePart pp(Profile::STATES);
 		updateStates();
-		m_nextStates = nextTick(TheGameLogic->getFrame(), STATE_FRAMES);
+		// (8899F0, E1) every second; after the first look its index later, so that not all of them look in the same frame
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if (!heuristicsAsOriginal())
+			m_nextStates = nextTick(now, STATE_FRAMES);
+		else
+		{
+			const Bool first = m_nextStates <= m_startFrame;
+			m_nextStates = now + (first ? (UnsignedInt)std::max(m_player->getPlayerIndex(), 1) : (UnsignedInt)LOGICFRAMES_PER_SECOND);
+		}
+	}
+	if (campNew && ordered)
+	{
+		updateCoopMonitor();
+		updateMonitorStatus();
 	}
 	// (R8.3) the base: what to build, where it goes; (R8.4) the units
 	// (Phase 2: 0x008D17F0) +2236 m_buildStarted gates AIBuildManager (OpeningMover, BaseBuilder, UnitBuilder, Upgraders)
-	if (!campNew || m_buildStarted)
+	if (m_build)
+	{
+		ProfilePart pp(Profile::BUILDING);
+		m_build->update(!campNew || m_buildStarted);
+	}
+	else if (!campNew || m_buildStarted)
 	{
 		{
 			ProfilePart pp(Profile::BUILDING);
@@ -564,14 +675,22 @@ void RA3AIPlayer::update()
 	// (R8.5) the strategy: operations, teams, tactics
 	// (Phase 2: 0x008CC130) In campaign mode, AIStrategyManager (+1784, gated by aiTactical), AIEmergencyManager (+1788),
 	// and AISpecialPowerManager (+2152) run immediately even while m_buildStarted == 0 or before opening completes!
-	if (campNew || m_openingDone || TheGameLogic->getFrame() >= m_startFrame + 60 * LOGICFRAMES_PER_SECOND)
+	// (8CC130, E1: from the first frame on, with the opening or without: its scouts and engineers are asked for then)
+	// (859D50) whatever its managers may do
+	const Bool microLast = teamMicroAsOriginal() && microComesLast();
+	const Bool acts = campNew || m_build || m_openingDone || TheGameLogic->getFrame() >= m_startFrame + 60 * LOGICFRAMES_PER_SECOND;
+	if (acts)
 	{
 		if (!campNew || m_mgrEnabled[MGR_TACTICAL])
 		{
 			{
 				ProfilePart pp(Profile::STRATEGY);
-				updateStrategy();
+				if (tacticsAsOriginal())
+					updateTactics();
+				else
+					updateStrategy();
 			}
+			if (!teamMicroAsOriginal() || !microComesLast())
 			{
 				// (R8.6) the micromanagers: retreat, the hurt, the abilities
 				ProfilePart pp(Profile::MICRO);
@@ -580,15 +699,41 @@ void RA3AIPlayer::update()
 		}
 		// (R8.8) the protocols, the player's powers, the red alert; the emergencies
 		ProfilePart pp(Profile::POWERS);
-		updatePowers();
-		updateEmergencies();
+		if (ordered)
+			updateEmergencies();
+		else
+		{
+			updatePowers();
+			updateEmergencies();
+		}
 	}
-	if ((!campNew || m_buildStarted) && (TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
+	if (tacticsAsOriginal())
+		chooseWhomToHelp();
+	if (ordered && acts)
+	{
+		ProfilePart pp(Profile::POWERS);
+		updatePowers();
+	}
+	// (8CC130: where a unit unpacks is a tactic's, by the tactics' switch, let build or not)
+	if (m_build ? m_mgrEnabled[MGR_TACTICAL] : (!campNew || m_buildStarted) && (TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
 	{
 		ProfilePart pp(Profile::PLACEMENT);
 		updatePlacement();
 	}
+	if (microLast)
+	{
+		ProfilePart pp(Profile::MICRO);
+		updateMicro();
+	}
 	report();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// GGC_RA3_AI_BANK_OLD=1, and the other games (not read): the shares are made up to the whole, the slush fund's like the others'
+static Bool banksAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_BANK_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -624,7 +769,8 @@ void RA3AIPlayer::start()
 		Dict *dict = si ? si->getDict() : nullptr;
 		for (Int m = 0; m < MGR_COUNT; ++m)
 		{
-			if (pre.mgrOverriddenMask & (1u << m))
+			// (8D5650, E2: of the nine keys the program reads this one alone, 8D5868)
+			if ((pre.mgrOverriddenMask & (1u << m)) || (RA3AIBuild::on() && m != MGR_TACTICAL))
 				continue;
 			Bool exists = FALSE;
 			const Int mask = dict ? dict->getInt(NAMEKEY(MGR_KEYS[m]), &exists) : 0xFF;
@@ -663,8 +809,19 @@ void RA3AIPlayer::start()
 		if (m_useRebuildSystem)
 			scanRebuildSystem();
 	}
-	m_account[RA3AI::ACCOUNT_SLUSH_FUND] = static_cast<Real>(m_player->getMoney()->countMoney());
-	if (!(m_campaignMode && RA3AI::campaignSkirmishAINew() && !m_mgrEnabled[MGR_OPENING_MOVER]))
+	if (RA3AIBuild::on())
+		m_build.reset(new RA3AIBuild(*this));
+	// (8C4690, E1) what he has goes by the shares of the first budget, whatever its conditions say
+	if (banksAsOriginal() && !m_personality->budgetStates.empty())
+	{
+		m_budget = 0;
+		payIn(static_cast<Real>(m_player->getMoney()->countMoney()), *m_personality->budgetStates[0]);
+	}
+	else
+		m_account[RA3AI::ACCOUNT_SLUSH_FUND] = static_cast<Real>(m_player->getMoney()->countMoney());
+	if (m_build)
+		m_build->start();
+	else if (!(m_campaignMode && RA3AI::campaignSkirmishAINew() && !m_mgrEnabled[MGR_OPENING_MOVER]))
 		chooseOpening();
 	ra3EnemyTable(TRUE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8C9F10 makes it at once) its target players' table
 	m_nextStates = m_startFrame;
@@ -738,7 +895,27 @@ void RA3AIPlayer::choosePersonality()
 			else
 			{
 				// one of the side's, at random (the logic's random numbers: the same on every machine)
-				const std::vector<const Sage::Asset *> mine = RA3AI::skirmishPersonalities(side.str());
+				std::vector<const Sage::Asset *> mine = RA3AI::skirmishPersonalities(side.str());
+				// (8CBDE0, 880C80, E1) one no computer has yet, and none is to have by its slot, when there is one. GGC_RA3_AI_PERSONALITY_FREE_OLD=1: any
+				if (as112(GGC_LOGIC_ENV("GGC_RA3_AI_PERSONALITY_FREE_OLD")))
+				{
+					const auto taken = [this](const Sage::Asset *a) {
+						for (const RA3AIPlayer *other : livePlayers())
+							if (other != this && a->instanceName() != nullptr && _stricmp(other->m_personalityName.str(), a->instanceName()) == 0)
+								return true;
+						for (Int i = 0; TheGameInfo != nullptr && i < MAX_SLOTS; ++i)
+							if (const GameSlot *s = TheGameInfo->getConstSlot(i))
+								if (s->isAI() && a->instanceName() != nullptr && _stricmp(s->getAIPersonality().str(), a->instanceName()) == 0)
+									return true;
+						return false;
+					};
+					std::vector<const Sage::Asset *> free;
+					for (const Sage::Asset *a : mine)
+						if (!taken(a))
+							free.push_back(a);
+					if (!free.empty())
+						mine = free;
+				}
 				if (!mine.empty())
 					asset = mine[GameLogicRandomValue(0, static_cast<Int>(mine.size()) - 1)];
 			}
@@ -796,6 +973,25 @@ void RA3AIPlayer::chooseOpening()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (87F4E0, 892C20, E1) money that comes in: each account but the slush fund has its share of it, in their order, the slush fund what is left. Shares of
+	* more than the whole are cut down to it, less than the whole is not made up. (Not here: before that what the slush fund's orders lack; and 88D9B0 deals the balances out anew when the budget
+	* changes, but for what the accounts' orders wait for; ours keep no such list) */
+void RA3AIPlayer::payIn( Real amount, const RA3AI::StateDef &budget )
+{
+	Real whole = 0.0f;
+	for (Int a = 0; a < RA3AI::ACCOUNT_SLUSH_FUND; ++a)
+		whole += std::max(budget.share[a], 0.0f);
+	const Real cut = whole > 1.0f ? 1.0f / whole : 1.0f;
+	Real left = amount;
+	for (Int a = 0; a < RA3AI::ACCOUNT_SLUSH_FUND && left > 0.0f; ++a)
+	{
+		const Real part = std::min(std::max(budget.share[a], 0.0f) * cut * amount, left);
+		m_account[a] += part;
+		left -= part;
+	}
+	m_account[RA3AI::ACCOUNT_SLUSH_FUND] += left;
+}
+
 void RA3AIPlayer::updateBank()
 {
 	// the money as the accounts say; what came in goes to them by the budget's shares, what went out (not through the
@@ -811,7 +1007,9 @@ void RA3AIPlayer::updateBank()
 		Real shares = 0.0f;
 		for (Int a = 0; budget && a < RA3AI::ACCOUNT_COUNT; ++a)
 			shares += budget->share[a];
-		if (shares > 0.0f)
+		if (budget && banksAsOriginal())
+			payIn(diff, *budget);
+		else if (shares > 0.0f)
 			for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
 				m_account[a] += diff * budget->share[a] / shares;
 		else
@@ -837,29 +1035,51 @@ void RA3AIPlayer::updateBank()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (889960, E1) a state nothing speaks for has no score. GGC_RA3_AI_STATE_SCORE_OLD=1, and the other games: it has 1, and without any score there is
+/// no budget
+static Bool scoresAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_STATE_SCORE_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+Real RA3AIPlayer::stateScore( const RA3AI::StateDef &state )
+{
+	return state.heuristics.empty() && scoresAsOriginal() ? 0.0f : score(state.heuristics);
+}
+
+/** (892DA0, 8899F0, E1) the budget: the state with the best score, the first of those alike, and the first of all when none has any. Of the build and the
+	* strategic states each one that has a score is on. Every second: update()) */
 void RA3AIPlayer::updateStates()
 {
 	PerfStats::count(PerfStats::CNT_AI_STATES);	// (e12_ai) -perfReport (reads only)
 	look();
 	const RA3AI::Personality &p = *m_personality;
-	// the budget: the best scoring one
-	Int best = -1;
-	Real bestScore = 0.0f;
+	Real most = scoresAsOriginal() ? -1.0f : 0.0f;
+	m_budget = -1;
 	for (size_t i = 0; i < p.budgetStates.size(); ++i)
 	{
-		const Real s = score(p.budgetStates[i]->heuristics);
-		if (s > bestScore)
-		{
-			best = static_cast<Int>(i);
-			bestScore = s;
-		}
+		const Real his = stateScore(*p.budgetStates[i]);
+		if (his <= most)
+			continue;
+		most = his;
+		m_budget = static_cast<Int>(i);
 	}
-	m_budget = best;
-	// build and strategic states: every one that scores
 	for (size_t i = 0; i < p.buildStates.size(); ++i)
-		m_buildOn[i] = score(p.buildStates[i]->heuristics) > 0.0f;
+	{
+		const Real his = stateScore(*p.buildStates[i]);
+		m_buildOn[i] = his > 0.0f;
+		if (m_build)
+			m_build->setStateScore(i, his);
+	}
+	if (m_build)
+		m_build->statesScored();
 	for (size_t i = 0; i < p.strategicStates.size(); ++i)
-		m_strategicOn[i] = score(p.strategicStates[i]->heuristics) > 0.0f;
+	{
+		m_strategicScore.resize(p.strategicStates.size(), 0.0f);
+		m_strategicScore[i] = stateScore(*p.strategicStates[i]);
+		m_strategicOn[i] = m_strategicScore[i] > 0.0f;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1011,7 +1231,7 @@ Real RA3AIPlayer::power( Bool own, const RA3AI::Heuristic &h ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, e12_ai; the coordinator 11-14) STAND-IN: the AIs' periodic parts staggered by their player's index, as
+/** OpenCNC (rules 4, e12_ai; the coordinator 11-14; ours, not Red Alert 3's: only the switches' old ways ask it) the AIs' periodic parts staggered by their player's index, as
 	updatePlacement's (frame + index) % PLACE_FRAMES: the states (every STATE_FRAMES), the strategy, the unit builder and
 	the build manager (each every second). The AIs all start in one frame, so each of them did each of those in the same
 	frame as the others, and where they met (every 105 frames) the players' update of the 12-player game took 15-19 ms
@@ -1033,8 +1253,79 @@ UnsignedInt RA3AIPlayer::nextTick( UnsignedInt now, UnsignedInt every ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (844B20, E1) a player's base: his construction yard, else the dearest of his buildings
+static const Object *baseToAskFrom( Int player )
+{
+	const Int yard = RA3GameObjectTemplate::kindOfBit("CONSTRUCTION_YARD");
+	const Object *best = nullptr;
+	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(player, 10))		// (STRUCTURES)
+	{
+		const Object *o = TheGameLogic->findObjectByID(id);
+		if (o == nullptr || o->isEffectivelyDead())
+			continue;
+		if (RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(yard))
+			return o;
+		if (best == nullptr || o->getTemplate()->friend_getBuildCost() > best->getTemplate()->friend_getBuildCost())
+			best = o;
+	}
+	return best;
+}
+
+const Object *RA3AIPlayer::mainBuildingOf( Int player ) { return baseToAskFrom(player); }
+
+/// (8848F0, E1; CB2618 = pi / 4) the first open cell round a base, on rings 100 apart out to 900, each from an angle drawn anew: clear
+/// ground, or deep water; not by deep water's edge, not closed to human players (nor its bit 0x20000, whose writer is not found)
+static Bool openPlaceBy( const Object *base, Bool water, Coord3D &out )
+{
+	const Real eighth = 0.7853981852531433f, whole = 6.2831854820251465f;
+	const RA3Pathfinder *grid = RA3Pathfinder::get();
+	const Coord3D *at = base->getPosition();
+	for (Real away = 100.0f; away < 1000.0f; away += 100.0f)
+		for (Real angle = GameLogicRandomValueReal(0.0f, eighth); angle < whole; angle += eighth)
+		{
+			Coord3D p;
+			p.x = DETMATH_cosf(angle) * away + at->x;
+			p.y = DETMATH_sinf(angle) * away + at->y;
+			p.z = at->z;
+			const RA3Pathfinder::RA3Cell *cell = grid->ra3NearestCell(p);
+			if (cell == nullptr || (cell->flags & (RA3Pathfinder::RA3_CELL_WATER_EDGE | RA3Pathfinder::RA3_CELL_HUMAN_CLOSED)) != 0 ||
+			    cell->type != (water ? 7 : 0))
+				continue;
+			out = p;
+			return TRUE;
+		}
+	return FALSE;
+}
+
+Bool RA3AIPlayer::wayToTarget( const ThingTemplate *tester, Bool water ) const
+{
+	// the enemies' table from its end, those with the first one's score; none with a base, or none of its own: yes
+	const Object *there = nullptr;
+	for (size_t i = m_ra3EnemyTable.size(); i-- > 0 && there == nullptr && m_ra3EnemyTable[i].score == m_ra3EnemyTable.back().score;)
+		there = baseToAskFrom(m_ra3EnemyTable[i].player);
+	const Object *here = there != nullptr ? baseToAskFrom(m_player->getPlayerIndex()) : nullptr;
+	if (here == nullptr)
+		return TRUE;
+	const RA3AIUpdateModuleData *ai = tester != nullptr
+		? dynamic_cast<const RA3AIUpdateModuleData *>(const_cast<ThingTemplate *>(tester)->friend_getAIModuleInfo()) : nullptr;
+	const RA3LocomotorSetTemplateVector *set = ai != nullptr ? ai->findRA3LocomotorSetVector(LOCOMOTORSET_NORMAL) : nullptr;	// (all the data's)
+	if (set == nullptr)
+		return FALSE;
+	UnsignedInt surfaces = 0;
+	for (const RA3LocomotorSetTemplateEntry &e : *set)
+		if (e.m_template != nullptr)
+			surfaces |= e.m_template->getRA3Surfaces();
+	Coord3D from, to;
+	const Bool fromOpen = openPlaceBy(here, water, from), toOpen = openPlaceBy(there, water, to);
+	return fromOpen && toOpen && RA3Pathfinder::get()->ra3SurfacesReach(surfaces, from, to, here->getID());
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::pathExists( const ThingTemplate *tester, Bool water )
 {
+	// (89BC10) asked anew each time. GGC_RA3_AI_WAY_OLD=1: ours below, held for a while, as before
+	if (RA3Pathfinder::get() != nullptr && RA3Pathfinder::get()->ra3Spot20Cells() && RA3Pathfinder::ra3Search23(GGC_LOGIC_ENV("GGC_RA3_AI_WAY_OLD")))
+		return wayToTarget(tester, water);
 	// from near its base to near an enemy's (any of them); the pathfinder's zones (as for a unit of that kind: its
 	// normal locomotors); held for a while
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -1120,8 +1411,302 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::noteCaptured( const Object *building )
+{
+	if (building->isKindOf(KINDOF_STRUCTURE))		// (887BF0)
+		m_captured.insert(building->getID());
+	if (m_build)
+		m_build->noteCaptured(building);
+}
+
+/// (88A7E0 on the strategy manager's table, E1) the one enemy it goes for first; nullptr: none
+const Player *RA3AIPlayer::firstEnemy() const
+{
+	return m_ra3EnemyTable.empty() ? nullptr : ThePlayerList->getNthPlayer(m_ra3EnemyTable.back().player);
+}
+
+/// (7188A0, E1) one of a registered set of his was hit in the last whole seconds
+static Bool anyHit( Int player, Int set, Int seconds )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(player, set))
+	{
+		const Object *obj = TheGameLogic->findObjectByID(id);
+		const BodyModuleInterface *body = obj ? obj->getBodyModule() : nullptr;
+		const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr;
+		if (hit == nullptr || *hit == 0xffffffff || *hit + (UnsignedInt)(seconds * LOGICFRAMES_PER_SECOND) < now)
+			continue;
+		// (8B2A40, 8B2BB0, E1) the first one hit in that time decides: whoever hit it must still be there. GGC_RA3_AI_HIT_BY_OLD=1: hit is enough
+		const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_HIT_BY_OLD");
+		if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+			return TRUE;
+		const DamageInfo *last = body->getLastDamageInfo();
+		return last != nullptr && TheGameLogic->findObjectByID(last->in.m_sourceID) != nullptr;
+	}
+	return FALSE;
+}
+
+/// (89AE70, E1) what a player fights with: those of his UNITS that are of one of the kinds asked for, and his BASE_DEFENSES when they count, of any kind
+static void gatherArmy( const Player *player, const RA3AI::RA3Kinds &kinds, Bool withDefenses, RA3ConquerMetrics::Army &out )
+{
+	if (player == nullptr)
+		return;
+	const auto add = [&out, player]( Int set, const RA3AI::RA3Kinds *only )
+	{
+		for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(player->getPlayerIndex(), set))
+		{
+			const Object *obj = TheGameLogic->findObjectByID(id);
+			if (obj != nullptr && !obj->isEffectivelyDead() && (only == nullptr || only->anyOf(obj->getTemplate())))
+				out.add(obj->getTemplate());
+		}
+	};
+	add(RA3GlobalSettings1C::SET_UNITS, &kinds);
+	if (withDefenses)
+		add(RA3GlobalSettings1C::SET_BASE_DEFENSES, nullptr);
+}
+
+/// (884730, 884670, E1) what he has of all there are, against an even share for each who still plays: as much, or less
+static Bool sharePasses( Int his, Int all, const Sage::XmlView &d )
+{
+	Int players = 0;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)		// (83BFB0)
+	{
+		const Player *p = ThePlayerList->getNthPlayer(i);
+		players += p != nullptr && p->isPlayableSide() && p->isPlayerActive() ? 1 : 0;
+	}
+	// (none on the map: 0 / 0 there, and its comparison takes that for less, E2)
+	const Bool enough = all != 0 && (Real)his / (Real)all * (Real)players >= d.real("PercentOfFairShare", 1.0f);
+	return enough == (d.boolean("Above", FALSE) != FALSE);
+}
+
+/** What a condition of a state is worth where ours was another; FALSE: it is in value(). A state's own conditions only cap the time to the next look at 1,
+	* 3 or 5 seconds, and it begins with 1 (8899F0): it is always 1 second (E1) */
+Bool RA3AIPlayer::originalValue( const RA3AI::Heuristic &h, Real &out ) const
+{
+	if (!heuristicsAsOriginal())
+		return FALSE;
+	const Sage::XmlView &d = h.data;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool fromStart = d.integer("CountFrom") == 1;		// AI_START
+	switch (h.kind)
+	{
+		// (880070) EndTime is how long it holds, from StartTime on; below 0: for good. AI_START: not before it has started
+		case RA3AI::H_TIMER:
+		{
+			const Real begin = d.real("StartTime") + (fromStart ? (Real)m_startFrame / LOGICFRAMES_PER_SECOND : 0.0f);
+			const Real length = d.real("EndTime", -1.0f), t = (Real)now / LOGICFRAMES_PER_SECOND;
+			out = (!fromStart || m_started) && t > begin && (length < 0.0f || t < begin + length) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (880170) off for IntervalTime, that frame too, then on for ActiveTime
+		case RA3AI::H_INTERVAL:
+		{
+			const UnsignedInt from = fromStart ? m_startFrame : 0;
+			const Real off = d.real("IntervalTime", 60.0f), on = d.real("ActiveTime", 30.0f);
+			const UnsignedInt round = (UnsignedInt)((off + on) * LOGICFRAMES_PER_SECOND);
+			if (round == 0)
+				return FALSE;
+			out = (!fromStart || m_started) && now >= from && (now - from) % round > (UnsignedInt)((Int)off * LOGICFRAMES_PER_SECOND) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (89B660) what the miners and the AUTO_DEPOSITs have brought in 90 seconds, against the first enemy's; nobody earns: yes, whatever is asked; only he does not: 9999 times
+		case RA3AI::H_INCOME_ADVANTAGE:
+		{
+			out = 0.0f;
+			const Player *enemy = firstEnemy();
+			if (enemy == nullptr)
+				return TRUE;
+			const Real mine = RA3Player::of(m_player)->getIncomeOfLate(), his = RA3Player::of(enemy)->getIncomeOfLate();
+			const Real ratio = his > 0.0f ? mine / his : 9999.0f;
+			out = (mine == 0.0f && his == 0.0f) || (ratio > d.real("Value", 1.0f)) == (d.boolean("Above", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (8A6FC0, 8A0AC0) an enemy that lives, that it can see and that the data's filter takes within Distance of a base's middle, in space;
+		// with MinEnemyValue enough of them round one base, by what they cost to build. Not round one it has taken (8B4430: the flag of CAPTURED)
+		case RA3AI::H_ENEMY_NEARBY:
+		{
+			const Real distance = d.real("Distance", 1000.0f);
+			const Int least = d.integer("MinEnemyValue");
+			if (m_build)
+			{
+				out = m_build->enemyNearBase(distance, least, &h.filter) == (d.boolean("EnemyNearby", TRUE) != FALSE) ? 1.0f : 0.0f;
+				return TRUE;
+			}
+			Bool found = FALSE;
+			for (const Object *base : bases())
+			{
+				if (m_captured.count(base->getID()) != 0)
+					continue;
+				Int value = 0;
+				for (const Seen *s : m_foes)
+				{
+					const Coord3D *a = s->obj->getPosition(), *b = base->getPosition();
+					const Real x = a->x - b->x, y = a->y - b->y, z = a->z - b->z;
+					if (x * x + y * y + z * z > distance * distance || RA3Visibility::hiddenInScan(s->obj, base)
+						|| (h.filter.isSet() && !h.filter.matches(s->obj, m_player)))
+						continue;
+					value += RA3ObjectResourceInfo::of(s->obj->getTemplate()).getBuildCost();
+					found = value >= least;
+					if (found)
+						break;
+				}
+				if (found)
+					break;
+			}
+			out = found == (d.boolean("EnemyNearby", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (8803D0) there is an opening, and not all of its orders are out
+		case RA3AI::H_OPENING_MOVE:
+			if (!m_build)
+				return FALSE;
+			out = m_build->openingRunning() != (d.boolean("Complete", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		// (8845C0) a producer has one of these at the head of its queue
+		case RA3AI::H_IS_BUILDING:
+			if (!m_build)
+				return FALSE;
+			out = m_build->isMaking(RA3AI::ra3KindsOf(d, "KindOf")) == (d.boolean("PassIfBuilding", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		// (89AD10)
+		case RA3AI::H_ALL_NEARBY_NODES_FULL:
+			if (!m_build)
+				return FALSE;
+			out = m_build->nearbyNodesFull() ? 1.0f : 0.0f;
+			return TRUE;
+		// (889B50)
+		case RA3AI::H_OPEN_NODE:
+			if (!m_build)
+				return FALSE;
+			out = m_build->openNodeExists(d.real("MinDistanceFromEnemy", 400.0f)) == (d.boolean("Exists", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		// (884670)
+		case RA3AI::H_RESOURCE_NODE_SHARE:
+			if (!m_build)
+				return FALSE;
+			out = sharePasses(m_build->nodesHeld(), m_build->nodeCount(), d) ? 1.0f : 0.0f;
+			return TRUE;
+		// (8BA070, 8B2A40, 8B2BB0) one of its FACTION_STRUCTURES or HARVESTERS
+		case RA3AI::H_UNDER_ATTACK:
+		{
+			using namespace RA3GlobalSettings1C;
+			if (!registeredObjSetOn() || !isSetLoaded(SET_FACTION_STRUCTURES) || !isSetLoaded(SET_HARVESTERS))
+				return FALSE;
+			const Int me = m_player->getPlayerIndex(), seconds = (Int)d.real("TimeSinceAttacked", 4.0f);
+			const Bool hit = anyHit(me, SET_FACTION_STRUCTURES, seconds) || anyHit(me, SET_HARVESTERS, seconds);
+			out = hit == (d.boolean("UnderAttack", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (884730) its PLAYER_NEUTRAL_TECH of all the NEUTRAL_TECH
+		case RA3AI::H_TECH_BUILDING_SHARE:
+		{
+			using namespace RA3GlobalSettings1C;
+			if (!registeredObjSetOn() || !isSetLoaded(SET_NEUTRAL_TECH) || !isSetLoaded(SET_PLAYER_NEUTRAL_TECH))
+				return FALSE;
+			out = sharePasses((Int)playerObjectSet(m_player->getPlayerIndex(), SET_PLAYER_NEUTRAL_TECH).size(),
+				(Int)globalObjectSet(SET_NEUTRAL_TECH).size(), d) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (884620) its HARVESTERS
+		case RA3AI::H_HARVESTER_CAP:
+		{
+			using namespace RA3GlobalSettings1C;
+			if (!registeredObjSetOn() || !isSetLoaded(SET_HARVESTERS))
+				return FALSE;
+			out = (Int)playerObjectSet(m_player->getPlayerIndex(), SET_HARVESTERS).size() < d.integer("MaxHarvesters", 5) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (89AE70) how long the first enemy would take to destroy its army, against how long that would take to destroy his; no enemy: an empty army
+		case RA3AI::H_POWER_ADVANTAGE:
+		{
+			using namespace RA3GlobalSettings1C;
+			if (!registeredObjSetOn() || !isSetLoaded(SET_UNITS) || !isSetLoaded(SET_BASE_DEFENSES))
+				return FALSE;
+			RA3ConquerMetrics::Army mine, theirs;
+			gatherArmy(m_player, RA3AI::ra3KindsOf(d, "OwnKindOf"), d.boolean("IncludeOwnDefenses", TRUE), mine);
+			gatherArmy(firstEnemy(), RA3AI::ra3KindsOf(d, "EnemyKindOf"), d.boolean("IncludeEnemyDefenses", TRUE), theirs);
+			out = RA3ConquerMetrics::advantage(mine, theirs, d.real("Value", 1.0f), d.boolean("Above", TRUE)) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (89B9F0) one of the UNITS_AND_STRUCTURES the filter takes, on water or on land as asked for
+		case RA3AI::H_OBJECT_EXISTS:
+		{
+			using namespace RA3GlobalSettings1C;
+			if (!registeredObjSetOn() || !isSetLoaded(SET_UNITS_AND_STRUCTURES))
+				return FALSE;
+			const std::vector<uint32_t> where = d.flagWords("Location");
+			const UnsignedInt flags = where.empty() ? 3u : where[0];		// (AITargetLocationBitFlags: water 1, land 2)
+			const auto counts = [&]( ObjectID id )
+			{
+				const Object *obj = TheGameLogic->findObjectByID(id);
+				if (obj == nullptr)
+					return FALSE;
+				const UnsignedInt on = TheTerrainLogic->isUnderwater(obj->getPosition()->x, obj->getPosition()->y) ? 1u : 2u;
+				return (flags & on) != 0 && h.filter.matches(obj, m_player) ? TRUE : FALSE;
+			};
+			Bool found = FALSE;
+			for (Int i = 0; i < ThePlayerList->getPlayerCount() && !found; ++i)
+			{
+				const std::set<ObjectID> &his = playerObjectSet(i, SET_UNITS_AND_STRUCTURES);
+				found = std::any_of(his.begin(), his.end(), counts);
+			}
+			out = found == (d.boolean("PassIfExists", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (884820) the cells of the build areas where something could stand on such ground, at least so many and at most so many
+		case RA3AI::H_CAN_BUILD_ON_SURFACE:
+		{
+			const std::vector<uint32_t> ground = d.flagWords("Surfaces");		// (LAND 1, WATER 2, DEEP_WATER 4: BUILD_ON_*)
+			const Int least = d.integer("MinPlacementGridCells", 1);
+			const Bool bounded = d.has("MaxPlacementGridCells");
+			const Int most = bounded ? d.integer("MaxPlacementGridCells") : least - 1;
+			const Int open = RA3BuildabilityGrid::countOpenCells(m_player, ground.empty() ? 1u : ground[0], most);
+			out = open >= least && !(bounded && open > most) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (89BE40) a human ally has set such a beacon (his +4724). Ours is kept by the computers he gave the order
+		case RA3AI::H_BEACON_EXISTS:
+		{
+			if (!RA3AI::campaignSkirmishAINew())
+				return FALSE;
+			const Int type = d.has("Type") ? d.integer("Type", -1) : -1;
+			Bool found = FALSE;
+			for (const RA3AIPlayer *partner : livePlayers())
+				found = found || (partner != nullptr && partner->hasBeacon(type) && (partner == this
+					|| m_player->getRelationship(partner->m_player->getDefaultTeam()) == ALLIES));
+			out = found == (d.boolean("Exists", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (89B740) the first enemy's money, 10000 and more: 1
+		case RA3AI::H_OPPONENT_FUNDS:
+		{
+			const Player *enemy = firstEnemy();
+			out = enemy ? std::min((Real)enemy->getMoney()->countMoney() * 0.0001f, 1.0f) : 0.0f;
+			return TRUE;
+		}
+		// (880290, E1) more than that, or not: all he has (the account's +4 and +20), what his queues still owe not taken off it.
+		// GGC_RA3_AI_MONEY_OWED_OLD=1: taken off
+		case RA3AI::H_MONEY:
+		{
+			const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_MONEY_OWED_OLD");
+			const Real has = Sage::tiberiumGame() || (old != nullptr && old[0] == '1') ? cash() : (Real)m_player->getMoney()->countMoney();
+			out = (has > (Real)d.integer("Money", 1000)) == (d.boolean("Above", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		// (880310) longer ago than that, or not
+		case RA3AI::H_TIME_SINCE_EXPANSION:
+			out = (now > m_lastExpansionFrame + (UnsignedInt)((Int)d.real("Time", 60.0f) * LOGICFRAMES_PER_SECOND)) == (d.boolean("Past", TRUE) != FALSE) ? 1.0f : 0.0f;
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
 Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 {
+	Real original = 0.0f;
+	if (originalValue(h, original))
+		return original;
 	PerfStats::count(PerfStats::CNT_AI_VALUES);	// (e12_ai) -perfReport (reads only)
 	const Sage::XmlView &d = h.data;
 	switch (h.kind)
@@ -1612,6 +2197,8 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	xfer->xferUnsignedInt(&m_lastStructure);
 	xfer->xferReal(&m_reserve);
 	xfer->xferReal(&m_teamReserve);
+	if (m_build)
+		m_build->crc(xfer);
 	xfer->xferUnsignedInt(&m_lastExpansionFrame);
 	// (R8.8) its emergencies, its red alert
 	xfer->xferInt(&m_emergency);
@@ -1676,13 +2263,20 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 9: (rules 4 games only, Phase 2) Campaign & Co-Op SkirmishAI state (only written when campaign/scripted state is active)
 	* 10: the teams that hunt for the scripts (only written when there are any)
 	* 11: what the scripts' bases were before (only written when there are any)
+	* 12: the buildings it has taken (only written when there are any)
+	* 13: its builder, RA3AIBuild (only written when it has one)
+	* 17: whom it helps, and till when
+	* 16: its miners' refineries
+	* 15: its teams' transports
+	* 14: the target slots and the tactics as in 1.12 (RA3AITactics.cpp; only written with them)
+	* 18: the beams of its magnetic satellites
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
 	const Bool wantV9 = xfer->getXferMode() == XFER_LOAD ||
 		(RA3AI::campaignSkirmishAINew() && (m_campaignMode || m_ra3ScriptedEnemyOverride || !m_scriptedBases.empty() ||
 		                                    m_useRebuildSystem || m_strategicDirective != DIR_NORMAL || m_hasBeacon));
-	const XferVersion currentVersion = (XferVersion)(xfer->getXferMode() == XFER_LOAD || !m_scriptedBaseOf.empty() ? 11 : !m_scriptHunts.empty() ? 10 : wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
+	const XferVersion currentVersion = (XferVersion)(xfer->getXferMode() == XFER_LOAD || tacticsAsOriginal() ? 18 : m_build ? 13 : !m_captured.empty() ? 12 : !m_scriptedBaseOf.empty() ? 11 : !m_scriptHunts.empty() ? 10 : wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1951,6 +2545,38 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 		for (ObjectID &id : m_scriptedBaseOf)
 			xfer->xferObjectID(&id);
 	}
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_captured.clear();
+	if (version >= 12)
+	{
+		std::vector<ObjectID> taken(m_captured.begin(), m_captured.end());
+		UnsignedShort count = static_cast<UnsignedShort>(taken.size());
+		xfer->xferUnsignedShort(&count);
+		taken.resize(count, INVALID_ID);
+		for (ObjectID &id : taken)
+			xfer->xferObjectID(&id);
+		m_captured.insert(taken.begin(), taken.end());
+	}
+	if (version >= 14)
+		xferTactics(xfer, version);
+	else if (tacticsAsOriginal())
+		m_ops.clear();		// (an older save's operations hold no slots: its units are free, new ones begin)
+	Bool builds = version >= 14 ? m_build != nullptr : version >= 13;
+	if (version >= 14)
+		xfer->xferBool(&builds);
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_build.reset(builds ? new RA3AIBuild(*this) : nullptr);
+	if (builds)
+	{
+		m_build->xfer(xfer);
+		for (Operation &op : m_ops)
+			for (Team &t : op.teams)
+				xfer->xferBool(&t.asked);
+	}
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_updatables.clear();
+	if (version >= 18)
+		xferUpdatables(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2078,11 +2704,16 @@ void RA3AIPlayer::setPersonalityOverride( const char *personalityName )
 			m_buildOn.assign(m_personality->buildStates.size(), FALSE);
 			m_strategicOn.assign(m_personality->strategicStates.size(), FALSE);
 			m_ops.clear();
+			m_slots.clear();
+			m_strategicScore.clear();
+			m_stateOutUntil.clear();
 			m_protocols.clear();
 			m_protocolsFound = FALSE;
 			if (m_personality->coopPersonality && !RA3AI::coopPartnerOn())
 				m_coopAllowed = TRUE;
-			if (m_mgrEnabled[MGR_OPENING_MOVER])
+			if (m_build)
+				m_build->personalityChanged();
+			else if (m_mgrEnabled[MGR_OPENING_MOVER])
 				chooseOpening();
 			else
 				m_openingDone = TRUE;
@@ -2095,7 +2726,9 @@ Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
 {
 	if (!unit)
 		return FALSE;
-	// (Uprising: its skirmish and challenge maps have the players' own teams too, which their scripts send)
+	// (8B0550, E1: no word of a mission in it) in a skirmish too only those of the AI's own team. GGC_RA3_AI_RECRUIT_TEAM_OLD=1: all
+	if (!m_campaignMode && m_player && Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_RECRUIT_TEAM_OLD")))
+		return unit->getTeam() == m_player->getDefaultTeam();
 	if ((!m_campaignMode && !RA3Scripts::uprisingRules()) || !RA3AI::campaignSkirmishAINew())
 		return TRUE;
 	// (8B0550 with A81660: the unit's team has the mark at +36, E1; 84E7E4: a team is made without, 854FDC: the AI's own with, E2)
@@ -2148,6 +2781,11 @@ Object *RA3AIPlayer::nearestHunted( const Object *unit ) const
 	const Int ignored = RA3GameObjectTemplate::kindOfBit("IGNORE_IN_AI_HUNT_TACTIC");
 	Object *best = nullptr;
 	Real nearest = 0.0f;
+	// (7FE650) what the unit's own record takes. GGC_RA3_CHOOSER_OLD=1: what it can attack, as before
+	const RA3AIUpdateInterface *ai = RA3TargetRecord::on() ? RA3AIUpdateInterface::of( const_cast<Object *>( unit ) ) : nullptr;
+	const RA3TargetRecord *record = ai != nullptr ? ai->ra3TargetRecord() : nullptr;
+	if (RA3TargetRecord::on() && record == nullptr)
+		return nullptr;
 	for (size_t i = m_ra3EnemyTable.size(); i-- > 0;)
 	{
 		for (const Int set : s_sets)
@@ -2155,7 +2793,7 @@ Object *RA3AIPlayer::nearestHunted( const Object *unit ) const
 			{
 				Object *o = TheGameLogic->findObjectByID(id);
 				if (!o || o->isEffectivelyDead() || RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(ignored) ||
-				    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) == ATTACKRESULT_NOT_POSSIBLE)
+				    (record != nullptr ? !record->takes(o) : unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) == ATTACKRESULT_NOT_POSSIBLE))
 					continue;
 				const Coord3D *a = unit->getPosition(), *b = o->getPosition();
 				const Real distance = (a->x - b->x) * (a->x - b->x) + (a->y - b->y) * (a->y - b->y) + (a->z - b->z) * (a->z - b->z);
@@ -2185,12 +2823,28 @@ void RA3AIPlayer::updateScriptHunts()
 		++i;
 		std::vector<Object *> idle;
 		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
-			if (it.cur()->getAI() && it.cur()->getAI()->isIdle() && !it.cur()->isEffectivelyDead() && it.cur()->isAbleToAttack())
+			if (it.cur()->getAI() && it.cur()->getAI()->isIdle() && !it.cur()->isEffectivelyDead() && (huntsAsOriginal() || it.cur()->isAbleToAttack()))
 				idle.push_back(it.cur());
 		for (Object *unit : idle)
-			if (Object *target = nearestHunted(unit))
+			if (huntsAsOriginal())
+				goHunting(unit);
+			else if (Object *target = nearestHunted(unit))
 				unit->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	}
+}
+
+/// (8C8E60, E1; its command 69: 787716 -> 76EE90, E2) a hunter with nothing to do is told, at once, to attack-move to where its target is now: the
+/// one it has, or the nearest of the enemies' things
+const Object *RA3AIPlayer::goHunting( Object *unit )
+{
+	const Object *prey = unit->getAI()->getCurrentVictim();
+	if (prey == nullptr)
+		prey = nearestHunted(unit);
+	if (prey == nullptr)
+		return nullptr;
+	const Coord3D to = *prey->getPosition();
+	unit->getAI()->aiAttackMoveToPosition(&to, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);		// (source 0)
+	return prey;
 }
 
 void RA3AIPlayer::dropFromOperations( ObjectID unit )
@@ -2284,7 +2938,8 @@ void RA3AIPlayer::transferAll( Bool toAI, Bool alsoStart )
 		return;
 	if (RA3AI::skirmishTeamOn())
 	{
-		// (850C10) all of the one side's own team, and of its map teams those that are no scenery
+		// (850C10: 84DBF0, 8460C0) all of the one side's own team, as they are; and of its map teams those that are no scenery, each one's first
+		// queue given up, but one lured away goes back to its own team instead, last (7D0A00)
 		const ::Team *from = toAI ? RA3Player::of(m_player)->getScriptTeam() : m_player->getDefaultTeam();
 		const ::Team *to = toAI ? m_player->getDefaultTeam() : RA3Player::of(m_player)->getScriptTeam();
 		std::vector<Object *> things;
@@ -2298,8 +2953,24 @@ void RA3AIPlayer::transferAll( Bool toAI, Bool alsoStart )
 				&& !RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(RA3GameObjectTemplate::kindOfBit("MOVE_ONLY"))))
 				things.push_back(o);
 		}
-		for (Object *o : things)
-			rebind(o, toAI);
+		const char *queueOld = GGC_LOGIC_ENV("GGC_RA3_TRANSFER_QUEUE_OLD");
+		const Bool queuesStop = Sage::isRedAlert3Family() && !(queueOld != nullptr && queueOld[0] == '1');
+		std::vector<Object *> lured;
+		for (const Bool ofTheMap : { FALSE, TRUE })
+			for (Object *o : things)
+				if ((o->getTeam() != from) == ofTheMap && o->getTeam() != to)
+				{
+					if (ofTheMap && RA3LureObjectsUpdate::isLured(o))
+					{
+						lured.push_back(o);
+						continue;
+					}
+					if (ofTheMap && queuesStop)
+						RA3ProductionUpdate::giveUpFirstQueue(o);
+					rebind(o, toAI);
+				}
+		for (Object *o : lured)
+			RA3LureObjectsUpdate::sendHome(o);
 		// (583AB0 with 880E00, E1) with either value, and again when it runs already
 		if (alsoStart)
 			startSkirmishAI(TRUE);
@@ -2532,7 +3203,7 @@ void RA3AIPlayer::considerAllEnemiesWhenBuilding()
 	m_buildEnemyMask = 0xFFFFFFFFu;
 	if (!RA3Scripts::checkedOpsOn())
 		return;
-	m_buildEnemyMask = 0;		// (0x584050, 0x89D1B0) those who are enemies now
+	m_buildEnemyMask = RA3AI::enemyJoinOn() ? BUILD_ALL_ENEMIES : 0;		// (0x584050, 0x89D1B0) those who are enemies now, and later
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 		if (ra3EnemyValid(ThePlayerList->getNthPlayer(i)))
 			m_buildEnemyMask |= ThePlayerList->getNthPlayer(i)->getPlayerMask();
@@ -2624,7 +3295,8 @@ void RA3AIPlayer::makeBaseAt( const Coord3D &pos )
 				const RA3GameObjectTemplate &data = RA3GameObjectTemplate::of(o->getTemplate());
 				only = only && data.hasKindOfBit(defence);
 				main = main || data.hasKindOfBit(yardBit);
-				covers = covers || reaches(o, pos, o->getGeometryInfo().getBoundingSphereRadius());
+				covers = covers || reaches(o, pos, RA3Scripts::recheckedOn() ? o->getGeometryInfo().getBoundingCircleRadius()		// (Object +0x120)
+					: o->getGeometryInfo().getBoundingSphereRadius());
 				oldest = std::min(oldest, o->getID());
 				middle.x += o->getPosition()->x / static_cast<Real>(base.size());
 				middle.y += o->getPosition()->y / static_cast<Real>(base.size());
@@ -2661,6 +3333,8 @@ void RA3AIPlayer::makeBaseAt( const Coord3D &pos )
 		m_scriptedBases.push_back(pos);
 		m_scriptedBaseOf.push_back(chosen);
 		m_basesFrame = ~0u;
+		if (m_build)
+			m_build->takeScriptedBases();
 		return;
 	}
 	for (const Coord3D &c : m_scriptedBases)
@@ -2708,6 +3382,8 @@ void RA3AIPlayer::scanRebuildSystem()
 {
 	if (!RA3AI::campaignSkirmishAINew() || !TheGameLogic || !m_player)
 		return;
+	if (RA3Scripts::recheckedOn())
+		m_rebuildSlots.clear();		// (0x8B17E0) what was lost before is forgotten
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead() || o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_STRUCTURE) ||
@@ -2946,10 +3622,23 @@ void RA3AIPlayer::updateMonitorStatus()
 		m_monitor = ON_GUARD;
 }
 
+/** 8A0940 (E1): the beacon of the order before (DIR_HELP has none) is taken from each human whose partner he is; he says what belongs to the
+	* new order's beginning, whichever it is (923A20 looks it up); what he is doing is looked at at once (+2300), and nothing else is hurried.
+	* GGC_RA3_COOP_BEACON_GONE_OLD=1: the scripts go on counting that beacon. GGC_RA3_COOP_NORMAL_SAID_OLD=1: nothing said for DIR_NORMAL.
+	* GGC_RA3_COOP_NO_HURRY_OLD=1: his states and his strategy are looked at at once instead */
 void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Coord3D *pos, ObjectID targetId )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
+	if (m_strategicDirective != DIR_NORMAL && m_strategicDirective != DIR_HELP && ThePlayerList &&
+	    RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_BEACON_GONE_OLD")))
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+			if (RA3Scripts::coopPartnerOf(ThePlayerList->getNthPlayer(i)) == this)
+				RA3Scripts::forgetBeacon(ThePlayerList->getNthPlayer(i));
+	// (8A0940) the beacon is an object there and the target of who was sent to it. GGC_RA3_COOP_BEACON_SLOT_OLD=1: they stay where it was for good
+	if (m_strategicDirective != DIR_NORMAL && m_strategicDirective != DIR_HELP &&
+	    RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_BEACON_SLOT_OLD")))
+		loseBeaconSlots();
 	if (directive <= DIR_NORMAL || directive > DIR_HELP)
 	{
 		m_strategicDirective = DIR_NORMAL;
@@ -2957,6 +3646,8 @@ void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Co
 		m_beaconType = BEACON_INVALID;
 		m_beaconTarget = INVALID_ID;
 		m_coopClearSince = 0;
+		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_NORMAL_SAID_OLD")))
+			sayOfDirective(DIRECTIVE_BEGIN);
 	}
 	else
 	{
@@ -2975,6 +3666,11 @@ void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Co
 	if (TheGameLogic)
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
+		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_NO_HURRY_OLD")))
+		{
+			m_nextMonitor = now;
+			return;
+		}
 		m_nextStates = now;
 		m_nextStrategy = now;
 	}
@@ -3008,7 +3704,74 @@ Bool RA3AIPlayer::getBeaconTarget( Int beaconType, ObjectID &outTarget, Coord3D 
 	return TRUE;
 }
 
+/// 6DE610 over 8498C0 (E2): what its owner is to the player, and nothing else; the player's own things are his allies
+class HisEnemiesFilter : public PartitionFilter
+{
+public:
+	explicit HisEnemiesFilter( const Player *player ) : m_player(player) { }
+protected:
+	Bool allow( Object *other ) override
+	{
+		const Player *owner = other->getControllingPlayer();
+		return owner != nullptr && owner != m_player && m_player->getRelationship(owner->getDefaultTeam()) == ENEMIES;
+	}
+#if defined(RTS_DEBUG)
+	const char *debugGetName() override { return "HisEnemiesFilter"; }
+#endif
+private:
+	const Player *m_player;
+};
+
+/** 8A9A00 (E1), each update: the order ends, and he says so, when its beacon is gone (cancelled, the thing it follows dead: DIE_WHEN_DETACH_ALWAYS;
+	* or an order without one, DIR_HELP), when the thing it follows is no enemy of his (any beacon's: so a neutral one ends it at once), and an
+	* ASSAULT's or a HOLD_POSITION's when no enemy has been within its radius of it (996960 with 1: on the flat, to its bounding circle) for 30
+	* seconds. GGC_RA3_COOP_DONE_OLD=1: updateCoopMonitorOld.
+	* 6FB960 (E2): the thing's own side is asked what he is to it, not he what it is to him (a map's scripts may set the two apart).
+	* GGC_RA3_COOP_DONE_SIDES_OLD=1: he is asked, and his own units within the radius keep the order going */
 void RA3AIPlayer::updateCoopMonitor()
+{
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_DONE_OLD")))
+	{
+		updateCoopMonitorOld();
+		return;
+	}
+	if (m_strategicDirective == DIR_NORMAL || !m_personality)
+		return;
+	const Bool sidesNew = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_DONE_SIDES_OLD"));
+	const Object *followed = m_beaconTarget != INVALID_ID ? TheGameLogic->findObjectByID(m_beaconTarget) : nullptr;
+	Bool done = !m_hasBeacon || (m_beaconTarget != INVALID_ID && (followed == nullptr || followed->isEffectivelyDead()));
+	if (!done && followed != nullptr)
+	{
+		m_beaconPos = *followed->getPosition();
+		if (sidesNew)
+			done = followed->getTeam() == nullptr || followed->getTeam()->getRelationship(m_player->getDefaultTeam()) != ENEMIES;
+		else
+			done = m_player->getRelationship(followed->getTeam()) != ENEMIES;
+	}
+	if (!done && (m_beaconType == BEACON_ASSAULT || m_beaconType == BEACON_HOLD_POSITION))
+	{
+		const Real radius = m_beaconType == BEACON_ASSAULT ? m_personality->assaultBeaconRadius : m_personality->holdPositionBeaconRadius;
+		const UnsignedInt now = TheGameLogic->getFrame();
+		PartitionFilterPlayerAffiliation enemiesOld(m_player, ALLOW_ENEMIES, TRUE);		// (takes the player's own things as well)
+		HisEnemiesFilter enemiesNew(m_player);
+		PartitionFilter &enemies = sidesNew ? static_cast<PartitionFilter &>(enemiesNew) : enemiesOld;
+		PartitionFilterAlive alive;		// (the original's dead are not in the partition)
+		PartitionFilter *filters[] = { &enemies, &alive, nullptr };
+		if (ThePartitionManager->getClosestObject(&m_beaconPos, radius, FROM_BOUNDINGSPHERE_2D, filters) != nullptr)
+			m_coopClearSince = 0;
+		else if (m_coopClearSince == 0)
+			m_coopClearSince = now;
+		else
+			done = now >= m_coopClearSince + 30 * LOGICFRAMES_PER_SECOND;
+	}
+	if (done)
+	{
+		sayOfDirective(DIRECTIVE_COMPLETE);
+		setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
+	}
+}
+
+void RA3AIPlayer::updateCoopMonitorOld()
 {
 	// (0x008A9A00) Auto-completes Co-Commander strategic directive back to DIR_NORMAL (0) when:
 	//  - Attached target object dies, or (for DIR_HOLD_OBJECT) becomes owned/garrisoned by us or an ally;
@@ -3019,8 +3782,11 @@ void RA3AIPlayer::updateCoopMonitor()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_nextCoopMonitor)
 		return;
+	// (8A9A00, E1) each frame; what the beacon is on becomes his or a friend's: done, whatever the order; an area: any enemy thing whose edge is in it.
+	// GGC_RA3_AI_COOP_LOOK_OLD=1: every CoopMonitorUpdateTime; to hold an object only; what can be selected or fights, its middle in it
+	const Bool look = as112(GGC_LOGIC_ENV("GGC_RA3_AI_COOP_LOOK_OLD"));
 	const UnsignedInt step = std::max(1u, static_cast<UnsignedInt>(m_personality->coopMonitorUpdateTime * LOGICFRAMES_PER_SECOND));
-	m_nextCoopMonitor = now + step;
+	m_nextCoopMonitor = look ? now : now + step;
 
 	Coord3D center = m_beaconPos;
 	if (m_beaconTarget != INVALID_ID)
@@ -3034,7 +3800,7 @@ void RA3AIPlayer::updateCoopMonitor()
 		}
 		center = *t->getPosition();
 		m_beaconPos = center;
-		if (m_strategicDirective == DIR_HOLD_OBJECT)
+		if (m_strategicDirective == DIR_HOLD_OBJECT || look)
 		{
 			const Player *owner = t->getControllingPlayer();
 			Bool heldByUsOrAlly = (owner == m_player) ||
@@ -3056,8 +3822,10 @@ void RA3AIPlayer::updateCoopMonitor()
 			{
 				sayOfDirective(DIRECTIVE_COMPLETE);
 				setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
+				return;
 			}
-			return;
+			if (m_strategicDirective == DIR_HOLD_OBJECT)
+				return;
 		}
 	}
 	if (m_strategicDirective == DIR_ASSAULT || m_strategicDirective == DIR_HOLD_POSITION)
@@ -3068,6 +3836,16 @@ void RA3AIPlayer::updateCoopMonitor()
 		Bool enemyInArea = FALSE;
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		{
+			if (look)
+			{
+				const Real reach = radius + o->getGeometryInfo().getBoundingCircleRadius();
+				if (o->getTeam() != nullptr && m_player->getRelationship(o->getTeam()) == ENEMIES && distance2(*o->getPosition(), center) <= reach * reach)
+				{
+					enemyInArea = TRUE;
+					break;
+				}
+				continue;
+			}
 			if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE) || !o->getTeam())
 				continue;
 			if (!o->isKindOf(KINDOF_SELECTABLE) && !o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_CAN_ATTACK))

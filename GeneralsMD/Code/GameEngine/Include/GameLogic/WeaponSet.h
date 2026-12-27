@@ -23,6 +23,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 // WeaponSet.h
+//
+// What every engine's weapon set is to Object: WeaponSet (an object's weapons) and WeaponTemplateSet (their templates), no behavior in
+// either. Zero Hour's are ZHWeaponSet (ZHWeaponSet.h), three slots; SAGE 2's are RA3WeaponSet (RA3Weapon/RA3WeaponSet.h).
 
 #pragma once
 
@@ -121,42 +124,31 @@ enum WeaponSetConditionType CPP_11(: Int)
 };
 
 //-------------------------------------------------------------------------------------------------
+/** The weapon templates of a template under some conditions: what every engine has of them */
 class WeaponTemplateSet
 {
 protected:
-	const ThingTemplate*		m_thingTemplate;	// needed for save/load
+	const ThingTemplate*		m_thingTemplate = nullptr;	// needed for save/load
 	WeaponSetFlags					m_types;
-	const WeaponTemplate*		m_template[WEAPONSLOT_COUNT];
-	UnsignedInt							m_autoChooseMask[WEAPONSLOT_COUNT];
-	KindOfMaskType					m_preferredAgainst[WEAPONSLOT_COUNT];
-	Bool										m_isReloadTimeShared;
-	Bool										m_isWeaponLockSharedAcrossSets; ///< A weapon set so similar that it is safe to hold locks across
+	Bool										m_isReloadTimeShared = FALSE;
+	Bool										m_isWeaponLockSharedAcrossSets = FALSE; ///< A weapon set so similar that it is safe to hold locks across
 
-	static void parseWeapon(INI* ini, void *instance, void *store, const void* userData);
-	static void parseAutoChoose(INI* ini, void *instance, void *store, const void* userData);
-	static void parsePreferredAgainst(INI* ini, void *instance, void *store, const void* userData);
+	WeaponTemplateSet() { m_types.clear(); }
 
 public:
-	inline WeaponTemplateSet()
-	{
-		clear();
-	}
+	const ThingTemplate* friend_getThingTemplate() const { return m_thingTemplate; }	// only for a weapon set's xfer
+	const WeaponSetFlags& friend_getWeaponSetFlags() const { return m_types; }	// only for a weapon set's xfer
 
-	const ThingTemplate* friend_getThingTemplate() const { return m_thingTemplate; }	// only for WeaponSet::xfer
-	const WeaponSetFlags& friend_getWeaponSetFlags() const { return m_types; }	// only for WeaponSet::xfer
-
-	void clear();
-	void parseWeaponTemplateSet( INI* ini, const ThingTemplate* tt );
-	Bool testWeaponSetFlag( WeaponSetType wst ) const;
+	Bool testWeaponSetFlag( WeaponSetType wst ) const { return m_types.test( wst ); }
 	Bool isSharedReloadTime() const { return m_isReloadTimeShared; }
 	Bool isWeaponLockSharedAcrossSets() const {return m_isWeaponLockSharedAcrossSets; }
 
-	virtual Bool hasAnyWeapons() const;
-	virtual const WeaponTemplate* getNth(WeaponSlotType n) const { return n < WEAPONSLOT_COUNT ? m_template[n] : nullptr; }
-	virtual UnsignedInt getNthCommandSourceMask(WeaponSlotType n) const { return m_autoChooseMask[n]; }
-	virtual const KindOfMaskType& getNthPreferredAgainstMask(WeaponSlotType n) const { return m_preferredAgainst[n]; }
-	/// this set's class (0: WeaponTemplateSet itself), for a cast without RTTI
-	virtual Int getSetClass() const { return 0; }
+	virtual Bool hasAnyWeapons() const = 0;
+	virtual const WeaponTemplate* getNth(WeaponSlotType n) const = 0;		///< nullptr too for a slot this set's class has not
+	virtual UnsignedInt getNthCommandSourceMask(WeaponSlotType n) const = 0;
+	virtual const KindOfMaskType& getNthPreferredAgainstMask(WeaponSlotType n) const = 0;
+	/// this set's class (0: Zero Hour's), for a cast without RTTI
+	virtual Int getSetClass() const = 0;
 
 	inline Int getConditionsYesCount() const { return 1; }
 	inline const WeaponSetFlags& getNthConditionsYes(Int i) const { return m_types; }
@@ -164,9 +156,6 @@ public:
 	inline AsciiString getDescription() const { return "ArmorTemplateSet"; }
 #endif
 };
-
-//-------------------------------------------------------------------------------------------------
-typedef std::vector<WeaponTemplateSet> WeaponTemplateSetVector;
 
 //-------------------------------------------------------------------------------------------------
 enum WeaponChoiceCriteria CPP_11(: Int)
@@ -194,64 +183,46 @@ enum CanAttackResult CPP_11(: Int)
 };
 
 //-------------------------------------------------------------------------------------------------
+/** An object's weapons, whichever engine's */
 class WeaponSet : public Snapshot
 {
-private:
-	const WeaponTemplateSet*	m_curWeaponTemplateSet;
-	Weapon*										m_weapons[WEAPONSLOT_COUNT];
-	WeaponSlotType						m_curWeapon;
-	WeaponLockType						m_curWeaponLockedStatus;
-	UnsignedInt								m_filledWeaponSlotMask;
-	Int												m_totalAntiMask;						///< anti mask of all current weapons
-	DamageTypeFlags						m_totalDamageTypeMask;			///< damagetype mask of all current weapons
-	Bool											m_hasPitchLimit;
-	Bool											m_hasDamageWeapon;
-
-	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
-
-protected:
-	// snapshot methods
-	virtual void crc( Xfer *xfer ) override;
-	virtual void xfer( Xfer *xfer ) override;
-	virtual void loadPostProcess() override;
-
 public:
 
-	WeaponSet();
-	virtual ~WeaponSet();
+	WeaponSet() { }
+	virtual ~WeaponSet() { }
 
-	/// the weapon set of a new object of that template: this class, or what a creator set makes instead
+	/// the weapon set of a new object of that template: what a later engine's creator makes (nullptr: not its object), else Zero Hour's
 	static WeaponSet *create(const ThingTemplate *tt);
 	typedef WeaponSet *(*Creator)(const ThingTemplate *tt);
 	static void setCreator(Creator creator) { s_creator = creator; }
 
-	/// this weapon set's class (0: WeaponSet itself), for a cast without RTTI
-	virtual Int getSetClass() const { return 0; }
-	virtual Int getSlotCount() const { return WEAPONSLOT_COUNT; }
-	virtual void updateWeaponSet(const Object* obj);
-	virtual void reloadAllAmmo(const Object *obj, Bool now);
-	virtual Bool isOutOfAmmo() const;
-	virtual Bool hasAnyWeapon() const { return m_filledWeaponSlotMask != 0; }
-	virtual Bool hasAnyDamageWeapon() const { return m_hasDamageWeapon; }
-	virtual Bool hasWeaponToDealDamageType(DamageType typeToDeal) const { return m_totalDamageTypeMask.test(typeToDeal); }
-	virtual Bool hasSingleDamageType(DamageType typeToDeal) const { return (m_totalDamageTypeMask.test(typeToDeal) && (m_totalDamageTypeMask.count() == 1) ); }
-	virtual Bool isCurWeaponLocked() const { return m_curWeaponLockedStatus != NOT_LOCKED; }
-	virtual Weapon* getCurWeapon() { return m_weapons[m_curWeapon]; }
-	virtual const Weapon* getCurWeapon() const { return m_weapons[m_curWeapon]; }
-	virtual WeaponSlotType getCurWeaponSlot() const { return m_curWeapon; }
-	virtual Weapon* findWaypointFollowingCapableWeapon();
-	virtual const Weapon* findAmmoPipShowingWeapon() const;
-	virtual void weaponSetOnWeaponBonusChange(const Object *source);
-	virtual UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
-	virtual UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getNthCommandSourceMask( n ) : 0; }
+	/// this weapon set's class (0: Zero Hour's), for a cast without RTTI
+	virtual Int getSetClass() const = 0;
+	virtual Int getSlotCount() const = 0;
+	virtual void updateWeaponSet(const Object* obj) = 0;
+	virtual void reloadAllAmmo(const Object *obj, Bool now) = 0;
+	virtual Bool isOutOfAmmo() const = 0;
+	virtual Bool hasAnyWeapon() const = 0;
+	virtual Bool hasAnyDamageWeapon() const = 0;
+	virtual Bool hasWeaponToDealDamageType(DamageType typeToDeal) const = 0;
+	virtual Bool hasSingleDamageType(DamageType typeToDeal) const = 0;
+	virtual Bool isCurWeaponLocked() const = 0;
+	virtual Weapon* getCurWeapon() = 0;
+	virtual const Weapon* getCurWeapon() const = 0;
+	virtual WeaponSlotType getCurWeaponSlot() const = 0;
+	virtual Weapon* findWaypointFollowingCapableWeapon() = 0;
+	virtual const Weapon* findAmmoPipShowingWeapon() const = 0;
+	virtual void weaponSetOnWeaponBonusChange(const Object *source) = 0;
+	virtual UnsignedInt getMostPercentReadyToFireAnyWeapon() const = 0;
+	virtual UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const = 0;
 
-	virtual Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType );
-	virtual void releaseWeaponLock(WeaponLockType lockType);
-	virtual Bool isSharedReloadTime() const;
+	virtual Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ) = 0;
+	virtual void releaseWeaponLock(WeaponLockType lockType) = 0;
+	virtual Bool isSharedReloadTime() const = 0;
 
 	//When an AIAttackState is over, it needs to clean up any weapons that might be in leech range mode
 	//or else those weapons will have unlimited range!
-	virtual void clearLeechRangeModeForAllWeapons();
+	virtual void clearLeechRangeModeForAllWeapons() = 0;
 
 	/**
 		Determines if the unit has any weapon that could conceivably
@@ -259,22 +230,22 @@ public:
 		account, but immutable weapon properties, such as "can you
 		target airborne victims".
 	*/
-	virtual CanAttackResult getAbleToAttackSpecificObject( AbleToAttackType t, const Object* obj, const Object* victim, CommandSourceType commandSource, WeaponSlotType specificSlot = (WeaponSlotType)-1 ) const;
+	virtual CanAttackResult getAbleToAttackSpecificObject( AbleToAttackType t, const Object* obj, const Object* victim, CommandSourceType commandSource, WeaponSlotType specificSlot = (WeaponSlotType)-1 ) const = 0;
 
 	//When calling this function, all conditions must be validated to the point where we have decided that we wish to attack the object (faction checks, etc).
 	//Now, we are determining if the attack itself is able to be performed!
-	virtual CanAttackResult getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot = (WeaponSlotType)-1 ) const;
+	virtual CanAttackResult getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot = (WeaponSlotType)-1 ) const = 0;
 
 	/**
 		Selects the best weapon for the given target, and sets it as the current weapon.
 		If there is no weapon that can damage the target, false is returned (and the current-weapon is unchanged).
 		Note that this DOES take weapon attack range into account.
 	*/
-	virtual Bool chooseBestWeaponForTarget(const Object* obj, const Object* victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource);
+	virtual Bool chooseBestWeaponForTarget(const Object* obj, const Object* victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource) = 0;
 
-	virtual Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const;
+	virtual Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const = 0;
 
-	virtual ModelConditionFlags getModelConditionForWeaponSlot(WeaponSlotType wslot, WeaponSetConditionType a) const;
+	virtual ModelConditionFlags getModelConditionForWeaponSlot(WeaponSlotType wslot, WeaponSetConditionType a) const = 0;
 
 private:
 

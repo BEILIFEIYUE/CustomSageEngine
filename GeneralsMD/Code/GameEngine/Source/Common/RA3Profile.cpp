@@ -19,6 +19,7 @@
 // RA3Profile.cpp -- OpenCNC (Red Alert 3): see RA3Profile.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/SageTextCase.h"
 #include "Common/RA3Profile.h"
 
 #include "Common/FileSystem.h"
@@ -54,14 +55,6 @@ const char *const DEFAULT_PROFILE = "Player";
 const float CREDITS_STAGE_W = 535.0f;
 const float CREDITS_STAGE_H = 329.115f;
 const float CREDITS_INITIAL_OFFSET = 55.0f;
-
-std::string toLowerAscii(const std::string &s)
-{
-	std::string out = s;
-	for (char &c : out)
-		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-	return out;
-}
 
 std::string trimAscii(const char *raw)
 {
@@ -386,7 +379,7 @@ std::vector<CareerStatDef> loadCareerStatDefs()
 
 std::string normalizeSide(const std::string &raw)
 {
-	const std::string low = toLowerAscii(raw);
+	const std::string low = Sage::lowerCase(raw);
 	if (low.find("yuriko") != std::string::npos)
 		return "Yuriko";
 	if (low.find("soviet") != std::string::npos)
@@ -400,7 +393,7 @@ std::string normalizeSide(const std::string &raw)
 
 std::string normalizeBucket(const std::string &raw)
 {
-	const std::string low = toLowerAscii(raw);
+	const std::string low = Sage::lowerCase(raw);
 	if (low == "campaign")
 		return "campaign";
 	if (low == "unranked" || low == "network" || low == "lan" || low == "online")
@@ -1155,7 +1148,7 @@ bool deleteProfile(const char *name, AsciiString &whyKey, bool testFile)
 
 std::vector<StatRow> careerStats(const char *viewMode, bool testFile)
 {
-	const std::string mode = toLowerAscii(viewMode ? viewMode : "overall");
+	const std::string mode = Sage::lowerCase(viewMode ? viewMode : "overall");
 	std::vector<std::string> buckets;
 	bool isSummaryView = false;
 	bool includeCampaign = false;
@@ -1346,19 +1339,11 @@ std::vector<ArchiveMovie> movieArchive(const char *faction)
 namespace
 {
 
-std::string toUpperAscii(const std::string &s)
-{
-	std::string out = s;
-	for (char &c : out)
-		c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
-	return out;
-}
-
 std::string normalizeDifficulty(const char *raw)
 {
 	if (!raw || !*raw)
 		return "medium";
-	const std::string low = toLowerAscii(trimAscii(raw));
+	const std::string low = Sage::lowerCase(trimAscii(raw));
 	if (low == "easy" || low == "0")
 		return "easy";
 	if (low == "hard" || low == "2")
@@ -1427,7 +1412,7 @@ std::string resolveCommanderPortrait(const Sage::XmlView &cmd, const std::string
 		}
 	}
 
-	const std::string lowDesc = toLowerAscii(descKey);
+	const std::string lowDesc = Sage::lowerCase(descKey);
 	if (lowDesc.find("alliedsquadronleader") != std::string::npos)
 		return "Giles";
 	if (lowDesc.find("alliedfirstassault") != std::string::npos)
@@ -1492,8 +1477,8 @@ CampaignMission parseMissionAsset(const Sage::Asset *mAsset, const Sage::XmlLayo
 
 	cm.overviewTalkingHead = mv.string("OverviewTalkingHead");
 	cm.talkingHeadFiles = resolveVideoFiles(cm.overviewTalkingHead);
-	cm.overviewBackground = toLowerAscii(mv.string("OverviewBackground"));
-	cm.briefingFLA = toLowerAscii(mv.string("BriefingFLA"));
+	cm.overviewBackground = Sage::lowerCase(mv.string("OverviewBackground"));
+	cm.briefingFLA = Sage::lowerCase(mv.string("BriefingFLA"));
 
 	cm.briefingSummaryKey = mv.string("BriefingSummary");
 	if (!cm.briefingSummaryKey.empty())
@@ -1553,7 +1538,7 @@ CampaignMission parseMissionAsset(const Sage::Asset *mAsset, const Sage::XmlLayo
 		cc.description = foundDesc ? desc : std::string();
 		cc.faction = normalizeSide(cmd.enumName("Faction"));
 
-		cc.nameKey = "PERSONALITY:" + toUpperAscii(portrait);
+		cc.nameKey = "PERSONALITY:" + Sage::upperCase(portrait);
 		bool foundName = false;
 		std::string nm = translateKeyUtf8(cc.nameKey, &foundName);
 		if (!foundName && TheSageAssetManager && !cc.personality.empty())
@@ -2196,7 +2181,7 @@ std::string extractMapShortStem(const std::string &mapPath)
 		s.erase(0, slash + 1);
 	if (s.size() > 4 && _stricmp(s.c_str() + s.size() - 4, ".map") == 0)
 		s.erase(s.size() - 4);
-	return toLowerAscii(s);
+	return Sage::lowerCase(s);
 }
 
 std::vector<ScenarioMapStartPos> resolveScenarioMapStarts(const std::string &mapName)
@@ -2214,7 +2199,7 @@ std::vector<ScenarioMapStartPos> resolveScenarioMapStarts(const std::string &map
 	}
 	if (norm.size() <= 4 || _stricmp(norm.c_str() + norm.size() - 4, ".map") != 0)
 		norm += ".map";
-	const std::string lowerNorm = toLowerAscii(norm);
+	const std::string lowerNorm = Sage::lowerCase(norm);
 	const std::string wantStem = extractMapShortStem(norm);
 
 	const MapMetaData *matched = nullptr;
@@ -2443,7 +2428,7 @@ const ScenarioCatalog &scenarioCatalog()
 	for (const ScenarioItem &sc : s_catalog.scenarios)
 	{
 		if (!sc.unitUnlockObject.empty())
-			unitToScenario[toLowerAscii(sc.unitUnlockObject)] = &sc;
+			unitToScenario[Sage::lowerCase(sc.unitUnlockObject)] = &sc;
 	}
 
 	std::map<std::string, int> facSlotIndex;
@@ -2465,7 +2450,7 @@ const ScenarioCatalog &scenarioCatalog()
 			u.faction = "Soviet";
 		u.index = ++facSlotIndex[u.faction];
 
-		auto it = unitToScenario.find(toLowerAscii(u.objectName));
+		auto it = unitToScenario.find(Sage::lowerCase(u.objectName));
 		if (it != unitToScenario.end() && it->second)
 		{
 			u.unlockedByUiName = it->second->uiName;
@@ -2820,7 +2805,7 @@ bool markScenarioMilestoneSeen(const char *milestone, bool testFile)
 	writeProfilesToPrefs(prefs, list, current);
 	const std::string tag = profileTag(current);
 
-	const std::string low = toLowerAscii(trimAscii(milestone));
+	const std::string low = Sage::lowerCase(trimAscii(milestone));
 	if (low == "intro")
 		prefs.setInt(scenIniKey(tag, "intro_seen"), 1);
 	else if (low == "mainline")

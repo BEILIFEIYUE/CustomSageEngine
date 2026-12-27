@@ -15,7 +15,6 @@ timebase: 15
 messages: on
 0: money 10000
 0: spawn mc me AlliedMCV at 1370 2130 facing 90
-0: spawn pp me SovietPowerPlant at 1440 2280 facing 0
 0: spawn m2 me AlliedMCV at 1370 1530 facing 90
 0: everyone stance HOLD_FIRE
 5: all stop
@@ -23,6 +22,8 @@ every 1: within 55 95 report mc
 every 10: report mc m2
 20: mc ability RA3_SpecialPower_UnpackReplaceSelf at 1370 2280 facing 0
 20: m2 ability RA3_SpecialPower_UnpackReplaceSelf at 1370 1680 facing 0
+# (7204C0, 7539C0, 720120, 70A1D0, E1: with CHECK_BUILD_ASSISTANT an order to a place with no room is refused: there is room then, and none as it comes)
+25: spawn pp me SovietPowerPlant at 1440 2280 facing 0
 62: expect objects AlliedConstructionYard <= 1
 75: ifr4new GGC_RA3_REPLACE_NOROOM_PACK_OLD ifr4new GGC_RA3_REPLACE_NOROOM_UNPACK_OLD ifr4new GGC_RA3_REPLACE_STRUCT_GATE_OLD expect mc status UNPACKING
 75: ifr4old GGC_RA3_REPLACE_NOROOM_PACK_OLD expect mc nostatus UNPACKING

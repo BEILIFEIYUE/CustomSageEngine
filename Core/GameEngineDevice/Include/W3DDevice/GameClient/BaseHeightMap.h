@@ -202,6 +202,7 @@ public:
 	Real getHeightMapHeight(Real x, Real y, Coord3D* normal) const;	///<return height and normal at given point
 	Bool isCliffCell(Real x, Real y);	///<return height and normal at given point
 	Bool isNoTiberiumCell(Real x, Real y);	///< no Tiberium crystal may stand there (WorldHeightMap::getNoTiberiumState)
+	Int pathPlanesAt(Real x, Real y);	///< WorldHeightMap::getPathPlanes at the point's vertex
 	Bool isNoBuildCell(Real x, Real y);	///< OpenCNC (terrain package R40C-3) the buildability plane's bit at the point's vertex
 	Real getMinHeight() const {return m_minHeight;}	///<return minimum height of entire terrain
 	Real getMaxHeight() const {return m_maxHeight;}	///<return maximum height of entire terrain

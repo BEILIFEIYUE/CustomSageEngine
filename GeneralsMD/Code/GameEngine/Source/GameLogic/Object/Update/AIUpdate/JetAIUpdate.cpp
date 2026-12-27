@@ -1724,7 +1724,7 @@ EMPTY_DTOR(JetOrHeliReturnForLandingState)
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-class JetAIStateMachine : public AIStateMachine
+class JetAIStateMachine : public ZHAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( JetAIStateMachine, "JetAIStateMachine" );
 
@@ -1734,7 +1734,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-JetAIStateMachine::JetAIStateMachine(Object *owner, AsciiString name) : AIStateMachine(owner, name)
+JetAIStateMachine::JetAIStateMachine(Object *owner, AsciiString name) : ZHAIStateMachine(owner, name)
 {
 	defineState( RETURNING_FOR_LANDING, newInstance(JetOrHeliReturnForLandingState)( this ), LANDING_AWAIT_CLEARANCE, RETURN_TO_DEAD_AIRFIELD );
 	defineState( TAKING_OFF_AWAIT_CLEARANCE, newInstance(JetAwaitingRunwayState)( this, false ), TAXI_TO_TAKEOFF, AI_IDLE );
@@ -1761,7 +1761,7 @@ JetAIStateMachine::~JetAIStateMachine()
 //-------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-class HeliAIStateMachine : public AIStateMachine
+class HeliAIStateMachine : public ZHAIStateMachine
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( HeliAIStateMachine, "HeliAIStateMachine" );
 
@@ -1771,7 +1771,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-HeliAIStateMachine::HeliAIStateMachine(Object *owner, AsciiString name) : AIStateMachine(owner, name)
+HeliAIStateMachine::HeliAIStateMachine(Object *owner, AsciiString name) : ZHAIStateMachine(owner, name)
 {
 	defineState( RETURNING_FOR_LANDING, newInstance(JetOrHeliReturnForLandingState)( this ), LANDING_AWAIT_CLEARANCE, RETURN_TO_DEAD_AIRFIELD );
 	defineState( TAKING_OFF_AWAIT_CLEARANCE, newInstance(SuccessState)( this ), TAKING_OFF, AI_IDLE );
@@ -1867,7 +1867,7 @@ AIStateMachine* JetAIUpdate::makeStateMachine()
 }
 
 //-------------------------------------------------------------------------------------------------
-JetAIUpdate::JetAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdateInterface( thing, moduleData )
+JetAIUpdate::JetAIUpdate( Thing *thing, const ModuleData* moduleData ) : ZHAIUpdateInterface( thing, moduleData )
 {
 	m_flags = 0;
 	m_afterburnerSound = *(getObject()->getTemplate()->getPerUnitSound("Afterburner"));
@@ -1901,7 +1901,7 @@ Bool JetAIUpdate::isIdle() const
 	if (getFlag(HAS_PENDING_COMMAND))
 		return false;
 
-	return AIUpdateInterface::isIdle();
+	return ZHAIUpdateInterface::isIdle();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1937,7 +1937,7 @@ Bool JetAIUpdate::isTaxiingToParking() const
 //-------------------------------------------------------------------------------------------------
 void JetAIUpdate::onObjectCreated()
 {
-	AIUpdateInterface::onObjectCreated();
+	ZHAIUpdateInterface::onObjectCreated();
 	friend_setAllowAirLoco(false);
 	chooseLocomotorSet(LOCOMOTORSET_TAXIING);
 }
@@ -1945,7 +1945,7 @@ void JetAIUpdate::onObjectCreated()
 //-------------------------------------------------------------------------------------------------
 void JetAIUpdate::onDelete()
 {
-	AIUpdateInterface::onDelete();
+	ZHAIUpdateInterface::onDelete();
 	ParkingPlaceBehaviorInterface* pp = getPP(getObject()->getProducerID());
 	if (pp)
 		pp->releaseSpace(getObject()->getID());
@@ -2005,7 +2005,7 @@ UpdateSleepTime JetAIUpdate::update()
 	// srj sez: not 100% sure on this. calling RELOAD_AMMO "idle" allows us to get healed while reloading,
 	// but might have other side effects we didn't want. if this does prove to cause a bug, be sure
 	// that jets (and ESPECIALLY comanches) are still getting healed at airfields.
-	if (AIUpdateInterface::isIdle() || getStateMachine()->getCurrentStateID() == RELOAD_AMMO)
+	if (ZHAIUpdateInterface::isIdle() || getStateMachine()->getCurrentStateID() == RELOAD_AMMO)
 	{
 		if (pp != nullptr)
 		{
@@ -2202,7 +2202,7 @@ UpdateSleepTime JetAIUpdate::update()
 	}
 
 
-	/*UpdateSleepTime ret =*/ AIUpdateInterface::update();
+	/*UpdateSleepTime ret =*/ ZHAIUpdateInterface::update();
 	//return (mine < ret) ? mine : ret;
 	/// @todo srj -- someday, make sleepy. for now, must not sleep.
 	return UPDATE_SLEEP_NONE;
@@ -2224,7 +2224,7 @@ Bool JetAIUpdate::chooseLocomotorSet(LocomotorSetType wst)
 	{
 		wst = d->m_returningLoco;
 	}
-	return AIUpdateInterface::chooseLocomotorSet(wst);
+	return ZHAIUpdateInterface::chooseLocomotorSet(wst);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2242,7 +2242,7 @@ void JetAIUpdate::setLocomotorGoalNone()
 	}
 	else
 	{
-		AIUpdateInterface::setLocomotorGoalNone();
+		ZHAIUpdateInterface::setLocomotorGoalNone();
 	}
 }
 
@@ -2411,7 +2411,7 @@ Bool JetAIUpdate::isAllowedToMoveAwayFromUnit() const
 	if (!getFlag(ALLOW_AIR_LOCO) || getFlag(TAKEOFF_IN_PROGRESS) || getFlag(LANDING_IN_PROGRESS))
 		return false;
 
-	return AIUpdateInterface::isAllowedToMoveAwayFromUnit();
+	return ZHAIUpdateInterface::isAllowedToMoveAwayFromUnit();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2432,7 +2432,7 @@ Bool JetAIUpdate::getTreatAsAircraftForLocoDistToGoal() const
 	}
 	else
 	{
-		return AIUpdateInterface::getTreatAsAircraftForLocoDistToGoal();
+		return ZHAIUpdateInterface::getTreatAsAircraftForLocoDistToGoal();
 	}
 }
 
@@ -2455,7 +2455,7 @@ void JetAIUpdate::privateFollowPath( std::vector<Coord3D>* path, Object *ignoreO
 	}
 	else
 	{
-		AIUpdateInterface::privateFollowPath(path, ignoreObject, cmdSource, exitProduction);
+		ZHAIUpdateInterface::privateFollowPath(path, ignoreObject, cmdSource, exitProduction);
 	}
 }
 
@@ -2463,7 +2463,7 @@ void JetAIUpdate::privateFollowPath( std::vector<Coord3D>* path, Object *ignoreO
 void JetAIUpdate::privateFollowPathAppend( const Coord3D *pos, CommandSourceType cmdSource )
 {
 	// nothing yet... might need to override. not sure. (srj)
-	AIUpdateInterface::privateFollowPathAppend(pos, cmdSource);
+	ZHAIUpdateInterface::privateFollowPathAppend(pos, cmdSource);
 }
 
 //----------------------------------------------------------------------------------------
@@ -2673,7 +2673,7 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 	}
 
 	setFlag(HAS_PENDING_COMMAND, false);
-	AIUpdateInterface::aiDoCommand(parms);
+	ZHAIUpdateInterface::aiDoCommand(parms);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2733,7 +2733,7 @@ void JetAIUpdate::friend_purgePendingCommand()
 void JetAIUpdate::crc( Xfer *xfer )
 {
 	// extend base class
-	AIUpdateInterface::crc(xfer);
+	ZHAIUpdateInterface::crc(xfer);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2757,7 +2757,7 @@ void JetAIUpdate::xfer( Xfer *xfer )
   xfer->xferVersion( &version, currentVersion );
 
  // extend base class
-	AIUpdateInterface::xfer(xfer);
+	ZHAIUpdateInterface::xfer(xfer);
 
 
 	xfer->xferCoord3D(&m_producerLocation);
@@ -2827,5 +2827,5 @@ void JetAIUpdate::loadPostProcess()
 	}
 
 	// extend base class
-	AIUpdateInterface::loadPostProcess();
+	ZHAIUpdateInterface::loadPostProcess();
 }

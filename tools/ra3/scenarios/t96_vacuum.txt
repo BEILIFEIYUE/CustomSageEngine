@@ -1,0 +1,22 @@
+# t96_vacuum (59, 12-25; 7D5680, 7D54F0, 770460, 70DFB0, 7B8C30, 7700B0, E1): the Vacuum Imploder's group. All within 200 rise at once (14 frames to
+# their places: 0.01 more a frame), flailing infantry with them; from half its 8 s on they are crushed, one by one; what is out of reach
+# is not touched. GGC_RA3_GATHER_STEPS_OLD=1: dragged first, all crushed at the end. The effect is spawned as it is: never run.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit
+timebase: 15
+0: anchor at 1520 1980
+0: spawn v1 enemy SovietAntiVehicleVehicleTech1 near start 0 -20 facing 180
+0: spawn v2 enemy SovietAntiInfantryInfantry near start 40 0 facing 180
+0: spawn v3 enemy SovietAntiVehicleVehicleTech1 near start 160 0 facing 180
+0: spawn v4 enemy SovietAntiVehicleVehicleTech1 near start 0 320 facing 180
+0: everyone stance HOLD_FIRE
+10: spawn vb me VacuumBombEffect near start 0 0 facing 0
+every 10: report v1 v2 v3 v4
+40: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v3 height > 10
+40: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v1 height > 10
+65: expect v1 alive
+65: expect v3 alive
+148: expect objects VacuumBombEffect = 0   # (164, 12-26: 8 s of Lifetime from 10 on and a second of SlowDeath, DestructionDelay: 145 is its last frame)
+170: expect v1 dead
+170: expect v4 alive
+170: expect v4 enabled
+175: quit

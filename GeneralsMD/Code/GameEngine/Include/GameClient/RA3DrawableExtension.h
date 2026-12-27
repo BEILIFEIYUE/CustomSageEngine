@@ -23,6 +23,7 @@
 #pragma once
 
 #include <vector>
+#include "Common/Dict.h"
 #include "GameClient/DrawableExtension.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 
@@ -53,9 +54,8 @@ public:
 	static void setTimedModelCondition(Drawable *draw, ModelConditionFlagType mc, UnsignedInt untilFrame);
 	/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = 51E010, called by W3DScriptedModelDraw each frame at
 	/// 90EDAE with its AnimationsRequirePower, E2) whether its Red Alert 3 draw modules' animations go on: not while its object is disabled
-	/// by EMP, USER_PARALYZED (STAND-IN: ours is PARALYZED, the original's PARALYZED (4) and USER_PARALYZED (1) in one type: one more kind
-	/// stops it, r48 SHD-18) or UNMANNED, nor (requirePower) UNDERPOWERED; HELD, FREEFALL do not stop it. STAND-INs: the object's +0x470 bit 1
-	/// (with power) and status 107 USER_POWERED_DOWN not taken (their meaning E0). TRUE: a game not of rules 4, GGC_RA3_ANIM_PAUSE_OLD=1, or
+	/// by EMP, USER_PARALYZED (its status 145) or UNMANNED, or switched off (107 USER_POWERED_DOWN), nor (requirePower) UNDERPOWERED or unpowered
+	/// by a script; HELD, FREEFALL and PARALYZED do not stop it. TRUE: a game not of rules 4, GGC_RA3_ANIM_PAUSE_OLD=1, or
 	/// no object
 	static Bool mayAnimate(const Drawable *draw, Bool requirePower);
 
@@ -89,21 +89,45 @@ public:
 	/// played (none, or not rules 4, or GGC_RA3_CREATE_FX_OLD=1, or a loaded drawable), 2 played
 	static Int createFXState(const Drawable *draw);
 	/// (rules 4, E260 12-14, RIFT_SHADER: R51-87) the ShaderOverride it is drawn with while out of time in the Chronal Rift (7CAA70's
-	/// 539060; RA3ChronoUpdate sets it, its return clears it); nullptr: none
+	/// 539060; RA3TeleportStoredObjectsUpdate sets it, its return clears it); nullptr: none
 	static void setRiftShader(Drawable *draw, const Sage::Asset *shader);
 	static const Sage::Asset *riftShader(const Drawable *draw);
+	/// (7DDB60) a lightning from one of its bones to another (SqueezeFlingUpdate's ParticleData): RA3ModelDraw makes it once and moves it
+	struct BoneArc
+	{
+		AsciiString from, to, system;
+	};
+	static void setBoneArcs(Drawable *draw, const std::vector<BoneArc> &arcs);
+	static const std::vector<BoneArc> *boneArcs(const Drawable *draw);		///< nullptr: none
 	/// (0x0077C770 ReplaceDrawModuleBehavior) the template whose draws it takes in a store
 	static void setStoreReplacementTemplate(Drawable *draw, const AsciiString &name);
 	static const AsciiString &storeReplacementTemplate(const Drawable *draw);
 	/// (0x006DCAE0 / 0x0052E280) TintObjectsNugget's tint envelope
 	static void playCustomTint(Drawable *draw, const RGBColor *multColor, Real preSec, Real postSec, Real sustainSec, Real frequency = 0.0f, Real amplitude = 0.0f);
+	static void keepTint(Drawable *draw, const RGBColor &multColor, UnsignedInt attackFrames);
 	static void clearCustomTint(Drawable *draw);
+	/// what its colour is multiplied by (5261A0, 51FBC0: 1 1 1 with no tint). FALSE: GGC_RA3_TINT_LADDER_OLD=1 or not Red Alert 3
+	static Bool tintOf(const Drawable *draw, Real out[3]);
+	static Bool tintLadderOn();
+	/// (521540, a TintDrawable effect's) toward that colour and back, in client frames
+	static void askTint(Drawable *draw, const Real colour[3], UnsignedInt attack, UnsignedInt decay, UnsignedInt sustain, Real frequency, Real amplitude);
+	/// (A94BA0, 52E0F0) what is being placed: refused in red, else as it is
+	static void tintPlaced(Drawable *draw, Bool refused);
+
+	/// (52E8E0) how its stealth looks to who sits here: the fade there and the wave are its own. FALSE: GGC_RA3_STEALTH_FADE_OLD=1
+	static Bool stealthFadeOn();
+	static void showStealth(Drawable *draw, StealthLookType look);
+
+	/// (80D950) the sound of moving is the move's: from its start to its end. FALSE: GGC_RA3_MOVE_LOOP_OLD=1
+	static Bool moveLoopOn();
+	static void startMoveLoop(const Object *obj);
+	static void stopMoveLoop(const Object *obj);
 	/// VoiceSelectUnderFireTimeout: not before that frame
 	static UnsignedInt nextVoiceSelectUnderFireFrame(const Drawable *draw);
 	static void setNextVoiceSelectUnderFireFrame(Drawable *draw, UnsignedInt frame);
 	/// OpenCNC (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, E2) whether the heal / repair icon is drawn over it for the local player:
 	/// not a STRUCTURE, not NO_HEAL_ICON, not dead; the local player's own or an ally's (8498C0 == 2; with no local player: any); less than
-	/// its full health; its last healing (STAND-IN: ActiveBody's healing timestamp for the body's +0x20, whose writers are E0) at most
+	/// its full health; its last healing (the body's +0x20, 764E20) at most
 	/// round(HealingIconDisplayTime x 15) frames ago. FALSE: a game not of rules 4 or GGC_RA3_HEAL_ICON_OLD=1
 	static Bool healIconWanted(const Drawable *draw);
 
@@ -128,19 +152,24 @@ public:
 
 	// DrawableExtension ----------------------------------------------------------------------------
 	virtual Real getScaleFactor(const ThingTemplate *tt) override;
+	/// (78EC20, 616390) how much larger the map wants it; 1: nothing said, or GGC_RA3_MAP_SCALE_OLD=1
+	static Real mapScale(const Dict *properties);
+	static Bool drawsAtItsScale();
 	virtual void loading() override;
 	virtual void updating() override;
 	virtual void stopSounds() override;
 	virtual void conditionsChanged() override;
 	virtual void showSubObject(const AsciiString &name, Bool show) override;
 	virtual Real getOpacity() const override { return m_timedOpacityUntil ? timedOpacity(m_drawable) : 1.0f; }
-	virtual Bool getFriendlyOpacity(Real &opacity) const override;
+	virtual void getFriendlyOpacity(Real &opacity) const override;
 	virtual const RGBColor &getDisabledTint(const RGBColor &tint) const override;
+	virtual Bool stepTint() override;
 	virtual Bool playTint() override;
 	virtual void tintUnchanged() override;
 	virtual void updateColorTint(TintEnvelope &envelope) override;
 	virtual Real getFlashRate() const override;
 	virtual Bool calcPhysicsXform(PhysicsXformInfo &info, Bool &calculated) override;
+	virtual Bool posesWhileHeld() const override;
 	virtual Bool skipsBounce(Real maxSpeed) const override;
 	virtual void weaponFired(WeaponSlotType wslot, Int specificBarrelToUse) override;
 	virtual void adjustOverheadPosition(const Object *obj, Coord3D &pos) const override;
@@ -148,6 +177,7 @@ public:
 	virtual Bool drawHealing(const IRegion2D *healthBarRegion) override;
 	virtual Bool drawHealthBar(const IRegion2D *healthBarRegion, Bool &show) override;
 	virtual void adjustHealthBarOutline(Color &color) const override;
+	virtual Bool showsNothingOver() const override;
 	virtual Bool hidesConstructPercent() const override;
 
 private:
@@ -158,14 +188,29 @@ private:
 
 	Bool hasTintStatus() const;		///< a tint before the custom one is on
 	Bool hasActiveTint() const;
+	TintEnvelope &tintEnvelope();
+	void playEnvelope(TintEnvelope &e, const Real colour[3], UnsignedInt attack, UnsignedInt decay, UnsignedInt sustain, Real frequency, Real amplitude);	///< 529450
+	static void stepEnvelope(TintEnvelope &e);		///< 529500
+	void chooseTint();								///< 52E280
+	void stepStealth();								///< 532AC0
 	void updateMoveLoop();
 
 	const RA3Locomotor *getLocomotor() const;
-	void calcPhysicsXformThrust(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
-	void calcPhysicsXformHoverOrWings(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
-	void calcPhysicsXformTreads(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
-	void calcPhysicsXformWheels(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
-	void calcPhysicsXformMotorcycle(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
+	static Bool bodyPoseOn();		///< Red Alert 3's poses; GGC_RA3_BODY_POSE_OLD=1: as before
+	void trackPosition();				///< (5296B0) its object's places of the last three logic frames
+	DrawableLocoInfo *bodyInfo();
+	void calcBodyPose(const RA3Locomotor *locomotor, PhysicsXformInfo &info);																		///< 532CA0
+	void poseOnSuspension(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);		///< 526BD0: FOUR_WHEELS, TREADS
+	void poseInAir(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);					///< 51E800: HOVER, HOVER_TANK, WINGS
+	void poseOnWaves(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);				///< 5262D0: SHIP
+	void bounce(const RA3Locomotor *locomotor, DrawableLocoInfo *body, Real speed, Real topSpeed) const;		///< 5269C0
+	void sway(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);							///< 51A220
+	void moveWheels(const RA3Locomotor *locomotor, DrawableLocoInfo *body, Real pitchHeight, Real rollHeight) const;
+
+	// as before them (RA3DrawableExtensionOld.inl): Command & Conquer 3's, Kane's Wrath's and GGC_RA3_BODY_POSE_OLD=1's
+	void calcPhysicsXformHoverOrWingsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
+	void calcPhysicsXformTreadsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
+	void calcPhysicsXformWheelsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
 	Real moverAccel(const RA3AIUpdateInterface *ai);		///< its RA3Mover's forward acceleration this logic frame
 	void addCorrections(const RA3Locomotor *locomotor, PhysicsXformInfo &info);	///< rudder, elevator, aileron
 
@@ -179,6 +224,7 @@ private:
 	UnsignedInt m_timedModelConditionUntil = 0;		///< until this logic frame; 0: not
 	Int m_createFXState = 0;
 	const Sage::Asset *m_riftShader = nullptr;
+	std::vector<BoneArc> m_boneArcs;
 	AsciiString m_storeReplacementTemplate;
 
 	Bool m_customTintActive = FALSE;
@@ -187,16 +233,39 @@ private:
 	Real m_customTintPhase = 0.0f;
 	RGBColor m_customTintBaseDelta = {0.0f, 0.0f, 0.0f};
 
+	Real m_clientClock = 0.0f;										///< the part of a client frame (30 a second) gone by
+	Int m_clientSteps = 0;												///< the client frames of this update
+
+	UnsignedInt m_tintShown = 0;									///< (+333) the tint's bits when they were last looked at
+	Bool m_tintAsked = FALSE;											///< (+332's 0x20 / 0x80) a tint waits
+	Real m_askedColour[3] = {1.0f, 1.0f, 1.0f};		///< (+396)
+	UnsignedInt m_askedAttack = 0, m_askedDecay = 0, m_askedSustain = 0;	///< (+408, +412, +416)
+	Real m_askedAmplitude = 0.0f, m_askedFrequency = 0.0f;	///< (+420, +424)
+	Real m_tintAmplitude = 0.0f, m_tintFrequency = 0.0f;		///< the envelope's (+64, +68)
+	Bool m_cloneSeen = FALSE, m_cloneTint = FALSE;	///< (0x10)
+
+	StealthLookType m_stealthShown = STEALTHLOOK_NONE;	///< (+600)
+	Real m_stealthNow = 1.0f, m_stealthFrom = 1.0f;			///< (+460, +472)
+	Real m_stealthLow = 1.0f, m_stealthHigh = 1.0f;			///< (+448, +452)
+	Int m_stealthLeft = 0;												///< (+476) client frames till it is all the new look
+	Int m_hideLeft = 0;														///< (+456, +508) client frames till it is gone, or wholly back
+
+	Bool m_loopAfterLoad = FALSE;
+
 	UnsignedInt m_nextVoiceSelectUnderFireFrame = 0;
+	Bool m_barShown = FALSE;												///< (5389D0) its health bar was drawn when it was last alive
 	Int m_moveLoopState = 0;											///< 0=none, 1=normal, 2=damaged move loop
 	std::vector<AudioHandle> m_moveLoops;
 
 	Int m_lastFiredBarrel[RA3_WEAPONSLOT_COUNT] = {};
 
-	Real m_rollModulator = 0.0f;									///< AeleronCorrectionDegree / Rate modulator (0x005214C0)
-	Coord3D m_bankPos[3] = {};										///< (E181 12-06, GGC_RA3_AIR_BANK_OLD) its last three logic frames' positions (51E800)
+	Real m_rollModulator = 0.0f;									///< (+52) the ailerons' swing
+	Coord3D m_bankPos[3] = {};										///< (+196, +208, +220) its object's places of the last three logic frames
 	UnsignedInt m_bankFrame = 0;									///< the logic frame of the last of them
 	Int m_bankCount = 0;													///< how many there are (0..3)
+	Real m_bankTarget = 0.0f;											///< (+12 of the body's record) the roll the bend of its way asks for
+	UnsignedInt m_bankTargetFrame = 0;						///< (+912) the logic frame that is from
+	Bool m_bodyInfoMade = FALSE;									///< its swings have their starts
 	Real m_prevMoverSpeed = 0.0f;									///< previous logic frame's RA3Mover speed
 	Real m_moverAccel = 0.0f;											///< current logic frame's RA3Mover forward accel
 	UnsignedInt m_prevMoverFrame = ~0u;						///< logic frame of m_prevMoverSpeed
