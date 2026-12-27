@@ -41,6 +41,12 @@ Bool harvestAnimOn()
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_HARVEST_ANIM_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
+
+Bool tiberiumThiefOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -68,6 +74,13 @@ CC3TiberiumCrystalBehavior::CC3TiberiumCrystalBehavior( Thing *thing, const Modu
 }
 
 //-------------------------------------------------------------------------------------------------
+void CC3TiberiumCrystalBehavior::onObjectCreated()
+{
+	UpdateModule::onObjectCreated();
+	showBoxes();
+}
+
+//-------------------------------------------------------------------------------------------------
 CC3TiberiumCrystalBehavior::~CC3TiberiumCrystalBehavior()
 {
 }
@@ -84,6 +97,8 @@ void CC3TiberiumCrystalBehavior::showBoxes() const
 {
 	if (Drawable *draw = getObject()->getDrawable())
 		draw->updateDrawableSupplyStatus((Int)m_maxBoxes, (Int)m_boxes);
+	if (tiberiumThiefOn())
+		RA3WeaponStatuses::set(const_cast<Object *>(getObject()), "DOES_CONTAIN_TIBERIUM", m_boxes > 0);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -135,7 +150,11 @@ void CC3TiberiumCrystalBehavior::letGo()
 UpdateSleepTime CC3TiberiumCrystalBehavior::update()
 {
 	if (!m_growing)
+	{
+		if (tiberiumThiefOn())
+			RA3WeaponStatuses::set(getObject(), "DOES_CONTAIN_TIBERIUM", m_boxes > 0);
 		return UPDATE_SLEEP_NONE;
+	}
 	const CC3TiberiumCrystalBehaviorModuleData *d = getCC3TiberiumCrystalBehaviorModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (!m_stageDone && m_stage != d->m_growthStages)

@@ -78,6 +78,7 @@ public:
 	/// (5F8780) what they are worth
 	Int getCrystalMoney() const;
 	Int getCrystalCount() const;
+	Int getMaxFieldMoney() const { return m_maxMoney; }
 
 private:
 	enum CellState { CELL_FREE = 1, CELL_BARRED = 2, CELL_NO_PLACE = 4, CELL_CRYSTAL = 8 };

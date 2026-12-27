@@ -56,10 +56,12 @@ public:
 	void hold( ObjectID harvester );
 	void letGo();
 	Bool isHeld() const { return m_heldBy != INVALID_ID; }
+	ObjectID getHeldBy() const { return m_heldBy; }
 
 	UnsignedInt getBoxes() const { return m_boxes; }
 	UnsignedInt getValuePerBox() const { return getCC3TiberiumCrystalBehaviorModuleData()->m_valuePerBox; }
 
+	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
 
 private:

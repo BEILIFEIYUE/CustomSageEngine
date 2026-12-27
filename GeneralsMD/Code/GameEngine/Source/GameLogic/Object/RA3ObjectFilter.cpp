@@ -161,6 +161,9 @@ void RA3ObjectFilter::initFromTokenObject(const Sage::TokenObject &tok, Sage::Ga
 
 	Sage::ScopedGame sg(game);
 	m_set = TRUE;
+	const char *cc3AiOld = GGC_LOGIC_ENV("GGC_CC3_AI_SPECIAL_POWER_OLD");
+	if ((game == Sage::Game::TiberiumWars || game == Sage::Game::KanesWrath) && !(cc3AiOld != nullptr && cc3AiOld[0] == '1'))
+		m_gameKindsAlways = TRUE;
 
 	// Retail binary Rule enum (0x004DC740): 0 = UNPARSED, 1 = ALL, 2 = ANY, 3 = NONE (default NONE = 3)
 	const Int rawRule = tok.has("Rule") ? tok.getInt("Rule", 3) : 3;
@@ -202,11 +205,18 @@ void RA3ObjectFilter::initFromTokenObject(const Sage::TokenObject &tok, Sage::Ga
 					const Int engBit = KindOfMaskType::getSingleBitFromName(kname);
 					if (engBit >= 0)
 						engMask.set(engBit);
-					const Int ra3Bit = RA3GameObjectTemplate::kindOfBit(kname);
-					if (ra3Bit >= 0)
-						ra3Bits.push_back(ra3Bit);
-					else
+					if (m_gameKindsAlways)
+					{
 						ra3Bits.push_back(bitIdx);
+					}
+					else
+					{
+						const Int ra3Bit = RA3GameObjectTemplate::kindOfBit(kname);
+						if (ra3Bit >= 0)
+							ra3Bits.push_back(ra3Bit);
+						else
+							ra3Bits.push_back(bitIdx);
+					}
 				}
 				else
 				{

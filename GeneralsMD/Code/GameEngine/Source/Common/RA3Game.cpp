@@ -2764,6 +2764,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u the map revealed", t);
 		return;
 	}
+	if (w[0] == "shroud")
+	{
+		if (me && ThePartitionManager)
+		{
+			PartitionCell::setNeverSeenStatus(CELLSHROUD_SHROUDED);
+			ThePartitionManager->shroudMapForPlayer(me->getPlayerIndex());
+		}
+		scn("t=%u the map shrouded", t);
+		return;
+	}
 	if (w[0] == "anchor" && w.size() >= 2)
 	{
 		size_t k = 1;
@@ -5152,6 +5162,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			                  ThePartitionManager->getShroudStatusForPlayer(who->getPlayerIndex(), o->getPosition()) == CELLSHROUD_CLEAR;
 			snprintf(text, sizeof(text), "%s %s%s", w[1].c_str(), what.c_str(), who && who != me ? " enemy" : "");
 			expectResult(c, what == "seen" ? seen : !seen, text);
+			return;
+		}
+		if (what == "explored" || what == "shrouded")
+		{
+			// test aid (read-only, not in CRC): whether black shroud has been cleared (CELLSHROUD_FOGGED or CELLSHROUD_CLEAR) at its position
+			Player *me = scenarioPlayer();
+			const Player *who = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+			const bool shrouded = !who || !ThePartitionManager ||
+			                      ThePartitionManager->getShroudStatusForPlayer(who->getPlayerIndex(), o->getPosition()) == CELLSHROUD_SHROUDED;
+			snprintf(text, sizeof(text), "%s %s%s", w[1].c_str(), what.c_str(), who && who != me ? " enemy" : "");
+			expectResult(c, what == "shrouded" ? shrouded : !shrouded, text);
 			return;
 		}
 		if (what == "spied" || what == "notspied")

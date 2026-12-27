@@ -56,6 +56,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3TiberiumThiefSpecialAbilityUpdate.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
@@ -210,6 +211,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "TriggerAttributeModifier", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerModifier) },
 		{ "AttributeModifierDuration", parseAbilityTime, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerModifierTime) },
 		{ "FleeRangeAfterCompletion", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_fleeRange) },
+		{ "RequireAndSpendTiberiumOnCaster", INI::parseUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_requireAndSpendTiberium) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -1071,6 +1073,17 @@ void RA3SpecialAbilityUpdate::trigger()
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
 	Object *obj = getObject();
+	if( d->m_requireAndSpendTiberium > 0 )
+	{
+		const char *thiefOld = GGC_LOGIC_ENV( "GGC_CC3_TIBERIUM_THIEF_OLD" );
+		if( !( thiefOld != nullptr && thiefOld[0] == '1' ) )
+		{
+			CC3TiberiumThiefSpecialAbilityUpdate *thief = CC3TiberiumThiefSpecialAbilityUpdate::of( obj );
+			if( thief == nullptr || thief->getStolenAmount() < d->m_requireAndSpendTiberium )
+				return;
+			thief->spendStolenTiberium( d->m_requireAndSpendTiberium );
+		}
+	}
 	const UnsignedInt now = TheGameLogic->getFrame();
 	RA3SpecialPowerModule *module = powerModule();
 	if( module != nullptr && d->m_chainedPower == nullptr && !d->m_rechargeOnExit )
@@ -1469,6 +1482,16 @@ Bool RA3SpecialAbilityUpdate::ra3CanUseAt( const Coord3D *at, Real angle ) const
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
 	const Object *obj = getObject();
+	if (d->m_requireAndSpendTiberium > 0)
+	{
+		const char *thiefOld = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+		if (!(thiefOld != nullptr && thiefOld[0] == '1'))
+		{
+			const CC3TiberiumThiefSpecialAbilityUpdate *thief = CC3TiberiumThiefSpecialAbilityUpdate::of(obj);
+			if (thief == nullptr || thief->getStolenAmount() < d->m_requireAndSpendTiberium)
+				return FALSE;
+		}
+	}
 	const Bool replaces = !d->m_replaceWith.empty();
 	if (replaces || !d->m_assemble.empty())
 	{

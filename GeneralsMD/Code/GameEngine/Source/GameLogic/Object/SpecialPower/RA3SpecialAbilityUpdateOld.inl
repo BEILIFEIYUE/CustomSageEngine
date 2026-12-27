@@ -335,6 +335,16 @@ Bool RA3SpecialAbilityUpdate::initiateOld( const RA3SpecialPowerTemplate *specia
 				return TRUE;
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
 		return FALSE;
+	if (d->m_requireAndSpendTiberium > 0)
+	{
+		const char *thiefOld = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+		if (!(thiefOld != nullptr && thiefOld[0] == '1'))
+		{
+			const CC3TiberiumThiefSpecialAbilityUpdate *thief = CC3TiberiumThiefSpecialAbilityUpdate::of(getObject());
+			if (thief == nullptr || thief->getStolenAmount() < d->m_requireAndSpendTiberium)
+				return FALSE;
+		}
+	}
 	if (spMinRangeCursorOn() && targetObj == nullptr && targetPos != nullptr &&
 	    !isValidTargetLocation(getObject(), specialPowerTemplate, *targetPos))
 		return FALSE;
@@ -874,6 +884,20 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		{
 			finishOld();
 			return UPDATE_SLEEP_FOREVER;
+		}
+		if (d->m_requireAndSpendTiberium > 0)
+		{
+			const char *thiefOld = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+			if (!(thiefOld != nullptr && thiefOld[0] == '1'))
+			{
+				CC3TiberiumThiefSpecialAbilityUpdate *thief = CC3TiberiumThiefSpecialAbilityUpdate::of(obj);
+				if (thief == nullptr || thief->getStolenAmount() < d->m_requireAndSpendTiberium)
+				{
+					finishOld();
+					return UPDATE_SLEEP_FOREVER;
+				}
+				thief->spendStolenTiberium(d->m_requireAndSpendTiberium);
+			}
 		}
 		// OpenCNC (rules 4, E238 12-12, L5b PACK_REFUND_TRIGGER: R50-24, 7DB8D0 step 1, E2) a ReplaceSelf's queue given back now, before the
 		// room test (room or not). GGC_RA3_PACK_REFUND_TRIGGER_OLD=1: at the swap (replaceSelf), as before

@@ -96,16 +96,33 @@ public:
 		AsciiString thing;
 		std::vector<Coord2D> places;
 	};
+	struct BannerCarrierPos
+	{
+		AsciiString unitType;
+		Coord2D pos = {0.0f, 0.0f};
+	};
+	struct MemberTemplateStatus
+	{
+		AsciiString thing;
+		AsciiString status;
+	};
 	std::vector<Member> m_members;
 	std::vector<Rank> m_ranks;
 	std::vector<Int> m_releaseRanks;
 	Bool m_slowHordeMovement = FALSE;
 	Real m_leashDistance = 60.0f;		///< MeleeAttackLeashDistance
+	std::vector<AsciiString> m_bannerCarriersAllowed;
+	std::vector<BannerCarrierPos> m_bannerCarrierPositions;
+	std::vector<MemberTemplateStatus> m_memberTemplateStatuses;
+	Bool m_spawnBannerCarrierImmediately = FALSE;
+	Bool m_bannerCarrierByUpgradeOnly = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseMember(INI *ini, void *instance, void *store, const void *userData);
 	static void parseRank(INI *ini, void *instance, void *store, const void *userData);
 	static void parseInts(INI *ini, void *instance, void *store, const void *userData);
+	static void parseBannerCarrierPos(INI *ini, void *instance, void *store, const void *userData);
+	static void parseMemberTemplateStatus(INI *ini, void *instance, void *store, const void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -174,6 +191,9 @@ public:
 	/// (1.3.10) each member uses its own power of that name: at a place, each at its place there (turned the way the squad
 	/// goes to it); at a unit, or none, as given
 	void membersUsePower(const SpecialPowerTemplate *power, Object *target, const Coord3D *place, Real angle, UnsignedInt commandOptions);
+	/// CC3 1.9 0x636AD6 -> 0x65DF9F: grant and spawn squad banner carrier (or defer until makeMembers runs)
+	void grantBannerCarrier();
+	ObjectID getBannerCarrierID() const { return m_bannerCarrierID; }
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -189,6 +209,8 @@ private:
 	};
 
 	void makeMembers();
+	ObjectID addBannerCarrier();
+	void syncMemberTemplateStatuses();
 	/// (57E647, 616237) those still on their way into the container: in, or sent again
 	void sendIn(Object *container);
 	Bool anyAway() const;
@@ -218,6 +240,8 @@ private:
 	Coord3D m_goal;
 	UnsignedInt m_lastIn;	///< the frame its last member got in, while others are on their way (0: none yet)
 	UnsignedInt m_outUntil;	///< (1.3.9) its members are on their way out of a container (as through its door) until then
+	ObjectID m_bannerCarrierID = INVALID_ID;
+	Bool m_bannerCarrierGranted = FALSE;
 };
 
 //-------------------------------------------------------------------------------------------------

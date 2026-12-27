@@ -1137,3 +1137,8 @@
 { "RA3CompositeStructureInfoModule", 32, 32 },
 { "CC3CompositeStructureInfoModule", 32, 32 },
 { "CC3RebuildHoleBehavior", 32, 32 },
+{ "CC3ShroudCrateCollide", 32, 32 },
+{ "CC3BannerCarrierUpgrade", 32, 32 },
+{ "CC3FlammableUpdate", 64, 32 },
+{ "CC3TiberiumThiefSpecialAbilityUpdate", 32, 32 },
+{ "CC3AISpecialPowerUpdate", 256, 128 },

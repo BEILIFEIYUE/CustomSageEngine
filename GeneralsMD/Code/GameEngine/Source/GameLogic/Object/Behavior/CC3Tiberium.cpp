@@ -24,6 +24,7 @@
 
 #define DEFINE_DEATH_NAMES
 
+#include "Common/LogicSwitch.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
@@ -39,6 +40,7 @@
 #include "GameLogic/LocomotorSet.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Object.h"
@@ -433,6 +435,14 @@ Bool CC3DistributedMoney::keeps() const
 	       !obj->testStatus(OBJECT_STATUS_SOLD);
 }
 
+void CC3DistributedMoney::syncContainTiberiumStatus()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+	if (old != nullptr && old[0] == '1')
+		return;
+	RA3WeaponStatuses::set(getObject(), "DOES_CONTAIN_TIBERIUM", keeps() && m_stored > 0);
+}
+
 namespace
 {
 struct Storages
@@ -495,6 +505,7 @@ void CC3DistributedMoney::clampToMoney( Player *player )
 			continue;
 		const UnsignedInt take = std::min(excess, (*it)->m_stored);
 		(*it)->m_stored -= take;
+		(*it)->syncContainTiberiumStatus();
 		excess -= take;
 	}
 }
@@ -521,6 +532,7 @@ UnsignedInt CC3DistributedMoney::store( Object *refinery, UnsignedInt value )
 		const UnsignedInt room = cap > s->m_stored ? cap - s->m_stored : 0;
 		const UnsignedInt put = std::min(room, left);
 		s->m_stored += put;
+		s->syncContainTiberiumStatus();
 		left -= put;
 	}
 	if (logTiberium())
@@ -531,6 +543,26 @@ UnsignedInt CC3DistributedMoney::store( Object *refinery, UnsignedInt value )
 		        refinery->getTemplate()->getName().str(), (unsigned)refinery->getID(), value, value - left, stored, capacity);
 	}
 	return value - left;
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt CC3DistributedMoney::stealFrom( Object *storage, UnsignedInt amount )
+{
+	CC3DistributedMoney *own = of(storage);
+	Player *player = storage ? storage->getControllingPlayer() : nullptr;
+	if (own == nullptr || player == nullptr || amount == 0 || !own->keeps())
+		return 0;
+	clampToMoney(player);
+	const UnsignedInt taken = std::min(amount, own->m_stored);
+	if (taken == 0)
+	{
+		own->syncContainTiberiumStatus();
+		return 0;
+	}
+	own->m_stored -= taken;
+	own->syncContainTiberiumStatus();
+	player->getMoney()->withdraw(taken, FALSE);
+	return taken;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -556,6 +588,7 @@ void CC3DistributedMoney::onDie( const DamageInfo *damageInfo )
 	m_spill = sold ? 0 : (UnsignedInt)floorf(had * d->m_spill);
 	m_gone = TRUE;
 	m_stored = 0;
+	syncContainTiberiumStatus();
 	if (player == nullptr || had == 0)
 		return;
 	if (sold)

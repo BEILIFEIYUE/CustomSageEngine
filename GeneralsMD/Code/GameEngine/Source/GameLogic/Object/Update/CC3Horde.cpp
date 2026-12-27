@@ -90,6 +90,12 @@ Bool hordeFormOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+Bool bannerCarrierOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_BANNER_CARRIER_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// whether one may be given that target (599A03: PartitionFilterPossibleToAttack's 3 or 2; asked anew every time, the
 /// original's answer stands for 12 frames)
 Bool canAttack(const Object *attacker, const Object *target, CommandSourceType source)
@@ -148,9 +154,35 @@ void CC3HordeContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ReleaseRanks", CC3HordeContainModuleData::parseInts, nullptr, offsetof(CC3HordeContainModuleData, m_releaseRanks) },
 		{ "MeleeAttackLeashDistance", INI::parseReal, nullptr, offsetof(CC3HordeContainModuleData, m_leashDistance) },
 		{ "SlowHordeMovement", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_slowHordeMovement) },
+		{ "BannerCarriersAllowed", INI::parseAsciiStringVector, nullptr, offsetof(CC3HordeContainModuleData, m_bannerCarriersAllowed) },
+		{ "BannerCarrierPosition", CC3HordeContainModuleData::parseBannerCarrierPos, nullptr, offsetof(CC3HordeContainModuleData, m_bannerCarrierPositions) },
+		{ "MemberTemplateStatus", CC3HordeContainModuleData::parseMemberTemplateStatus, nullptr, offsetof(CC3HordeContainModuleData, m_memberTemplateStatuses) },
+		{ "SpawnBannerCarrierImmediately", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_spawnBannerCarrierImmediately) },
+		{ "BannerCarrierByUpgradeOnly", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_bannerCarrierByUpgradeOnly) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** "<unitType> <x> <y>" */
+void CC3HordeContainModuleData::parseBannerCarrierPos(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	BannerCarrierPos bp;
+	bp.unitType = ini->getNextToken();
+	bp.pos.x = INI::scanReal(ini->getNextToken());
+	bp.pos.y = INI::scanReal(ini->getNextToken());
+	static_cast<std::vector<BannerCarrierPos> *>(store)->push_back(bp);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** "<thing> <status>" */
+void CC3HordeContainModuleData::parseMemberTemplateStatus(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	MemberTemplateStatus mts;
+	mts.thing = ini->getNextToken();
+	mts.status = ini->getNextToken();
+	static_cast<std::vector<MemberTemplateStatus> *>(store)->push_back(mts);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -300,12 +332,146 @@ void CC3HordeContain::makeMembers()
 		}
 		made += std::string(" ") + m.thing.str() + " x" + std::to_string((int)(m_members.size() - before));
 	}
+	if (bannerCarrierOn())
+	{
+		if (m_bannerCarrierGranted || (d->m_spawnBannerCarrierImmediately && !d->m_bannerCarrierByUpgradeOnly))
+		{
+			m_bannerCarrierGranted = TRUE;
+			if (const ObjectID bcId = addBannerCarrier(); bcId != INVALID_ID)
+			{
+				if (const Object *bc = TheGameLogic->findObjectByID(bcId))
+					made += std::string(" ") + bc->getTemplate()->getName().str() + " x1(banner)";
+			}
+		}
+		syncMemberTemplateStatuses();
+	}
 	// (GGC_RA3_DRAWREPORT=1: tools/sage/drawcheck.py counts a squad drawn when its members are) what each kind of squad
 	// is made of, once
 	static const bool report = getenv("GGC_RA3_DRAWREPORT") && getenv("GGC_RA3_DRAWREPORT")[0] == '1';
 	static std::set<const ThingTemplate *> told;
 	if (report && told.insert(squad->getTemplate()).second)
 		fprintf(stderr, "[ra3horde] %s: %d members:%s\n", squad->getTemplate()->getName().str(), (int)m_members.size(), made.c_str());
+}
+
+//-------------------------------------------------------------------------------------------------
+// CC3 1.9 0x65DF9F: spawn squad banner carrier from BannerCarriersAllowed at BannerCarrierPosition.
+ObjectID CC3HordeContain::addBannerCarrier()
+{
+	if (!bannerCarrierOn())
+		return INVALID_ID;
+	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	Object *squad = getObject();
+	if (squad == nullptr || squad->isEffectivelyDead() || d->m_bannerCarriersAllowed.empty())
+		return INVALID_ID;
+	if (m_bannerCarrierID != INVALID_ID)
+	{
+		if (Object *existing = TheGameLogic->findObjectByID(m_bannerCarrierID))
+		{
+			if (!existing->isEffectivelyDead() && !existing->isDestroyed())
+				return m_bannerCarrierID;
+		}
+		m_bannerCarrierID = INVALID_ID;
+	}
+
+	const AsciiString &bcName = d->m_bannerCarriersAllowed.front();
+	const ThingTemplate *tt = TheThingFactory ? TheThingFactory->findTemplate(bcName) : nullptr;
+	if (tt == nullptr)
+		return INVALID_ID;
+
+	Slot slot;
+	slot.rank = 0;
+	slot.place.x = 0.0f;
+	slot.place.y = 0.0f;
+	for (const CC3HordeContainModuleData::BannerCarrierPos &bp : d->m_bannerCarrierPositions)
+	{
+		if (bp.unitType.compareNoCase(bcName) == 0 || tt->isEquivalentTo(TheThingFactory->findTemplate(bp.unitType)))
+		{
+			slot.place = bp.pos;
+			break;
+		}
+	}
+
+	Object *member = TheThingFactory->newObject(tt, squad->getTeam());
+	if (member == nullptr)
+		return INVALID_ID;
+
+	const Real angle = squad->getOrientation();
+	const Coord3D pos = placeAt(*squad->getPosition(), slot.place, angle);
+	member->setOrientation(angle);
+	member->setPosition(&pos);
+	member->setProducer(squad);
+	if (CC3HordeMemberUpdate *mu = CC3HordeMemberUpdate::of(member))
+		mu->onEnslave(squad);
+	if (ExperienceTracker *xp = member->getExperienceTracker())
+	{
+		xp->setExperienceSink(squad->getID());
+		xp->setMinVeterancyLevel(squad->getVeterancyLevel(), FALSE);
+	}
+	for (BehaviorModule **bm = member->getBehaviorModules(); *bm; ++bm)
+		if (CreateModuleInterface *create = (*bm)->getCreate())
+			create->onBuildComplete();
+
+	slot.id = member->getID();
+	m_bannerCarrierID = slot.id;
+	m_members.push_back(slot);
+
+	if (Object *container = squad->getContainedBy())
+		membersIn(container);
+	else
+		m_goalSent = FALSE;
+
+	syncMemberTemplateStatuses();
+	return m_bannerCarrierID;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::grantBannerCarrier()
+{
+	if (!bannerCarrierOn())
+		return;
+	m_bannerCarrierGranted = TRUE;
+	if (m_made)
+		addBannerCarrier();
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::syncMemberTemplateStatuses()
+{
+	if (!bannerCarrierOn())
+		return;
+	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	Object *squad = getObject();
+	if (squad == nullptr || d->m_memberTemplateStatuses.empty())
+		return;
+
+	for (const CC3HordeContainModuleData::MemberTemplateStatus &mts : d->m_memberTemplateStatuses)
+	{
+		if (mts.thing.isEmpty() || mts.status.isEmpty())
+			continue;
+		const ThingTemplate *wantTmpl = TheThingFactory ? TheThingFactory->findTemplate(mts.thing) : nullptr;
+		Bool present = FALSE;
+		for (const Slot &slot : m_members)
+		{
+			const Object *mem = TheGameLogic->findObjectByID(slot.id);
+			if (mem == nullptr || mem->isEffectivelyDead() || mem->isDestroyed())
+				continue;
+			if (mem->getTemplate()->getName().compareNoCase(mts.thing) == 0 ||
+			    (wantTmpl != nullptr && mem->getTemplate()->isEquivalentTo(wantTmpl)))
+			{
+				present = TRUE;
+				break;
+			}
+		}
+		RA3WeaponStatuses::set(squad, mts.status.str(), present);
+		const Int bit = ObjectStatusMaskType::getSingleBitFromName(mts.status.str());
+		if (bit >= 0)
+		{
+			if (present)
+				squad->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit));
+			else
+				squad->clearStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit));
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -933,7 +1099,7 @@ void CC3HordeContain::rerank()
 	std::vector<Slot> places = m_gaps;
 	std::vector<size_t> who;
 	for (size_t i = 0; i < m_members.size(); ++i)
-		if (TheGameLogic->findObjectByID(m_members[i].id) != nullptr)
+		if (TheGameLogic->findObjectByID(m_members[i].id) != nullptr && m_members[i].id != m_bannerCarrierID)
 		{
 			Slot place = m_members[i];
 			place.id = INVALID_ID;
@@ -1113,16 +1279,19 @@ void CC3HordeContain::membersUsePower(const SpecialPowerTemplate *power, Object 
 //-------------------------------------------------------------------------------------------------
 void CC3HordeContain::onMemberDeath( ObjectID member, const DamageInfo *damageInfo )
 {
+	if (member == m_bannerCarrierID)
+		m_bannerCarrierID = INVALID_ID;
 	for (size_t i = 0; i < m_members.size(); ++i)
 		if (m_members[i].id == member)
 		{
-			if (hordeFormOn())
+			if (hordeFormOn() && m_members[i].rank > 0)
 				m_gaps.push_back(m_members[i]);
 			m_members.erase(m_members.begin() + i);
 			break;
 		}
 	while (hordeFormOn() && fillGap())
 		;
+	syncMemberTemplateStatuses();
 	Object *squad = getObject();
 	if (!m_made || !m_members.empty() || squad->isDestroyed())
 		return;
@@ -1142,14 +1311,22 @@ UpdateSleepTime CC3HordeContain::update()
 	if (!m_made)
 		makeMembers();
 	// (a member taken away without dying: a script's remove)
+	Bool removedAny = FALSE;
 	for (size_t i = 0; i < m_members.size();)
 	{
 		const Object *member = TheGameLogic->findObjectByID(m_members[i].id);
 		if (member == nullptr || member->isDestroyed())
+		{
+			if (m_members[i].id == m_bannerCarrierID)
+				m_bannerCarrierID = INVALID_ID;
 			m_members.erase(m_members.begin() + i);
+			removedAny = TRUE;
+		}
 		else
 			++i;
 	}
+	if (removedAny)
+		syncMemberTemplateStatuses();
 	if (m_members.empty())
 	{
 		TheGameLogic->destroyObject(squad);

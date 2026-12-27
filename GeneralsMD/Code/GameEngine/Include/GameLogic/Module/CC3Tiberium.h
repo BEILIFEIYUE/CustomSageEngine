@@ -109,6 +109,7 @@ public:
 	Int getCrystalMoney() const;
 	Int getBudget() const { return m_budget; }
 	Int getCrystalCount() const;
+	Int getMaxFieldMoney() const { return getCC3TiberiumFieldModuleData()->m_maxMoney; }
 
 private:
 	struct Cell
@@ -161,6 +162,8 @@ public:
 	/// a harvester's load brought to that refinery (one of these): what fits in its player's storage buildings (the
 	/// refinery's first) is kept there and is what he gets; the rest is lost
 	static UnsignedInt store( Object *refinery, UnsignedInt value );
+	/// withdraw up to amount of stored Tiberium from this specific storage building and its player's account (0x5FD932)
+	static UnsignedInt stealFrom( Object *storage, UnsignedInt amount );
 	/// what a player keeps in his storage buildings, and how much they hold
 	static void totals( Player *player, UnsignedInt *stored, UnsignedInt *capacity );
 
@@ -175,6 +178,7 @@ public:
 private:
 	/// whether it keeps money now (alive, built)
 	Bool keeps() const;
+	void syncContainTiberiumStatus();
 	/// what the player keeps is never more than what he has (he spends what is not kept first)
 	static void clampToMoney( Player *player );
 

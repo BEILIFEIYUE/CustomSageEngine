@@ -1519,7 +1519,8 @@ struct BinaryUpgradeModuleSpec
 		UPG_RA3_TECH_RECEIVER,
 		UPG_RA3_AUDIO_LOOP,
 		UPG_RA3_SUB_OBJECTS,
-		UPG_RA3_MODEL_CONDITION
+		UPG_RA3_MODEL_CONDITION,
+		UPG_CC3_BANNER_CARRIER
 	};
 	SubKind subKind = UPG_POWER_PLANT;
 	BinaryUpgradeMuxSpec mux;
@@ -1804,6 +1805,22 @@ struct BinarySpecialAbilityUpdateSpec
 	bool beamDissipateOnDead = false;
 	bool hasMinimumUnpackTime = false;
 	uint32_t minimumUnpackTimeMs = 0;
+	bool hasPreparationTime = false;
+	uint32_t preparationTimeMs = 0;
+	bool hasPersistentPrepTime = false;
+	uint32_t persistentPrepTimeMs = 0;
+	bool hasPersistentCount = false;
+	int persistentCount = -1;
+	bool startRechargeOnExit = false;
+	std::string packSound;
+	std::string unpackSound;
+	uint32_t requireAndSpendTiberium = 0;
+	// CC3TiberiumThiefSpecialAbilityUpdate
+	int thiefStolenPerUpdate = 1;
+	float thiefDelaySec = 0.0f;
+	int thiefCapacity = 1;
+	std::vector<std::string> thiefStatusWhenNotEmpty;
+	std::vector<std::string> thiefModelCondWhenNotEmpty;
 };
 
 struct BinarySpecialPowerModuleSpec
@@ -2002,6 +2019,17 @@ struct BinaryContainFamilySpec
 	bool hasSlowHordeMovement = false;
 	bool slowHordeMovement = true;
 	float hordeLeash = -1.0f;	///< MeleeAttackLeashDistance (-1: not given)
+	struct HordeBannerPosSpec
+	{
+		std::string unitType;
+		float x = 0.0f;
+		float y = 0.0f;
+	};
+	std::vector<std::string> hordeBannerCarriersAllowed;
+	std::vector<HordeBannerPosSpec> hordeBannerPositions;
+	std::vector<std::pair<std::string, std::string> > hordeMemberTemplateStatuses;
+	bool spawnBannerCarrierImmediately = false;
+	bool bannerCarrierByUpgradeOnly = false;
 };
 
 struct BinarySlowDeathAndStructSpec
@@ -2913,7 +2941,9 @@ struct BinaryCC3ModuleSpec
 		CC3_INITIATE_REPAIR_DIE,
 		CC3_GATHER_SLAVES_UPDATE,
 		CC3_COMPOSITE_STRUCTURE_INFO,
-		CC3_REBUILD_HOLE
+		CC3_REBUILD_HOLE,
+		CC3_FLAMMABLE_UPDATE,
+		CC3_AI_SPECIAL_POWER_UPDATE
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -3087,6 +3117,49 @@ struct BinaryCC3ModuleSpec
 	float rhWorkerRespawnDelaySec = 0.0f;
 	bool rhHasHealthRegenPct = false;
 	float rhHealthRegenPct = 0.0f;
+
+	// CC3FlammableUpdate
+	float flamBurnedDelaySec = 0.0f;
+	float flamAflameDurationSec = 0.0f;
+	int flamAflameDamageAmount = 0;
+	float flamAflameDamageDelaySec = 0.0f;
+	std::string flamBurningSound;
+	float flamDamageLimit = 20.0f;
+	float flamDamageExpirationSec = 10.0f;
+	float flamRunToWaterDepth = 0.0f;
+	float flamRunToWaterRadius = 200.0f;
+	float flamRunToWaterIncrement = 60.0f;
+	bool flamAnyDamageType = true;
+	std::string flamDamageType;
+	std::string flamFireFXBone;
+	std::string flamFireFX;
+	std::string flamCustomAnim;
+	uint32_t flamCustomAnimFrames = 0;
+	bool flamSetBurnedStatus = true;
+	bool flamSwapModelAflame = false;
+	bool flamSwapModelQuenched = false;
+	bool flamSwapTexAflame = false;
+	bool flamSwapTexQuenched = false;
+	bool flamBurnContained = false;
+	bool flamRunToWater = false;
+
+	// CC3AISpecialPowerUpdate
+	std::string aispCommandButton;
+	std::string aispSecondaryCommandButton;
+	int aispType = 0;
+	float aispRadius = -1.0f;
+	float aispReinforceDistance = 0.0f;
+	std::string aispSpellMakesStructure;
+	std::string aispSpecificUnit;
+	std::vector<std::string> aispUnitKindOf;
+	std::vector<std::string> aispAllyInclude;
+	std::vector<std::string> aispAllyExclude;
+	std::vector<std::string> aispEnemyInclude;
+	std::vector<std::string> aispEnemyExclude;
+	int aispMinimumCutoff = 0;
+	float aispUpdateTimeSec = 1.0f;
+	int aispMaxFrequency = 0;
+	bool aispRandomizeTarget = false;
 };
 
 struct BinaryModuleSpec

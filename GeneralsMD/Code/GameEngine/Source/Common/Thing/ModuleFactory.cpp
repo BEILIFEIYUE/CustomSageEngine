@@ -427,6 +427,11 @@
 #include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/CC3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/CC3RebuildHoleBehavior.h"
+#include "GameLogic/Module/CC3ShroudCrateCollide.h"
+#include "GameLogic/Module/CC3BannerCarrierUpgrade.h"
+#include "GameLogic/Module/CC3FlammableUpdate.h"
+#include "GameLogic/Module/CC3TiberiumThiefSpecialAbilityUpdate.h"
+#include "GameLogic/Module/CC3AISpecialPowerUpdate.h"
 #include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/TransportAIUpdate.h"
@@ -1148,6 +1153,11 @@ void ModuleFactory::init()
 	addModule( RA3HordeTransportContain );
 	addModule( RA3HordeGarrisonContain );
 	addModule( RA3TunnelContain );
+	addModule( CC3ShroudCrateCollide );
+	addModule( CC3BannerCarrierUpgrade );
+	addModule( CC3FlammableUpdate );
+	addModule( CC3TiberiumThiefSpecialAbilityUpdate );
+	addModule( CC3AISpecialPowerUpdate );
 
 }
 

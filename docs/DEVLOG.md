@@ -18,6 +18,17 @@
 
 ---
 
+## 2026-12-27：CC3 电脑放技能、思金吞噬者偷泰矿、易燃蔓延、旗手扩编与开图箱子模块（分支 skirmishai-split）
+
+- **现象**：CC3 专属模块 `ShroudCrateCollide`（1 处）、`BannerCarrierUpgrade`（2 处）、`FlammableUpdate`（4 处）、`TiberiumThiefSpecialAbilityUpdate`（1 处，连同武器效果 `SpendStolenTiberiumNugget`）与 `AISpecialPowerUpdate`（59 处）先前在导入器里整块跳过：捡到迷雾箱子不会给全图开雾，GDI 狙击班与 Nod 狂热分子买升级后不会刷出观察员或忏悔者补编，火焰伤害点不着建筑与中立草木也不会扩散引燃或烧焦冷却，思金吞噬者坦克无法从矿晶和储藏井吸取泰伯利亚矿来挂满弹药增益并按发消耗，遭遇战电脑也无法按 30 种启发式自动释放单位技能。
+- **原因**：前四个模块在红警 3 XSD 中不存在，第五个 `TiberiumThiefSpecialAbilityUpdate` 在红警 3 1.12 二进制里只有空数据名而无模块实现，均属于 CC3 独占的 SAGE 2.0 机制模块，导入器、二进制直绑器与武器效果块此前未接入；此外 CC3 二进制 `RA3ObjectFilter` 先前未强制走游戏专属 `KindOf` 位表匹配 `TIBERIUM` 与 `FS_MONEY_STORAGE`，且 `CC3TiberiumCrystalBehavior` 在 `RA3WeaponStatuses` 初始化前设 `DOES_CONTAIN_TIBERIUM` 导致状态丢失。
+- **修改**：
+  - 按 CC3 1.9 IDA 新增 5 个独立模块与 1 个武器效果块：`CC3ShroudCrateCollide`（`0x671CC2`、`0x5D1F9E`、`0x7FB820`、`0x7FEE61`）、`CC3BannerCarrierUpgrade`（`0x670E2B`、`0x636AD6`、`0x636B5B`，联动 `CC3HordeContain::addBannerCarrier` `0x65DF9F`、`0x65DF52` 与 `PRIMARY_MEMBER_PRESENT` 状态同步）、`CC3FlammableUpdate`（`0x66F6C5`、`0x662537`、`0x60CA34`、`0x60CA8B`、`0x667035`、`0x60111B`、`0x5C6FE5`、`0x5D927A`）、`CC3TiberiumThiefSpecialAbilityUpdate`（`0x6701CE`、`0x631F85`、`0x660D4A`、`0x660CE3`、`0x5FD932`、`0x5FD87E`、`0x5FD8FD`、`0x417A82`、`0x5FD9CB`、`0x63204C`）及 `CC3SpendStolenTiberiumNugget`（`0x60409A`）、`CC3AISpecialPowerUpdate`（`0x670D2F`、`0x5E2604`、`0x5E28A3`、`0x6D104A`、`0x6E10EB`、`0x6CE7D3`、`0x6CE81C`、`0x5E2A02`、`0x495501`）。
+  - 打通配套原语：`CC3DistributedMoney::stealFrom` 与 `DOES_CONTAIN_TIBERIUM` 状态同步、`CC3TiberiumCrystalBehavior` 首帧同步 `DOES_CONTAIN_TIBERIUM` 与吸矿扣箱销毁、`RA3SpecialAbilityUpdate` 暴露 `RequireAndSpendTiberiumOnCaster` 供子类查扣、`RA3ObjectFilter::initFromTokenObject` 在 CC3 下开启游戏专属 `KindOf` 位匹配，并在 `-ra3scenario` 增加只读测试指令 `shroud` 与 `expect <unit> explored|shrouded`。
+  - 补齐 `SageObjectImport`、`SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`）、`ModuleFactory`、`GgcPoolTable.inl` / `GgcMemory.cpp` 与 `xmake/targets.lua` 登记。
+  - 开关：`GGC_CC3_SHROUD_CRATE_OLD`、`GGC_CC3_BANNER_CARRIER_OLD`、`GGC_CC3_FLAMMABLE_OLD`、`GGC_CC3_TIBERIUM_THIEF_OLD`、`GGC_CC3_AI_SPECIAL_POWER_OLD`（均已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；自建正反矩阵 `cc3_pkg4_matrix`（d 37/37 两次运行 CRC `033C2119` 完全一致、o 17/17）与遭遇战电脑放技能 `cc3_pkg4_ai`（d 5/5 两次运行 CRC `86EA86EA` 完全一致、o 4/4）全过；`cc3_pkg3_matrix`（33/33）、`cc3_pkg2_matrix`（22/22）、`cc3_invis_matrix`（25/25）、`cc3_squads`（11/11）与红警 3 `cannot_detect`（4/4）回归全过；新增模块 `GGC_SAGE_ASSERT_NO_SNIPPET=1` 校验 0 `[SNIPPET_FALLBACK]`、0 `skipped`。
+
 ## 2026-12-27：CC3 Nod 复合防御枢纽、防御塔残骸自修链与坑洞重建模块（分支 skirmishai-split）
 
 - **现象**：CC3 的 `KeepObjectDie`（3 处）、`InitiateRepairDie`（3 处）、`GatherSlavesUpdate`（12 处）、`CompositeStructureInfoModule`（3 处）与 `RebuildHoleBehavior`（3 处）先前在导入器里整块跳过：Nod 激光炮、粉碎机炮塔与防空导弹塔的子塔被打掉后直接消失而非留下残骸并在 20 秒后满血原地复活，独立无主防御塔无法按无主判定清场，点击主枢纽维修或派破坏者进入主枢纽不会连带修好受损或阵亡的子塔，且 CC3 建造场因 `LogicCommandType` 比红警 3 多出 `11=SELL` 导致 `14=CONSTRUCTION_YARD_CONSTRUCT` 错位到 `HORDE_TOGGLE_FORMATION` 而无法建造建筑。
