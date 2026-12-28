@@ -74,6 +74,8 @@ static void parseRebuildCostPercent(INI *ini, void *, void *store, const void *)
 static void parseDisallowRebuildFilter(INI *ini, void *instance, void *store, const void *)
 {
 	WeaponObjectFilter *f = static_cast<WeaponObjectFilter *>(store);
+	if (RA3GameObjectTemplate::cc3KindOfModelCondOn())
+		f->setGameKindsAlways();
 	f->parse(ini);
 	f->setGameKindsAlways();
 	static_cast<CC3GettingBuiltBehaviorModuleData *>(instance)->m_hasDisallowRebuildFilter = TRUE;
@@ -83,7 +85,10 @@ static Bool hasCC3Kind(const ThingTemplate *tmpl, const char *kindName)
 {
 	if (tmpl == nullptr)
 		return FALSE;
-	return RA3GameObjectTemplate::of(tmpl).hasGameKindOfBit(RA3GameObjectTemplate::kindOfBit(kindName));
+	const Int bit = RA3GameObjectTemplate::cc3KindOfModelCondOn()
+		? RA3GameObjectTemplate::gameKindOfBit(kindName)
+		: RA3GameObjectTemplate::kindOfBit(kindName);
+	return RA3GameObjectTemplate::of(tmpl).hasGameKindOfBit(bit);
 }
 
 } // namespace

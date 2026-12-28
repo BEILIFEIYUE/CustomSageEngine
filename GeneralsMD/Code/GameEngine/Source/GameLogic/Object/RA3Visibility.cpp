@@ -54,7 +54,12 @@ Bool hasCanAttackStealthed(const Object *obj)
 {
 	const RA3GameObjectTemplate &ext = RA3GameObjectTemplate::of(obj->getTemplate());
 	if (RA3InvisibilityManager::cc3On())
-		return ext.hasGameKindOfBit(RA3GameObjectTemplate::kindOfBit("CAN_ATTACK_STEALTHED"));
+	{
+		const Int bit = RA3GameObjectTemplate::cc3KindOfModelCondOn()
+			? RA3GameObjectTemplate::gameKindOfBit("CAN_ATTACK_STEALTHED")
+			: RA3GameObjectTemplate::kindOfBit("CAN_ATTACK_STEALTHED");
+		return ext.hasGameKindOfBit(bit);
+	}
 	return ext.hasKindOfBit(227);
 }
 

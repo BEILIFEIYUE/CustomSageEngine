@@ -349,9 +349,10 @@ void RA3ObjectFilter::parseString(const char *text)
 				const Int bit = KindOfMaskType::getSingleBitFromName(name);
 				if (bit >= 0)
 					(minus ? m_exclude : m_include).set(bit);
-				Int ra3 = RA3GameObjectTemplate::kindOfBit(name);
+				const Bool useGameBits = m_gameKindsAlways && RA3GameObjectTemplate::cc3KindOfModelCondOn();
+				Int ra3 = useGameBits ? RA3GameObjectTemplate::gameKindOfBit(name) : RA3GameObjectTemplate::kindOfBit(name);
 				if (ra3 < 0 && stricmp(name, "TECH_BUILDING") == 0)
-					ra3 = RA3GameObjectTemplate::kindOfBit("NEUTRAL_TECH");
+					ra3 = useGameBits ? RA3GameObjectTemplate::gameKindOfBit("NEUTRAL_TECH") : RA3GameObjectTemplate::kindOfBit("NEUTRAL_TECH");
 				if (ra3 >= 0)
 					(minus ? m_ra3Exclude : m_ra3Include).push_back(ra3);
 				else
@@ -564,6 +565,8 @@ Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *vic
 	}
 	if (excludesThingTemplate(vt))
 		return FALSE;
+	if (RA3GameObjectTemplate::cc3KindOfModelCondOn() && m_gameKindsAlways && m_ra3KindsKnown && RA3GameObjectTemplate::has(vt))
+		return gameKindsPass(vt, old2);
 	const Bool ra3Kinds = m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew());
 	if (ra3Kinds)
 		return ra3KindsPass(vt, old2);
@@ -606,7 +609,12 @@ Bool RA3ObjectFilter::restAllows(const Object *victim) const
 	{
 		if (excludesThingTemplate(vt))
 			return FALSE;
-		if (m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew()))
+		if (RA3GameObjectTemplate::cc3KindOfModelCondOn() && m_gameKindsAlways && m_ra3KindsKnown && RA3GameObjectTemplate::has(vt))
+		{
+			if (!gameKindsPass(vt, old2))
+				return FALSE;
+		}
+		else if (m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew()))
 		{
 			if (!ra3KindsPass(vt, old2))
 				return FALSE;

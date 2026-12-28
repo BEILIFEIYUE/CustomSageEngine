@@ -7098,7 +7098,15 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 {
 	Sage::ImportOptions opt;
 	opt.find = [mgr](const char *type, uint32_t id) { return mgr ? mgr->find(Sage::hash(type), id) : nullptr; };
-	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
+	opt.knowsKindOf = [](const char *n) {
+		const Int bit = KindOfMaskType::getSingleBitFromName(n);
+		if (bit < 0)
+			return false;
+		if (bit > (Int)KINDOF_DONT_DESTROY_IF_ON_BRIDGE &&
+		    (!Sage::tiberiumGame() || !RA3GameObjectTemplate::cc3KindOfModelCondOn()))
+			return false;
+		return true;
+	};
 	opt.knowsModelCondition = [](const char *n) { return ModelConditionFlags::getSingleBitFromName(n) >= 0; };
 	// (bridges, commit 1) Red Alert 3's bridges (BridgeBuilder, the managed bodies) with the rules' "bridge" (set by
 	// GameLogic::startNewGame before prepareMap imports the map's objects), and for RA3_IMPORT_ALL (every object anyway)

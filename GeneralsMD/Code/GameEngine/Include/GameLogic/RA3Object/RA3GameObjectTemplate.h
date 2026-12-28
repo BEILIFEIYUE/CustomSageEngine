@@ -164,15 +164,18 @@ public:
 	/// (M-09; 4E39C0 judges an object's every KindOf) all of its Red Alert 3 KindOfs, those the engine has not got too:
 	/// WeaponObjectFilter judges by them under rules 4 (GGC_RA3_KINDOF_OLD=1: not; the victory filters: always). The bits are
 	/// the current game's table's (Common/SageEnums.h KindOfNames: Red Alert 3's 284 in 9 words, Uprising's 10)
-	enum { KINDOF_WORDS = 10 };
+	enum { KINDOF_WORDS = 11 };
+	static Bool cc3KindOfModelCondOn();
 	Bool hasKindOf() const { return m_hasKindOf; }
 	Bool hasKindOfBit(Int bit) const
 		{ return bit >= 0 && bit < KINDOF_WORDS * 32 && (m_kindOf[bit >> 5] & (1u << (bit & 31))) != 0; }
 	/// (12-24, the map scan) the same in every game, by its own table: Command & Conquer 3's data asks for kinds by its numbers
 	Bool hasGameKindOfBit(Int bit) const
 		{ return bit >= 0 && bit < KINDOF_WORDS * 32 && (m_gameKindOf[bit >> 5] & (1u << (bit & 31))) != 0; }
-	/// the bit of a KindOf name in the current game's table, -1: not there
+	/// the bit of a KindOf name in Red Alert 3's canonical table (or the current game's standalone table), -1: not there
 	static Int kindOfBit(const char *name);
+	/// the bit of a KindOf name in the current Sage::KindOfNames table (even in dual-game mode), -1: not there
+	static Int gameKindOfBit(const char *name);
 	/// whether a template has a KindOf the engine has under another name or not at all (SHIP, FS_WAR_FACTORY...)
 	static Bool isNamedKindOf(const ThingTemplate *tt, const char *name) { return of(tt).hasKindOfBit(kindOfBit(name)); }
 	/// all of its KindOfs by name, in place of the ones it has (a name the game has not got is left out)

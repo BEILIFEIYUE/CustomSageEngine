@@ -48,6 +48,8 @@ namespace
 void parseBroadcastFilter(INI *ini, void *instance, void *store, const void *)
 {
 	WeaponObjectFilter *f = static_cast<WeaponObjectFilter *>(store);
+	if (RA3GameObjectTemplate::cc3KindOfModelCondOn())
+		f->setGameKindsAlways();
 	f->parse(ini);
 	f->setGameKindsAlways();
 	static_cast<CC3InvisibilityUpdateModuleData *>(instance)->m_hasBroadcastFilter = TRUE;
@@ -192,8 +194,10 @@ CC3InvisibilityUpdate::CC3InvisibilityUpdate(Thing *thing, const ModuleData *mod
 	setWakeFrame(obj, rem > 0 ? UPDATE_SLEEP(rem) : UPDATE_SLEEP_NONE);
 
 	const RA3GameObjectTemplate &ext = RA3GameObjectTemplate::of(obj->getTemplate());
-	m_isCivilianGarrison = ext.hasGameKindOfBit(RA3GameObjectTemplate::kindOfBit("CIVILIAN_BUILDING")) &&
-		ext.hasGameKindOfBit(RA3GameObjectTemplate::kindOfBit("GARRISON"));
+	const Bool gameBits = RA3GameObjectTemplate::cc3KindOfModelCondOn();
+	const Int civBit = gameBits ? RA3GameObjectTemplate::gameKindOfBit("CIVILIAN_BUILDING") : RA3GameObjectTemplate::kindOfBit("CIVILIAN_BUILDING");
+	const Int garBit = gameBits ? RA3GameObjectTemplate::gameKindOfBit("GARRISON") : RA3GameObjectTemplate::kindOfBit("GARRISON");
+	m_isCivilianGarrison = ext.hasGameKindOfBit(civBit) && ext.hasGameKindOfBit(garBit);
 }
 
 //-------------------------------------------------------------------------------------------------

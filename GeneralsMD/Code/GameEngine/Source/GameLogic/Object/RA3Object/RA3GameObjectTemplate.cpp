@@ -360,7 +360,7 @@ void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 		word = 0;
 	for (const AsciiString &name : names)
 	{
-		const Int own = kindOfBit(name.str());
+		const Int own = cc3KindOfModelCondOn() ? gameKindOfBit(name.str()) : kindOfBit(name.str());
 		if (own >= 0 && own < KINDOF_WORDS * 32)
 			m_gameKindOf[own >> 5] |= 1u << (own & 31);
 		const Int bit = m_hasKindOf ? kindOfBit(name.str()) : -1;
@@ -370,6 +370,24 @@ void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 			if (name == TheRA3KindOfExtraNames[k])
 				m_kindOfExtra |= 1u << k;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool RA3GameObjectTemplate::cc3KindOfModelCondOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_KINDOF_MODELCOND_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ Int RA3GameObjectTemplate::gameKindOfBit( const char *name )
+{
+	if (!name)
+		return -1;
+	for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
+		if (strcmp(e->name, name) == 0)
+			return e->value;
+	return -1;
 }
 
 //-------------------------------------------------------------------------------------------------

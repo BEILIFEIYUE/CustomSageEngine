@@ -81,7 +81,12 @@ Bool cannotBeDetected(const Object *obj)
 {
 	const RA3GameObjectTemplate &ext = RA3GameObjectTemplate::of(obj->getTemplate());
 	if (RA3InvisibilityManager::cc3On())
-		return ext.hasGameKindOfBit(RA3GameObjectTemplate::kindOfBit("CANNOT_BE_DETECTED"));
+	{
+		const Int bit = RA3GameObjectTemplate::cc3KindOfModelCondOn()
+			? RA3GameObjectTemplate::gameKindOfBit("CANNOT_BE_DETECTED")
+			: RA3GameObjectTemplate::kindOfBit("CANNOT_BE_DETECTED");
+		return ext.hasGameKindOfBit(bit);
+	}
 	return ext.hasKindOfBit(229);
 }
 
