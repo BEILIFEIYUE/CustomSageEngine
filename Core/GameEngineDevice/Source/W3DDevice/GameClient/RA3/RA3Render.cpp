@@ -406,6 +406,23 @@ const RA3FX::Effect *findEffect(const std::string &shaderName, bool mesh = false
 		for (unsigned i = 0; i < RA3FX::effectCountUprising; ++i)
 			if (_stricmp(RA3FX::effectsUprising[i]->name, n.c_str()) == 0)
 				return RA3FX::effectsUprising[i];
+	// (GGC_CC3_WATER_RENDER_OLD) fallback to the active game's effect table for game-specific EffectDraw shaders (e.g. WaterShader)
+	static const bool cc3WaterOld = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
+	if (!cc3WaterOld && !mesh && otherGame())
+	{
+		const RA3FX::Effect *const *gameTable = nullptr;
+		unsigned gameCount = 0;
+		switch (Sage::currentGame())
+		{
+		case Sage::Game::TiberiumWars: gameTable = RA3FX::effectsCC3; gameCount = RA3FX::effectCountCC3; break;
+		case Sage::Game::KanesWrath: gameTable = RA3FX::effectsKW; gameCount = RA3FX::effectCountKW; break;
+		case Sage::Game::TiberianTwilight: gameTable = RA3FX::effectsCC4; gameCount = RA3FX::effectCountCC4; break;
+		default: break;
+		}
+		for (unsigned i = 0; i < gameCount; ++i)
+			if (_stricmp(gameTable[i]->name, n.c_str()) == 0)
+				return gameTable[i];
+	}
 	return nullptr;
 }
 
@@ -1840,6 +1857,12 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 	{
 		const Lights &l = terrainLights ? env.terrain : env.objects;
 		return l.count ? lightSpaceCube(env.environmentMap, l.direction[0]) : texture(env.environmentMap);
+	}
+	static const bool cc3WaterOld = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
+	if (!cc3WaterOld && strcmp(bind, "Terrain.EnvironmentTexture") == 0)
+	{
+		const VK8_Texture cube = texture(env.environmentMap);
+		return cube ? cube : blackCubeTexture();
 	}
 	if (strcmp(bind, "Terrain.Shroud.Texture") == 0)
 		return g_shroudTexture;

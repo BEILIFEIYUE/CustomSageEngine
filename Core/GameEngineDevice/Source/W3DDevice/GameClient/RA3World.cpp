@@ -126,6 +126,20 @@ static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *in
 	return true;
 }
 
+/// CC3 1.9 0x75EDDB -> 0x7489CB: GlobalWaterSettings (version 1): Int reflectionOn (0x47003D), Real reflectionHeight (0x47004E).
+static Bool ParseRA3GlobalWaterSettingsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
+{
+	RA3Terrain::MapWaterSettings ws;
+	if (info->version == 1)
+	{
+		ws.reflection = file.readInt() != 0;
+		ws.reflectionHeight = file.readReal();
+		ws.valid = true;
+	}
+	RA3Terrain::mapWaterSettings() = ws;
+	return true;
+}
+
 // OpenCNC: the terrain's height for RA3Shadows (where the view meets the ground)
 static float groundHeight(float x, float y)
 {
@@ -169,6 +183,9 @@ public:
 		RA3Shadows::reset();
 		file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
 		file.registerParser( "PostEffectsChunk", AsciiString::TheEmptyString, ParseRA3PostEffectsChunk );
+		static const bool cc3WaterOld = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
+		if (!cc3WaterOld)
+			file.registerParser( "GlobalWaterSettings", AsciiString::TheEmptyString, ParseRA3GlobalWaterSettingsChunk );
 	}
 	virtual void onMapBorders(const std::vector<IRegion2D> &borders) const override { RA3Scripts::setMapBorders(borders); }
 	virtual Bool hasMapTextures() const override { return TRUE; }

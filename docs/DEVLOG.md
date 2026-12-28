@@ -29,6 +29,24 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-28：修复 CC3 / 凯恩之怒含水面遭遇战地图全屏惨白过曝并按 CC3 1.9 IDA 接入 WaterShader 水面渲染
+
+- **现象**：打开含 `StandingWaterAreas` 的 CC3 遭遇战地图（如 `map_mp_2_black8`，地面高度约 `150`、水面高度 `37`）时，全屏约 87.5% 的区域惨白过曝（纯 `#FFFFFF`），水面本身也未画出（`0 drawn`）。
+- **原因**：
+  1. `RA3WaterRender::draw` 只要地图存在 `StandingWaterAreas`，就会无条件执行红警 3 专用的全屏水下延迟着色器 `UnderwaterDeferred.fx`（`CommonUnderwater.fxh` 写死 `WaterLevel = 200`、只保留 `Z < 200` 的像素）。CC3 与凯恩之怒没有 `FXDepthLut` 和 `FXCaustics` 贴图，Vulkan 对缺失采样器默认绑定 1×1 纯白贴图，`Caustics_U` 以 `One / One` 叠加混合把约 `+10.0` 的线性白光叠到屏幕上所有 `Z < 200` 的陆地与物体上，造成整片陆地惨白过曝。
+  2. CC3 水面材质网格（`CNC3_BayA`、`CNC3_CalmA`、`CNC3_OceanA`）均指定 `ShaderName="WaterShader.FX"`、`TechniqueIndex=1`（按 CC3 1.9 IDA `0x67EF89` -> `0x830881` -> `0x82FF1A` 对应 `BumpSpecular` 的最高画质变体 `_BumpSpecular_U`）。此前 `RA3Render::findEffect` 的 `EffectDraw` 路径（`mesh = false`）只查红警 3 的 Effect 表，`SageCC3EffectData.cpp` / `SageKWEffectData.cpp` 也只打包了 `WaterShader:Default`，且未传入 CC3 1.9 `0x777D8D` 的三维水面网格顶点与 `WaterDraw.*` 参数，导致水面无法绘制。
+  3. `RA3TerrainRender` 画倒影时写死按 `c->hi[2] < 200` 剔除地形块，会把 CC3 高度在 `37..200` 之间的岸边地形从倒影里剔掉。
+- **修改**（全部放在开关 `GGC_CC3_WATER_RENDER_OLD` 后面，`=1` 与之前完全一致）：
+  - **地图 `GlobalWaterSettings` 块解析**：按 CC3 1.9 IDA `0x75EDDB` / `0x7489CB`（重置 `0x470024`、`Int reflection` -> `0x47003D`、`Real reflectionHeight` -> `0x47004E`）在 `RA3Terrain` 与 `RA3World` 中解析 `GlobalWaterSettings`（版本 1）。
+  - **打包 `WaterShader` 的 `BumpSpecular` / `_BumpSpecular_U` 并放行游戏专属 Effect 查找**：用 `fx2spirv.py` + `pack_effects.py` 更新 `SageCC3EffectData.cpp` 与 `SageKWEffectData.cpp` 末尾的 `WaterShader`（保留前面所有 Effect 逐字节不变）；`RA3Render::findEffect` 在 `mesh = false` 且红警 3 表未命中时回退查当前游戏的 Effect 表，并为 `Terrain.EnvironmentTexture` 绑定地图环境立方体贴图（缺失时回退黑立方体贴图）。
+  - **按 CC3 1.9 IDA 绘制 `WaterShader` 水面并隔离红警 3 海洋管线**：在 `RA3WaterRender.cpp` 中，当材质为 `WaterShader` 时跳过红警 3 专用的 `OceanDisplacement`、`UnderwaterDeferred` / `OpenCNCUnderwater` 与折射拷贝；按 `0x777D8D` -> `0x67D8C9` -> `0x774CEF` -> `0x768081` 生成 20 单位步长（超 `60000` 格自动翻倍）的水面网格，填入 `Position = (wx, wy, height)`、`Normal = (100000, 100000, groundHeight)`、`TexCoord0 = (1, 0)`、`TexCoord1 = (100, 0)`；按 `GlobalWaterSettings` 高度渲染平面倒影（`RA3TerrainRender::drawReflection` 改为按实际水位高度剔除）；按 `0x75DADC`（`0x75D9F6`、`0x75DA43`、`0x75DA6A`、`0x75DAA3`）绑定变换矩阵与 `WaterDraw.ReflectionTexture`、`WaterDraw.BlendUsingTerrainAlpha`（`1`）、`WaterDraw.TransparentWaterDepth`（`EnvironmentData` `+232` `waterMaxAlphaDepth`）、`WaterDraw.MinWaterOpacity`（`EnvironmentData` `+236` `deepWaterAlpha`）。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 `xmake` 编译 0 错误；
+  - `map_mp_2_black8` 开局视角纯白像素占比从 `87.50%` 降至 `0.08%`（`4 water areas, 2562 triangles, 4 drawn`），水面视角岸边浅水透明过渡、泡沫、法线高光与岸石倒影正常；`map_mp_2_black5`（`CNC3_OceanA`，`maxAlphaDepth = 0`）与无水地图 `map_mp_2_bass1` 正常；`GGC_CC3_WATER_RENDER_OLD=1`（o 档）保持修改前行为；
+  - 红警 3 `map_mp_2_feasel1` 海浪、折射、水下色调与焦散完全不变；
+  - 将军 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）0 差（`0 bad`）。
+
 ## 2026-12-28：五款游戏统一 SAGE 2.0 路径、多炮台与桥体/空列表导入修复、KindOf/模型状态补齐、全量旧 CC3 模块 IDA 重写与 100% 二进制直绑（分支 skirmishai-split）
 
 - **现象**：
