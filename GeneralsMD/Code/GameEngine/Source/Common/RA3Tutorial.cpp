@@ -185,12 +185,21 @@ void recomputeObjectiveOrdinals()
 		obj->ordinal = ord++;
 }
 
+bool scriptOpParityOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+		return false;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 RA3Tutorial::Objective *findObjective(const char *id)
 {
 	if (!id || !*id)
 		return nullptr;
+	const bool exact = scriptOpParityOn();
 	for (RA3Tutorial::Objective &obj : g_state.objectives)
-		if (_stricmp(obj.id.c_str(), id) == 0)
+		if (exact ? (strcmp(obj.id.c_str(), id) == 0) : (_stricmp(obj.id.c_str(), id) == 0))
 			return &obj;
 	return nullptr;
 }
@@ -1252,6 +1261,8 @@ template <class T> void changeLink(T &what, const MissionLink &link, bool on)
 	const auto at = std::find(what.links.begin(), what.links.end(), link);
 	if (on && at == what.links.end())
 		what.links.push_back(link);
+	else if (on && at != what.links.end())
+		at->category = link.category;
 	else if (!on && at != what.links.end())
 		what.links.erase(at);
 	const MissionLink last = what.links.empty() ? MissionLink() : what.links.back();
@@ -1435,6 +1446,8 @@ void deactivateHotSpot(const char *id)
 
 static std::string normalizeTimerCounterKey(const char *raw)
 {
+	if (scriptOpParityOn())
+		return raw ? std::string(raw) : std::string();		// (0x57B890, 0x57B910, 0xAAD150: exact ASCII "<owner>/<name>")
 	std::string out = Sage::lowerCase(raw);
 	while (!out.empty() && out.front() == '/')
 		out.erase(out.begin());

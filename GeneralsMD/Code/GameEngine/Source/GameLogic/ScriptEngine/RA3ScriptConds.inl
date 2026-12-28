@@ -89,11 +89,11 @@ Bool isThing(const Object *obj)
 }
 
 /// 0x586330, 0x586F80: the members that can use the surface the script asks about and count in an area
-Bool countsInArea(const Object *obj, Int surface)
+Bool countsInArea(const Object *obj, Int surface, Bool excludeMoveOnly = TRUE)
 {
 	const AIUpdateInterface *ai = obj->getAI();
 	const Bool fits = ai ? (ai->getLocomotorSetValidSurfaces() & (1 << surface)) != 0 : surface == 0;
-	return fits && !obj->isEffectivelyDead() && !obj->isKindOf(KINDOF_INERT) && !objectMatchesKindOfName(obj, "MOVE_ONLY");
+	return fits && !obj->isEffectivelyDead() && !obj->isKindOf(KINDOF_INERT) && (!excludeMoveOnly || !objectMatchesKindOfName(obj, "MOVE_ONLY"));
 }
 
 /// The exact type, or one of an object list's (0x6FE120); not what is equivalent to it.
@@ -371,13 +371,19 @@ Bool sightsEnemy(const Object *u, Relationship relation, const std::vector<Playe
 		return FALSE;
 	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 	{
-		if (obj->isEffectivelyDead() || obj->getContainedBy() || obj->isKindOf(KINDOF_INERT) || obj->isOffMap() != u->isOffMap()
+		if ((condParityOn() && obj == u) || obj->isEffectivelyDead() || obj->getContainedBy() || obj->isKindOf(KINDOF_INERT) || obj->isOffMap() != u->isOffMap()
 			|| std::find(players.begin(), players.end(), obj->getControllingPlayer()) == players.end()
-			|| u->getRelationship(obj) != relation || objectMatchesKindOfName(obj, "MOVE_ONLY")
-			|| (obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED)))
+			|| u->getRelationship(obj) != relation || objectMatchesKindOfName(obj, "MOVE_ONLY"))
 			continue;
+		const Bool hidden = condParityOn() ? RA3Visibility::hiddenInScan(obj, u)
+			: (obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED));
+		if (hidden)
+			continue;
+		const Real reach = condParityOn()
+			? (range + u->getGeometryInfo().getBoundingCircleRadius() + obj->getGeometryInfo().getBoundingCircleRadius())
+			: range;
 		const Real dx = obj->getPosition()->x - u->getPosition()->x, dy = obj->getPosition()->y - u->getPosition()->y;
-		if (dx * dx + dy * dy <= range * range)
+		if (dx * dx + dy * dy <= reach * reach)
 			return TRUE;
 	}
 	return FALSE;
@@ -407,7 +413,7 @@ Bool condTeamAllHaveStatus(const RA3ScriptCondition *c)
 	if (!team.found)
 		return FALSE;
 	for (const Object *m : team.all)
-		if (!RA3WeaponStatuses::isOn(m, paramStr(c, 1).str()))
+		if (!(statusModelCondParityOn() ? hasRA3ObjectStatus(m, paramStr(c, 1)) : RA3WeaponStatuses::isOn(m, paramStr(c, 1).str())))
 			return FALSE;
 	return TRUE;
 }
@@ -457,7 +463,7 @@ Bool condTeamDestroyed(const RA3ScriptCondition *c)
 	return std::none_of(members.all.begin(), members.all.end(), isThing);
 }
 
-/// 0x57E370: any instance of the team
+/// 0x57E370: any instance of the team (unless <This Team> itself is an instance of that prototype: LABEL_7 tests only that instance)
 Bool condTeamHasUnits(const RA3ScriptCondition *c)
 {
 	const auto counts = [](const Object *m)
@@ -468,6 +474,16 @@ Bool condTeamHasUnits(const RA3ScriptCondition *c)
 	const TeamMembers members(paramStr(c, 0));
 	if (std::any_of(members.all.begin(), members.all.end(), counts))
 		return TRUE;
+	if (condParityOn())
+	{
+		const MapScriptState &st = state();
+		Team *const atHand[] = { st.callingTeam, st.conditionTeam != TEAM_ID_INVALID && TheTeamFactory ? TheTeamFactory->findTeamByID(st.conditionTeam) : nullptr };
+		std::string owner, shortName;
+		splitName(paramStr(c, 0).str(), owner, shortName);
+		for (Team *hand : atHand)
+			if (hand != nullptr && isTeamOf(hand->getPrototype(), owner, shortName))
+				return FALSE;		// (0x57E370: bound to <This Team> instance; do not fall back to sibling instances)
+	}
 	TeamPrototype *proto = paramStr(c, 0).compareNoCase("<This Team>") == 0 ? nullptr : resolveTeamPrototype(paramStr(c, 0));
 	if (proto)
 		for (DLINK_ITERATOR<Team> team = proto->iterate_TeamInstanceList(); !team.done() && team.cur()->hasPlace(); team.advance())
@@ -551,10 +567,14 @@ Bool condTeamInsideEntirely(const RA3ScriptCondition *c)
 Bool condTeamEnteredPartially(const RA3ScriptCondition *c)
 {
 	const PolygonTrigger *area = resolveTriggerArea(paramStr(c, 1));
-	if (area)
-		for (const Object *m : TeamMembers(paramStr(c, 0)).all)
-			if (countsInArea(m, paramInt(c, 2, 0)) && m->didEnter(area))
-				return TRUE;
+	if (!area)
+		return FALSE;
+	const TeamMembers members(paramStr(c, 0));
+	if (condParityOn() && members.team && !members.team->didEnterOrExit())
+		return FALSE;		// (0x83D220: team+20 gate)
+	for (const Object *m : members.all)
+		if (countsInArea(m, paramInt(c, 2, 0), !condParityOn()) && m->didEnter(area))
+			return TRUE;
 	return FALSE;
 }
 
@@ -597,10 +617,21 @@ Bool condPlayerHasObjects(const RA3ScriptCondition *c)
 		&& compareInts(countOwned(playersOf(c, 0), paramStr(c, 3)), paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
 }
 
-/// 0x5870D0: not what he built but what he has; a list is no type
+/// 0x5870D0: not what he built but what he has; a list is no type (0x844DF0(ignoreDead=0, ignoreUnderConstruction=1))
 Bool condBuiltByPlayer(const RA3ScriptCondition *c)
 {
-	return resolveThingTemplate(paramStr(c, 0).str()) && countOwned(playersOf(c, 1), paramStr(c, 0)) > 0;
+	if (!resolveThingTemplate(paramStr(c, 0).str()))
+		return FALSE;
+	if (!condParityOn())
+		return countOwned(playersOf(c, 1), paramStr(c, 0)) > 0;
+	Bool any = FALSE;
+	forEachInSet(playersOf(c, 1), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
+	{
+		if (!any && !RA3StructureUnpackUpdate::ra3UnderConstruction(obj) && !RA3WeaponStatuses::isOn(obj, "CLONED")
+			&& objectMatchesTypeOrList(obj, paramStr(c, 0)))
+			any = TRUE;
+	});
+	return any;
 }
 
 /// 0x59AC90: fewer of them than when it was asked last, by whatever condition
@@ -767,6 +798,8 @@ Bool condPlayerKilledNamed(const RA3ScriptCondition *c)
 	const auto his = players.empty() ? all.end() : all.find(players.front()->getPlayerIndex());
 	if (his == all.end())
 		return FALSE;
+	if (condParityOn() && exactNames())
+		return his->second.count(paramStr(c, 1).str()) != 0;		// (0x847950: exact case match on raw m_name)
 	const char *slash = strchr(paramStr(c, 1).str(), '/');
 	return his->second.count(normalizeScriptKey(paramStr(c, 1))) != 0
 		|| (slash != nullptr && slash[1] != '\0' && his->second.count(normalizeScriptKey(AsciiString(slash + 1))) != 0);
@@ -813,7 +846,7 @@ Bool typeInArea(const RA3ScriptCondition *c, Bool finished)
 		// (0x568E60) a dead one does not count, unless it is a crate
 		const Bool counts = !obj->isEffectivelyDead() || (mostUsedOn() && objectMatchesKindOfName(obj, "CRATE"));
 		if (counts && !obj->isKindOf(KINDOF_INERT) && isExactlyOfType(obj, paramStr(c, 3)) && obj->isInside(area)
-			&& (!finished || obj->getConstructionPercent() == CONSTRUCTION_COMPLETE))
+			&& (!finished || obj->getConstructionPercent() == static_cast<Real>(CONSTRUCTION_COMPLETE)))
 			++n;
 	});
 	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
@@ -860,13 +893,13 @@ Bool condTeamCannotRetaliate(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
-/// What of a player's own the scripts count (set 15).
+/// What of a player's own the scripts count (set 15; 0x83B700 / 0x589D50 do not filter isEffectivelyDead).
 template <class F> Int countSelectable(const RA3ScriptCondition *c, const F &fits)
 {
 	Int n = 0;
 	forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
 	{
-		if (!obj->isEffectivelyDead() && fits(obj))
+		if ((condParityOn() || !obj->isEffectivelyDead()) && fits(obj))
 			++n;
 	});
 	return n;
@@ -895,7 +928,7 @@ Bool condNumWithUpgrade(const RA3ScriptCondition *c)
 {
 	const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(paramStr(c, 2).str());
 	return upgrade && playersOf(c, 0).size() == 1
-		&& countSelectable(c, [&](const Object *obj) { return RA3ObjectExtension::hasUpgrade(obj, upgrade); }) >= paramInt(c, 1, 1);
+		&& countSelectable(c, [&](const Object *obj) { return RA3ObjectExtension::hasUpgrade(obj, upgrade); }) >= paramInt(c, 1, condParityOn() ? 0 : 1);
 }
 
 /// 0x5866B0: of the kind, whoever has it (see condKindInArea), finished or not; the beacon of a computer player counts too
@@ -1061,8 +1094,10 @@ Bool condPowerReady(const RA3ScriptCondition *c)
 	if (next > now)
 		return FALSE;
 	UnsignedInt look = now + 10 * LOGICFRAMES_PER_SECOND;
-	const auto usable = [sp](const Object *obj)
+	const auto usable = [sp](const Object *obj) -> Bool
 	{
+		if (condParityOn() && !sp->ra3UserAllows(obj))
+			return FALSE;		// (0x83FA00 checks PreventConditions +56 and RequiredConditions +84)
 		return RA3SpecialPowerModule::ra3TargetValid(obj, sp, nullptr, nullptr, nullptr, TRUE);
 	};
 	for (const Player *p : playersOf(c, 0))
@@ -1073,6 +1108,12 @@ Bool condPowerReady(const RA3ScriptCondition *c)
 			if (own->isReady() && usable(book))
 				return TRUE;
 			look = std::min(look, own->getReadyFrame());
+			if (condParityOn())
+			{
+				// (0x588100: when a matching player's SpellBook has the power but it is not ready/usable, throttle and return FALSE immediately)
+				next = look;
+				return FALSE;
+			}
 			continue;
 		}
 		for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(p->getPlayerIndex(), 15))
@@ -1111,6 +1152,20 @@ Bool condFinishedVideo(const RA3ScriptCondition *c)
 /// 0x598880: from the first time it is asked the area waits for the camera, and the answer stays
 Bool condCameraEnteredArea(const RA3ScriptCondition *c)
 {
+	if (condParityOn())
+	{
+		// (0x598880) validate trigger area exists first (case-sensitive under exactNames()) before setting m_asked
+		PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 0));
+		if (!trig)
+			return FALSE;
+		Int &area = state().cameraAreas[trig->getTriggerName().str()];
+		if (!c->m_asked)
+		{
+			c->m_asked = TRUE;
+			area = CAMERA_AREA_WAITS;
+		}
+		return area == CAMERA_AREA_ENTERED;
+	}
 	Int &area = state().cameraAreas[toLowerStr(paramStr(c, 0).str())];
 	if (!c->m_asked)
 	{
@@ -1135,7 +1190,7 @@ void updateCameraAreas()
 
 typedef Bool (*CheckedCondition)(const RA3ScriptCondition *c);
 
-/// 0x593870, 0x9977E0: one of that type of those players within the unit's sight and both their sizes, on the same side of the map's
+/// 0x593870, 0x9977E0: one of that type of those players within the unit's sight, on the same side of the map's
 /// border and not invisible to it. A player there is none of: no
 Bool condTypeSighted(const RA3ScriptCondition *c)
 {
@@ -1147,9 +1202,12 @@ Bool condTypeSighted(const RA3ScriptCondition *c)
 	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 	{
 		if (obj == spotter || obj->isEffectivelyDead() || obj->isOffMap() != spotter->isOffMap()
+			|| (condParityOn() && (obj->getContainedBy() != nullptr || obj->isKindOf(KINDOF_INERT)))
 			|| std::find(owners.begin(), owners.end(), obj->getControllingPlayer()) == owners.end())
 			continue;
-		if (obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED))
+		const Bool hidden = condParityOn() ? RA3Visibility::hiddenInScan(obj, spotter)
+			: (obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED));
+		if (hidden)
 			continue;
 		const Real reach = spotter->getVisionRange() + spotter->getGeometryInfo().getBoundingCircleRadius() + obj->getGeometryInfo().getBoundingCircleRadius();
 		if (sqr(obj->getPosition()->x - from.x) + sqr(obj->getPosition()->y - from.y) <= sqr(reach) && isExactlyOfType(obj, paramStr(c, 1)))
@@ -1184,8 +1242,11 @@ Bool cameraMoved(const RA3ScriptCondition *c, Int kind)
 {
 	MapScriptState::CameraWay &way = state().cameraWays[kind];
 	const Real wanted = paramReal(c, 0, 0.0f);
-	if (state().condCamBaseline.emplace(c, 0.0f).second)
+	const Bool firstLook = condParityOn() ? !c->m_asked : state().condCamBaseline.emplace(c, 0.0f).second;
+	if (firstLook)
 	{
+		if (condParityOn())
+			c->m_asked = TRUE;		// (0x556C40 / 0x556D00 / 0x556D70: Condition+68 persisted in xfer)
 		way.told = 0.0f;
 		way.wanted = wanted;
 		way.waiting = TRUE;
@@ -1249,7 +1310,11 @@ Bool condDistanceOfTeams(const RA3ScriptCondition *c)
 Bool canUsePowerNow(const Object *obj, const RA3SpecialPowerTemplate *sp)
 {
 	const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(obj, sp);
-	return power && power->isReady() && RA3SpecialPowerModule::ra3TargetValid(obj, sp, nullptr, nullptr, nullptr, TRUE);
+	if (!power || !power->isReady())
+		return FALSE;
+	if (condParityOn() && !sp->ra3UserAllows(obj))
+		return FALSE;
+	return RA3SpecialPowerModule::ra3TargetValid(obj, sp, nullptr, nullptr, nullptr, TRUE);
 }
 
 /** 0x594BA0: a unit that does not have the power at all is not looked at again for 10 seconds; one that has it, but it is not ready or not to be used
@@ -1265,10 +1330,14 @@ Bool condUnitPowerReady(const RA3ScriptCondition *c)
 	if (!sp || !u || u->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || u->isDisabled())
 		return FALSE;
 	const RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(u, sp);
+	const auto validForUser = [&]()
+	{
+		return (!condParityOn() || sp->ra3UserAllows(u)) && RA3SpecialPowerModule::ra3TargetValid(u, sp, nullptr, nullptr, nullptr, TRUE);
+	};
 	UnsignedInt look = now + 10 * LOGICFRAMES_PER_SECOND;
 	if (power != nullptr && recheckedOn())
-		return power->isReady() && RA3SpecialPowerModule::ra3TargetValid(u, sp, nullptr, nullptr, nullptr, TRUE);
-	if (power && RA3SpecialPowerModule::ra3TargetValid(u, sp, nullptr, nullptr, nullptr, TRUE))
+		return power->isReady() && validForUser();
+	if (power && validForUser())
 	{
 		if (power->isReady())
 			return TRUE;
@@ -1278,18 +1347,41 @@ Bool condUnitPowerReady(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
-/// 0x57E930, 0x4D8C80: one that can use the command's power, or take its upgrade, now; a command with neither is ready for no one
-Bool condTeamCommandReady(const RA3ScriptCondition *c)
+/// 0x57E930, 0x4D8C80: whether all (allReady=TRUE) or any (allReady=FALSE) members can use the command's power or take its upgrade now
+Bool isTeamCommandButtonReady(const AsciiString &teamName, const AsciiString &commandName, Bool allReady)
 {
 	RA3UIData::Command command;
-	if (!RA3UIData::command(paramStr(c, 2).str(), command))
+	if (!RA3UIData::command(commandName.str(), command))
 		return FALSE;
 	const RA3SpecialPowerTemplate *sp = command.power.empty() ? nullptr : resolveSpecialPowerTemplate(command.power.c_str());
 	const RA3UpgradeTemplate *upgrade = command.upgrade.empty() ? nullptr : resolveUpgradeTemplate(command.upgrade.c_str());
-	for (const Object *m : TeamMembers(paramStr(c, 1)).all)
-		if (sp ? canUsePowerNow(m, sp) : upgrade && RA3ObjectExtension::affectedByUpgrade(m, upgrade) && !RA3ObjectExtension::hasUpgrade(m, upgrade))
+	const TeamMembers members(teamName);
+	if (!members.found)
+		return FALSE;
+	for (const Object *m : members.all)
+	{
+		if (!m)
+			continue;
+		if (condParityOn())
+		{
+			// (0x57E930: members lacking the command's SpecialPowerModule are skipped rather than failing allReady)
+			const Bool hasTarget = sp ? (RA3ObjectExtension::specialPowerModule(m, sp) != nullptr) : (upgrade != nullptr);
+			if (!hasTarget)
+				continue;
+		}
+		const Bool ready = sp ? canUsePowerNow(m, sp)
+			: (upgrade && RA3ObjectExtension::affectedByUpgrade(m, upgrade) && !RA3ObjectExtension::hasUpgrade(m, upgrade));
+		if (ready && !allReady)
 			return TRUE;
-	return FALSE;
+		if (!ready && allReady)
+			return FALSE;
+	}
+	return allReady;
+}
+
+Bool condTeamCommandReady(const RA3ScriptCondition *c)
+{
+	return isTeamCommandButtonReady(paramStr(c, 1), paramStr(c, 2), FALSE);
 }
 
 /// 0x587750
@@ -1304,10 +1396,14 @@ Bool condTeamOwnedByPlayer(const RA3ScriptCondition *c)
 Bool condTeamExitedPartially(const RA3ScriptCondition *c)
 {
 	const PolygonTrigger *area = resolveTriggerArea(paramStr(c, 1));
-	if (area)
-		for (const Object *m : TeamMembers(paramStr(c, 0)).all)
-			if (countsInArea(m, paramInt(c, 2, 0)) && m->didExit(area))
-				return TRUE;
+	if (!area)
+		return FALSE;
+	const TeamMembers members(paramStr(c, 0));
+	if (condParityOn() && members.team && !members.team->didEnterOrExit())
+		return FALSE;		// (0x83D2D0: team+20 gate)
+	for (const Object *m : members.all)
+		if (countsInArea(m, paramInt(c, 2, 0), !condParityOn()) && m->didExit(area))
+			return TRUE;
 	return FALSE;
 }
 

@@ -18,16 +18,40 @@
 
 ---
 
-## 当前状态（2026-12-27）
+## 当前状态（2026-12-28）
 
-- **将军**：64 位、Vulkan，可以玩；test1、6v6、6v6m2 回放正常。
-- **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI），剩下的见 `RA3-NEXT-STEPS.md`。
-- **红警 3**：遭遇战、27 关战役、6 课教程可以进入；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
+- **将军**：64 位、Vulkan，可以玩；test1、6v6、6v6m2、test1x、6v6x 回放 0 差。
+- **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI），15 个规则模块里已有 13 个完成双人逐函数对 1.12 核对（仅剩玩家/队伍/胜负与遭遇战 AI），剩下的见 `RA3-NEXT-STEPS.md`。
+- **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
 - **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，游戏内界面没有接；每一包没做的部分写在各自的条目里。
 - **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则，开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
+
+## 2026-12-28：地图脚本照 1.12 与起义时刻 1.0 双人核完，修复教程第 3 课天狗越界并打通六课教程（分支 skirmishai-split）
+
+- **内容**：地图脚本模块（`13 脚本`：`RA3ScriptData`、`RA3Scripts`、`RA3ScriptConds.inl`、`RA3ScriptOps.inl`、`RA3ScriptsMore`、`RA3ScriptsOldActions.inl`、`RAUScript*`）在 `61954d001` 基线 `810` 个规则函数中剩余待清的 688 个函数（未核 656、初对 27、判不了 2、有差没改 2、仅作者说明 1）连同合流新增的起义时刻脚本与库合并函数 50 个，共 **738 个函数**，由两个人（`201号`、`202号`）各自独立从头读完 1.12 与起义时刻 1.0；改过的 17 个 C++ 头/源文件再由没写过的第三人（`203号`）做两轮独立复核。重算后 `13 脚本` 共 810 个规则函数中：**逐步核过 624（77%）、不用对 160、有差没改 26、没人核过 0、初对 0**。
+- **现象与原因（教程第 3 课 `TUTORIAL_UnitFunctions_Smith.map`）**：
+  1. 教程第 3 课第 1 目标天狗演示段，5 架天狗受脚本指派飞往 `TenguFly`，1 号天狗一直停在 `TenguFlyArea1` 外约 48 单位处不进区域，后续脚本 `Tengu2e` 永不触发。查 1.12 `0x83C8D0 -> 0x8217C0`：原版按队伍成员创建顺序（老成员在前）收集可受令成员，同时放行 `KINDOF_STRUCTURE | KINDOF_ALWAYS_SELECTABLE | KINDOF_SPELL_BOOK` 无 AI 可选体；而此前 `commandableMembers` 直接遍历头插链表 `Team::iterate_TeamMemberList()`（新成员在前），自动编队把逆序槽位分给 1 号天狗导致落点偏出触发区。
+  2. 天狗段打通后进入第 3 目标谭雅爆破段（`SCRIPT:T03_TEXT15`）时，脚本 `Tanya8` 令动员兵 `TanyaCSGar` 驻进建筑 `Tiki1`（舱内乘员 `selectable = false`），而测试驱动 `Data/Lua/tests/tutorial/playthrough.lua` 未过滤 `o.selectable ~= false`，清完户外步兵后持续点击舱内不可选乘员而未转去爆破 `Tiki1`。
+- **修改**（新增 7 个开关均已先登记 `proposed.txt`，设 `=1` 回到 `de92fc047`）：
+  - **起义时刻脚本与顺序克隆冻结（`GGC_RAU_SCRIPT_PARITY_OLD`）**：`RA3ScriptData.cpp` 对红警 3 家族统一启用条件/动作参数个数表校验（`1.12 0x580910/0x575190`、`ra3ep1 0x589E60/0x57DA40`），保留版本 `>= 6` 浮点秒延迟并按 `(int)(delay * 15.0f)` 截断（`0x59FB80/0x5A99EE`）；`postEvent` 清零延迟与下帧时间（`0x5AD9A0`）；`evaluatesNow` 在无玩家归属时回退中立空作用域（`0x5A2E30`）；`SET_AREA_REFERENCE` 按当前作用域与精确大小写存键且 `[Skirmish]*Perimeter` 展开后再查引用（`0x5A2BD0/0x589220`）；`CREATE_UNNAMED_ON_TEAM_AT_NAMED_OBJECT_LOCATION` 按需建队（`0x5A5820`）；`FIRE_SPECIAL_POWER_ON_UNIT` 补地面坐标派发（`0x599B90`）；`UNIT_EXECUTE_SEQUENTIAL_SCRIPT_COPY` 深拷贝脚本并冻结非 `<This Object>` 的 `UNIT(14)` 参数 `ObjectID`，目标销毁后回退原名（`0x5ABEF0/0x59FC4A/0x5954E0`）。
+  - **合作 AI 替身停用（`GGC_RA3_SCRIPT_COOP_NO_STANDIN_OLD`）**：`RA3AI::mapAIOn()` 开启时停掉早期遗留的 `updateCoOpAI` / `dispatchCoOpAIUnitsNow` 替身轮询，合作盟友回退 `"Player_2"` 时校验 `ALLIES` 关系。
+  - **名字、引用与变形替换（`GGC_RA3_SCRIPT_NAME_REF_OLD`）**：`findObjectByName` 按 `ObjectID` 升序让老物体占槽且销毁后保留墓碑槽位不自动顶替（`0x5954C0`）；`resolveUnit` 对死亡引用/别名直接返回空而不回退扫描地图同名物体，并支持空串引用名（`0x5954E0/0x57FD70`）；`notifyObjectReplaced` 更新任务目标标记而不篡改独立 `SET_UNIT_REFERENCE` 引用表（`0x7D8FA0`）；`transferObjectName` 清理旧别名。
+  - **顺序脚本、难度与通用队伍脚本（`GGC_RA3_SCRIPT_SEQ_TEAM_OLD`）**：凶残难度（`3`）对齐 `isHard()` 且未知难度默认放行（`0x5A1C30`）；`SequenceTarget::objectIdle` 慢死亡判忙（`0x573E10`）；`advanceSequences` 接入内联等待动作 `202` / `203` / `212`（`0x5AE960..0x5AEA5B`、`0x57E7E0`、`0x57E930`），且 `dontAdvance` 当即推进下一序列而不空转 `MAX_SPIN` 或误删 `teamDead`；`equipReinforcement` 对齐 `1..7` 槽与乘客装舱（`0x84B020`）；`enableTeamScripts` 惰性建表且 `updateGenericScripts` 校验 `team->isActive() && !team->isCreated()` 不抢跑 `OnCreate`（`0x842FD0/0x842D90`）。
+  - **面板标志、状态与限时模型条件（`GGC_RA3_SCRIPT_STATUS_MODELCOND_OLD`）**：`hasRA3ObjectStatus` 统一覆盖引擎状态位与脚本状态位（`0x57E880/0x594050`）；`Powered` 改调 `setScriptStatus(OBJECT_STATUS_SCRIPT_UNPOWERED)`（`0x75CC80`），`Indestructible` 递归舱内乘客并放行慢死亡物体（`0x5731E0`）；`UNSELECTABLE` 仅改状态位不脱选（`0x599220`）；限时模型条件按 `(ObjectID, bit)` 逐对帧级到期，消除队伍 `< 1s` 变永久的问题（`0x57BD80/0x590EE0`）。
+  - **脚本条件对齐（`GGC_RA3_SCRIPT_COND_PARITY_OLD`）**：`sightsEnemy` / `condTypeSighted` 调 `RA3Visibility::hiddenInScan` 并按 `0x9977E0` `FROM_BOUNDINGSPHERE_2D` 计入双方包围圆半径（`0x593630/0x593870`）；`TEAM_HAS_UNITS` 在 `<This Team>` 语境下限定当前单实例（`0x57E370`）；进出区域计边沿标志并放行 `MOVE_ONLY`（`0x57EC20/0x57EC70`）；玩家集合 15 计数包含慢死亡物体（`0x58A4A0/0x58A320/0x5863C0/0x58A600`）；击杀具名精确大小写且 `!= ALLIES`（`0x58A540/0x75D230`）；技能就绪校验 `sp->ra3UserAllows` 并在首个匹配法术书节流返回（`0x588100/0x83FA00`）；`CAMERA_ENTERED_AREA` 先验触发区且保留精确大小写（`0x58E500`）；`SKIRMISH_PLAYER_FACTION` 剥离 `"PlayerTemplate:"` 前缀并比对 `getRawName()`（`0x588910`）；`isTeamCommandButtonReady` 跳过无该技能模块的混编队员（`0x57E930`）。
+  - **脚本动作对齐、辅助模块与 v16 存档（`GGC_RA3_SCRIPT_OP_PARITY_OLD`）**：`commandableMembers` 改为 `RA3Team::membersInOrder(team)` 保序收集并放行 `STRUCTURE | ALWAYS_SELECTABLE | SPELL_BOOK`（`0x83C8D0/0x8217C0`，同步补齐 `opTeamAttackMove` / `reinforceAt` 空 AI 判空）；动态对象表支持无前缀名查找（`0x56D700/0x6FE120`）；`REGISTER_OBJECT_VS_OBJECT_KILL_RECORDING` 支持 0 掩码玩家规则登记与查询（`0x59AB90/0x56DD00`）；`RA3ExperienceTracker::gainOneRankDirect` 实现 `UNIT_GAIN_LEVEL` 直接升一级（`0x7437E0`），`TEAM_SET_EXPERIENCE_POINTS` 静默设经验（`0x57D110`）；`RA3GroupOrders::attackNearestFirst` 按队伍归属过滤开火驻军（`0x82C900`）；转移所有权不搬法术书且递归搬非驻军乘客与小队成员（`0x592270/0x58F5C0/0x7AECB0`）；驻近建筑与最近敌查询补齐 `NOT_IN_WORLD` / 展开中 / 三维距离 / `NOT_AUTOACQUIRABLE` 规则（`0x57B3F0/0x58FA80/0x57C080`）；`opUndoReveal` 运行期重解析作用域（`0x57FFE0`）；`RESET_CAMERA` 先解锁镜头（`0x5ECF00`）；`RA3Music` `<= 0s` 瞬切增益且淡出至 0 不断流（`0x4FCFA0`）；`RA3Tutorial` 任务目标/计数器精确大小写与分链接类别（`0x4DFC60/0x4EA670/0x57B890`）；自动存档改在帧末落盘（`0x4EE830`）；`ScriptStateSnapshot::xfer` 升至版本 **16**（兼容 `< 16` 旧档）；`playthrough.lua` 第 3 课谭雅段过滤 `o.selectable ~= false`。
+- **场景**：新增 `script_parity_matrix.txt`、`rau_script_parity_matrix.txt`。
+- **验证**：编译 0 错误、0 警告，18 个改动文件 0 非 ASCII 字节（源码文件）、原行尾完全保留、`StateMachine.cpp` 与 `GgcPoolTable.inl` 未动。
+  - **将军 5 个回放**（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）：`zh_replays.sh` **0 差**。
+  - **新增正反矩阵**：`script_parity_matrix`（`d1`/`d2` 两次运行 15/15 全过且逻辑 CRC `07E2D9BB` 完全一致，`o` 档 15/15 全过）与 `rau_script_parity_matrix`（`d1`/`d2` 3/3 全过且逻辑 CRC `07025430` 完全一致，`o` 档 3/3 全过），`GGC_SAGE_ASSERT_NO_SNIPPET=1` 下红警 3、起义时刻、CC3（`cc3_squads`）均为 **0 `[SNIPPET_FALLBACK]`**。
+  - **既有脚本场景与回归**：`ai_script_attack_move`、`ai_script_base`、`ai_script_hunt`、`rau_script_actions`、`rau_script_events`、`rau_script_gates`、`script_areas`、`script_fire_powers`、`script_loads`、`script_shared`、`script_sight_spawn`、`script_small_orders`、`script_spies_ranks`、`scripts`、`cannot_detect` 在 `d` 档与 7 个新开关全 `=1` 的 `o` 档共 30 轮全部 **0 失败**；窗口计数器 `script_counters`（2/2）全过。
+  - **战役自动存档与 v16 读回**：`tests/shell/savedgames`（苏联第 2 关 `CAMPAIGN_CREATE_AUTO_SAVE` 存档、退回主菜单、读取恢复 2279 物体与任务目标继续推进）**13/13 全过**。
+  - **教程全流程**：红警 3 `tests/tutorial/playthrough` **第 1–6 课全流程一次性打通（23/23 全过，6 颗完成星持久化点亮）**；起义时刻教程第 3 课（5/5）全过。
+- **没改的**（26 个，官方地图走不到或仅影响细微站位/画面）：`teamsByPlace` 首次查询按 `TeamID` 补槽、`runTeamCommand` 未接 `case 8`（下车走专门动作）、`teleport` 未同步搬附着子物体、`opNamedHunt`/`opTeamHunt` 无遭遇战 AI 战役电脑仍走通用 `aiHunt`、`opToggleSelectionLock` 悬停高亮画面细节等，逐条记在 `脱钩_1224/地图脚本/00_说明.md`。
+- **提交**：本条所在的提交。
 
 ## 2026-12-28：五款游戏统一 SAGE 2.0 路径、多炮台与桥体/空列表导入修复、KindOf/模型状态补齐、全量旧 CC3 模块 IDA 重写与 100% 二进制直绑（分支 skirmishai-split）
 

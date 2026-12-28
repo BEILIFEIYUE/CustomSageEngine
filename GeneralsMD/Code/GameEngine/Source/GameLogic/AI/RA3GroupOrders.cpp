@@ -820,7 +820,7 @@ void RA3GroupOrders::attack( const std::vector<ObjectID> &ids, Object *victim, B
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3GroupOrders::attackNearestFirst( const std::vector<Object *> &units, Object *victim, CommandSourceType source )
+void RA3GroupOrders::attackNearestFirst( const std::vector<Object *> &units, Object *victim, CommandSourceType source, const Player *by )
 {
 	std::vector<std::pair<Real, Object *>> going;
 	for (Object *obj : units)
@@ -832,7 +832,7 @@ void RA3GroupOrders::attackNearestFirst( const std::vector<Object *> &units, Obj
 		Object *obj = g.second;
 		if (const ContainModuleInterface *contain = obj->getContain())
 			if (contain->isPassengerAllowedToFire())
-				for (Object *passenger : passengersOf( obj, nullptr ))
+				for (Object *passenger : passengersOf( obj, by ))
 					if (canAttack( passenger, victim, FALSE, source, FALSE ))
 					{
 						if (!isOld( GGC_LOGIC_ENV("GGC_RA3_PASSENGER_FORCE_OLD") ))
