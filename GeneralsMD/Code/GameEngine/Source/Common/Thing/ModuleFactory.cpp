@@ -432,6 +432,20 @@
 #include "GameLogic/Module/CC3FlammableUpdate.h"
 #include "GameLogic/Module/CC3TiberiumThiefSpecialAbilityUpdate.h"
 #include "GameLogic/Module/CC3AISpecialPowerUpdate.h"
+#include "GameLogic/Module/RA3WallHubBehavior.h"
+#include "GameLogic/Module/CC3WallHubBehavior.h"
+#include "GameLogic/Module/RA3CombinedInfoModule.h"
+#include "GameLogic/Module/CC3CombinedInfoModule.h"
+#include "GameLogic/Module/RA3DamageStateList.h"
+#include "GameLogic/Module/CC3DamageStateList.h"
+#include "GameLogic/Module/RA3PowerUpdate.h"
+#include "GameLogic/Module/CC3PowerUpdate.h"
+#include "GameLogic/Module/RA3HealContain.h"
+#include "GameLogic/Module/CC3HealContain.h"
+#include "GameLogic/Module/RA3TunnelTeleportContain.h"
+#include "GameLogic/Module/CC3TunnelTeleportContain.h"
+#include "GameLogic/Module/RA3TiberiumGrowthModBehavior.h"
+#include "GameLogic/Module/CC3TiberiumGrowthModBehavior.h"
 #include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/TransportAIUpdate.h"
@@ -1158,6 +1172,20 @@ void ModuleFactory::init()
 	addModule( CC3FlammableUpdate );
 	addModule( CC3TiberiumThiefSpecialAbilityUpdate );
 	addModule( CC3AISpecialPowerUpdate );
+	addModule( RA3WallHubBehavior );
+	addModule( CC3WallHubBehavior );
+	addModule( RA3CombinedInfoModule );
+	addModule( CC3CombinedInfoModule );
+	addModule( RA3DamageStateList );
+	addModule( CC3DamageStateList );
+	addModule( RA3PowerUpdate );
+	addModule( CC3PowerUpdate );
+	addModule( RA3HealContain );
+	addModule( CC3HealContain );
+	addModule( RA3TunnelTeleportContain );
+	addModule( CC3TunnelTeleportContain );
+	addModule( RA3TiberiumGrowthModBehavior );
+	addModule( CC3TiberiumGrowthModBehavior );
 
 }
 

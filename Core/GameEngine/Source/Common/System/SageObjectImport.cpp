@@ -222,6 +222,8 @@ const char *const MODULE_NAMES[] = {
 	"KeepObjectDie", "InitiateRepairDie", "GatherSlavesUpdate", "CompositeStructureInfoModule", "RebuildHoleBehavior",
 	"ShroudCrateCollide", "BannerCarrierUpgrade", "FlammableUpdate", "TiberiumThiefSpecialAbilityUpdate",
 	"AISpecialPowerUpdate", "SpendStolenTiberiumNugget",
+	"WallHubBehavior", "CombinedInfoModule", "DamageStateList", "PowerUpdate",
+	"HealContain", "TunnelTeleportContain", "TiberiumGrowthModBehavior",
 };
 
 /// a module container: a list of modules, or a single one
@@ -637,6 +639,41 @@ static bool cc3RebuildHoleOn()
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_REBUILD_HOLE_OLD");
 	return tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
+static bool wallHubModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_WALL_HUB_OLD") : GGC_LOGIC_ENV("GGC_RA3_WALL_HUB_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static bool combinedInfoModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_COMBINED_INFO_OLD") : GGC_LOGIC_ENV("GGC_RA3_COMBINED_INFO_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static bool damageStateListModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_DAMAGE_STATE_LIST_OLD") : GGC_LOGIC_ENV("GGC_RA3_DAMAGE_STATE_LIST_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static bool powerUpdateModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_POWER_UPDATE_OLD") : GGC_LOGIC_ENV("GGC_RA3_POWER_UPDATE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static bool healContainModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_HEAL_CONTAIN_OLD") : GGC_LOGIC_ENV("GGC_RA3_HEAL_CONTAIN_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static bool tunnelTeleportModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_TUNNEL_TELEPORT_OLD") : GGC_LOGIC_ENV("GGC_RA3_TUNNEL_TELEPORT_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static bool tiberiumGrowthModModulesOn()
+{
+	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_GROWTH_MOD_OLD") : GGC_LOGIC_ENV("GGC_RA3_TIBERIUM_GROWTH_MOD_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
 
 /// (scanModule) GGC_CC3_SCANMAP_OLD=1, GGC_RA3_SCANMAP_OLD=1: not read, as before
 static bool scanMapOn()
@@ -933,6 +970,7 @@ private:
 	bool cc3FlammableModule(std::string &behaviors, const TokenObject &m);
 	bool cc3TiberiumThiefModule(std::string &behaviors, const TokenObject &m);
 	bool cc3AISpecialPowerModule(std::string &behaviors, const TokenObject &m);
+	bool pkg5SharedModule(std::string &behaviors, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -5953,6 +5991,137 @@ bool Importer::cc3AISpecialPowerModule(std::string &behaviors, const TokenObject
 	return true;
 }
 
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::pkg5SharedModule(std::string &behaviors, const TokenObject &m)
+{
+	if (m.isType("WallHubBehavior"))
+	{
+		if (!wallHubModulesOn())
+			return false;
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3WallHub" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3WallHubBehavior ModuleTag_RA3WallHub" + std::to_string(n) + "\n";
+		auto emitWeakGo = [&](const char *field)
+		{
+			const uint32_t gid = refId(m, field, "GameObject");
+			if (const Asset *go = gid && opt.find ? opt.find("GameObject", gid) : ref(m, field, "GameObject"))
+				s += std::string("    ") + field + " = " + createdObject(*go) + "\n";
+		};
+		emitWeakGo("HubCapTemplateId");
+		emitWeakGo("DefaultSegmentTemplateId");
+		emitWeakGo("CliffCapTemplateId");
+		emitWeakGo("ShoreCapTemplateId");
+		emitWeakGo("BorderCapTemplateId");
+		emitWeakGo("ElevatedSegmentTemplateId");
+		if (m.has("BuilderRadius"))
+			s += "    BuilderRadius = " + num(m.getFloat("BuilderRadius", 0.0f)) + "\n";
+		if (m.has("MaxBuildoutDistance"))
+			s += "    MaxBuildoutDistance = " + num(m.getFloat("MaxBuildoutDistance", 0.0f)) + "\n";
+		if (m.getU32("Options", 0) != 0)
+			s += "    Options = " + std::to_string(m.getU32("Options", 0)) + "\n";
+		if (m.getInt("StaggeredBuildFactor", 0) != 0)
+			s += "    StaggeredBuildFactor = " + std::to_string(m.getInt("StaggeredBuildFactor", 0)) + "\n";
+		std::string segs;
+		for (const uint32_t off : m.valueList("SegmentPattern"))
+		{
+			const Asset *go = m.asset() ? m.asset()->reference(off) : nullptr;
+			if (!go && opt.find)
+				go = opt.find("GameObject", m.u32At(off));
+			if (go)
+				segs += " " + createdObject(*go);
+		}
+		if (!segs.empty())
+			s += "    SegmentPattern =" + segs + "\n";
+		behaviors += s + "  End\n";
+		return true;
+	}
+	if (m.isType("CombinedInfoModule"))
+	{
+		if (!combinedInfoModulesOn())
+			return false;
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3CombinedInfo" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3CombinedInfoModule ModuleTag_RA3CombinedInfo" + std::to_string(n) + "\n";
+		const std::string bone = m.getString("DockingBone");
+		if (!bone.empty())
+			s += "    DockingBone = " + bone + "\n";
+		behaviors += s + "  End\n";
+		return true;
+	}
+	if (m.isType("DamageStateList"))
+	{
+		if (!damageStateListModulesOn())
+			return false;
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3DamageStateList" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3DamageStateList ModuleTag_RA3DamageStateList" + std::to_string(n) + "\n";
+		for (const TokenObject &d : m.list("Data"))
+		{
+			const float minH = d.getFloat("MinHealth", 0.0f);
+			const float maxH = d.has("MaxHealth") ? d.getFloat("MaxHealth", 1.0f) : 1.0f;
+			std::string line = "    Data = " + num(minH) + " " + num(maxH);
+			const std::vector<uint32_t> stBits = d.getFlags("ObjectStatus", ObjectStatusWords);
+			for (const EnumName *en = ObjectStatusNames; en->name; ++en)
+				if (flagSet(stBits, en->value))
+					line += std::string(" STATUS:") + en->name;
+			const std::vector<uint32_t> mcBits = d.getFlags("ModelConditions", ModelConditionWords);
+			for (const EnumName *en = ModelConditionNames; en->name; ++en)
+				if (flagSet(mcBits, en->value))
+					if (!opt.knowsModelCondition || opt.knowsModelCondition(en->name))
+						line += std::string(" COND:") + en->name;
+			s += line + "\n";
+		}
+		behaviors += s + "  End\n";
+		return true;
+	}
+	if (m.isType("PowerUpdate"))
+	{
+		if (!powerUpdateModulesOn())
+			return false;
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3PowerUpdate" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3PowerUpdate ModuleTag_RA3PowerUpdate" + std::to_string(n) + "\n";
+		const float upSec = m.has("UpdatePeriod") ? m.getFloat("UpdatePeriod", 1.0f) : 1.0f;
+		s += "    UpdatePeriodSeconds = " + num(upSec) + "\n";
+		if (m.getFloat("ReloadTime", 0.0f) != 0.0f)
+			s += "    ReloadTimeSeconds = " + num(m.getFloat("ReloadTime", 0.0f)) + "\n";
+		if (m.getFloat("Duration", 0.0f) != 0.0f)
+			s += "    DurationSeconds = " + num(m.getFloat("Duration", 0.0f)) + "\n";
+		const int pType = m.has("Type") ? m.getInt("Type", 1) : 1;
+		s += "    Type = " + std::to_string(pType) + "\n";
+		behaviors += s + "  End\n";
+		return true;
+	}
+	if (m.isType("TiberiumGrowthModBehavior"))
+	{
+		if (!tiberiumGrowthModModulesOn())
+			return false;
+		int n = 1;
+		while (behaviors.find("ModuleTag_RA3TiberiumGrowthMod" + std::to_string(n) + "\n") != std::string::npos)
+			++n;
+		std::string s = "  Behavior = RA3TiberiumGrowthModBehavior ModuleTag_RA3TiberiumGrowthMod" + std::to_string(n) + "\n";
+		const float greenM = m.has("GreenTiberiumMultiplier") ? m.getFloat("GreenTiberiumMultiplier", 1.0f) : 1.0f;
+		const float blueM = m.has("BlueTiberiumMultiplier") ? m.getFloat("BlueTiberiumMultiplier", 1.0f) : 1.0f;
+		s += "    GreenTiberiumMultiplier = " + num(greenM) + "\n";
+		s += "    BlueTiberiumMultiplier = " + num(blueM) + "\n";
+		const TokenObject muxObj = m.object("DieMuxData");
+		if (muxObj.valid())
+		{
+			const std::string mux = dieMux(muxObj);
+			s += mux.empty() ? std::string("    DeathTypes = NONE\n") : mux;
+		}
+		behaviors += s + "  End\n";
+		return true;
+	}
+	return false;
+}
+
 /// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
 /// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
 #if defined(_MSC_VER)
@@ -5967,7 +6136,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	if (cc3TeleportModule(behaviors, m) || scanModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
 	    replaceModule(behaviors, m) || cloakModule(behaviors, m) || cc3StructureCollapseModule(behaviors, m) || cc3GettingBuiltModule(behaviors, m) ||
 	    compositeHuskModule(behaviors, m) || cc3RebuildHoleModule(behaviors, m) || cc3ShroudCrateModule(behaviors, m) || cc3BannerCarrierModule(behaviors, m) ||
-	    cc3FlammableModule(behaviors, m) || cc3TiberiumThiefModule(behaviors, m) || cc3AISpecialPowerModule(behaviors, m))
+	    cc3FlammableModule(behaviors, m) || cc3TiberiumThiefModule(behaviors, m) || cc3AISpecialPowerModule(behaviors, m) || pkg5SharedModule(behaviors, m))
 		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
@@ -8914,7 +9083,7 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 			res.skipped.push_back("Behaviors/" + std::string(engineModule) + " (InitialPayload)");
 		// (R5.8 (3): the weapon by who is inside, TypeOneForWeaponState...)
 	}
-	else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain") || m.isType("HordeGarrisonContain"))
+	else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain") || m.isType("HordeGarrisonContain") || m.isType("HealContain"))
 	{
 		// a garrison: one that moves keeps them with it; the Multigunner turret's do not fire (NO_ATTACK: it fires for
 		// them)
@@ -12159,7 +12328,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	for (const TokenObject &m : t.list("Behaviors"))
 		otherContainer |= m.isType("OpenContain") || m.isType("TransportContain") || m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain") ||
 		                  m.isType("HordeTransportContain") || (m.isType("HordeGarrisonContain") && structuredGame(currentGame())) ||
-		                  (m.isType("TunnelContain") && structuredGame(currentGame()));
+		                  (m.isType("TunnelContain") && structuredGame(currentGame())) ||
+		                  (m.isType("HealContain") && healContainModulesOn()) ||
+		                  (m.isType("TunnelTeleportContain") && tunnelTeleportModulesOn());
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
 		bool unhandled = false;	// (bridges) for the second chain below
@@ -12772,19 +12943,29 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			behaviors += container(m, id, "RA3HordeTransportContain", true, passengerUpgrades);
 			hasContainer = true;
 		}
-		else if (m.isType("HordeGarrisonContain") && structuredGame(currentGame()))
+		else if ((m.isType("HordeGarrisonContain") && structuredGame(currentGame())) || (m.isType("HealContain") && healContainModulesOn()))
 		{
 			// (multi-game 1.3.9) Command & Conquer 3, Kane's Wrath: a building infantry squads garrison (their members
-			// with them; the civilian buildings, the bunkers): GarrisonContain's fields, RA3HordeGarrisonContain.
-			// (Command & Conquer 4's few: with its rules, 3.2)
-			behaviors += cc3WayOut(m, container(m, id, "RA3HordeGarrisonContain", false, passengerUpgrades), true);
+			// with them; the civilian buildings, the bunkers; HealContain: GDIMedicalBay): GarrisonContain's fields.
+			if (m.isType("HealContain"))
+			{
+				std::string c = cc3WayOut(m, container(m, id, "RA3HealContain", false, passengerUpgrades), true);
+				c.insert(c.size() - std::string("  End\n").size(),
+				         "    TimeForFullHealSeconds = " + num(m.getFloat("TimeForFullHeal", 0.0f)) + "\n");
+				behaviors += c;
+			}
+			else
+			{
+				behaviors += cc3WayOut(m, container(m, id, "RA3HordeGarrisonContain", false, passengerUpgrades), true);
+			}
 			hasContainer = true;
 		}
-		else if (m.isType("TunnelContain") && structuredGame(currentGame()))
+		else if ((m.isType("TunnelContain") && structuredGame(currentGame())) || (m.isType("TunnelTeleportContain") && tunnelTeleportModulesOn()))
 		{
-			// (multi-game 1.3.16b) Command & Conquer 3, Kane's Wrath: a subway station (all of a player's stations one
-			// network: in at one, out at any): RA3TunnelContain; where they come out, ExitOffset
-			std::string c = container(m, id, "RA3TunnelContain", false, passengerUpgrades);
+			// (multi-game 1.3.16b) Command & Conquer 3, Kane's Wrath: a subway station (RA3TunnelContain) or paired wormhole
+			// (RA3TunnelTeleportContain); where they come out, ExitOffset
+			const char *tunCls = m.isType("TunnelTeleportContain") ? "RA3TunnelTeleportContain" : "RA3TunnelContain";
+			std::string c = container(m, id, tunCls, false, passengerUpgrades);
 			if (const uint32_t off = m.offset("ExitOffset"))
 				c.insert(c.size() - std::string("  End\n").size(), "    ExitOffset = X:" + num(m.floatAt(off)) + " Y:" +
 				         num(m.floatAt(off + 4)) + " Z:" + num(m.floatAt(off + 8)) + "\n");
@@ -12870,7 +13051,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if ((structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) || activateModule(behaviors, t, m) :
 		         cc3TeleportModule(behaviors, m) || scanModule(behaviors, m) || radarModule(behaviors, m) || monitorModule(behaviors, m) || cloneModule(behaviors, m) || combineModule(behaviors, m) || upgradeModule(behaviors, m) ||
-		         replaceModule(behaviors, m) || cloakModule(behaviors, m) || compositeHuskModule(behaviors, m)))
+		         replaceModule(behaviors, m) || cloakModule(behaviors, m) || compositeHuskModule(behaviors, m) || pkg5SharedModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
 		}
@@ -13700,6 +13881,13 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    RA3SpawnInsideBuilding = Yes\n";
 				if (m.getBool("SpawnOnUnpack"))
 					behaviors += "    RA3SpawnOnUnpack = Yes\n";
+				if (combinedInfoModulesOn())
+				{
+					if (m.getBool("CombineOnCreate"))
+						behaviors += "    CombineOnCreate = Yes\n";
+					if (m.getBool("PassExperienceToSpawned"))
+						behaviors += "    PassExperienceToSpawned = Yes\n";
+				}
 				// (7A2B80, E1) without a Die its death does nothing to them. GGC_RA3_SPAWN_NODIE_OLD=1: as with one for all deaths
 				const char *noDieOld = GGC_LOGIC_ENV("GGC_RA3_SPAWN_NODIE_OLD");
 				if (isRedAlert3Family() && !m.object("Die").valid() && !(noDieOld && noDieOld[0] == '1'))
@@ -17448,9 +17636,6 @@ void Importer::collectPrereqsVisionArmor(const TokenObject &t, BinaryObjectItem 
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-#if defined(_MSC_VER)
-__declspec(noinline)
-#endif
 void Importer::collectWeaponSlotsAndSetsFromLines(const std::string &nativeSlotLines, const std::string &weaponSets,
 	const std::string &slotMap, BinaryObjectItem &bin)
 {
@@ -18955,6 +19140,8 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "RA3SetPurchasePrice") sb->ra3SetPurchasePrice = parseYesNoBool(toks[2]);
 			else if (k == "RA3FadeInTime") { sb->hasRA3FadeInTime = true; sb->ra3FadeInTimeMs = parseU32Ms(toks[2]); }
 			else if (k == "SlavesHaveFreeWill") sb->slavesHaveFreeWill = parseYesNoBool(toks[2]);
+			else if (k == "CombineOnCreate") sb->combineOnCreate = parseYesNoBool(toks[2]);
+			else if (k == "PassExperienceToSpawned") sb->passExperienceToSpawned = parseYesNoBool(toks[2]);
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_SPAWN_BEHAVIOR;
@@ -19195,13 +19382,17 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		subKind = BinaryContainFamilySpec::CNT_OPEN;
 	else if (ms.className == "TransportContain" || ms.className == "RA3HordeTransportContain" || ms.className == "RA3TransportContain")
 		subKind = BinaryContainFamilySpec::CNT_TRANSPORT;
-	else if (ms.className == "RA3HordeGarrisonContain")
+	else if (ms.className == "RA3HordeGarrisonContain" || ms.className == "CC3HordeGarrisonContain")
 		subKind = BinaryContainFamilySpec::CNT_CC3_GARRISON;
+	else if (ms.className == "RA3HealContain" || ms.className == "CC3HealContain")
+		subKind = BinaryContainFamilySpec::CNT_RA3_HEAL_CONTAIN;
 	else if (ms.className == "GarrisonContain" ||
 	         ms.className == "RA3GarrisonContain" || ms.className == "RA3ContestableGarrisonContain")
 		subKind = BinaryContainFamilySpec::CNT_GARRISON;
-	else if (ms.className == "RA3TunnelContain")
+	else if (ms.className == "RA3TunnelContain" || ms.className == "CC3TunnelContain")
 		subKind = BinaryContainFamilySpec::CNT_CC3_TUNNEL;
+	else if (ms.className == "RA3TunnelTeleportContain" || ms.className == "CC3TunnelTeleportContain")
+		subKind = BinaryContainFamilySpec::CNT_RA3_TUNNEL_TELEPORT;
 	else if (ms.className == "RA3EngineerContain")
 		subKind = BinaryContainFamilySpec::CNT_RA3_ENGINEER;
 	else if (ms.className == "RA3InfiltratorContain")
@@ -19366,6 +19557,7 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "MobileGarrison") { sp->hasMobileGarrison = true; sp->mobileGarrison = parseYesNoBool(toks[2]); }
 		else if (k == "HealObjects") { sp->hasHealObjects = true; sp->healObjects = parseYesNoBool(toks[2]); }
 		else if (k == "TimeForFullHeal") { sp->hasTimeForFullHeal = true; sp->timeForFullHealMs = (float)atof(toks[2].c_str()); }
+		else if (k == "TimeForFullHealSeconds") { sp->hasTimeForFullHealSec = true; sp->timeForFullHealSec = (float)atof(toks[2].c_str()); }
 		else if (k == "InitialRoster") { sp->initialRosterName = toks[2]; sp->initialRosterCount = toks.size() >= 4 ? atoi(toks[3].c_str()) : 1; }
 		else if (k == "ImmuneToClearBuildingAttacks") { sp->hasImmuneToClearBuilding = true; sp->immuneToClearBuilding = parseYesNoBool(toks[2]); }
 		else if (k == "IsEnclosingContainer") { sp->hasIsEnclosingContainer = true; sp->isEnclosingContainer = parseYesNoBool(toks[2]); }
@@ -20362,6 +20554,11 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 	else if (ms.className == "CC3RebuildHoleBehavior") subKind = BinaryCC3ModuleSpec::CC3_REBUILD_HOLE;
 	else if (ms.className == "CC3FlammableUpdate") subKind = BinaryCC3ModuleSpec::CC3_FLAMMABLE_UPDATE;
 	else if (ms.className == "CC3AISpecialPowerUpdate") subKind = BinaryCC3ModuleSpec::CC3_AI_SPECIAL_POWER_UPDATE;
+	else if (ms.className == "RA3WallHubBehavior" || ms.className == "CC3WallHubBehavior") subKind = BinaryCC3ModuleSpec::CC3_WALL_HUB;
+	else if (ms.className == "RA3CombinedInfoModule" || ms.className == "CC3CombinedInfoModule") subKind = BinaryCC3ModuleSpec::CC3_COMBINED_INFO;
+	else if (ms.className == "RA3DamageStateList" || ms.className == "CC3DamageStateList") subKind = BinaryCC3ModuleSpec::CC3_DAMAGE_STATE_LIST;
+	else if (ms.className == "RA3PowerUpdate" || ms.className == "CC3PowerUpdate") subKind = BinaryCC3ModuleSpec::CC3_POWER_UPDATE;
+	else if (ms.className == "RA3TiberiumGrowthModBehavior" || ms.className == "CC3TiberiumGrowthModBehavior") subKind = BinaryCC3ModuleSpec::CC3_TIBERIUM_GROWTH_MOD;
 	else return false;
 
 	auto sp = std::make_shared<BinaryCC3ModuleSpec>();
@@ -20379,6 +20576,11 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 			continue;
 		if (subKind == BinaryCC3ModuleSpec::CC3_INITIATE_REPAIR_DIE && parseDieMuxKeyLine(toks, sp->irdDieMux))
 			continue;
+		if (subKind == BinaryCC3ModuleSpec::CC3_TIBERIUM_GROWTH_MOD && parseDieMuxKeyLine(toks, sp->tgmDieMux))
+		{
+			sp->tgmHasDieMux = true;
+			continue;
+		}
 		const std::string &k = toks[0];
 		bool matched = true;
 		if (k == "GrantMoney") sp->grantMoney = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
@@ -20584,7 +20786,49 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		else if (k == "UpdateTimeSeconds") sp->aispUpdateTimeSec = (float)atof(toks[2].c_str());
 		else if (k == "MaxFrequency") sp->aispMaxFrequency = atoi(toks[2].c_str());
 		else if (k == "RandomizeTargetLocation") sp->aispRandomizeTarget = parseYesNoBool(toks[2]);
-		else return false;
+		else
+		{
+			bool matched5 = true;
+			if (k == "HubCapTemplateId") sp->whHubCap = toks[2];
+			else if (k == "DefaultSegmentTemplateId") sp->whDefaultSeg = toks[2];
+			else if (k == "CliffCapTemplateId") sp->whCliffCap = toks[2];
+			else if (k == "ShoreCapTemplateId") sp->whShoreCap = toks[2];
+			else if (k == "BorderCapTemplateId") sp->whBorderCap = toks[2];
+			else if (k == "ElevatedSegmentTemplateId") sp->whElevatedSeg = toks[2];
+			else if (k == "BuilderRadius") sp->whBuilderRadius = (float)atof(toks[2].c_str());
+			else if (k == "MaxBuildoutDistance") sp->whMaxBuildoutDist = (float)atof(toks[2].c_str());
+			else if (k == "Options" && subKind == BinaryCC3ModuleSpec::CC3_WALL_HUB) sp->whOptions = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "StaggeredBuildFactor") sp->whStaggeredFactor = atoi(toks[2].c_str());
+			else if (k == "SegmentPattern")
+			{
+				for (size_t i = 2; i < toks.size(); ++i)
+					sp->whSegmentPattern.push_back(toks[i]);
+			}
+			else if (k == "DockingBone") sp->ciDockingBone = toks[2];
+			else if (k == "Data" && subKind == BinaryCC3ModuleSpec::CC3_DAMAGE_STATE_LIST && toks.size() >= 4)
+			{
+				BinaryCC3ModuleSpec::DamageStateEntrySpec e;
+				e.minHealth = (float)atof(toks[2].c_str());
+				e.maxHealth = (float)atof(toks[3].c_str());
+				for (size_t i = 4; i < toks.size(); ++i)
+				{
+					if (toks[i].compare(0, 7, "STATUS:") == 0 && toks[i].size() > 7)
+						e.statuses.push_back(toks[i].substr(7));
+					else if (toks[i].compare(0, 5, "COND:") == 0 && toks[i].size() > 5)
+						e.modelConds.push_back(toks[i].substr(5));
+				}
+				sp->dslEntries.push_back(std::move(e));
+			}
+			else if (k == "UpdatePeriodSeconds" && subKind == BinaryCC3ModuleSpec::CC3_POWER_UPDATE) sp->puUpdatePeriodSec = (float)atof(toks[2].c_str());
+			else if (k == "ReloadTimeSeconds") sp->puReloadTimeSec = (float)atof(toks[2].c_str());
+			else if (k == "DurationSeconds" && subKind == BinaryCC3ModuleSpec::CC3_POWER_UPDATE) sp->puDurationSec = (float)atof(toks[2].c_str());
+			else if (k == "Type" && subKind == BinaryCC3ModuleSpec::CC3_POWER_UPDATE) sp->puType = atoi(toks[2].c_str());
+			else if (k == "GreenTiberiumMultiplier") sp->tgmGreenMult = (float)atof(toks[2].c_str());
+			else if (k == "BlueTiberiumMultiplier") sp->tgmBlueMult = (float)atof(toks[2].c_str());
+			else matched5 = false;
+			if (!matched5)
+				return false;
+		}
 	}
 	ms.kind = BinaryModuleSpec::MOD_CC3_FAMILY;
 	ms.ext = std::move(sp);

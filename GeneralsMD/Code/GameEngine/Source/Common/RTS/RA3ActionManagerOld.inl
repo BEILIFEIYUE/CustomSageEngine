@@ -89,7 +89,8 @@ Bool RA3ActionManager::judgesParking( const Object *aircraft, const Object *airf
 //-------------------------------------------------------------------------------------------------
 Bool RA3ActionManager::entersFactionStructures( const ContainModuleInterface *contain ) const
 {
-	return RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain);
+	return RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain) ||
+		(RA3TunnelTeleportContain::tunnelTeleportOn() && dynamic_cast<const RA3TunnelTeleportContain *>(contain) != nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -98,7 +99,8 @@ Bool RA3ActionManager::squadMayEnter( const Object *obj, const Object *container
 	if( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) &&
 			!( CC3HordeContain::enterOn() && CC3HordeContain::isMemberOfOneInside( obj, container ) ) )
 		return FALSE;
-	return !obj->isKindOf( KINDOF_MOB_NEXUS ) || ( CC3HordeContain::of( obj ) && CC3HordeContain::takesSquads( container ) );
+	return !obj->isKindOf( KINDOF_MOB_NEXUS ) ||
+		( CC3HordeContain::of( obj ) && ( CC3HordeContain::takesSquads( container ) || RA3TunnelTeleportContain::of( container ) != nullptr ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -538,7 +540,7 @@ Bool RA3ActionManager::canEnterObjectOld( const Object *obj, const Object *objec
 	if( RA3OpenContain::canAlwaysEnter( contain, obj ) )
 		return contain->isValidContainerFor( obj, FALSE );
 
-	if( contain->isHealContain() )
+	if( contain->isHealContain() && !( RA3HealContain::healContainOn() && dynamic_cast<const RA3HealContain *>(contain) != nullptr ) )
 	{
 		BodyModuleInterface *body = obj->getBodyModule();
 		if( body->getHealth() == body->getMaxHealth() )

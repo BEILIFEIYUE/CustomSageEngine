@@ -170,6 +170,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
+#include "GameLogic/Module/RA3WallHubBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "Common/MapObject.h"
@@ -1325,6 +1326,10 @@ std::vector<std::string> scenarioObjects()
 	for (const ScnCommand &c : g_scn.commands)
 	{
 		if (c.words.size() >= 4 && (c.words[0] == "spawn" || c.words[0] == "squad"))
+			out.push_back(c.words[3]);
+		if (c.words.size() >= 3 && (c.words[1] == "build" || c.words[1] == "produce"))
+			out.push_back(c.words[2]);
+		if (c.words.size() >= 4 && (c.words[1] == "place" || (c.words[1] == "wall" && c.words[2] != "to")))
 			out.push_back(c.words[3]);
 		// (1.1) lineup <prefix> <owner> <side> units|structures ...
 		if (c.words.size() >= 5 && c.words[0] == "lineup")
@@ -6502,6 +6507,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const char *why = !cq ? "not a construction yard" : !what ? "no such object" : cq->start(what);
 				if (why)
 					scn("t=%u line %d: %s cannot build %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
+				continue;
+			}
+			if (w[1] == "wall" && w.size() >= 5 && w[2] == "to")
+			{
+				size_t k = 3;
+				Coord3D to;
+				RA3WallHubBehavior *hub = RA3WallHubBehavior::of(o);
+				if (!hub || !parseWhere(w, k, to))
+					scn("t=%u line %d: %s cannot build wall: %s", t, c.line, w[0].c_str(), !hub ? "not a wall hub" : "no end point");
+				else
+					hub->beginWallBuild(to);
 				continue;
 			}
 			if (w[1] == "wall" && w.size() >= 8)

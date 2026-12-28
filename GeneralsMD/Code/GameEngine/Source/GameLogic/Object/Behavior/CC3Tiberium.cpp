@@ -315,6 +315,24 @@ void CC3TiberiumField::grow()
 }
 
 //-------------------------------------------------------------------------------------------------
+void CC3TiberiumField::setGrowthMod( Real mod )
+{
+	m_growthMod = mod > 0.0f ? mod : 0.0f;
+	if (!m_laidOut || TheGameLogic == nullptr)
+		return;
+	const CC3TiberiumFieldModuleData *d = getCC3TiberiumFieldModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt stepWait = std::max<UnsignedInt>(1,
+		m_growthMod > 0.0f ? (UnsignedInt)((1.0f / m_growthMod) * (Real)d->m_stageTime) : d->m_stageTime);
+	if (m_nextGrowth > now + stepWait)
+	{
+		m_nextGrowth = now + stepWait;
+		if (Object *obj = getObject())
+			setWakeFrame(obj, UPDATE_SLEEP(stepWait));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime CC3TiberiumField::update()
 {
 	const CC3TiberiumFieldModuleData *d = getCC3TiberiumFieldModuleData();
@@ -322,16 +340,18 @@ UpdateSleepTime CC3TiberiumField::update()
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt stepWait = std::max<UnsignedInt>(1,
+		m_growthMod > 0.0f ? (UnsignedInt)((1.0f / m_growthMod) * (Real)d->m_stageTime) : d->m_stageTime);
 	if (!m_laidOut)
 	{
 		m_laidOut = TRUE;
 		layOut();
-		m_nextGrowth = now + std::max<UnsignedInt>(d->m_stageTime, 1);
+		m_nextGrowth = now + stepWait;
 	}
 	else if (now >= m_nextGrowth)
 	{
 		grow();
-		m_nextGrowth = now + std::max<UnsignedInt>(d->m_stageTime, 1);
+		m_nextGrowth = now + stepWait;
 	}
 	// (one left behind: gone once all it had is harvested)
 	if (d->m_killWhenEmpty && m_budget < std::max(1, d->m_crystalBoxValue) && getCrystalCount() == 0)

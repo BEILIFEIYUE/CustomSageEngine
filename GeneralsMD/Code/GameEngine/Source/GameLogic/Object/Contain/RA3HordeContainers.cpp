@@ -334,8 +334,12 @@ RA3HordeGarrisonContain::~RA3HordeGarrisonContain()
 //-------------------------------------------------------------------------------------------------
 RA3HordeGarrisonContain *RA3HordeGarrisonContain::of( const Object *obj )
 {
+	if (obj == nullptr)
+		return nullptr;
+	if (RA3HordeGarrisonContain *c = dynamic_cast<RA3HordeGarrisonContain *>( obj->getContain() ))
+		return c;
 	static const NameKeyType key = NAMEKEY("RA3HordeGarrisonContain");
-	return obj ? static_cast<RA3HordeGarrisonContain *>( obj->findUpdateModule( key ) ) : nullptr;
+	return static_cast<RA3HordeGarrisonContain *>( obj->findUpdateModule( key ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -475,8 +479,12 @@ RA3TunnelContain::~RA3TunnelContain()
 //-------------------------------------------------------------------------------------------------
 RA3TunnelContain *RA3TunnelContain::of( const Object *obj )
 {
+	if (obj == nullptr)
+		return nullptr;
+	if (RA3TunnelContain *c = dynamic_cast<RA3TunnelContain *>( obj->getContain() ))
+		return c;
 	static const NameKeyType key = NAMEKEY("RA3TunnelContain");
-	return obj ? static_cast<RA3TunnelContain *>( obj->findUpdateModule( key ) ) : nullptr;
+	return static_cast<RA3TunnelContain *>( obj->findUpdateModule( key ) );
 }
 
 //-------------------------------------------------------------------------------------------------

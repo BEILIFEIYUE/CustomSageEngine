@@ -79,6 +79,10 @@ public:
 	Int getCrystalMoney() const;
 	Int getCrystalCount() const;
 	Int getMaxFieldMoney() const { return m_maxMoney; }
+	Real getRadius() const { return getCC3TiberiumFieldBehaviorModuleData()->m_radius; }
+	const AsciiString &getCrystalTemplateName() const { return getCC3TiberiumFieldBehaviorModuleData()->m_thingToSpawn; }
+	void setGrowthMod( Real mod );
+	Real getGrowthMod() const { return m_growthMod; }
 
 private:
 	enum CellState { CELL_FREE = 1, CELL_BARRED = 2, CELL_NO_PLACE = 4, CELL_CRYSTAL = 8 };
@@ -108,4 +112,5 @@ private:
 	Int m_maxMoney;					///< the data's MaxFieldMoney, StartingFieldMoney, LifetimeFieldMoney, or the dead one's
 	Int m_startingMoney;
 	UnsignedInt m_lifetimeMoney;
+	Real m_growthMod = 0.0f;		///< (+136 in CC3 1.9: TiberiumGrowthModBehavior multiplier, 0 = 1.0x)
 };

@@ -116,6 +116,13 @@
 #include "GameLogic/Module/RA3GatherSlavesUpdate.h"
 #include "GameLogic/Module/RA3InitiateRepairDie.h"
 #include "GameLogic/Module/RA3KeepObjectDie.h"
+#include "GameLogic/Module/RA3WallHubBehavior.h"
+#include "GameLogic/Module/RA3CombinedInfoModule.h"
+#include "GameLogic/Module/RA3DamageStateList.h"
+#include "GameLogic/Module/RA3PowerUpdate.h"
+#include "GameLogic/Module/RA3HealContain.h"
+#include "GameLogic/Module/RA3TunnelTeleportContain.h"
+#include "GameLogic/Module/RA3TiberiumGrowthModBehavior.h"
 #include "GameLogic/Module/CommandSetUpgrade.h"
 #include "GameLogic/Module/CrateCollide.h"
 #include "GameLogic/Module/CreateObjectDie.h"
@@ -2056,9 +2063,16 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		className == "RA3OpenContain" ||
 		className == "RA3TransportContain" ||
 		className == "RA3HordeTransportContain" ||
+		className == "CC3HordeTransportContain" ||
 		className == "RA3GarrisonContain" ||
 		className == "RA3HordeGarrisonContain" ||
+		className == "CC3HordeGarrisonContain" ||
+		className == "RA3HealContain" ||
+		className == "CC3HealContain" ||
 		className == "RA3TunnelContain" ||
+		className == "CC3TunnelContain" ||
+		className == "RA3TunnelTeleportContain" ||
+		className == "CC3TunnelTeleportContain" ||
 		className == "RA3ContestableGarrisonContain" ||
 		className == "RA3EngineerContain" ||
 		className == "RA3InfiltratorContain" ||
@@ -2163,7 +2177,8 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			}
 			return;
 		}
-		if (className == "RA3TunnelContain")
+		if (className == "RA3TunnelContain" || className == "CC3TunnelContain" ||
+		    className == "RA3TunnelTeleportContain" || className == "CC3TunnelTeleportContain")
 		{
 			RA3TunnelContainModuleData *tuc = static_cast<RA3TunnelContainModuleData *>(md);
 			if (src.hasExitOffset)
@@ -2183,7 +2198,9 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			tuc->m_masterObject = src.tunnelMasterObject.c_str();
 			return;
 		}
-		if (className == "RA3GarrisonContain" || className == "RA3ContestableGarrisonContain" || className == "RA3HordeGarrisonContain")
+		if (className == "RA3GarrisonContain" || className == "RA3ContestableGarrisonContain" ||
+		    className == "RA3HordeGarrisonContain" || className == "CC3HordeGarrisonContain" ||
+		    className == "RA3HealContain" || className == "CC3HealContain")
 		{
 			RA3GarrisonContainModuleData *gc = static_cast<RA3GarrisonContainModuleData *>(md);
 			if (src.hasMobileGarrison) gc->m_mobileGarrison = src.mobileGarrison ? TRUE : FALSE;
@@ -2194,7 +2211,8 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			}
 			if (src.hasImmuneToClearBuilding) gc->m_immuneToClearBuildingAttacks = src.immuneToClearBuilding ? TRUE : FALSE;
 			if (src.hasPassengersHoldFire) gc->m_passengersHoldFire = src.passengersHoldFire ? TRUE : FALSE;
-			if (className == "RA3HordeGarrisonContain")
+			if (className == "RA3HordeGarrisonContain" || className == "CC3HordeGarrisonContain" ||
+			    className == "RA3HealContain" || className == "CC3HealContain")
 			{
 				RA3HordeGarrisonContainModuleData *hg = static_cast<RA3HordeGarrisonContainModuleData *>(md);
 				if (src.hasExitOffset)
@@ -2210,6 +2228,12 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 					hg->m_entryPosition.z = SageBinaryBinder::iniQuantizeNum(src.entryZ);
 				}
 				hg->m_exitDelay = src.exitDelayFrames;
+				if (className == "RA3HealContain" || className == "CC3HealContain")
+				{
+					RA3HealContainModuleData *hc = static_cast<RA3HealContainModuleData *>(md);
+					if (src.hasTimeForFullHealSec)
+						hc->m_timeForFullHealSeconds = SageBinaryBinder::iniQuantizeNum(src.timeForFullHealSec);
+				}
 			}
 			if (className == "RA3ContestableGarrisonContain")
 			{
@@ -4405,6 +4429,66 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 		d->m_randomizeTargetLocation = src.aispRandomizeTarget ? TRUE : FALSE;
 		break;
 	}
+	case Sage::BinaryCC3ModuleSpec::CC3_WALL_HUB:
+	{
+		RA3WallHubBehaviorModuleData *d = static_cast<RA3WallHubBehaviorModuleData *>(md);
+		if (!src.whHubCap.empty()) d->m_hubCapTemplateId = src.whHubCap.c_str();
+		if (!src.whDefaultSeg.empty()) d->m_defaultSegmentTemplateId = src.whDefaultSeg.c_str();
+		if (!src.whCliffCap.empty()) d->m_cliffCapTemplateId = src.whCliffCap.c_str();
+		if (!src.whShoreCap.empty()) d->m_shoreCapTemplateId = src.whShoreCap.c_str();
+		if (!src.whBorderCap.empty()) d->m_borderCapTemplateId = src.whBorderCap.c_str();
+		if (!src.whElevatedSeg.empty()) d->m_elevatedSegmentTemplateId = src.whElevatedSeg.c_str();
+		d->m_builderRadius = SageBinaryBinder::iniQuantizeNum(src.whBuilderRadius);
+		d->m_maxBuildoutDistance = SageBinaryBinder::iniQuantizeNum(src.whMaxBuildoutDist);
+		d->m_options = src.whOptions;
+		d->m_staggeredBuildFactor = src.whStaggeredFactor;
+		assignAsciiVec(src.whSegmentPattern, d->m_segmentPattern);
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_COMBINED_INFO:
+	{
+		RA3CombinedInfoModuleData *d = static_cast<RA3CombinedInfoModuleData *>(md);
+		if (!src.ciDockingBone.empty())
+			d->m_dockingBone = src.ciDockingBone.c_str();
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_DAMAGE_STATE_LIST:
+	{
+		RA3DamageStateListModuleData *d = static_cast<RA3DamageStateListModuleData *>(md);
+		for (const auto &es : src.dslEntries)
+		{
+			RA3DamageStateListModuleData::Entry e;
+			e.minHealth = SageBinaryBinder::iniQuantizeNum(es.minHealth);
+			e.maxHealth = SageBinaryBinder::iniQuantizeNum(es.maxHealth);
+			assignAsciiVec(es.statuses, e.objectStatuses);
+			for (const std::string &mcName : es.modelConds)
+			{
+				const Int bit = ModelConditionFlags::getSingleBitFromName(mcName.c_str());
+				if (bit >= 0)
+					e.modelConditions.set((ModelConditionFlagType)bit);
+			}
+			d->m_entries.push_back(std::move(e));
+		}
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_POWER_UPDATE:
+	{
+		RA3PowerUpdateModuleData *d = static_cast<RA3PowerUpdateModuleData *>(md);
+		d->m_updatePeriodSeconds = SageBinaryBinder::iniQuantizeNum(src.puUpdatePeriodSec);
+		d->m_reloadTimeSeconds = SageBinaryBinder::iniQuantizeNum(src.puReloadTimeSec);
+		d->m_durationSeconds = SageBinaryBinder::iniQuantizeNum(src.puDurationSec);
+		d->m_type = src.puType;
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_TIBERIUM_GROWTH_MOD:
+	{
+		RA3TiberiumGrowthModBehaviorModuleData *d = static_cast<RA3TiberiumGrowthModBehaviorModuleData *>(md);
+		d->m_greenTiberiumMultiplier = SageBinaryBinder::iniQuantizeNum(src.tgmGreenMult);
+		d->m_blueTiberiumMultiplier = SageBinaryBinder::iniQuantizeNum(src.tgmBlueMult);
+		if (src.tgmHasDieMux)
+			bindRA3DieMuxData(src.tgmDieMux, d->m_dieMuxData);
+		break;
+	}
 	default:
 		break;
 	}
@@ -6237,6 +6321,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					if (src.hasRA3FadeInTime)
 						sb->m_fadeInFrames = msToFramesDuration(src.ra3FadeInTimeMs);
 					sb->m_slavesHaveFreeWill = src.slavesHaveFreeWill ? TRUE : FALSE;
+					sb->m_combineOnCreate = src.combineOnCreate ? TRUE : FALSE;
+					sb->m_passExperienceToSpawned = src.passExperienceToSpawned ? TRUE : FALSE;
 					for (const std::string &tn : src.spawnTemplateNames)
 						sb->m_spawnTemplateNameData.push_back(AsciiString(tn.c_str()));
 					if (src.hasDieMux)

@@ -1634,6 +1634,8 @@ struct BinarySpawnBehaviorSpec
 	bool hasRA3FadeInTime = false;
 	uint32_t ra3FadeInTimeMs = 0;
 	bool slavesHaveFreeWill = false;
+	bool combineOnCreate = false;
+	bool passExperienceToSpawned = false;
 	std::vector<std::string> spawnTemplateNames;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
@@ -1853,6 +1855,8 @@ struct BinaryContainFamilySpec
 		CNT_GARRISON,
 		CNT_CC3_GARRISON,
 		CNT_CC3_TUNNEL,
+		CNT_RA3_HEAL_CONTAIN,
+		CNT_RA3_TUNNEL_TELEPORT,
 		CNT_RA3_ENGINEER,
 		CNT_RA3_INFILTRATOR,
 		CNT_RA3_SLAUGHTER,
@@ -1950,6 +1954,8 @@ struct BinaryContainFamilySpec
 	bool healObjects = false;
 	bool hasTimeForFullHeal = false;
 	float timeForFullHealMs = 0.0f;
+	bool hasTimeForFullHealSec = false;
+	float timeForFullHealSec = 0.0f;
 	std::string initialRosterName;
 	int initialRosterCount = 1;
 	bool hasImmuneToClearBuilding = false;
@@ -2943,7 +2949,12 @@ struct BinaryCC3ModuleSpec
 		CC3_COMPOSITE_STRUCTURE_INFO,
 		CC3_REBUILD_HOLE,
 		CC3_FLAMMABLE_UPDATE,
-		CC3_AI_SPECIAL_POWER_UPDATE
+		CC3_AI_SPECIAL_POWER_UPDATE,
+		CC3_WALL_HUB,
+		CC3_COMBINED_INFO,
+		CC3_DAMAGE_STATE_LIST,
+		CC3_POWER_UPDATE,
+		CC3_TIBERIUM_GROWTH_MOD
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -3160,6 +3171,44 @@ struct BinaryCC3ModuleSpec
 	float aispUpdateTimeSec = 1.0f;
 	int aispMaxFrequency = 0;
 	bool aispRandomizeTarget = false;
+
+	// RA3WallHubBehavior & CC3WallHubBehavior
+	std::string whHubCap;
+	std::string whDefaultSeg;
+	std::string whCliffCap;
+	std::string whShoreCap;
+	std::string whBorderCap;
+	std::string whElevatedSeg;
+	float whBuilderRadius = 0.0f;
+	float whMaxBuildoutDist = 0.0f;
+	uint32_t whOptions = 0;
+	int whStaggeredFactor = 0;
+	std::vector<std::string> whSegmentPattern;
+
+	// RA3CombinedInfoModule & CC3CombinedInfoModule
+	std::string ciDockingBone;
+
+	// RA3DamageStateList & CC3DamageStateList
+	struct DamageStateEntrySpec
+	{
+		float minHealth = 0.0f;
+		float maxHealth = 1.0f;
+		std::vector<std::string> statuses;
+		std::vector<std::string> modelConds;
+	};
+	std::vector<DamageStateEntrySpec> dslEntries;
+
+	// RA3PowerUpdate & CC3PowerUpdate
+	float puUpdatePeriodSec = 1.0f;
+	float puReloadTimeSec = 0.0f;
+	float puDurationSec = 0.0f;
+	int puType = 1;
+
+	// RA3TiberiumGrowthModBehavior & CC3TiberiumGrowthModBehavior
+	float tgmGreenMult = 1.0f;
+	float tgmBlueMult = 1.0f;
+	bool tgmHasDieMux = false;
+	BinaryDieMuxSpec tgmDieMux;
 };
 
 struct BinaryModuleSpec

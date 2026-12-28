@@ -340,6 +340,25 @@ Object *CC3TiberiumFieldBehavior::anyCrystal() const
 }
 
 //-------------------------------------------------------------------------------------------------
+void CC3TiberiumFieldBehavior::setGrowthMod( Real mod )
+{
+	m_growthMod = mod > 0.0f ? mod : 0.0f;
+	if (!m_started || TheGameLogic == nullptr)
+		return;
+	const CC3TiberiumFieldBehaviorModuleData *d = getCC3TiberiumFieldBehaviorModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Real baseFrames = (Real)(d->m_crystalGrowthRate * LOGICFRAMES_PER_SECOND);
+	const UnsignedInt wait = std::max<UnsignedInt>(1,
+		m_growthMod > 0.0f ? (UnsignedInt)((1.0f / m_growthMod) * baseFrames) : (UnsignedInt)baseFrames);
+	if (m_nextFrame > now + wait)
+	{
+		m_nextFrame = now + wait;
+		if (Object *obj = getObject())
+			setWakeFrame(obj, UPDATE_SLEEP(wait));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime CC3TiberiumFieldBehavior::update()
 {
 	const CC3TiberiumFieldBehaviorModuleData *d = getCC3TiberiumFieldBehaviorModuleData();
@@ -364,7 +383,9 @@ UpdateSleepTime CC3TiberiumFieldBehavior::update()
 	}
 	else if (hasFreeCell() && getCrystalMoney() < m_maxMoney)
 		spawn(FALSE);
-	const UnsignedInt wait = std::max<UnsignedInt>(1, (UnsignedInt)( d->m_crystalGrowthRate * LOGICFRAMES_PER_SECOND ));
+	const Real baseFrames = (Real)( d->m_crystalGrowthRate * LOGICFRAMES_PER_SECOND );
+	const UnsignedInt wait = std::max<UnsignedInt>(1,
+		m_growthMod > 0.0f ? (UnsignedInt)((1.0f / m_growthMod) * baseFrames) : (UnsignedInt)baseFrames);
 	m_nextFrame = now + wait;
 	return UPDATE_SLEEP(wait);
 }

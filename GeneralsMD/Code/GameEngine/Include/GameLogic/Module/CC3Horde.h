@@ -194,6 +194,12 @@ public:
 	/// CC3 1.9 0x636AD6 -> 0x65DF9F: grant and spawn squad banner carrier (or defer until makeMembers runs)
 	void grantBannerCarrier();
 	ObjectID getBannerCarrierID() const { return m_bannerCarrierID; }
+	Bool isBannerCarrierGranted() const { return m_bannerCarrierGranted; }
+	Bool hasAnyMemberAway() const { return anyAway(); }
+	/// CC3 1.9 0x5FBE70: true when squad has injured/missing members or missing granted banner carrier
+	Bool needsHealContain() const;
+	/// CC3 1.9 0x62E720: respawn missing regular members and missing granted banner carrier at 50% initial health inside container
+	void replenishFromHealContain(Object *container);
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;

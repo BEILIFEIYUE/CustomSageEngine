@@ -177,7 +177,8 @@ const Bool RA3ObjectExtension::s_registered = (ObjectExtension::setCreator(RA3Ob
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3ObjectExtension::RA3ObjectExtension(Object *obj) : m_object(obj)
+RA3ObjectExtension::RA3ObjectExtension(Object *obj)
+	: m_object(obj), m_creationFrame(TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0)
 {
 	m_upgradesCompleted.clear();
 	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) no weapon state entered

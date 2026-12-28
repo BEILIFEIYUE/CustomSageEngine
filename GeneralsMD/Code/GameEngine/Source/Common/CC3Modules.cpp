@@ -89,6 +89,13 @@ const ClassPair s_core[] =
 	{ "RA3InitiateRepairDie", "CC3InitiateRepairDie" },
 	{ "RA3GatherSlavesUpdate", "CC3GatherSlavesUpdate" },
 	{ "RA3CompositeStructureInfoModule", "CC3CompositeStructureInfoModule" },
+	{ "RA3WallHubBehavior", "CC3WallHubBehavior" },
+	{ "RA3CombinedInfoModule", "CC3CombinedInfoModule" },
+	{ "RA3DamageStateList", "CC3DamageStateList" },
+	{ "RA3PowerUpdate", "CC3PowerUpdate" },
+	{ "RA3HealContain", "CC3HealContain" },
+	{ "RA3TunnelTeleportContain", "CC3TunnelTeleportContain" },
+	{ "RA3TiberiumGrowthModBehavior", "CC3TiberiumGrowthModBehavior" },
 };
 
 }

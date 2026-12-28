@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 1158, "named pool table changed size");	// 1158: +CC3ShroudCrateCollide +CC3BannerCarrierUpgrade +CC3FlammableUpdate +CC3TiberiumThiefSpecialAbilityUpdate +CC3AISpecialPowerUpdate
+static_assert(kPoolSizeCount == 1172, "named pool table changed size");	// 1172: +14 Package 5 RA3/CC3 WallHub/CombinedInfo/DamageStateList/PowerUpdate/HealContain/TunnelTeleportContain/TiberiumGrowthModBehavior
 
 static const DmaRow kDmaRows[] =
 {

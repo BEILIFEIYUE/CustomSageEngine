@@ -25,6 +25,7 @@
 #include "GameLogic/Module/CC3ConstructionQueue.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3WallHubBehavior.h"
 #include "GameLogic/Module/RA3WallPiece.h"
 #include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
@@ -684,7 +685,25 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		return "not built yet";
 	const RA3WallPieceModuleData *wall = RA3WallPiece::dataOf(what);
 	if (!wall)
+	{
+		if (RA3WallHubBehavior::wallHubOn() && RA3WallHubBehavior::dataOf(what) != nullptr)
+		{
+			const Real dx = to.x - from.x, dy = to.y - from.y;
+			const Real length = sqrtf(dx * dx + dy * dy);
+			const Real angle = length > 0.0f ? DETMATH_atan2f(dy, dx) : 0.0f;
+			Object *hubObj = nullptr;
+			if (const char *why = place(what, from, angle, &hubObj))
+				return why;
+			if (RA3WallHubBehavior *hub = RA3WallHubBehavior::of(hubObj))
+				hub->beginWallBuild(to);
+			if (first)
+				*first = hubObj;
+			if (count)
+				*count = 1;
+			return nullptr;
+		}
 		return "not a wall piece";
+	}
 	Object *yard = getObject();
 	Player *player = yard->getControllingPlayer();
 	if (RA3Player::of(player)->getRA3RedAlertManager() != nullptr && RA3Player::of(player)->getRA3RedAlertManager()->keepsBuildings())

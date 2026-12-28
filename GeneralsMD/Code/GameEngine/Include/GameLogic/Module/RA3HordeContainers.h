@@ -130,6 +130,9 @@ public:
 	/// whether it is inside a container: in it, or (a station) anywhere in its network
 	static Bool holds( const Object *container, const Object *obj );
 
+	const Coord3D &getTunnelEntryPosition() const { return getRA3TunnelContainModuleData()->m_entryPosition; }
+	const Coord3D &getTunnelExitOffset() const { return getRA3TunnelContainModuleData()->m_exitOffset; }
+
 	virtual CreateModuleInterface *getCreate() override { return this; }
 	static Int getInterfaceMask() { return RA3OpenContain::getInterfaceMask() | (MODULEINTERFACE_CREATE); }
 
@@ -168,7 +171,7 @@ public:
 	virtual Bool isExitBusy() const override;
 	virtual void exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor ) override;
 
-private:
+protected:
 	Bool m_needToRunOnBuildComplete;	///< (+1908)
 	Bool m_registered;					///< (+1909) it is one of its player's network
 	ObjectID m_master;					///< (+1912) the TunnelMasterObject, if there was one as it was made

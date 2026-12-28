@@ -110,6 +110,10 @@ public:
 	Int getBudget() const { return m_budget; }
 	Int getCrystalCount() const;
 	Int getMaxFieldMoney() const { return getCC3TiberiumFieldModuleData()->m_maxMoney; }
+	Real getRadius() const { return getCC3TiberiumFieldModuleData()->m_radius; }
+	const AsciiString &getCrystalTemplateName() const { return getCC3TiberiumFieldModuleData()->m_crystal; }
+	void setGrowthMod( Real mod );
+	Real getGrowthMod() const { return m_growthMod; }
 
 private:
 	struct Cell
@@ -132,6 +136,7 @@ private:
 	Int m_money;               ///< (with m_moneySet)
 	Int m_budget;              ///< what it has to grow with
 	UnsignedInt m_nextGrowth;  ///< frame
+	Real m_growthMod = 0.0f;   ///< TiberiumGrowthModBehavior multiplier (0 = 1.0x)
 };
 
 //-------------------------------------------------------------------------------------------------

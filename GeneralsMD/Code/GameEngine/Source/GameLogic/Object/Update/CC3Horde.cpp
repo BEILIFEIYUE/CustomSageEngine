@@ -44,6 +44,9 @@
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3HordeContainers.h"
+#include "GameLogic/Module/RA3TunnelTeleportContain.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -915,8 +918,159 @@ Object *CC3HordeContain::getNearestMemberTo(const Coord3D &pos) const
 //-------------------------------------------------------------------------------------------------
 Bool CC3HordeContain::takesSquads(const Object *container)
 {
+	if (RA3TunnelTeleportContain::of(container) != nullptr)
+		return FALSE;
 	return RA3HordeTransportContain::of(container) != nullptr || RA3HordeGarrisonContain::of(container) != nullptr ||
 	       RA3TunnelContain::of(container) != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 0x5FBE70 (CC3 E2): check whether this squad needs medical bay healing or member/banner replenishment.
+Bool CC3HordeContain::needsHealContain() const
+{
+	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	Int expectedRegular = 0;
+	for (const CC3HordeContainModuleData::Member &m : d->m_members)
+		expectedRegular += m.count;
+
+	Int livingRegular = 0;
+	Bool bannerAlive = FALSE;
+	for (const Slot &slot : m_members)
+	{
+		const Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->isEffectivelyDead() || member->isDestroyed())
+			continue;
+		if (slot.id == m_bannerCarrierID)
+			bannerAlive = TRUE;
+		else
+			++livingRegular;
+		if (const BodyModuleInterface *body = member->getBodyModule())
+		{
+			if (body->getHealth() < body->getMaxHealth())
+				return TRUE;
+		}
+	}
+
+	if (livingRegular < expectedRegular)
+		return TRUE;
+	if (m_bannerCarrierGranted && !d->m_bannerCarriersAllowed.empty() && !bannerAlive)
+		return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// 0x62E720 (CC3 E2): respawn missing granted banner carrier and missing regular members at 50%
+/// initial health and place them inside container before exitObjectViaDoor walks everyone out.
+void CC3HordeContain::replenishFromHealContain(Object *container)
+{
+	Object *squad = getObject();
+	if (squad == nullptr || squad->isEffectivelyDead() || TheThingFactory == nullptr)
+		return;
+	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	ContainModuleInterface *contain = container ? container->getContain() : nullptr;
+
+	// 1. Replenish granted banner carrier if missing/dead (0x62E720: setInitialHealth(50)).
+	if (m_bannerCarrierGranted && !d->m_bannerCarriersAllowed.empty())
+	{
+		Bool bannerAlive = FALSE;
+		if (m_bannerCarrierID != INVALID_ID)
+		{
+			if (const Object *bc = TheGameLogic->findObjectByID(m_bannerCarrierID))
+				bannerAlive = !bc->isEffectivelyDead() && !bc->isDestroyed();
+		}
+		if (!bannerAlive)
+		{
+			m_bannerCarrierID = INVALID_ID;
+			const ObjectID newBcID = addBannerCarrier();
+			if (Object *newBc = TheGameLogic->findObjectByID(newBcID))
+			{
+				if (BodyModuleInterface *bcBody = newBc->getBodyModule())
+					bcBody->setInitialHealth(50);
+				if (contain != nullptr && newBc->getContainedBy() != container)
+				{
+					contain->enableLoadSounds(FALSE);
+					contain->addToContain(newBc);
+					contain->enableLoadSounds(TRUE);
+				}
+			}
+		}
+	}
+
+	// 2. Replenish missing regular members per Member spec at 50% initial health (0x62E720).
+	const Real angle = squad->getOrientation();
+	Int totalExpected = 0;
+	for (const CC3HordeContainModuleData::Member &m : d->m_members)
+		totalExpected += m.count;
+	Int spare = (Int)m_members.size();
+
+	for (const CC3HordeContainModuleData::Member &m : d->m_members)
+	{
+		const ThingTemplate *tt = TheThingFactory->findTemplate(m.thing);
+		if (tt == nullptr || m.count <= 0)
+			continue;
+
+		Int have = 0;
+		for (const Slot &slot : m_members)
+		{
+			if (slot.id == m_bannerCarrierID)
+				continue;
+			const Object *mem = TheGameLogic->findObjectByID(slot.id);
+			if (mem == nullptr || mem->isEffectivelyDead() || mem->isDestroyed())
+				continue;
+			if (mem->getTemplate()->getName().compareNoCase(m.thing) == 0 || mem->getTemplate()->isEquivalentTo(tt))
+				++have;
+		}
+
+		for (Int k = have; k < m.count; ++k)
+		{
+			Slot slot;
+			if (!m_gaps.empty())
+			{
+				slot = m_gaps.back();
+				m_gaps.pop_back();
+			}
+			else
+			{
+				const Real a = 2 * PI * (Real)(spare++) / (Real)std::max(1, totalExpected);
+				slot.rank = 0;
+				slot.place.x = SPARE_RADIUS * Cos(a);
+				slot.place.y = SPARE_RADIUS * Sin(a);
+			}
+			slot.away = FALSE;
+
+			Object *member = TheThingFactory->newObject(tt, squad->getTeam());
+			if (member == nullptr)
+				continue;
+			const Coord3D pos = container ? *container->getPosition() : placeAt(*squad->getPosition(), slot.place, angle);
+			member->setOrientation(angle);
+			member->setPosition(&pos);
+			member->setProducer(squad);
+			if (CC3HordeMemberUpdate *mu = CC3HordeMemberUpdate::of(member))
+				mu->onEnslave(squad);
+			if (ExperienceTracker *xp = member->getExperienceTracker())
+			{
+				xp->setExperienceSink(squad->getID());
+				xp->setMinVeterancyLevel(squad->getVeterancyLevel(), FALSE);
+			}
+			for (BehaviorModule **bm = member->getBehaviorModules(); *bm; ++bm)
+				if (CreateModuleInterface *create = (*bm)->getCreate())
+					create->onBuildComplete();
+			if (BodyModuleInterface *mBody = member->getBodyModule())
+				mBody->setInitialHealth(50);
+
+			slot.id = member->getID();
+			m_members.push_back(slot);
+
+			if (contain != nullptr && member->getContainedBy() != container)
+			{
+				contain->enableLoadSounds(FALSE);
+				contain->addToContain(member);
+				contain->enableLoadSounds(TRUE);
+			}
+		}
+	}
+
+	syncMemberTemplateStatuses();
 }
 
 //-------------------------------------------------------------------------------------------------
