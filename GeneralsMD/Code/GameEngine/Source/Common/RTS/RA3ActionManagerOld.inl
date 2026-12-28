@@ -97,22 +97,22 @@ Bool RA3ActionManager::entersFactionStructures( const ContainModuleInterface *co
 Bool RA3ActionManager::squadMayEnter( const Object *obj, const Object *container ) const
 {
 	if( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) &&
-			!( CC3HordeContain::enterOn() && CC3HordeContain::isMemberOfOneInside( obj, container ) ) )
+			!( RA3HordeContain::enterOn() && RA3HordeContain::isMemberOfOneInside( obj, container ) ) )
 		return FALSE;
 	return !obj->isKindOf( KINDOF_MOB_NEXUS ) ||
-		( CC3HordeContain::of( obj ) && ( CC3HordeContain::takesSquads( container ) || RA3TunnelTeleportContain::of( container ) != nullptr ) );
+		( RA3HordeContain::of( obj ) && ( RA3HordeContain::takesSquads( container ) || RA3TunnelTeleportContain::of( container ) != nullptr ) );
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ActionManager::judgesAttack( const Object *obj, const Object *target, CommandSourceType commandSource, AbleToAttackType type, CanAttackResult &result ) const
 {
-	const CC3HordeContain *horde = CC3HordeContain::of( obj );
+	const RA3HordeContain *horde = RA3HordeContain::of( obj );
 	if( horde == nullptr )
 		return FALSE;
-	if( const CC3HordeContain *enemy = CC3HordeContain::of( target ) )
+	if( const RA3HordeContain *enemy = RA3HordeContain::of( target ) )
 		target = enemy->getNearestMember( obj );
 	// (645BDF, 615F9D, 5FA46E) one of its members speaks for it. GGC_CC3_HORDE_ATTACK_OLD=1: any of them, as before
-	if( CC3HordeContain::attackOn() )
+	if( RA3HordeContain::attackOn() )
 	{
 		result = TheActionManager->getCanAttackObject( horde->getSpeaker(), target, commandSource, type );
 		return TRUE;

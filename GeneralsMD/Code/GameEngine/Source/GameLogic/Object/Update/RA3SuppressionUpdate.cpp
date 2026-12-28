@@ -37,7 +37,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -186,7 +186,7 @@ UpdateSleepTime RA3SuppressionUpdate::update()
 	Bool forceMove = FALSE;
 	if (suppressed)
 	{
-		const Object *mover = Sage::tiberiumGame() ? CC3HordeMemberUpdate::squadOf(obj) : nullptr;
+		const Object *mover = Sage::tiberiumGame() ? RA3HordeMemberUpdate::squadOf(obj) : nullptr;
 		const AIUpdateInterface *ai = (mover ? mover : obj)->getAI();
 		const CommandSourceType source = ai ? ai->getLastCommandSource() : CMD_FROM_AI;
 		forceMove = ai && (source == CMD_FROM_PLAYER || source == CMD_FROM_SCRIPT) && ai->isMoving() && !ai->isAttacking();
@@ -283,7 +283,7 @@ void cc3SyncSuppressionModifiers(const RA3SuppressionUpdate *module, Object *obj
 	SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj);
 	if (pool == nullptr)
 		return;
-	const Object *mover = CC3HordeMemberUpdate::squadOf(obj);
+	const Object *mover = RA3HordeMemberUpdate::squadOf(obj);
 	const AIUpdateInterface *ai = (mover ? mover : obj)->getAI();
 	const CommandSourceType source = ai ? ai->getLastCommandSource() : CMD_FROM_AI;
 	const Bool movingByOrder = ai != nullptr && (source == CMD_FROM_PLAYER || source == CMD_FROM_SCRIPT) &&

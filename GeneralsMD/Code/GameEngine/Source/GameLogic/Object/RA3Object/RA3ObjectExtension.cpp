@@ -67,7 +67,7 @@
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -799,13 +799,13 @@ void RA3ObjectExtension::undoAutoHeal()
 Bool RA3ObjectExtension::isSquad() const
 {
 	// (multi-game 1.3.4) a Command & Conquer 3 squad
-	return TheGlobalData->m_ra3Only && m_object->isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of(m_object) != nullptr;
+	return TheGlobalData->m_ra3Only && m_object->isKindOf( KINDOF_MOB_NEXUS ) && RA3HordeContain::of(m_object) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::isSquadMember() const
 {
-	return TheGlobalData->m_ra3Only && CC3HordeMemberUpdate::squadOf(m_object) != nullptr;
+	return TheGlobalData->m_ra3Only && RA3HordeMemberUpdate::squadOf(m_object) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------

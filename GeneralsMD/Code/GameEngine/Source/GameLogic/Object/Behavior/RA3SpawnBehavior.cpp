@@ -45,7 +45,6 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3CombinedInfoModule.h"
-#include "GameLogic/CC3Stealth.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3Orders.h"

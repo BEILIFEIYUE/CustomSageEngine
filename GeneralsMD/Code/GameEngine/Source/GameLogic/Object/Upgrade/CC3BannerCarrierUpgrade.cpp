@@ -23,7 +23,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3BannerCarrierUpgrade.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
@@ -53,7 +53,7 @@ void CC3BannerCarrierUpgrade::upgradeImplementation()
 		RA3GameObjectTemplate::of(me->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_HORDE);
 	if (isHorde)
 	{
-		if (CC3HordeContain *horde = CC3HordeContain::of(me))
+		if (RA3HordeContain *horde = RA3HordeContain::of(me))
 		{
 			if (!me->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 				horde->grantBannerCarrier();

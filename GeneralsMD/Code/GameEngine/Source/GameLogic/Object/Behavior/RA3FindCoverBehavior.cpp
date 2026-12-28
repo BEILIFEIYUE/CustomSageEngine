@@ -33,7 +33,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3FindCoverBehavior.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -117,7 +117,7 @@ void RA3FindCoverBehavior::enterCover(Object *coverObj)
 		m_coverAngle = obj->getOrientation();
 	}
 	RA3WeaponStatuses::set(obj, "IN_COVER", TRUE);
-	if (Object *squad = CC3HordeMemberUpdate::squadOf(obj))
+	if (Object *squad = RA3HordeMemberUpdate::squadOf(obj))
 		RA3WeaponStatuses::set(squad, "IN_COVER", TRUE);
 	if (d->m_modifier.isNotEmpty())
 	{
@@ -139,10 +139,10 @@ void RA3FindCoverBehavior::exitCover()
 	m_inCover = FALSE;
 	m_coverObjectID = INVALID_ID;
 	RA3WeaponStatuses::set(obj, "IN_COVER", FALSE);
-	if (Object *squad = CC3HordeMemberUpdate::squadOf(obj))
+	if (Object *squad = RA3HordeMemberUpdate::squadOf(obj))
 	{
 		Bool anyStillInCover = FALSE;
-		if (const CC3HordeContain *hc = CC3HordeContain::of(squad))
+		if (const RA3HordeContain *hc = RA3HordeContain::of(squad))
 		{
 			for (Int i = 0; i < hc->getMemberCount(); ++i)
 			{

@@ -25,7 +25,7 @@
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CC3TunnelTeleportContain.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Orders.h"
@@ -48,7 +48,7 @@ CC3TunnelTeleportContain::~CC3TunnelTeleportContain()
 void CC3TunnelTeleportContain::teleportRiderToPartner(Object *rider, Object *partner, const Coord3D &partnerEntry,
                                                       const Coord3D &partnerExit, CommandSourceType cmdSource)
 {
-	if (CC3HordeContain *horde = CC3HordeContain::of(rider))
+	if (RA3HordeContain *horde = RA3HordeContain::of(rider))
 	{
 		rider->setPosition(&partnerEntry);
 		rider->setOrientation(partner->getOrientation());

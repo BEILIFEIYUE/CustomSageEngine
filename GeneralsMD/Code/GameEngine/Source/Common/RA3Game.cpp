@@ -132,7 +132,7 @@
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3ShieldBody.h"
 #include "GameLogic/Module/RA3DistributedMoney.h"
 #include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
@@ -1682,7 +1682,7 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			}
 		}
 	// (1.3.2) an infantry squad: its members, how far the farthest is from its place in the formation
-	if (const CC3HordeContain *horde = CC3HordeContain::of(o))
+	if (const RA3HordeContain *horde = RA3HordeContain::of(o))
 	{
 		char b2[96];
 		snprintf(b2, sizeof(b2), " SQUAD %d members, farthest %.1f from its place", (int)horde->getMemberCount(), horde->getFarthestFromPlace());
@@ -2709,7 +2709,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// (multi-game 1.3.5) member <unit> <squad> <n>: the name for the squad's n-th member (from 1; an order to it is
 		// one for its squad: a selection names the squad, an attack on another squad's member is one on that squad)
 		Object *sq = unitByName(w[2]);
-		const CC3HordeContain *horde = sq ? CC3HordeContain::of(sq) : nullptr;
+		const RA3HordeContain *horde = sq ? RA3HordeContain::of(sq) : nullptr;
 		const Int k = atoi(w[3].c_str());
 		Object *m = horde && k >= 1 && k <= horde->getMemberCount() ? TheGameLogic->findObjectByID(horde->getMember(k - 1)) : nullptr;
 		if (!m)
@@ -5410,7 +5410,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// (1.3.2) an infantry squad (Command & Conquer 3, Kane's Wrath): how many members, whether they stand in formation
 		if (what == "members" && w.size() >= 5)
 		{
-			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			const RA3HordeContain *horde = RA3HordeContain::of(o);
 			const Real n = horde ? (Real)horde->getMemberCount() : 0;
 			snprintf(text, sizeof(text), "%s members %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
 			expectResult(c, horde && compare(n, w[3], (Real)atof(w[4].c_str())), text);
@@ -5438,7 +5438,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// expect <squad> targets <op> <n>: how many different ones its members attack now
 		if (what == "targets" && w.size() >= 5)
 		{
-			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			const RA3HordeContain *horde = RA3HordeContain::of(o);
 			std::set<ObjectID> at;
 			for (Int i = 0; horde && i < horde->getMemberCount(); ++i)
 				if (const Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
@@ -5450,7 +5450,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "formed")
 		{
-			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			const RA3HordeContain *horde = RA3HordeContain::of(o);
 			const Real most = w.size() >= 4 ? (Real)atof(w[3].c_str()) : 15.0f;
 			const Real farthest = horde ? horde->getFarthestFromPlace() : 0;
 			snprintf(text, sizeof(text), "%s formed (farthest from its place %.1f, at most %.1f)", w[1].c_str(), farthest, most);

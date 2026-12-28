@@ -88,12 +88,51 @@
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/RA3CaptureBehavior.h"
 #include "GameLogic/Module/CC3CaptureBehavior.h"
-#include "GameLogic/Module/CC3DispatchSpecialPower.h"
+#include "GameLogic/Module/RA3SpecialPowerDispatchSpecialPower.h"
+#include "GameLogic/Module/RA3HordeDispatchSpecialPower.h"
+#include "GameLogic/Module/RA3MoveToPositionAndEvacuateSpecialPower.h"
+#include "GameLogic/Module/RA3CreateAndEnterObjectSpecialPower.h"
 #include "GameLogic/Module/CC3SpecialPowerDispatchSpecialPower.h"
+#include "GameLogic/Module/RA3UnpauseSpecialPowerUpgrade.h"
 #include "GameLogic/Module/CC3UnpauseSpecialPowerUpgrade.h"
+#include "GameLogic/Module/RA3TransportHelicopterAIUpdate.h"
+#include "GameLogic/Module/RA3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3DeployStyleAIUpdate.h"
+#include "GameLogic/Module/CC3SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/RA3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3HordeContain.h"
+#include "GameLogic/Module/CC3HordeAIUpdate.h"
+#include "GameLogic/Module/RA3GrantUpgradeAreaSpecialPower.h"
+#include "GameLogic/Module/RA3ReplaceSelfUpgrade.h"
+#include "GameLogic/Module/RA3UpgradeGrantModules.h"
+#include "GameLogic/Module/RA3CloneStoredObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3RadarJamSpecialPower.h"
+#include "GameLogic/Module/RA3RadarScanMapSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3RadarHackSpecialPower.h"
+#include "GameLogic/Module/RA3MinefieldBehavior.h"
+#include "GameLogic/Module/RA3StructurePlacementBehavior.h"
+#include "GameLogic/Module/RA3FreefallUpdate.h"
+#include "GameLogic/Module/RA3HeightDieUpdate.h"
+#include "GameLogic/Module/RA3ReplaceDrawModuleBehavior.h"
+#include "GameLogic/Module/RA3SwitchLocomotorUpdate.h"
+#include "GameLogic/Module/RA3TimedOpacityUpdate.h"
+#include "GameLogic/Module/RA3PlayerUpgradeSpecialPower.h"
+#include "GameLogic/Module/RA3GiveProductionBonusSpecialPower.h"
+#include "GameLogic/Module/RA3DynamicsUpdate.h"
+#include "GameLogic/Module/RA3PlayerPowerManagerBehavior.h"
+#include "GameLogic/Module/RA3LUAEventListBehavior.h"
+#include "GameLogic/Module/RA3BuildingBehavior.h"
+#include "GameLogic/Module/CC3BuildingBehavior.h"
+#include "GameLogic/Module/RA3TrackDamage.h"
+#include "GameLogic/Module/RA3InvisibilityBehaviorModule.h"
+#include "GameLogic/Module/RA3SpecialPowerAssistResponseBehavior.h"
+#include "GameLogic/Module/RA3CaptureSpecialAbilityUpdate.h"
+#include "GameLogic/Module/CC3CaptureSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3OCLMonitorSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ReturnToDockSpecialPower.h"
+#include "GameLogic/Module/CC3ReturnToDockSpecialPower.h"
+#include "GameLogic/Module/CC3CombineSpecialPowerModule.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RA3ShieldBody.h"
@@ -1535,7 +1574,10 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 	    src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_JET ||
 	    src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_ANIMAL ||
 	    src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_HORDE ||
-	    src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_WANDER)
+	    src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_WANDER ||
+	    src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_DEPLOY_STYLE ||
+	    src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_SUPPLY_TRUCK ||
+	    src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_TRANSPORT_HELI)
 	{
 		RA3AIUpdateModuleData *ra3ai = static_cast<RA3AIUpdateModuleData *>(md);
 		if (src.hasRA3IdleScanDelay)
@@ -1705,6 +1747,34 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 		wn->m_attackAll = src.wanderAttackAll ? TRUE : FALSE;
 		wn->m_selectable = src.wanderSelectable ? TRUE : FALSE;
 	}
+	else if (src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_DEPLOY_STYLE)
+	{
+		RA3DeployStyleAIUpdateModuleData *ds = static_cast<RA3DeployStyleAIUpdateModuleData *>(md);
+		ds->m_unpackTime = SageBinaryBinder::iniQuantizeNum(src.deployUnpackTimeSec);
+		ds->m_packTime = SageBinaryBinder::iniQuantizeNum(src.deployPackTimeSec);
+	}
+	else if (src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_SUPPLY_TRUCK)
+	{
+		RA3SupplyTruckAIUpdateModuleData *st = static_cast<RA3SupplyTruckAIUpdateModuleData *>(md);
+		if (src.hasMaxBoxes)
+			st->m_maxBoxes = src.maxBoxes;
+		st->m_supplyCenterActionDelay = SageBinaryBinder::iniQuantizeNum(src.supplyCenterActionDelaySec);
+		if (src.hasWarehouseScanDistance)
+			st->m_supplyWarehouseScanDistance = SageBinaryBinder::iniQuantizeNum(src.warehouseScanDistance);
+		st->m_harvestActivationRange = SageBinaryBinder::iniQuantizeNum(src.harvestActivationRange);
+		st->m_harvestPreparationTime = SageBinaryBinder::iniQuantizeNum(src.harvestPreparationTimeSec);
+		st->m_harvestActionTime = SageBinaryBinder::iniQuantizeNum(src.harvestActionTimeSec);
+		st->m_harvestsFromRearEnd = src.harvestsFromRearEnd ? TRUE : FALSE;
+		if (src.hasCanPathThroughUnits)
+			st->m_canPathThroughUnitsWhileHarvesting = src.canPathThroughUnitsWhileHarvesting ? TRUE : FALSE;
+	}
+	else if (src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_TRANSPORT_HELI)
+	{
+		RA3TransportHelicopterAIUpdateModuleData *th = static_cast<RA3TransportHelicopterAIUpdateModuleData *>(md);
+		th->m_flyOffMapOnUnload = src.flyOffMapOnUnload ? TRUE : FALSE;
+		th->m_flyOffMap = src.flyOffMap;
+		th->m_delay = SageBinaryBinder::iniQuantizeNum(src.transportHeliDelaySec);
+	}
 }
 
 void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, const std::string &className, ModuleData *md)
@@ -1745,9 +1815,10 @@ void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, const std::
 		return;
 	}
 
-	if (src.subKind == Sage::BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER && Sage::structuredGame(Sage::currentGame()))
+	if (src.subKind == Sage::BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER &&
+	    (className == "RA3UnpauseSpecialPowerUpgrade" || className == "CC3UnpauseSpecialPowerUpgrade"))
 	{
-		CC3UnpauseSpecialPowerUpgradeModuleData *u = static_cast<CC3UnpauseSpecialPowerUpgradeModuleData *>(md);
+		RA3UnpauseSpecialPowerUpgradeModuleData *u = static_cast<RA3UnpauseSpecialPowerUpgradeModuleData *>(md);
 		bindRA3UpgradeMuxData(src.mux, u->m_upgradeMuxData);
 		u->m_specialPower = findRA3SpecialPowerForBind(src.specialPowerName);
 		u->m_obeyRecharge = src.obeyRecharge ? TRUE : FALSE;
@@ -1856,6 +1927,26 @@ void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, const std::
 		{
 			RA3LocomotorSetUpgradeModuleData *ls = static_cast<RA3LocomotorSetUpgradeModuleData *>(md);
 			ls->m_killLocomotorUpgrade = src.killLocomotorUpgrade ? TRUE : FALSE;
+			break;
+		}
+		case Sage::BinaryUpgradeModuleSpec::UPG_RA3_STEALTH:
+			break;
+		case Sage::BinaryUpgradeModuleSpec::UPG_RA3_REPLACE_SELF:
+		{
+			RA3ReplaceSelfUpgradeModuleData *rs = static_cast<RA3ReplaceSelfUpgradeModuleData *>(md);
+			assignAsciiVec(src.replaceTemplates, rs->m_replaceWith);
+			rs->m_unpackTime = SageBinaryBinder::iniQuantizeNum(src.replaceUnpackTimeSec);
+			rs->m_ignoreTerrain = src.replaceIgnoreTerrain ? TRUE : FALSE;
+			rs->m_copyUpgrades = src.replaceCopyUpgrades ? TRUE : FALSE;
+			rs->m_busyDuringUnpack = src.replaceBusyDuringUnpack ? TRUE : FALSE;
+			rs->m_checkRoom = src.replaceCheckRoom ? TRUE : FALSE;
+			break;
+		}
+		case Sage::BinaryUpgradeModuleSpec::UPG_RA3_REMOVE_UPGRADE:
+		{
+			RA3RemoveUpgradeUpgradeModuleData *rm = static_cast<RA3RemoveUpgradeUpgradeModuleData *>(md);
+			assignAsciiVec(src.upgradesToRemove, rm->m_remove);
+			rm->m_fromAllPlayerObjects = src.removeFromAllPlayerObjects ? TRUE : FALSE;
 			break;
 		}
 		default:
@@ -2015,19 +2106,20 @@ DamageTypeFlags parseDamageTypeFlagsSpec(const std::string &spec)
 
 void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::string &className, ModuleData *md)
 {
-	if (src.subKind == Sage::BinaryContainFamilySpec::CNT_CC3_HORDE)
+	if (src.subKind == Sage::BinaryContainFamilySpec::CNT_CC3_HORDE ||
+	    src.subKind == Sage::BinaryContainFamilySpec::CNT_RA3_HORDE)
 	{
-		CC3HordeContainModuleData *hc = static_cast<CC3HordeContainModuleData *>(md);
+		RA3HordeContainModuleData *hc = static_cast<RA3HordeContainModuleData *>(md);
 		for (const auto &m : src.hordeMembers)
 		{
-			CC3HordeContainModuleData::Member em;
+			RA3HordeContainModuleData::Member em;
 			em.thing = m.thing.c_str();
 			em.count = m.count;
 			hc->m_members.push_back(std::move(em));
 		}
 		for (const auto &r : src.hordeRanks)
 		{
-			CC3HordeContainModuleData::Rank er;
+			RA3HordeContainModuleData::Rank er;
 			er.id = r.id;
 			er.thing = r.thing.c_str();
 			for (const auto &pl : r.places)
@@ -2043,12 +2135,21 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			hc->m_releaseRanks.push_back(rr);
 		if (src.hasSlowHordeMovement)
 			hc->m_slowHordeMovement = src.slowHordeMovement ? TRUE : FALSE;
+		if (src.hasFrontAngle)
+			hc->m_frontAngle = SageBinaryBinder::iniQuantizeNum(src.hordeFrontAngle);
+		if (src.hasFlankedDelay)
+			hc->m_flankedDelaySeconds = SageBinaryBinder::iniQuantizeNum(src.hordeFlankedDelaySec);
+		if (src.hasFlankedDuration)
+			hc->m_flankedDurationSeconds = SageBinaryBinder::iniQuantizeNum(src.hordeFlankedDurationSec);
 		if (src.hordeLeash >= 0.0f)
 			hc->m_leashDistance = SageBinaryBinder::iniQuantizeNum(src.hordeLeash);
+		hc->m_minimumHordeSize = src.hordeMinimumSize;
+		if (!src.hordeFormation.empty())
+			hc->m_formation = src.hordeFormation.c_str();
 		assignAsciiVec(src.hordeBannerCarriersAllowed, hc->m_bannerCarriersAllowed);
 		for (const auto &bp : src.hordeBannerPositions)
 		{
-			CC3HordeContainModuleData::BannerCarrierPos dstBp;
+			RA3HordeContainModuleData::BannerCarrierPos dstBp;
 			dstBp.unitType = bp.unitType.c_str();
 			dstBp.pos.x = SageBinaryBinder::iniQuantizeNum(bp.x);
 			dstBp.pos.y = SageBinaryBinder::iniQuantizeNum(bp.y);
@@ -2056,43 +2157,13 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		}
 		for (const auto &mts : src.hordeMemberTemplateStatuses)
 		{
-			CC3HordeContainModuleData::MemberTemplateStatus dstMts;
+			RA3HordeContainModuleData::MemberTemplateStatus dstMts;
 			dstMts.thing = mts.first.c_str();
 			dstMts.status = mts.second.c_str();
 			hc->m_memberTemplateStatuses.push_back(std::move(dstMts));
 		}
 		hc->m_spawnBannerCarrierImmediately = src.spawnBannerCarrierImmediately ? TRUE : FALSE;
 		hc->m_bannerCarrierByUpgradeOnly = src.bannerCarrierByUpgradeOnly ? TRUE : FALSE;
-		return;
-	}
-	if (src.subKind == Sage::BinaryContainFamilySpec::CNT_RA3_HORDE)
-	{
-		RA3HordeContainModuleData *hc = static_cast<RA3HordeContainModuleData *>(md);
-		for (const auto &m : src.hordeMembers)
-		{
-			RA3HordeContainModuleData::MemberSpec em;
-			em.thing = m.thing.c_str();
-			em.count = m.count;
-			hc->m_members.push_back(std::move(em));
-		}
-		for (const auto &r : src.hordeRanks)
-		{
-			RA3HordeContainModuleData::RankSpec er;
-			er.id = r.id;
-			er.thing = r.thing.c_str();
-			for (const auto &pl : r.places)
-			{
-				Coord2D c;
-				c.x = SageBinaryBinder::iniQuantizeNum(pl.first);
-				c.y = SageBinaryBinder::iniQuantizeNum(pl.second);
-				er.places.push_back(c);
-			}
-			hc->m_ranks.push_back(std::move(er));
-		}
-		for (int rr : src.hordeReleaseRanks)
-			hc->m_releaseRanks.push_back(rr);
-		if (src.hasSlowHordeMovement)
-			hc->m_useSlowHordeMovement = src.slowHordeMovement ? TRUE : FALSE;
 		return;
 	}
 
@@ -2113,8 +2184,7 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		className == "RA3ContestableGarrisonContain" ||
 		className == "RA3EngineerContain" ||
 		className == "RA3InfiltratorContain" ||
-		className == "RA3SlaughterHordeContain" ||
-		className == "RA3HordeContain";
+		className == "RA3SlaughterHordeContain";
 
 	if (isRA3Contain)
 	{
@@ -2189,7 +2259,7 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 		if (src.hasDieMux)
 			bindRA3DieMuxData(src.dieMux, oc->m_dieMuxData);
 
-		if (className == "RA3TransportContain" || className == "RA3HordeTransportContain")
+		if (className == "RA3TransportContain" || className == "RA3HordeTransportContain" || className == "CC3HordeTransportContain")
 		{
 			RA3TransportContainModuleData *tc = static_cast<RA3TransportContainModuleData *>(md);
 			if (src.hasSlots) tc->m_slotCapacity = src.slots;
@@ -4054,7 +4124,7 @@ bool bindCC3Sage2Power(const Sage::BinaryCC3ModuleSpec &src, ModuleData *md)
 		return true;
 	case Sage::BinaryCC3ModuleSpec::CC3_DISPATCH:
 	{
-		CC3SpecialPowerDispatchSpecialPowerModuleData *d = static_cast<CC3SpecialPowerDispatchSpecialPowerModuleData *>(md);
+		RA3SpecialPowerDispatchSpecialPowerModuleData *d = static_cast<RA3SpecialPowerDispatchSpecialPowerModuleData *>(md);
 		bindRA3SpecialPowerBaseData(src.spBase, d);
 		for (const auto &dp : src.dispatchPowers)
 			if (const RA3SpecialPowerTemplate *p = findRA3SpecialPowerForBind(dp.powerName))
@@ -4088,7 +4158,7 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 			d->m_slaveStatus.push_back(AsciiString(s.c_str()));
 		return;
 	}
-	if (Sage::structuredGame(Sage::currentGame()) && bindCC3Sage2Power(src, md))
+	if (bindCC3Sage2Power(src, md))
 		return;
 	switch (src.subKind)
 	{
@@ -4098,38 +4168,6 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 		d->m_grantMoney = src.grantMoney;
 		d->m_grantMoneyOneTime = src.grantMoneyOneTime ? TRUE : FALSE;
 		if (!src.slavedCaptureObject.empty()) d->m_slaved = src.slavedCaptureObject.c_str();
-		break;
-	}
-	case Sage::BinaryCC3ModuleSpec::CC3_HORDE_DISPATCH:
-	{
-		SpecialPowerModuleData *d = static_cast<SpecialPowerModuleData *>(md);
-		bindZHSpecialPowerBaseData(src.spBase, d);
-		break;
-	}
-	case Sage::BinaryCC3ModuleSpec::CC3_DISPATCH:
-	{
-		CC3DispatchSpecialPowerModuleData *d = static_cast<CC3DispatchSpecialPowerModuleData *>(md);
-		bindZHSpecialPowerBaseData(src.spBase, d);
-		for (const auto &dp : src.dispatchPowers)
-		{
-			CC3DispatchSpecialPowerModuleData::Power p;
-			p.power = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(dp.powerName.c_str())) : nullptr;
-			if (!dp.targetKind.empty())
-			{
-				if (_stricmp(dp.targetKind.c_str(), "OBJECT") == 0)
-					p.targets = CC3DispatchSpecialPowerModuleData::TARGETS_OBJECT;
-				else if (_stricmp(dp.targetKind.c_str(), "LOCATION") == 0)
-					p.targets = CC3DispatchSpecialPowerModuleData::TARGETS_LOCATION;
-				else if (_stricmp(dp.targetKind.c_str(), "OBJECT_OR_LOCATION") == 0)
-					p.targets = CC3DispatchSpecialPowerModuleData::TARGETS_OBJECT | CC3DispatchSpecialPowerModuleData::TARGETS_LOCATION;
-				else if (_stricmp(dp.targetKind.c_str(), "NONE") == 0)
-					p.targets = CC3DispatchSpecialPowerModuleData::TARGETS_NONE;
-			}
-			if (!dp.filter.empty())
-				p.filter.parseString(dp.filter.c_str());
-			if (p.power != nullptr)
-				d->m_powers.push_back(std::move(p));
-		}
 		break;
 	}
 	case Sage::BinaryCC3ModuleSpec::CC3_TIBERIUM_FIELD:
@@ -6187,6 +6225,22 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					}
 					break;
 				}
+				if (src.ra3Kind == 6)
+				{
+					CC3SupplyCenterDockUpdateModuleData *cd = static_cast<CC3SupplyCenterDockUpdateModuleData *>(md);
+					if (src.hasNumberApproachPositions)
+						cd->m_numberApproachPositions = src.numberApproachPositions;
+					if (src.hasAllowsPassthrough)
+						cd->m_allowsPassthrough = src.allowsPassthrough ? TRUE : FALSE;
+					if (src.hasCC3DockMinTimeSec)
+						cd->m_minDockTime = iniQuantizeNum(src.cc3DockMinTimeSec);
+					if (src.hasCC3ObjectsInLineWeight)
+						cd->m_objectsInLineWeight = iniQuantizeNum(src.cc3ObjectsInLineWeightSec);
+					if (src.hasCC3ValueMultiplier)
+						cd->m_valueMultiplier = iniQuantizeNum(src.cc3ValueMultiplier);
+					cd->m_distributedDeposit = src.cc3DistributedDeposit ? TRUE : FALSE;
+					break;
+				}
 				DockUpdateModuleData *dk = static_cast<DockUpdateModuleData *>(md);
 				if (src.hasNumberApproachPositions)
 					dk->m_numberApproachPositionsData = src.numberApproachPositions;
@@ -6760,6 +6814,27 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				if (!src.unpackSound.empty())
 					sa->m_unpackSound = src.unpackSound.c_str();
 				sa->m_requireAndSpendTiberium = src.requireAndSpendTiberium;
+				for (const auto &ap : src.activatePowers)
+				{
+					const RA3SpecialPowerTemplate *spt = findRA3SpecialPowerForBind(ap.first);
+					if (spt != nullptr)
+					{
+						RA3SpecialAbilityUpdateModuleData::Activated act = { spt, ap.second };
+						sa->m_activated.push_back(act);
+					}
+				}
+				if (src.hasPreTriggerUnstealthTime)
+					sa->m_preTriggerUnstealth = abilityMsToFrames(src.preTriggerUnstealthTimeMs);
+				sa->m_timeVariation = iniQuantizeNum(src.packUnpackVariationFactor);
+				sa->m_packingVariation = src.unpackingVariation;
+				if (src.hasParalyzeDoneTime)
+					sa->m_paralyzeDoneTime = abilityMsToFrames(src.paralyzeDoneTimeMs);
+				sa->m_triggerXP = src.awardXPForTriggering;
+				if (!src.triggerAttributeModifier.empty())
+					sa->m_triggerModifier = src.triggerAttributeModifier.c_str();
+				if (src.hasAttributeModifierDuration)
+					sa->m_triggerModifierTime = abilityMsToFrames(src.attributeModifierDurationMs);
+				sa->m_fleeRange = iniQuantizeNum(src.fleeRangeAfterCompletion);
 				if (ms.className == "CC3StoreObjectsSpecialPower")
 					static_cast<CC3StoreObjectsSpecialPowerModuleData *>(sa)->m_radius = iniQuantizeNum(src.cc3Radius);
 				else if (ms.className == "CC3TiberiumThiefSpecialAbilityUpdate")
@@ -6772,7 +6847,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					if (!src.thiefModelCondWhenNotEmpty.empty())
 						bindModelConditions(src.thiefModelCondWhenNotEmpty, ttd->m_modelConditionWhenNotEmpty);
 				}
-				else if (ms.className == "RA3TeleportToCasterSpecialPower")
+				else if (ms.className == "RA3TeleportToCasterSpecialPower" ||
+				         ms.className == "CC3TeleportToCasterSpecialPower")
 				{
 					RA3TeleportToCasterSpecialPowerModuleData *tp = static_cast<RA3TeleportToCasterSpecialPowerModuleData *>(sa);
 					tp->m_minRadius = iniQuantizeNum(src.teleportMinRadius);
@@ -6791,6 +6867,46 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					swd->m_triggersFlight = src.triggersFlight ? TRUE : FALSE;
 					swd->m_triggersLanding = src.triggersLanding ? TRUE : FALSE;
 				}
+				else if (ms.className == "RA3GiveOrRestoreUpgradeSpecialPower" ||
+				         ms.className == "CC3GiveOrRestoreUpgradeSpecialPower")
+				{
+					RA3GiveOrRestoreUpgradeSpecialPowerModuleData *gd = static_cast<RA3GiveOrRestoreUpgradeSpecialPowerModuleData *>(sa);
+					if (!src.upgradeToGive.empty())
+						gd->m_upgrade = src.upgradeToGive.c_str();
+				}
+				else if (ms.className == "RA3CloneStoredObjectsSpecialPower" ||
+				         ms.className == "CC3CloneStoredObjectsSpecialPower")
+				{
+					RA3CloneStoredObjectsSpecialPowerModuleData *cd = static_cast<RA3CloneStoredObjectsSpecialPowerModuleData *>(sa);
+					cd->m_minRadius = iniQuantizeNum(src.cloneMinRadius);
+					cd->m_maxRadius = iniQuantizeNum(src.cloneMaxRadius);
+					cd->m_lifetime = iniQuantizeNum(src.cloneLifetimeSec);
+					if (!src.cloneModifier.empty())
+						cd->m_modifier = src.cloneModifier.c_str();
+					if (!src.cloneTriggerFX.empty() && TheSageFXListStore)
+						cd->m_triggerFX = TheSageFXListStore->findFXList(src.cloneTriggerFX.c_str());
+					if (!src.cloneTargetFX.empty() && TheSageFXListStore)
+						cd->m_targetFX = TheSageFXListStore->findFXList(src.cloneTargetFX.c_str());
+				}
+				else if (ms.className == "RA3RadarScanMapSpecialAbilityUpdate" ||
+				         ms.className == "CC3RadarScanMapSpecialAbilityUpdate")
+				{
+					RA3RadarScanMapSpecialAbilityUpdateModuleData *rd = static_cast<RA3RadarScanMapSpecialAbilityUpdateModuleData *>(sa);
+					for (const auto &sf : src.scanFilters)
+					{
+						RA3RadarScanMapSpecialAbilityUpdateModuleData::ScanFilter dst;
+						dst.notOwn = sf.notOwn ? TRUE : FALSE;
+						dst.kinds = sf.kinds;
+						assignAsciiVec(sf.statuses, dst.statuses);
+						for (const std::string &cn : sf.conditions)
+						{
+							const Int bit = ModelConditionFlags::getSingleBitFromName(cn.c_str());
+							if (bit >= 0)
+								dst.conditions.set((ModelConditionFlagType)bit, 1);
+						}
+						rd->m_filters.push_back(std::move(dst));
+					}
+				}
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_SPECIAL_POWER_MODULE:
@@ -6801,10 +6917,17 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				const auto &src = *static_cast<const Sage::BinarySpecialPowerModuleSpec *>(ms.ext.get());
 				const bool isRA3SP = (ms.className == "RA3SpecialPowerModule" ||
 				                      ms.className == "RA3CombineSpecialPower" || ms.className == "RA3UncombineSpecialPower" ||
+				                      ms.className == "CC3CombineSpecialPowerModule" || ms.className == "CC3UncombineSpecialPowerModule" ||
+				                      ms.className == "RA3ReturnToDockSpecialPower" || ms.className == "CC3ReturnToDockSpecialPower" ||
 				                      ms.className == "RA3ActivateModuleSpecialPower" ||
 				                      ms.className == "RA3ReturnToProducerSpecialPower" ||
 				                      ms.className == "RA3RecallUnitsSpecialPower" ||
-				                      ms.className == "RA3OCLSpecialPower");
+				                      ms.className == "RA3OCLSpecialPower" || ms.className == "CC3OCLSpecialPower" ||
+				                      ms.className == "RA3GrantUpgradeAreaSpecialPower" || ms.className == "CC3GrantUpgradeAreaSpecialPower" ||
+				                      ms.className == "RA3RadarJamSpecialPower" || ms.className == "CC3RadarJamSpecialPower" ||
+				                      ms.className == "RA3RadarHackSpecialPower" || ms.className == "CC3RadarHackSpecialPower" ||
+				                      ms.className == "RA3PlayerUpgradeSpecialPower" ||
+				                      ms.className == "RA3GiveProductionBonusSpecialPower");
 				if (isRA3SP)
 				{
 					RA3SpecialPowerModuleData *ra3Sp = static_cast<RA3SpecialPowerModuleData *>(md);
@@ -6826,7 +6949,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 						recSp->m_maxAircraftToRecall = src.base.ra3MaxAircraftToRecall;
 						recSp->m_playReturnVoice = src.base.ra3PlayReturnVoice ? TRUE : FALSE;
 					}
-					else if (ms.className == "RA3OCLSpecialPower")
+					else if (ms.className == "RA3OCLSpecialPower" || ms.className == "CC3OCLSpecialPower")
 					{
 						RA3OCLSpecialPowerModuleData *oclSp = static_cast<RA3OCLSpecialPowerModuleData *>(md);
 						static const char *const kRA3OCLCreateLocNames[] = {
@@ -6856,6 +6979,43 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 							oclSp->m_destinationOCL = TheRA3ObjectCreationListStore->findObjectCreationList(src.ra3DestinationOCL.c_str());
 						if (src.hasRA3CreateLocationOffset) oclSp->m_createOffset = SageBinaryBinder::iniQuantizeNum(src.ra3CreateLocationOffset);
 						if (!src.ra3NearestSecondary.empty()) oclSp->m_nearestSecondary.parseString(src.ra3NearestSecondary.c_str());
+						if (src.hasPlace) oclSp->m_place = src.place;
+					}
+					else if (ms.className == "RA3GrantUpgradeAreaSpecialPower" || ms.className == "CC3GrantUpgradeAreaSpecialPower")
+					{
+						RA3GrantUpgradeAreaSpecialPowerModuleData *gd = static_cast<RA3GrantUpgradeAreaSpecialPowerModuleData *>(md);
+						gd->m_radius = iniQuantizeNum(src.grantRadius);
+						if (!src.grantAcceptFilter.empty())
+							gd->m_filter.parseString(src.grantAcceptFilter.c_str());
+						assignAsciiVec(src.grantUpgrades, gd->m_upgrades);
+					}
+					else if (ms.className == "RA3RadarJamSpecialPower" || ms.className == "CC3RadarJamSpecialPower")
+					{
+						RA3RadarJamSpecialPowerModuleData *jd = static_cast<RA3RadarJamSpecialPowerModuleData *>(md);
+						if (src.hasRadarDuration)
+							jd->m_duration = (src.radarDurationMs * 15u / 1000u) * (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15);
+						jd->m_radius = iniQuantizeNum(src.jamRadius);
+					}
+					else if (ms.className == "RA3RadarHackSpecialPower" || ms.className == "CC3RadarHackSpecialPower")
+					{
+						RA3RadarHackSpecialPowerModuleData *hd = static_cast<RA3RadarHackSpecialPowerModuleData *>(md);
+						if (src.hasRadarDuration)
+							hd->m_duration = (src.radarDurationMs * 15u / 1000u) * (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15);
+					}
+					else if (ms.className == "RA3PlayerUpgradeSpecialPower")
+					{
+						RA3PlayerUpgradeSpecialPowerModuleData *pd = static_cast<RA3PlayerUpgradeSpecialPowerModuleData *>(md);
+						assignAsciiVec(src.grantUpgrades, pd->m_upgradeNames);
+					}
+					else if (ms.className == "RA3GiveProductionBonusSpecialPower")
+					{
+						RA3GiveProductionBonusSpecialPowerModuleData *bd = static_cast<RA3GiveProductionBonusSpecialPowerModuleData *>(md);
+						bd->m_buildCostBonus = iniQuantizeNum(src.buildCostBonus);
+						bd->m_buildCostBonusAllies = iniQuantizeNum(src.buildCostBonusAllies);
+						bd->m_buildTimeBonus = iniQuantizeNum(src.buildTimeBonus);
+						bd->m_buildTimeBonusAllies = iniQuantizeNum(src.buildTimeBonusAllies);
+						bd->m_harvesterBonus = iniQuantizeNum(src.harvesterBonus);
+						bd->m_harvesterBonusAllies = iniQuantizeNum(src.harvesterBonusAllies);
 					}
 				}
 				else
@@ -6940,6 +7100,175 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				bindCC3FamilyData(*static_cast<const Sage::BinaryCC3ModuleSpec *>(ms.ext.get()), ms.className, md);
 				break;
 			}
+			case Sage::BinaryModuleSpec::MOD_STAGE_D1_AND_MISC:
+			{
+				md = TheModuleFactory->newModuleDataFromINI(nullptr, cls, MODULETYPE_BEHAVIOR, tag);
+				if (!md || !ms.ext)
+					throw INI_INVALID_DATA;
+				const auto &src = *static_cast<const Sage::BinaryStageD1AndMiscSpec *>(ms.ext.get());
+				switch (src.subKind)
+				{
+				case Sage::BinaryStageD1AndMiscSpec::SD1_GRANT_UPGRADE_CREATE:
+				{
+					RA3GrantUpgradeCreateModuleData *d = static_cast<RA3GrantUpgradeCreateModuleData *>(md);
+					if (!src.strA.empty()) d->m_upgrade = src.strA.c_str();
+					d->m_exemptUnderConstruction = src.b0 ? TRUE : FALSE;
+					d->m_giveOnBuildComplete = src.b1 ? TRUE : FALSE;
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_UPGRADE_DIE:
+				{
+					RA3UpgradeDieModuleData *d = static_cast<RA3UpgradeDieModuleData *>(md);
+					if (src.hasDieMux) bindRA3DieMuxData(src.dieMux, d->m_dieMuxData);
+					if (!src.strA.empty()) d->m_upgrade = src.strA.c_str();
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_RA3_MINEFIELD:
+				{
+					RA3MinefieldBehaviorModuleData *d = static_cast<RA3MinefieldBehaviorModuleData *>(md);
+					if (!src.strA.empty() && TheWeaponStore)
+						d->m_detonationWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(src.strA.c_str()));
+					if (!src.strB.empty() && TheSageFXListStore)
+						d->m_detonationFX = TheSageFXListStore->findFXList(src.strB.c_str());
+					static const char *const kRA3MineDetonatedByNames[] = { "ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER", nullptr };
+					UnsignedInt bits = 0;
+					for (const std::string &tk : src.listA)
+					{
+						const int idx = indexInList(tk.c_str(), kRA3MineDetonatedByNames);
+						if (idx >= 0) bits |= (1u << idx);
+					}
+					d->m_detonatedBy = bits;
+					d->m_numVirtualMines = src.u0;
+					if (src.hasF0) d->m_repeatDetonateMoveThresh = iniQuantizeNum(src.f0);
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_STRUCTURE_PLACEMENT:
+				{
+					RA3StructurePlacementBehaviorModuleData *d = static_cast<RA3StructurePlacementBehaviorModuleData *>(md);
+					if (!src.strA.empty())
+					{
+						d->m_restrictedArea.shape = _stricmp(src.strA.c_str(), "BOX") == 0 ? 3
+							: (_stricmp(src.strA.c_str(), "CYLINDER") == 0 ? 2 : 1);
+						d->m_restrictedArea.major = iniQuantizeNum(src.f0);
+						d->m_restrictedArea.minor = iniQuantizeNum(src.f1);
+						d->m_restrictedArea.height = iniQuantizeNum(src.f2);
+						d->m_restrictedArea.x = iniQuantizeNum(src.f3);
+						d->m_restrictedArea.y = iniQuantizeNum(src.f4);
+						d->m_restrictedArea.z = iniQuantizeNum(src.f5);
+					}
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_FREEFALL_UPDATE:
+				{
+					RA3FreefallUpdateModuleData *d = static_cast<RA3FreefallUpdateModuleData *>(md);
+					d->m_initialVelocity = iniQuantizeNum(src.f0);
+					if (src.hasF1) d->m_acceleration = iniQuantizeNum(src.f1);
+					d->m_terminalVelocity = iniQuantizeNum(src.f2);
+					for (const std::string &cn : src.listA)
+					{
+						const Int bit = ModelConditionFlags::getSingleBitFromName(cn.c_str());
+						if (bit >= 0) d->m_conditions.push_back(bit);
+					}
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_HEIGHT_DIE_UPDATE:
+				{
+					RA3HeightDieUpdateModuleData *d = static_cast<RA3HeightDieUpdateModuleData *>(md);
+					d->m_targetHeight = src.f0;
+					d->m_initialDelayFrames = src.u0;
+					d->m_targetHeightIncludesStructures = src.b0 ? TRUE : FALSE;
+					d->m_onlyWhenMovingDown = src.b1 ? TRUE : FALSE;
+					d->m_snapToGroundOnDeath = src.b2 ? TRUE : FALSE;
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_REPLACE_DRAW_MODULE:
+				{
+					RA3ReplaceDrawModuleBehaviorModuleData *d = static_cast<RA3ReplaceDrawModuleBehaviorModuleData *>(md);
+					d->m_consumeItem = src.b0 ? TRUE : FALSE;
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_SWITCH_LOCOMOTOR_UPDATE:
+				{
+					RA3SwitchLocomotorUpdateModuleData *d = static_cast<RA3SwitchLocomotorUpdateModuleData *>(md);
+					if (!src.strA.empty()) d->m_moduleId = src.strA.c_str();
+					if (!src.strB.empty())
+					{
+						AsciiString set(_strnicmp(src.strB.c_str(), "SET_", 4) == 0 ? "" : "SET_");
+						set.concat(src.strB.c_str());
+						d->m_locomotorSet = indexInList(set.str(), kBinderLocomotorSetNames);
+					}
+					if (src.hasU0) d->m_updatePeriodFrames = src.u0;
+					d->m_revealShroudRadius = iniQuantizeNum(src.f0);
+					d->m_minimumHealth = src.f1;
+					assignAsciiVec(src.listA, d->m_objectStatusWhileActive);
+					if (!src.listB.empty()) bindModelConditions(src.listB, d->m_modelConditionWhileActive);
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_TIMED_OPACITY_UPDATE:
+				{
+					RA3TimedOpacityUpdateModuleData *d = static_cast<RA3TimedOpacityUpdateModuleData *>(md);
+					if (!src.strA.empty()) d->m_moduleId = src.strA.c_str();
+					if (src.hasF0) d->m_opacity = iniQuantizeNum(src.f0);
+					if (src.hasU0) d->m_durationFrames = msToFramesDuration(src.u0);
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_SP_ASSIST_RESPONSE:
+				{
+					RA3SpecialPowerAssistResponseBehaviorModuleData *d = static_cast<RA3SpecialPowerAssistResponseBehaviorModuleData *>(md);
+					if (!src.strA.empty()) d->m_specialPowerTemplate = findRA3SpecialPowerForBind(src.strA);
+					assignAsciiVec(src.listA, d->m_assistStatus);
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_DYNAMICS_UPDATE:
+				{
+					RA3DynamicsUpdateModuleData *d = static_cast<RA3DynamicsUpdateModuleData *>(md);
+					d->m_motion = src.i0;
+					d->m_collision = src.i1;
+					d->m_intuitiveCollision = src.i2;
+					d->m_contactTag = src.i3;
+					d->m_drawPriority = src.i4;
+					d->m_hasVolume = src.b0 ? TRUE : FALSE;
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_PLAYER_POWER_MANAGER:
+				{
+					RA3PlayerPowerManagerBehaviorModuleData *d = static_cast<RA3PlayerPowerManagerBehaviorModuleData *>(md);
+					if (!src.strA.empty()) d->m_specialPowerTemplate = findRA3SpecialPowerForBind(src.strA);
+					if (!src.strB.empty()) d->m_onAvailableEvaEvent = src.strB.c_str();
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_LUA_EVENT_LIST:
+				{
+					RA3LUAEventListBehaviorModuleData *d = static_cast<RA3LUAEventListBehaviorModuleData *>(md);
+					if (!src.strA.empty()) d->m_eventListName = src.strA.c_str();
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_BUILDING_BEHAVIOR:
+				{
+					RA3BuildingBehaviorModuleData *d = static_cast<RA3BuildingBehaviorModuleData *>(md);
+					if (!src.strA.empty()) d->m_nightWindowObject = src.strA.c_str();
+					if (!src.strB.empty()) d->m_fireWindowObject = src.strB.c_str();
+					if (!src.strC.empty()) d->m_glowWindowObject = src.strC.c_str();
+					if (!src.strD.empty()) d->m_nightFireWindowObject = src.strD.c_str();
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_TRACK_DAMAGE:
+				{
+					RA3TrackDamageModuleData *d = static_cast<RA3TrackDamageModuleData *>(md);
+					if (src.hasU0) d->m_timeToTrackFrames = msToFramesDuration(src.u0);
+					else if (src.u1 > 0) d->m_timeToTrackFrames = src.u1;
+					d->m_instantWeaponsOnly = src.b0 ? TRUE : FALSE;
+					break;
+				}
+				case Sage::BinaryStageD1AndMiscSpec::SD1_INVISIBILITY_BEHAVIOR:
+				{
+					RA3InvisibilityBehaviorModuleData *d = static_cast<RA3InvisibilityBehaviorModuleData *>(md);
+					if (!src.strA.empty()) d->m_invisibilityTemplateName = src.strA.c_str();
+					break;
+				}
+				}
+				break;
+			}
 			case Sage::BinaryModuleSpec::MOD_INI_SNIPPET:
 			default:
 			{
@@ -6947,6 +7276,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				{
 					fprintf(stderr, "[SNIPPET_FALLBACK] obj=%s cls=%s tag=%s\n%s\n",
 						item.name.c_str(), ms.className.c_str(), ms.moduleTag.c_str(), ms.iniSnippet.c_str());
+					fflush(stderr);
 					throw INI_INVALID_DATA;
 				}
 				INI ini;

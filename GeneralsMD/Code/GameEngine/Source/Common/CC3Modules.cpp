@@ -63,9 +63,16 @@ const ClassPair s_core[] =
 	{ "RA3HordeTransportContain", "CC3HordeTransportContain" },
 	{ "RA3HordeGarrisonContain", "CC3HordeGarrisonContain" },
 	{ "RA3TunnelContain", "CC3TunnelContain" },
-	// the names the importer writes, Zero Hour's special powers, to the ones over Red Alert 3's
-	{ "CC3DispatchSpecialPower", "CC3SpecialPowerDispatchSpecialPower" },
-	{ "CC3HordeDispatchSpecialPower", "CC3HordeDispatchSpecialPowerModule" },
+	// SAGE 2.0 base modules mapped to Command & Conquer 3 / Kane's Wrath derived classes
+	{ "RA3SpecialPowerDispatchSpecialPower", "CC3SpecialPowerDispatchSpecialPower" },
+	{ "RA3HordeDispatchSpecialPower", "CC3HordeDispatchSpecialPowerModule" },
+	{ "RA3MoveToPositionAndEvacuateSpecialPower", "CC3MoveToPositionAndEvacuateSpecialPower" },
+	{ "RA3CreateAndEnterObjectSpecialPower", "CC3CreateAndEnterObjectSpecialPower" },
+	{ "RA3UnpauseSpecialPowerUpgrade", "CC3UnpauseSpecialPowerUpgrade" },
+	{ "RA3TransportHelicopterAIUpdate", "CC3TransportHelicopterAIUpdate" },
+	{ "RA3SupplyTruckAIUpdate", "CC3SupplyTruckAIUpdate" },
+	{ "RA3StealthUpgrade", "CC3StealthUpgrade" },
+	{ "RA3CaptureSpecialAbilityUpdate", "CC3CaptureSpecialAbilityUpdate" },
 	{ "RA3TeleportToCasterSpecialPower", "CC3TeleportToCasterSpecialPower" },
 	{ "RA3OCLSpecialPower", "CC3OCLSpecialPower" },
 	{ "RA3StrafeAreaUpdate", "CC3StrafeAreaUpdate" },
@@ -149,6 +156,26 @@ const char *CC3Modules::engineClass(const char *className)
 	{
 		const char *old = GGC_LOGIC_ENV("GGC_CC3_SPOTLIGHT_DRAW_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3SpotlightDraw";
+	}
+	if (strcmp(className, "RA3HordeContain") == 0)
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_CONTAIN_OLD");
+		return (old != nullptr && old[0] == '1') ? className : "CC3HordeContain";
+	}
+	if (strcmp(className, "RA3HordeMemberUpdate") == 0)
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_CONTAIN_OLD");
+		return (old != nullptr && old[0] == '1') ? className : "CC3HordeMemberUpdate";
+	}
+	if (strcmp(className, "RA3HordeAIUpdate") == 0)
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_CONTAIN_OLD");
+		return (old != nullptr && old[0] == '1') ? "CC3AIUpdateInterface" : "CC3HordeAIUpdate";
+	}
+	if (strcmp(className, "RA3BuildingBehavior") == 0)
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_CC3_BUILDING_BEHAVIOR_OLD");
+		return (old != nullptr && old[0] == '1') ? className : "CC3BuildingBehavior";
 	}
 	const char *subOld = GGC_LOGIC_ENV("GGC_CC3_SHARED_SUBMODULES_OLD");
 	if (!(subOld != nullptr && subOld[0] == '1'))

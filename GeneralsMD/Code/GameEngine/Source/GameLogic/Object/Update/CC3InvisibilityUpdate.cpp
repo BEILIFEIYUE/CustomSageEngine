@@ -32,7 +32,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CC3InvisibilityUpdate.h"
 #include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -286,7 +286,7 @@ UpdateSleepTime CC3InvisibilityUpdate::update()
 			obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_CAN_STEALTH), TRUE);
 		RA3WeaponStatuses::set(obj, "CAN_STEALTH_FROM_PRODUCER", FALSE);
 
-		if (Object *squad = CC3HordeMemberUpdate::squadOf(obj))
+		if (Object *squad = RA3HordeMemberUpdate::squadOf(obj))
 		{
 			RA3WeaponStatuses::set(squad, "CAN_STEALTH_FROM_PRODUCER", FALSE);
 			const Drawable *memberDraw = obj->getDrawable();
@@ -325,7 +325,7 @@ UpdateSleepTime CC3InvisibilityUpdate::update()
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o != nullptr; o = iter->next())
 		{
-			if (o->isEffectivelyDead() || CC3HordeMemberUpdate::squadOf(o) != nullptr)
+			if (o->isEffectivelyDead() || RA3HordeMemberUpdate::squadOf(o) != nullptr)
 				continue;
 			if (!d->m_broadcastFilter.matches(o, obj))
 				continue;
@@ -340,7 +340,7 @@ UpdateSleepTime CC3InvisibilityUpdate::update()
 				m_recipients.push_back(o->getID());
 				o->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IGNORING_STEALTH), TRUE);
 				RA3WeaponStatuses::set(o, "CAN_STEALTH_FROM_PRODUCER", FALSE);
-				if (CC3HordeContain *horde = CC3HordeContain::of(o))
+				if (RA3HordeContain *horde = RA3HordeContain::of(o))
 				{
 					for (Int i = 0; i < horde->getMemberCount(); ++i)
 					{

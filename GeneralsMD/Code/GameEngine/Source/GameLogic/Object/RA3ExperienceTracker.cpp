@@ -358,7 +358,9 @@ RA3ExperienceTracker::RA3ExperienceTracker(Object *parent)
 	  m_isTrainable(FALSE)
 {
 	resetTrainable();
-	if (floatXPOn())
+	// CC3 1.9 ExperienceTrackerBase::ExperienceTrackerBase (0x5DE3CF, E1 + E2): m_currentExperience (+12) starts at 0.0f.
+	// Red Alert 3 1.12 (0x7437E0, E1): initializes to getRankOneStartExperience().
+	if (floatXPOn() && !Sage::cc3Sage2())
 	{
 		m_currentExperienceFloat = (Real)getRankOneStartExperience();
 		m_currentExperience = (Int)m_currentExperienceFloat;

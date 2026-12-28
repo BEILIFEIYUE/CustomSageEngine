@@ -29,7 +29,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3CloneStoredObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
@@ -128,7 +128,7 @@ void RA3CloneStoredObjectsSpecialPower::clone( Object *what, const Coord3D &at, 
 	to.z = TheTerrainLogic->getGroundHeight( to.x, to.y );
 	made->setOrientation( heading );
 	made->setPosition( &to );
-	CC3HordeContain *squad = CC3HordeContain::of( made );
+	RA3HordeContain *squad = RA3HordeContain::of( made );
 	if (squad != nullptr)
 	{
 		squad->makeNow();

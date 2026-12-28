@@ -16,35 +16,21 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CC3SpecialPowerDispatchSpecialPower.h -- Command & Conquer 3: a power that uses others of its object
-// (SpecialPowerDispatchSpecialPower; 1.9: 5D45A6 / 5D4506 / 5D4465). It does not go off itself: each power of its list
-// that takes such a target and may be used at it is used there; ready when one of them is (5D4639), as charged as the
-// least charged of them and itself (5E6FE4).
+// CC3SpecialPowerDispatchSpecialPower.h -- Command & Conquer 3 / Kane's Wrath
+// SAGE 2.0 derived SpecialPowerDispatchSpecialPower over RA3SpecialPowerDispatchSpecialPower.
 
 #pragma once
 
-#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerDispatchSpecialPower.h"
+
+using CC3SpecialPowerDispatchSpecialPowerModuleData = RA3SpecialPowerDispatchSpecialPowerModuleData;
 
 //-------------------------------------------------------------------------------------------------
-class CC3SpecialPowerDispatchSpecialPowerModuleData : public RA3SpecialPowerModuleData
-{
-public:
-	std::vector<const RA3SpecialPowerTemplate *> m_powers;	///< its SpecialPower list, in order
-};
-
-//-------------------------------------------------------------------------------------------------
-class CC3SpecialPowerDispatchSpecialPower : public RA3SpecialPowerModule
+class CC3SpecialPowerDispatchSpecialPower : public RA3SpecialPowerDispatchSpecialPower
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3SpecialPowerDispatchSpecialPower, "CC3SpecialPowerDispatchSpecialPower" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3SpecialPowerDispatchSpecialPower, CC3SpecialPowerDispatchSpecialPowerModuleData )
+	MAKE_CC3_MODULE_MACRO( CC3SpecialPowerDispatchSpecialPower )
 
 public:
 	CC3SpecialPowerDispatchSpecialPower( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
-
-	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
-	virtual Bool isReady() const override;
-	virtual Real getPercentReady() const override;
 };

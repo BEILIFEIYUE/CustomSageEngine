@@ -1712,7 +1712,7 @@ Bool RA3SpecialAbilityUpdate::cc3LandInRange( const Coord3D &at, const Coord3D &
 	Real distSqr = dx * dx + dy * dy;
 	if (cc3ComingDown(obj))
 		distSqr += dz * dz;
-	else if (!(CC3HordeContain::of(obj) != nullptr && optBit(18)))
+	else if (!(RA3HordeContain::of(obj) != nullptr && optBit(18)))
 	{
 		const Real d = sqrtf(distSqr) - obj->getGeometryInfo().getBoundingCircleRadius();
 		distSqr = d > 0.0f ? d * d : 0.0f;
@@ -1801,11 +1801,11 @@ void RA3SpecialAbilityUpdate::cc3LandEnded( Bool aborted )
 			setStatus(obj, st, TRUE);
 		for (const AsciiString &st : d->m_exitClearStatusR4)
 			setStatus(obj, st, TRUE);
-		if (CC3HordeMemberUpdate::squadOf(obj) != nullptr)
+		if (RA3HordeMemberUpdate::squadOf(obj) != nullptr)
 			return;
 		ai->setLocomotorUpgrade(TRUE);
 	}
-	const CC3HordeContain *horde = CC3HordeContain::of(obj);
+	const RA3HordeContain *horde = RA3HordeContain::of(obj);
 	if (horde == nullptr)
 		return;
 	const Bool flies = ai->getCurLocomotorSetType() == LOCOMOTORSET_NORMAL_UPGRADED;
@@ -1993,7 +1993,7 @@ void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
 	if (ai != nullptr)
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	// (a squad: its members there with it, each at its place)
-	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+	if (RA3HordeContain *horde = RA3HordeContain::of(obj))
 		horde->membersTeleport(to, heading);
 	if (d->m_destinationWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_destinationWeapon, obj, &to);

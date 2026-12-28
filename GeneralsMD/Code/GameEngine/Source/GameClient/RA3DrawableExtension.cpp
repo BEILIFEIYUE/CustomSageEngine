@@ -54,7 +54,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
@@ -2296,7 +2296,7 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member, while its squad is selected or under the mouse
-	const Drawable *self = CC3HordeMemberUpdate::standIn(m_drawable);
+	const Drawable *self = RA3HordeMemberUpdate::standIn(m_drawable);
 	// OpenCNC (R11.3): Red Alert 3's ShowAllHealthBars key: every unit's and building's (what can be selected, anyone's;
 	// not the trees and the props: GameClient/RA3HotKeys.h)
 	const Bool all = RA3HotKeys::allHealthBars() && ((healthBarKindsOn() && barAsOriginal(getenv("GGC_RA3_ALL_BARS_OLD"))) || self->isSelectable());

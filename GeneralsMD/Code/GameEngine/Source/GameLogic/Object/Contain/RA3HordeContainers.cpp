@@ -38,7 +38,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3HordeContainers.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -72,9 +72,9 @@ void markInside( Object *obj, Bool in )
 /// a squad in: its members with it; a member in: its squad is told
 void tellSquadIn( Object *container, Object *obj )
 {
-	if (CC3HordeContain *horde = CC3HordeContain::of( obj ))
+	if (RA3HordeContain *horde = RA3HordeContain::of( obj ))
 		horde->membersIn( container );
-	else if (CC3HordeContain *squad = CC3HordeContain::of( CC3HordeMemberUpdate::squadOf( obj ) ))
+	else if (RA3HordeContain *squad = RA3HordeContain::of( RA3HordeMemberUpdate::squadOf( obj ) ))
 		squad->onMemberIn( obj->getID() );
 }
 
@@ -145,7 +145,7 @@ void outOfBuilding( RA3OpenContain *contain, Object *me, Object *obj, const Coor
 /// (7814C0; 63F996) a squad's members first, then the squad; with an ExitDelay one of them each time (the squad's 53 asks again)
 void squadOutOfBuilding( RA3OpenContain *contain, Object *me, Object *exitObj, const Coord3D &entry, const Coord3D &exit, UnsignedInt delay )
 {
-	CC3HordeContain *horde = CC3HordeContain::of( exitObj );
+	RA3HordeContain *horde = RA3HordeContain::of( exitObj );
 	while (Object *member = horde ? horde->nextInside( me ) : nullptr)
 	{
 		horde->letOut( member->getID() );
@@ -170,7 +170,7 @@ void orderOutWithoutMembers( Object *container, const ContainedItemsList &list, 
 		if (rider == nullptr || !RA3TunnelContain::holds( container, rider ) || rider->getAI() == nullptr)
 			continue;
 		// (75 is 53's class: a squad goes out as its door lets its members)
-		if (instantly && !( CC3HordeContain::enterOn() && CC3HordeContain::of( rider ) != nullptr ))
+		if (instantly && !( RA3HordeContain::enterOn() && RA3HordeContain::of( rider ) != nullptr ))
 			RA3Orders::aiExitInstantly( rider->getAI(), RA3Orders::ORIGIN_SQUAD, container, commandSource );
 		else
 			RA3Orders::aiExit( rider->getAI(), RA3Orders::ORIGIN_SQUAD, container, commandSource );
@@ -204,7 +204,7 @@ Bool RA3HordeTransportContain::isSquadMember( const Object *obj )
 {
 	if (obj == nullptr || !obj->isKindOf( KINDOF_IGNORED_IN_GUI ))
 		return FALSE;
-	const CC3HordeMemberUpdate *m = CC3HordeMemberUpdate::of( obj );
+	const RA3HordeMemberUpdate *m = RA3HordeMemberUpdate::of( obj );
 	return m != nullptr && m->getSlaverID() != INVALID_ID;
 }
 
@@ -232,7 +232,7 @@ void RA3HordeTransportContain::onRemoving( Object *obj )
 {
 	RA3TransportContain::onRemoving( obj );
 	markInside( obj, FALSE );
-	if (CC3HordeContain *horde = CC3HordeContain::of( obj ))
+	if (RA3HordeContain *horde = RA3HordeContain::of( obj ))
 		horde->membersOut( getObject() );
 }
 
@@ -241,8 +241,8 @@ void RA3HordeTransportContain::onRemoving( Object *obj )
 //-------------------------------------------------------------------------------------------------
 Bool RA3HordeTransportContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
-	if (CC3HordeContain::enterOn() && isSquadMember( obj ))
-		return CC3HordeContain::isMemberOfOneInside( obj, getObject() ) && RA3TransportContain::isValidContainerFor( obj, FALSE );
+	if (RA3HordeContain::enterOn() && isSquadMember( obj ))
+		return RA3HordeContain::isMemberOfOneInside( obj, getObject() ) && RA3TransportContain::isValidContainerFor( obj, FALSE );
 	return RA3TransportContain::isValidContainerFor( obj, checkCapacity );
 }
 
@@ -251,7 +251,7 @@ Bool RA3HordeTransportContain::isValidContainerFor( const Object *obj, Bool chec
 //-------------------------------------------------------------------------------------------------
 void RA3HordeTransportContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
 {
-	CC3HordeContain *horde = CC3HordeContain::enterOn() ? CC3HordeContain::of( exitObj ) : nullptr;
+	RA3HordeContain *horde = RA3HordeContain::enterOn() ? RA3HordeContain::of( exitObj ) : nullptr;
 	while (Object *member = horde ? horde->nextInside( getObject() ) : nullptr)
 	{
 		horde->letOut( member->getID() );
@@ -260,6 +260,41 @@ void RA3HordeTransportContain::exitObjectViaDoor( Object *exitObj, ExitDoorType 
 			RA3Orders::aiIdle( mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI );
 	}
 	RA3TransportContain::exitObjectViaDoor( exitObj, exitDoor );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** CC3 1.9 HordeTransportContain::onDie (0x65E376 -> 0x65E1FF, E1 + E2): when KillPassengersOnDeath is active,
+	* removes, hides, and kills each squad's members and non-squad riders before removing any squad shell so
+	* onRemoving(squad) does not pull living members out first. */
+//-------------------------------------------------------------------------------------------------
+void RA3HordeTransportContain::onDie( const DamageInfo *damageInfo )
+{
+	if (Sage::sage2PathsOn())
+	{
+		const RA3OpenContainModuleData *d = static_cast<const RA3OpenContainModuleData *>( getModuleData() );
+		if (!d->m_dieMuxData.isDieApplicable( getObject(), damageInfo ))
+			return;
+		if (d->m_killPassengersOnDeath)
+		{
+			std::vector<ObjectID> ids;
+			for (const Object *rider : getContainList())
+				if (rider != nullptr && RA3HordeContain::of( rider ) == nullptr)
+					ids.push_back( rider->getID() );
+			for (ObjectID id : ids)
+			{
+				Object *rider = TheGameLogic->findObjectByID( id );
+				if (rider == nullptr || !isContained( rider ))
+					continue;
+				removeFromContain( rider, FALSE );
+				if (Drawable *draw = rider->getDrawable())
+					draw->setDrawableHidden( TRUE );
+				rider->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+			}
+			removeAllContained( FALSE );
+			return;
+		}
+	}
+	RA3TransportContain::onDie( damageInfo );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -365,21 +400,21 @@ void RA3HordeGarrisonContain::onContaining( Object *obj, Bool wasSelected )
 //-------------------------------------------------------------------------------------------------
 Bool RA3HordeGarrisonContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
-	if (CC3HordeContain::enterOn() && RA3HordeTransportContain::isSquadMember( obj ))
-		return CC3HordeContain::isMemberOfOneInside( obj, getObject() ) && RA3GarrisonContain::isValidContainerFor( obj, FALSE );
+	if (RA3HordeContain::enterOn() && RA3HordeTransportContain::isSquadMember( obj ))
+		return RA3HordeContain::isMemberOfOneInside( obj, getObject() ) && RA3GarrisonContain::isValidContainerFor( obj, FALSE );
 	return RA3GarrisonContain::isValidContainerFor( obj, checkCapacity );
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3HordeGarrisonContain::isExitBusy() const
 {
-	return CC3HordeContain::enterOn() && TheGameLogic->getFrame() < m_exitBusyUntil;
+	return RA3HordeContain::enterOn() && TheGameLogic->getFrame() < m_exitBusyUntil;
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3HordeGarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
 {
-	if (!CC3HordeContain::enterOn())
+	if (!RA3HordeContain::enterOn())
 	{
 		RA3GarrisonContain::exitObjectViaDoor( exitObj, exitDoor );
 		return;
@@ -398,7 +433,7 @@ void RA3HordeGarrisonContain::onRemoving( Object *obj )
 	RA3GarrisonContain::onRemoving( obj );
 	markInside( obj, FALSE );
 	m_exitBusyUntil = TheGameLogic->getFrame() + getRA3HordeGarrisonContainModuleData()->m_exitDelay;
-	if (CC3HordeContain *horde = CC3HordeContain::of( obj ))
+	if (RA3HordeContain *horde = RA3HordeContain::of( obj ))
 		horde->membersOut( getObject() );
 }
 
@@ -657,8 +692,8 @@ Bool RA3TunnelContain::isValidContainerFor( const Object *obj, Bool checkCapacit
 	    !RA3OpenContain::isValidContainerFor( obj, FALSE ))
 		return FALSE;
 	const Bool member = RA3HordeTransportContain::isSquadMember( obj );
-	if (member && CC3HordeContain::enterOn())
-		return CC3HordeContain::isMemberOfOneInside( obj, getObject() );
+	if (member && RA3HordeContain::enterOn())
+		return RA3HordeContain::isMemberOfOneInside( obj, getObject() );
 	return !checkCapacity || member || (Int)getContainCount() < getContainMax();
 }
 
@@ -792,7 +827,7 @@ void RA3TunnelContain::onRemoving( Object *obj )
 	addOrRemoveObjFromWorldOld( obj, TRUE );
 	doUnloadSound();
 	m_exitBusyUntil = TheGameLogic->getFrame() + getRA3TunnelContainModuleData()->m_exitDelay;
-	if (CC3HordeContain *horde = CC3HordeContain::of( obj ))
+	if (RA3HordeContain *horde = RA3HordeContain::of( obj ))
 		horde->membersOut( getObject() );
 }
 
@@ -824,7 +859,7 @@ void RA3TunnelContain::orderAllPassengersToIdle( CommandSourceType commandSource
 //-------------------------------------------------------------------------------------------------
 Bool RA3TunnelContain::isExitBusy() const
 {
-	return CC3HordeContain::enterOn() && TheGameLogic->getFrame() < m_exitBusyUntil;
+	return RA3HordeContain::enterOn() && TheGameLogic->getFrame() < m_exitBusyUntil;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -832,7 +867,7 @@ Bool RA3TunnelContain::isExitBusy() const
 //-------------------------------------------------------------------------------------------------
 void RA3TunnelContain::exitObjectViaDoor( Object *exitObj, ExitDoorType )
 {
-	if (CC3HordeContain::enterOn())
+	if (RA3HordeContain::enterOn())
 	{
 		const RA3TunnelContainModuleData *d = getRA3TunnelContainModuleData();
 		squadOutOfBuilding( this, getObject(), exitObj, d->m_entryPosition, d->m_exitOffset, d->m_exitDelay );

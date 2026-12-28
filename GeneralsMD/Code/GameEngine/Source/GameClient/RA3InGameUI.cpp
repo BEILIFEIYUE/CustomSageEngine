@@ -62,7 +62,7 @@
 
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3Visibility.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
@@ -150,7 +150,7 @@ void RA3InGameUI::refreshWorldCursor()
 			const Object *dObj = draw->getObject();
 			if (dObj && dObj->isKindOf(KINDOF_IGNORED_IN_GUI))
 			{
-				const Drawable *squadDraw = CC3HordeMemberUpdate::standIn(static_cast<const Drawable *>(draw));
+				const Drawable *squadDraw = RA3HordeMemberUpdate::standIn(static_cast<const Drawable *>(draw));
 				TheInGameUI->setMousedOverDrawableID((squadDraw != draw && squadDraw) ? squadDraw->getID() : INVALID_DRAWABLE_ID);
 			}
 			else
@@ -325,7 +325,7 @@ Bool RA3InGameUI::takesCursor( Mouse::MouseCursor &c ) const
 			{
 				const Drawable *picked = TheTacticalView->pickDrawable(&mio->pos, FALSE, PICK_TYPE_SELECTABLE);
 				if (picked && picked->getObject() && picked->getObject()->isKindOf(KINDOF_IGNORED_IN_GUI))
-					picked = CC3HordeMemberUpdate::standIn(picked);
+					picked = RA3HordeMemberUpdate::standIn(picked);
 				hovered = picked;
 				if (TheTacticalView->screenToTerrain(&mio->pos, &aimWorldPos))
 				{
@@ -734,7 +734,7 @@ Bool RA3InGameUI::pickTypes( UnsignedInt &types ) const
 /// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad (whatever selects it)
 const Drawable *RA3InGameUI::standIn( const Drawable *draw ) const
 {
-	return CC3HordeMemberUpdate::standIn( draw );
+	return RA3HordeMemberUpdate::standIn( draw );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -750,7 +750,7 @@ const ThingTemplate *RA3InGameUI::selectionTemplate( const Drawable *draw ) cons
 /// box around the formation: never a member alone)
 InGameUIExtension::PickStep RA3InGameUI::beforePicked( Drawable *&draw, const std::list<Drawable *> &picked ) const
 {
-	Drawable *squad = CC3HordeMemberUpdate::standIn( draw );
+	Drawable *squad = RA3HordeMemberUpdate::standIn( draw );
 	if (squad != draw)
 	{
 		if (draw->getFullyObscuredByShroud() || draw->isDrawableEffectivelyHidden())

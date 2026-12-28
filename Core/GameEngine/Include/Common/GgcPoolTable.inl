@@ -497,8 +497,6 @@
 { "CC3HordeMemberUpdate", 256, 64 }, // Command & Conquer 3, Kane's Wrath a squad's member (CC3Horde.h)
 { "CC3HordeTransportContain", 32, 16 }, // Command & Conquer 3, Kane's Wrath a transport that takes squads (CC3HordeTransportContain.h)
 { "CC3HordeGarrisonContain", 64, 32 }, // Command & Conquer 3, Kane's Wrath a building squads garrison (CC3HordeGarrisonContain.h)
-{ "CC3DispatchSpecialPower", 64, 32 }, // Command & Conquer 3, Kane's Wrath a power that uses others (CC3DispatchSpecialPower.h)
-{ "CC3HordeDispatchSpecialPower", 128, 64 }, // Command & Conquer 3, Kane's Wrath a squad's power its members use (CC3DispatchSpecialPower.h)
 { "CC3CaptureBehavior", 16, 16 }, // Command & Conquer 3, Kane's Wrath what a building does for whoever takes it (CC3CaptureBehavior.h)
 { "RA3BridgeBuilderBehavior", 16, 16 }, // Red Alert 3 a bridge's shell: its parts (RA3BridgeBuilderBehavior.h)
 { "CC3SuppressionUpdate", 256, 64 }, // Command & Conquer 3, Kane's Wrath infantry pinned down by fire (CC3SuppressionUpdate.h)
@@ -1197,3 +1195,15 @@
 { "RA3DistributedMoney", 64, 32 },
 { "RA3TiberiumCrystalBehavior", 4096, 512 },
 { "RA3TiberiumFieldBehavior", 32, 16 },
+{ "RA3HordeMemberUpdate", 256, 64 },
+{ "CC3HordeAIUpdate", 64, 32 },
+{ "CC3BuildingBehavior", 64, 32 },
+{ "CC3CaptureSpecialAbilityUpdate", 32, 16 },
+{ "RA3StealthUpgrade", 64, 32 },
+{ "RA3SpecialPowerDispatchSpecialPower", 64, 32 },
+{ "RA3HordeDispatchSpecialPower", 128, 64 },
+{ "RA3MoveToPositionAndEvacuateSpecialPower", 32, 16 },
+{ "RA3CreateAndEnterObjectSpecialPower", 32, 16 },
+{ "RA3UnpauseSpecialPowerUpgrade", 64, 32 },
+{ "RA3TransportHelicopterAIUpdate", 32, 16 },
+{ "RA3SupplyTruckAIUpdate", 64, 32 },

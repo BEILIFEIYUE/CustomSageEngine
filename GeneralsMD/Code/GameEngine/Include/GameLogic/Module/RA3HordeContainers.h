@@ -56,6 +56,7 @@ public:
 	virtual void exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor ) override;
 	virtual void onContaining( Object *obj, Bool wasSelected ) override;
 	virtual void onRemoving( Object *obj ) override;
+	virtual void onDie( const DamageInfo *damageInfo ) override;
 	virtual void orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly ) override;
 };
 

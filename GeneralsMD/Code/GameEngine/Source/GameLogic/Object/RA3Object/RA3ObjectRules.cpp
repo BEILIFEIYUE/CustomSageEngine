@@ -49,7 +49,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/ObjectDefectionHelper.h"
@@ -206,13 +206,13 @@ Bool RA3ObjectExtension::constructionChanged()
 	* GGC_CC3_HORDE_ATTACK_OLD=1: up to its own */
 Bool RA3ObjectExtension::attacksThroughOther(AbleToAttackType t, const Object *target, CommandSourceType commandSource, WeaponSlotType specificSlot, CanAttackResult &result) const
 {
-	if (!ownRules() || !m_object->isKindOf(KINDOF_MOB_NEXUS) || !CC3HordeContain::attackOn())
+	if (!ownRules() || !m_object->isKindOf(KINDOF_MOB_NEXUS) || !RA3HordeContain::attackOn())
 		return FALSE;
-	const CC3HordeContain *squad = CC3HordeContain::of(m_object);
+	const RA3HordeContain *squad = RA3HordeContain::of(m_object);
 	if (squad == nullptr)
 		return FALSE;
 	const Object *speaker = squad->getSpeaker();
-	if (const CC3HordeContain *enemy = CC3HordeContain::of(target))
+	if (const RA3HordeContain *enemy = RA3HordeContain::of(target))
 		target = enemy->getNearestMember(m_object);
 	result = speaker && target ? speaker->getAbleToAttackSpecificObject( t, target, commandSource, specificSlot ) : ATTACKRESULT_NOT_POSSIBLE;
 	return TRUE;

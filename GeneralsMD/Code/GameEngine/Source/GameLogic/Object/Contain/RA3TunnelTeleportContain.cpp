@@ -33,7 +33,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3TunnelTeleportContain.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -156,7 +156,7 @@ void RA3TunnelTeleportContain::addToContain(Object *rider)
 		return;
 	if (RA3HordeTransportContain::isSquadMember(rider))
 	{
-		Object *sq = CC3HordeMemberUpdate::squadOf(rider);
+		Object *sq = RA3HordeMemberUpdate::squadOf(rider);
 		if (sq != nullptr && sq->getContainedBy() == nullptr)
 			rider = sq;
 		else

@@ -1189,7 +1189,10 @@ struct BinaryAIUpdateSpec
 		AI_RA3_PLAIN = 4,
 		AI_RA3_JET = 5,
 		AI_RA3_HORDE = 6,
-		AI_RA3_WANDER = 7
+		AI_RA3_WANDER = 7,
+		AI_RA3_DEPLOY_STYLE = 8,
+		AI_RA3_SUPPLY_TRUCK = 9,
+		AI_RA3_TRANSPORT_HELI = 10
 	};
 	AIKind aiKind = AI_PLAIN;
 	BinaryTurretSpec turrets[9];
@@ -1296,6 +1299,24 @@ struct BinaryAIUpdateSpec
 	int wanderDistance = 0;
 	bool wanderAttackAll = false;
 	bool wanderSelectable = false;
+
+	// RA3DeployStyleAIUpdate fields
+	float deployUnpackTimeSec = 0.0f;
+	float deployPackTimeSec = 0.0f;
+
+	// RA3SupplyTruckAIUpdate fields
+	float supplyCenterActionDelaySec = 0.0f;
+	float harvestActivationRange = 0.0f;
+	float harvestPreparationTimeSec = 0.0f;
+	float harvestActionTimeSec = 0.0f;
+	bool harvestsFromRearEnd = false;
+	bool hasCanPathThroughUnits = false;
+	bool canPathThroughUnitsWhileHarvesting = true;
+
+	// RA3TransportHelicopterAIUpdate fields
+	bool flyOffMapOnUnload = false;
+	int flyOffMap = 1;
+	float transportHeliDelaySec = 0.0f;
 };
 
 struct BinaryConstructionQueueSpec
@@ -1440,11 +1461,18 @@ struct BinaryDockUpdateSpec
 	float ra3SnappingDistance = 0.0f;
 	std::string ra3PlacementRequirement;
 
-	// SupplyCenterDockUpdate
+	// SupplyCenterDockUpdate & CC3SupplyCenterDockUpdate
 	bool hasGrantTemporaryStealth = false;
 	uint32_t grantTemporaryStealthMs = 0;
 	bool hasCC3MinDockTime = false;
 	uint32_t cc3MinDockTimeMs = 0;
+	bool hasCC3DockMinTimeSec = false;
+	float cc3DockMinTimeSec = 0.0f;
+	bool hasCC3ObjectsInLineWeight = false;
+	float cc3ObjectsInLineWeightSec = 13.0f;
+	bool hasCC3ValueMultiplier = false;
+	float cc3ValueMultiplier = 1.0f;
+	bool cc3DistributedDeposit = false;
 
 	// SupplyWarehouseDockUpdate
 	bool hasStartingBoxes = false;
@@ -1569,7 +1597,10 @@ struct BinaryUpgradeModuleSpec
 		UPG_RA3_SUB_OBJECTS,
 		UPG_RA3_MODEL_CONDITION,
 		UPG_CC3_BANNER_CARRIER,
-		UPG_RA3_LOCOMOTOR_SET
+		UPG_RA3_LOCOMOTOR_SET,
+		UPG_RA3_STEALTH,
+		UPG_RA3_REPLACE_SELF,
+		UPG_RA3_REMOVE_UPGRADE
 	};
 	SubKind subKind = UPG_POWER_PLANT;
 	BinaryUpgradeMuxSpec mux;
@@ -1629,6 +1660,16 @@ struct BinaryUpgradeModuleSpec
 	bool killOnDeath = true;
 	// RA3LocomotorSetUpgrade
 	bool killLocomotorUpgrade = false;
+	// RA3ReplaceSelfUpgrade
+	std::vector<std::string> replaceTemplates;
+	float replaceUnpackTimeSec = 0.0f;
+	bool replaceIgnoreTerrain = false;
+	bool replaceCopyUpgrades = false;
+	bool replaceBusyDuringUnpack = false;
+	bool replaceCheckRoom = false;
+	// RA3RemoveUpgradeUpgrade
+	std::vector<std::string> upgradesToRemove;
+	bool removeFromAllPlayerObjects = false;
 };
 
 struct BinaryCreateObjectDieSpec
@@ -1919,6 +1960,37 @@ struct BinarySpecialAbilityUpdateSpec
 	bool useUpgradedLocomotor = false;
 	bool triggersFlight = false;
 	bool triggersLanding = false;
+	// RA3GiveOrRestoreUpgradeSpecialPower
+	std::string upgradeToGive;
+	// RA3CloneStoredObjectsSpecialPower
+	float cloneMinRadius = 0.0f;
+	float cloneMaxRadius = 0.0f;
+	float cloneLifetimeSec = 0.0f;
+	std::string cloneModifier;
+	std::string cloneTriggerFX;
+	std::string cloneTargetFX;
+	// RA3RadarScanMapSpecialAbilityUpdate
+	struct ScanFilterSpec
+	{
+		bool notOwn = true;
+		std::vector<int> kinds;
+		std::vector<std::string> statuses;
+		std::vector<std::string> conditions;
+	};
+	std::vector<ScanFilterSpec> scanFilters;
+	// ActivateModuleSpecialPower & ra3AbilityMoreLines / ra3AbilityStageLines fields
+	std::vector<std::pair<std::string, int> > activatePowers; ///< (specialPowerName, triggerType 0/1/2)
+	bool hasPreTriggerUnstealthTime = false;
+	uint32_t preTriggerUnstealthTimeMs = 0;
+	float packUnpackVariationFactor = 0.0f;
+	int unpackingVariation = 0;
+	bool hasParalyzeDoneTime = false;
+	uint32_t paralyzeDoneTimeMs = 0;
+	int awardXPForTriggering = 0;
+	std::string triggerAttributeModifier;
+	bool hasAttributeModifierDuration = false;
+	uint32_t attributeModifierDurationMs = 0;
+	float fleeRangeAfterCompletion = 0.0f;
 };
 
 struct BinarySpecialPowerModuleSpec
@@ -1937,6 +2009,23 @@ struct BinarySpecialPowerModuleSpec
 	bool hasRA3CreateLocationOffset = false;
 	float ra3CreateLocationOffset = 0.0f;
 	std::string ra3NearestSecondary;
+	bool hasPlace = false;
+	int place = -1;
+	// RA3GrantUpgradeAreaSpecialPower & RA3PlayerUpgradeSpecialPower
+	float grantRadius = 0.0f;
+	std::string grantAcceptFilter;
+	std::vector<std::string> grantUpgrades;
+	// RA3RadarJamSpecialPower & RA3RadarHackSpecialPower
+	bool hasRadarDuration = false;
+	uint32_t radarDurationMs = 0;
+	float jamRadius = 0.0f;
+	// RA3GiveProductionBonusSpecialPower
+	float buildCostBonus = 0.0f;
+	float buildCostBonusAllies = 0.0f;
+	float buildTimeBonus = 0.0f;
+	float buildTimeBonusAllies = 0.0f;
+	float harvesterBonus = 0.0f;
+	float harvesterBonusAllies = 0.0f;
 };
 
 // Stage 2E: Pure-field binary descriptors for all remaining long-tail Behavior families
@@ -2173,6 +2262,14 @@ struct BinaryContainFamilySpec
 	std::vector<std::pair<std::string, std::string> > hordeMemberTemplateStatuses;
 	bool spawnBannerCarrierImmediately = false;
 	bool bannerCarrierByUpgradeOnly = false;
+	bool hasFrontAngle = false;
+	float hordeFrontAngle = 6.283f;
+	bool hasFlankedDelay = false;
+	float hordeFlankedDelaySec = 0.0f;
+	bool hasFlankedDuration = false;
+	float hordeFlankedDurationSec = 5.0f;
+	uint32_t hordeMinimumSize = 0;
+	std::string hordeFormation;
 };
 
 struct BinarySlowDeathAndStructSpec
@@ -3168,6 +3265,8 @@ struct BinaryCC3ModuleSpec
 	bool hasRA3CreateLocationOffset = false;
 	float ra3CreateLocationOffset = 0.0f;
 	std::string ra3NearestSecondary;
+	bool hasPlace = false;
+	int place = -1;
 
 	// CC3DispatchSpecialPower
 	struct DispatchPowerSpec
@@ -3456,6 +3555,57 @@ struct BinaryCC3ModuleSpec
 	int tcbRadarR = 0, tcbRadarG = 0, tcbRadarB = 0, tcbRadarA = 255;
 };
 
+struct BinaryStageD1AndMiscSpec
+{
+	enum SubKind
+	{
+		SD1_GRANT_UPGRADE_CREATE,
+		SD1_UPGRADE_DIE,
+		SD1_RA3_MINEFIELD,
+		SD1_STRUCTURE_PLACEMENT,
+		SD1_FREEFALL_UPDATE,
+		SD1_HEIGHT_DIE_UPDATE,
+		SD1_REPLACE_DRAW_MODULE,
+		SD1_SWITCH_LOCOMOTOR_UPDATE,
+		SD1_TIMED_OPACITY_UPDATE,
+		SD1_SP_ASSIST_RESPONSE,
+		SD1_DYNAMICS_UPDATE,
+		SD1_PLAYER_POWER_MANAGER,
+		SD1_LUA_EVENT_LIST,
+		SD1_BUILDING_BEHAVIOR,
+		SD1_TRACK_DAMAGE,
+		SD1_INVISIBILITY_BEHAVIOR
+	};
+	SubKind subKind = SD1_GRANT_UPGRADE_CREATE;
+	BinaryDieMuxSpec dieMux;
+	bool hasDieMux = false;
+	std::string strA;
+	std::string strB;
+	std::string strC;
+	std::string strD;
+	std::vector<std::string> listA;
+	std::vector<std::string> listB;
+	float f0 = 0.0f;
+	float f1 = 0.0f;
+	float f2 = 0.0f;
+	float f3 = 0.0f;
+	float f4 = 0.0f;
+	float f5 = 0.0f;
+	int i0 = 0;
+	int i1 = 0;
+	int i2 = 0;
+	int i3 = 0;
+	int i4 = 0;
+	uint32_t u0 = 0;
+	uint32_t u1 = 0;
+	bool b0 = false;
+	bool b1 = false;
+	bool b2 = false;
+	bool hasF0 = false;
+	bool hasF1 = false;
+	bool hasU0 = false;
+};
+
 struct BinaryModuleSpec
 {
 	enum Kind
@@ -3508,6 +3658,7 @@ struct BinaryModuleSpec
 		MOD_RA3_POWER_DRONE_INTEL_FAMILY,
 		MOD_RA3_COMBAT_ABILITY_FAMILY,
 		MOD_CC3_FAMILY,
+		MOD_STAGE_D1_AND_MISC,
 		MOD_INI_SNIPPET
 	};
 	Kind kind = MOD_EMPTY;

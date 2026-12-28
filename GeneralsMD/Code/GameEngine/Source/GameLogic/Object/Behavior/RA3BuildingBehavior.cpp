@@ -58,9 +58,9 @@ static Bool windowsOn()
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
-static Bool isNight() { return TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT; }
+Bool RA3BuildingBehavior::isNight() { return TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT; }
 
-static void showPart( Object *building, const AsciiString &part, Bool shown )
+void RA3BuildingBehavior::showPart( Object *building, const AsciiString &part, Bool shown )
 {
 	if (part.isNotEmpty() && building->getDrawable() != nullptr)
 		building->getDrawable()->showSubObject( part, shown );

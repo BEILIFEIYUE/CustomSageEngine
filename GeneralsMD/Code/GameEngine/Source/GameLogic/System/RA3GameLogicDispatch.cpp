@@ -41,7 +41,7 @@
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
@@ -899,9 +899,9 @@ Bool RA3GameLogic::purchaseTech( GameMessage *msg, Player *player, Bool &purchas
 /// a member (a script, a scenario's messages)
 Object *RA3GameLogic::selectedFor( Object *obj, std::vector<ObjectID> &taken ) const
 {
-	if (Object *squad = CC3HordeMemberUpdate::squadOf( obj ))
+	if (Object *squad = RA3HordeMemberUpdate::squadOf( obj ))
 		obj = squad;
-	if (CC3HordeContain::of( obj ) == nullptr)
+	if (RA3HordeContain::of( obj ) == nullptr)
 		return obj;
 	if (std::find( taken.begin(), taken.end(), obj->getID() ) != taken.end())
 		return nullptr;

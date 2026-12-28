@@ -30,7 +30,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CC3SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"

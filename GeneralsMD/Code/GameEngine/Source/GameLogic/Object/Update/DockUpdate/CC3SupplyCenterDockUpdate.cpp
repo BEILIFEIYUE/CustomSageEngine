@@ -24,7 +24,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3SupplyCenterDockUpdate.h"
-#include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/RA3DistributedMoney.h"
 #include "GameLogic/Object.h"
 
@@ -83,7 +83,7 @@ Bool CC3SupplyCenterDockUpdate::hasRoomFor( UnsignedInt money ) const
 //-------------------------------------------------------------------------------------------------
 Bool CC3SupplyCenterDockUpdate::action( Object *docker, Object * )
 {
-	CC3SupplyTruckAIUpdate *truck = CC3SupplyTruckAIUpdate::of(docker);
+	RA3SupplyTruckAIUpdate *truck = RA3SupplyTruckAIUpdate::of(docker);
 	Player *player = getObject()->getControllingPlayer();
 	if (truck == nullptr || player == nullptr)
 		return FALSE;

@@ -106,7 +106,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include <map>
 #include <cstring>	// (S-C1) strcmp
 
@@ -1501,8 +1501,8 @@ static Bool asksBeforeEntering()
 void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSource )
 {
 	Object *me = getObject();
-	CC3HordeContain *horde = CC3HordeContain::of( me );
-	if (horde == nullptr || !me->isMobile() || !CC3HordeContain::enterOn() || !CC3HordeContain::takesSquads( obj )
+	RA3HordeContain *horde = RA3HordeContain::of( me );
+	if (horde == nullptr || !me->isMobile() || !RA3HordeContain::enterOn() || !RA3HordeContain::takesSquads( obj )
 		|| !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
 	{
 		if (!me->isMobile() || obj == nullptr)

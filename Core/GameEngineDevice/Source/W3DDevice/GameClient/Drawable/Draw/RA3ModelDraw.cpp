@@ -62,7 +62,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
@@ -5901,7 +5901,7 @@ static unsigned outlineOf(const Drawable *draw)
 	if (obj && obj->isEffectivelyDead())
 		return RA3Render::OUTLINE_NONE;
 	// (multi-game 1.3.4) a Command & Conquer 3 squad's member: as its squad is (nobody sees the squad itself)
-	const Drawable *self = CC3HordeMemberUpdate::standIn(draw);
+	const Drawable *self = RA3HordeMemberUpdate::standIn(draw);
 	if (self != draw)
 		obj = self->getObject();
 	if (obj)

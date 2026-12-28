@@ -320,9 +320,18 @@
 #include "GameLogic/Module/RA3LoseHealthUpdate.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3HordeContain.h"
+#include "GameLogic/Module/CC3HordeAIUpdate.h"
+#include "GameLogic/Module/CC3BuildingBehavior.h"
+#include "GameLogic/Module/CC3CaptureSpecialAbilityUpdate.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
-#include "GameLogic/Module/CC3DispatchSpecialPower.h"
+#include "GameLogic/Module/RA3SpecialPowerDispatchSpecialPower.h"
+#include "GameLogic/Module/RA3HordeDispatchSpecialPower.h"
+#include "GameLogic/Module/RA3MoveToPositionAndEvacuateSpecialPower.h"
+#include "GameLogic/Module/RA3CreateAndEnterObjectSpecialPower.h"
+#include "GameLogic/Module/RA3UnpauseSpecialPowerUpgrade.h"
+#include "GameLogic/Module/RA3TransportHelicopterAIUpdate.h"
+#include "GameLogic/Module/RA3SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/RA3CaptureBehavior.h"
 #include "GameLogic/Module/CC3CaptureBehavior.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
@@ -998,8 +1007,8 @@ void ModuleFactory::init()
 	addModule( CC3HordeMemberUpdate );
 	addModule( CC3HordeTransportContain );
 	addModule( CC3HordeGarrisonContain );
-	addModule( CC3DispatchSpecialPower );
-	addModule( CC3HordeDispatchSpecialPower );
+	(void)makeDecoratedNameKey( "CC3DispatchSpecialPower", MODULETYPE_BEHAVIOR );
+	(void)makeDecoratedNameKey( "CC3HordeDispatchSpecialPower", MODULETYPE_BEHAVIOR );
 	addModule( CC3CaptureBehavior );
 	addModule( RA3BridgeBuilderBehavior );
 	addModule( CC3SuppressionUpdate );
@@ -1251,6 +1260,18 @@ void ModuleFactory::init()
 	addModule( RA3DistributedMoney );
 	addModule( RA3TiberiumCrystalBehavior );
 	addModule( RA3TiberiumFieldBehavior );
+	addModule( RA3HordeMemberUpdate );
+	addModule( CC3HordeAIUpdate );
+	addModule( CC3BuildingBehavior );
+	addModule( CC3CaptureSpecialAbilityUpdate );
+	addModule( RA3StealthUpgrade );
+	addModule( RA3SpecialPowerDispatchSpecialPower );
+	addModule( RA3HordeDispatchSpecialPower );
+	addModule( RA3MoveToPositionAndEvacuateSpecialPower );
+	addModule( RA3CreateAndEnterObjectSpecialPower );
+	addModule( RA3UnpauseSpecialPowerUpgrade );
+	addModule( RA3TransportHelicopterAIUpdate );
+	addModule( RA3SupplyTruckAIUpdate );
 
 }
 

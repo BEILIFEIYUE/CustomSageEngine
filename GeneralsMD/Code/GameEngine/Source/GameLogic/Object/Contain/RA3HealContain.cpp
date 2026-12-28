@@ -31,7 +31,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3HealContain.h"
 #include "GameLogic/Object.h"
 
@@ -102,8 +102,8 @@ Bool RA3HealContain::isValidContainerFor(const Object *obj, Bool checkCapacity) 
 		return FALSE;
 	if (obj->isKindOf(KINDOF_AIRCRAFT))
 		return FALSE;
-	if (CC3HordeContain::enterOn() && RA3HordeTransportContain::isSquadMember(obj))
-		return CC3HordeContain::isMemberOfOneInside(obj, me);
+	if (RA3HordeContain::enterOn() && RA3HordeTransportContain::isSquadMember(obj))
+		return RA3HordeContain::isMemberOfOneInside(obj, me);
 	return needsHealing(obj);
 }
 

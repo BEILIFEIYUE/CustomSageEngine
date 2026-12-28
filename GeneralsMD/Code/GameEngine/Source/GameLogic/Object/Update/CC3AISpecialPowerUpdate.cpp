@@ -35,7 +35,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3AISpecialPowerUpdate.h"
 #include "GameLogic/Module/RA3CaptureBehavior.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
@@ -97,7 +97,7 @@ Real healthRatioOf(const Object *obj)
 		RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_HORDE);
 	if (isHorde)
 	{
-		if (const CC3HordeContain *hc = CC3HordeContain::of(obj))
+		if (const RA3HordeContain *hc = RA3HordeContain::of(obj))
 		{
 			Real cur = 0.0f, mx = 0.0f;
 			for (Int i = 0; i < hc->getMemberCount(); ++i)

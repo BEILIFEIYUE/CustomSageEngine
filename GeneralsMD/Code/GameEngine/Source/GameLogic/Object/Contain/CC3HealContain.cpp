@@ -27,7 +27,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3HealContain.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Object.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -45,7 +45,7 @@ CC3HealContain::~CC3HealContain()
 /// 0x5FBE70 (CC3 E2): for a squad, accept when missing members, injured members, or missing granted banner carrier.
 Bool CC3HealContain::needsHealing(const Object *obj) const
 {
-	if (const CC3HordeContain *horde = CC3HordeContain::of(obj))
+	if (const RA3HordeContain *horde = RA3HordeContain::of(obj))
 		return horde->needsHealContain();
 	return RA3HealContain::needsHealing(obj);
 }
@@ -55,9 +55,9 @@ Bool CC3HealContain::needsHealing(const Object *obj) const
 /// heal all surviving members to 100% max health.
 Bool CC3HealContain::tryHealRider(Object *rider, UnsignedInt requiredFrames, UnsignedInt now)
 {
-	if (CC3HordeContain *horde = CC3HordeContain::of(rider))
+	if (RA3HordeContain *horde = RA3HordeContain::of(rider))
 	{
-		if (CC3HordeContain::enterOn() && horde->hasAnyMemberAway())
+		if (RA3HordeContain::enterOn() && horde->hasAnyMemberAway())
 			return FALSE;
 		if (now < m_healStartFrame || now - m_healStartFrame < requiredFrames)
 			return FALSE;
@@ -83,7 +83,7 @@ void CC3HealContain::exitObjectViaDoor(Object *exitObj, ExitDoorType exitDoor)
 {
 	if (healContainOn())
 	{
-		if (CC3HordeContain *horde = CC3HordeContain::of(exitObj))
+		if (RA3HordeContain *horde = RA3HordeContain::of(exitObj))
 			horde->replenishFromHealContain(getObject());
 	}
 	RA3HealContain::exitObjectViaDoor(exitObj, exitDoor);

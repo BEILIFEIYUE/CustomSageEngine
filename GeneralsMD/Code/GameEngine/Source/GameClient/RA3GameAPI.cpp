@@ -113,7 +113,7 @@
 #include "GameLogic/WeaponEffect.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
@@ -1056,7 +1056,7 @@ int gObject(lua_State *L)
 	pushPowers(L, o);
 	lua_setfield(L, -2, "powers");
 	// (multi-game 1.3.4) a Command & Conquer 3 squad: its members (IDs); a member: its squad
-	if (const CC3HordeContain *horde = CC3HordeContain::of(o))
+	if (const RA3HordeContain *horde = RA3HordeContain::of(o))
 	{
 		lua_createtable(L, horde->getMemberCount(), 0);
 		for (Int i = 0; i < horde->getMemberCount(); ++i)
@@ -1066,7 +1066,7 @@ int gObject(lua_State *L)
 		}
 		lua_setfield(L, -2, "members");
 	}
-	if (const Object *squad = CC3HordeMemberUpdate::squadOf(o))
+	if (const Object *squad = RA3HordeMemberUpdate::squadOf(o))
 		setInteger(L, "squad", static_cast<lua_Integer>(squad->getID()));
 	return 1;
 }

@@ -43,7 +43,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -232,13 +232,13 @@ Bool allowed(const Object *obj, const Record &r, const RA3InvisibilityTemplate &
 		return FALSE;
 	if (t.m_invisibilityType == 1 && camouflageRevealed(obj, t, outByFriend))
 		return FALSE;
-	const Bool containerMoving = draw != nullptr && draw->getModelConditionFlags().test(MODELCONDITION_MOVING) && CC3HordeContain::of(obj) == nullptr;
+	const Bool containerMoving = draw != nullptr && draw->getModelConditionFlags().test(MODELCONDITION_MOVING) && RA3HordeContain::of(obj) == nullptr;
 	RiderTest test = { &t, FALSE, containerMoving };
 	if (ContainModuleInterface *contain = obj->getContain())
 		contain->iterateContained(testRider, &test, TRUE);
 	if (!test.forbidden)
 	{
-		if (const CC3HordeContain *horde = CC3HordeContain::of(obj))
+		if (const RA3HordeContain *horde = RA3HordeContain::of(obj))
 		{
 			for (Int i = 0; i < horde->getMemberCount() && !test.forbidden; ++i)
 			{
@@ -340,7 +340,7 @@ void setSeen(Object *obj, Record &r, Int seen)
 {
 	r.seen = seen;
 	setSeenOnOne(obj, seen);
-	if (const CC3HordeContain *horde = CC3HordeContain::of(obj))
+	if (const RA3HordeContain *horde = RA3HordeContain::of(obj))
 	{
 		for (Int i = 0; i < horde->getMemberCount(); ++i)
 			if (Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
@@ -371,10 +371,10 @@ void syncMemberSquadInvisibility(const Object *member)
 {
 	if (!RA3InvisibilityManager::cc3On())
 		return;
-	Object *squad = CC3HordeMemberUpdate::squadOf(member);
+	Object *squad = RA3HordeMemberUpdate::squadOf(member);
 	if (squad == nullptr || s_records.find(squad->getID()) != s_records.end())
 		return;
-	const CC3HordeContain *horde = CC3HordeContain::of(squad);
+	const RA3HordeContain *horde = RA3HordeContain::of(squad);
 	if (horde == nullptr || horde->getMemberCount() == 0)
 		return;
 	Bool allInvisible = TRUE;
@@ -407,7 +407,7 @@ Bool change(Object *obj, Record &r, const WantedInfo &w, UnsignedInt frames, Boo
 		r.invisType = w.invisType;
 
 	applyInvisFlagsOnOne(obj, invisible, r.invisType);
-	if (const CC3HordeContain *horde = CC3HordeContain::of(obj))
+	if (const RA3HordeContain *horde = RA3HordeContain::of(obj))
 	{
 		for (Int i = 0; i < horde->getMemberCount(); ++i)
 			if (Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
@@ -473,7 +473,7 @@ void showLook(Object *obj, const Record &r)
 	else if (r.seen == SEEN_BY_ENEMY)
 		look = ally ? STEALTHLOOK_VISIBLE_FRIENDLY_DETECTED : STEALTHLOOK_VISIBLE_DETECTED;
 	showLookOnOne(obj, r, look);
-	if (const CC3HordeContain *horde = CC3HordeContain::of(obj))
+	if (const RA3HordeContain *horde = RA3HordeContain::of(obj))
 	{
 		for (Int i = 0; i < horde->getMemberCount(); ++i)
 			if (Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
@@ -530,7 +530,7 @@ Bool look(Object *obj, Record &r)
 	if (RA3InvisibilityManager::cc3On() && r.reasons.empty())
 	{
 		RA3WeaponStatuses::set(obj, "CAN_STEALTH_FROM_PRODUCER", FALSE);
-		if (const CC3HordeContain *horde = CC3HordeContain::of(obj))
+		if (const RA3HordeContain *horde = RA3HordeContain::of(obj))
 		{
 			for (Int i = 0; i < horde->getMemberCount(); ++i)
 				if (Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
@@ -710,7 +710,7 @@ Bool RA3InvisibilityManager::isInvisible(const Object *obj)
 		return TRUE;
 	if (cc3On())
 	{
-		if (const Object *squad = CC3HordeMemberUpdate::squadOf(obj))
+		if (const Object *squad = RA3HordeMemberUpdate::squadOf(obj))
 		{
 			const Records::const_iterator sit = s_records.find(squad->getID());
 			if (sit != s_records.end() && sit->second.invisible)
@@ -729,7 +729,7 @@ Bool RA3InvisibilityManager::isDetected(const Object *obj)
 		return TRUE;
 	if (cc3On())
 	{
-		if (const Object *squad = CC3HordeMemberUpdate::squadOf(obj))
+		if (const Object *squad = RA3HordeMemberUpdate::squadOf(obj))
 		{
 			const Records::const_iterator sit = s_records.find(squad->getID());
 			if (sit != s_records.end() && sit->second.seen != SEEN_NOT)
@@ -746,7 +746,7 @@ Bool RA3InvisibilityManager::getCC3FriendlyOpacity(const Object *obj, Real &opac
 	Records::const_iterator it = s_records.find(obj->getID());
 	if (it == s_records.end())
 	{
-		const Object *squad = CC3HordeMemberUpdate::squadOf(obj);
+		const Object *squad = RA3HordeMemberUpdate::squadOf(obj);
 		if (squad != nullptr)
 			it = s_records.find(squad->getID());
 	}
