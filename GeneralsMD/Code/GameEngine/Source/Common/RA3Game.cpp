@@ -3857,6 +3857,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// (tests) mission: from here on the rules that ask whether it is a mission (4D5400: the game's mode, 5 to 8) hear that it is. The map stays as it is
+	if (w[0] == "mission")
+	{
+		TheGameLogic->setGameMode(GAME_SINGLE_PLAYER);
+		return;
+	}
 	if (w[0] == "playertype" && w.size() >= 3)
 	{
 		Player *p = ownerNamed(w[1], me);

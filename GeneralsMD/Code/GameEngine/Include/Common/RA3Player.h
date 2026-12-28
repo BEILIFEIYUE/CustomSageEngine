@@ -324,6 +324,8 @@ public:
 	/// is paralyzed too
 	void addLastingParalysis( const Object *building, const WeaponObjectFilter *units, UnsignedInt until );
 	void addLastingDark( const Object *building, const WeaponObjectFilter *structures, UnsignedInt until );
+	void onDefectedTo( Object *obj );						///< 7AEF3C
+	Bool isInScriptsTeam( const Object *obj );				///< (854400) a computer player's: in one of the teams his engine AI's list holds
 
 private:
 	/// (the list at the original's +476) the filter is the data's: the building's template finds it again after a load
@@ -331,6 +333,7 @@ private:
 	struct LastingParalysis { AsciiString building; const WeaponObjectFilter *units; UnsignedInt until; Bool dark = FALSE; };
 	std::vector<LastingParalysis> m_ra3LastingParalysis;	///< (SAVE, version 19)
 	void applyLastingEffects( Object *joined );				///< 84A020
+	static Bool lastingOnDefection();
 	void xferLastingEffects( Xfer *xfer );
 	void showDisguise( Object *disguised ) const;			///< becomingLocalPlayer's
 

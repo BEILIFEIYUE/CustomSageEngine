@@ -73,7 +73,7 @@ public:
 	/// for the area scan's) gives it the upgrade (if it has not got it) and is noted; none: as it was
 	Bool ra3FindSource( const Object *but = nullptr );
 	ObjectID ra3SourceID() const { return m_ra3SourceID; }
-	void ra3SetSource( ObjectID id ) { m_ra3SourceID = id; }
+	void ra3SetSource( ObjectID id );
 	const AsciiString &fxLineBoneName() const { return getRA3TechUpgradeReceiverModuleData()->m_fxLineBoneName; }
 	struct TechConnectionLine
 	{

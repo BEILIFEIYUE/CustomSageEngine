@@ -660,6 +660,8 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 	else
 		startDefection( detectionTime, TRUE );
 	obj->setTeam( newTeam );
+	if (RA3Player *his = RA3Player::of( newTeam->getControllingPlayer() ))
+		his->onDefectedTo( obj );
 	obj->handlePartitionCellMaintenance();
 	// (7AEF92) it is told to stop unless it does nothing already (76C560), or keeps on for whoever has it (the attack drone).
 	// GGC_RA3_DEFECT_IDLE_OLD=1: always

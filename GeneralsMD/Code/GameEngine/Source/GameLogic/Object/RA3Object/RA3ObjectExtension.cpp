@@ -2136,6 +2136,9 @@ void RA3ObjectExtension::enabling(DisabledType type)
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::enabled(DisabledType type)
 {
+	const Bool noticeFirst = RA3TechUpgrade::statusAfterNotice();		// (745CDE)
+	if( noticeFirst && type == DISABLED_EMP )
+		RA3TechUpgrade::ra3NoteDisabled( m_object, type, FALSE );
 	// (rules 4, result-A package 3 E; 745A50 745D27 / 745D59, E2) statuses 145 / 141 off with the type (setDisabledUntil)
 	// (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 145 stays while the other holds (PARALYZED / the freeze)
 	if( ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() &&
@@ -2151,7 +2154,8 @@ void RA3ObjectExtension::enabled(DisabledType type)
 	RA3LifetimeUpdate::ra3NoteDisabled( m_object, type, FALSE );
 	// (rules 4, E91 11-29, GD-5; 7AD0D0, E1) a tech source well again: the receivers within its reach without the upgrade
 	// or with a broken source look again (RA3TechUpgrade::ra3NoteDisabled; GGC_RA3_DEP_TECH_SOURCE_OLD=1: nothing)
-	RA3TechUpgrade::ra3NoteDisabled( m_object, type, FALSE );
+	if( !( noticeFirst && type == DISABLED_EMP ) )
+		RA3TechUpgrade::ra3NoteDisabled( m_object, type, FALSE );
 	// (Red Alert 3, R10.10): the object scripts' OnPowerRestore (drawn only: the lights on)
 	// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
 	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only && !ra3PoweredKindOn() )
