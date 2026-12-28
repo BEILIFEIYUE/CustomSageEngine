@@ -812,7 +812,7 @@ static Bool ra3DrawEnterLog()
 static Int steppedWeapons()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENTER_SLOTS_OLD");
-	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') ? RA3_WEAPONSLOT_COUNT : WEAPONSLOT_COUNT;
+	return (Sage::isRedAlert3Family() || Sage::sage2PathsOn()) && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') ? RA3_WEAPONSLOT_COUNT : WEAPONSLOT_COUNT;
 }
 
 /*static*/ UnsignedInt RA3Weapon::ra3EnterPending(const Object *owner)

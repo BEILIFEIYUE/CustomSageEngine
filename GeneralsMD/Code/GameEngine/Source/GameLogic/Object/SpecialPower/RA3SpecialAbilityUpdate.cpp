@@ -460,7 +460,7 @@ static bool abilityTimingOld()
 UnsignedInt RA3SpecialAbilityUpdateModuleData::framesOf(UnsignedInt ms)
 {
 	const Sage::Game game = Sage::currentGame();
-	if (!abilityTimingOld() && TheGlobalData->m_ra3Only && (game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising))
+	if (!abilityTimingOld() && TheGlobalData->m_ra3Only && (game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising || Sage::sage2PathsOn()))
 		return (ms * 15u / 1000u) * (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15);
 	return (UnsignedInt)ceilf(ConvertDurationFromMsecsToFrames((Real)ms));
 }

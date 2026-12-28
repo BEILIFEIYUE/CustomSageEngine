@@ -7105,6 +7105,17 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || GGC_LOGIC_ENV("RA3_IMPORT_ALL") != nullptr;
 	// OpenCNC (rules 4, E213 12-08, 9-4) a rules-4 game (set before prepareMap imports, as the bridges' rule above): Sage::ImportOptions::ra3Rules4
 	opt.ra3Rules4 = RA3Pathfinder::ra3Rules4Game();
+	if (!opt.ra3Rules4 && Sage::sage2PathsOn() && TheGlobalData && TheGlobalData->m_ra3Only &&
+	    (!TheGameLogic || !TheGameLogic->isInGame()))
+	{
+		const char *pathCapOld = GGC_LOGIC_ENV("GGC_RA3_PATHCAP_OLD");
+		const char *rulesOff = getenv("GGC_RULES_OFF");
+		const bool physOff = rulesOff != nullptr && (strstr(rulesOff, "physics") != nullptr || strstr(rulesOff, "all") != nullptr);
+		const char *forcedVer = getenv("GGC_NEW_GAME_RULES");
+		const Int upcomingVer = (forcedVer && *forcedVer) ? atoi(forcedVer) : OpenCNCRules::newGameRulesVersion();
+		if (upcomingVer >= RULES_OPENCNC_4 && !physOff && !(pathCapOld != nullptr && pathCapOld[0] == '1'))
+			opt.ra3Rules4 = true;
+	}
 	opt.directBinaryTemplates = (SageBinaryBinder::directBinaryOn() != FALSE);
 	// (R6.7) the secret protocols live in TheRA3PlayerTechStore in Red Alert 3 mode
 	if (TheGlobalData->m_ra3Only && TheRA3PlayerTechStore)
@@ -7120,8 +7131,8 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 		if (!TheGameText)
 			return true;
 		Bool exists = FALSE;
-		TheGameText->fetch(label, &exists);
-		return exists != FALSE;
+		const UnicodeString text = TheGameText->fetch(label, &exists);
+		return exists != FALSE && (!Sage::sage2PathsOn() || !text.isEmpty());
 	};
 	opt.all = [mgr](const char *type)
 	{

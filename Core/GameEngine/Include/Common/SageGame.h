@@ -106,6 +106,23 @@ inline bool isRedAlert3Family()
 {
 	return isRedAlert3Family(currentGame());
 }
+inline bool sage2Game(Game)
+{
+	return true;
+}
+inline bool sage2Game()
+{
+	return true;
+}
+inline bool sage2PathsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_SAGE2_PATHS_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+inline bool cc3Sage2()
+{
+	return (currentGame() == Game::TiberiumWars || currentGame() == Game::KanesWrath) && sage2PathsOn();
+}
 // Every game read here is a SAGE 2.0 game: Red Alert 3's rules, stores and modules, 15 logic frames a second.
 //   Red Alert 3, Uprising: CAF9D0, read by the static initializer BB3090.
 //   Command & Conquer 3 1.9: B7E748, read by A1CA14; its locomotors have the same fields at the same offsets and turn 2 pi /
@@ -265,6 +282,24 @@ inline const char *stripDefinitionPrefix(const char *engineName)
 		if ((engineName[i] | 0x20) != (p[i] | 0x20))
 			break;
 	return i == p.size() ? engineName + p.size() : engineName;
+}
+inline const char *stripAnyDefinitionPrefix(const char *engineName)
+{
+	if (!engineName)
+		return "";
+	if (!sage2PathsOn())
+		return stripDefinitionPrefix(engineName);
+	static const char *const kPrefixes[] = { "ra3_", "rau_", "cc3_", "kw_", "cc4_" };
+	for (const char *p : kPrefixes)
+	{
+		size_t i = 0;
+		for (; p[i] && engineName[i]; ++i)
+			if ((engineName[i] | 0x20) != (p[i] | 0x20))
+				break;
+		if (!p[i])
+			return engineName + i;
+	}
+	return stripDefinitionPrefix(engineName);
 }
 /// the engine's name of one of the current game's objects
 inline std::string objectName(const char *dataName)

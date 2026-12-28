@@ -603,7 +603,13 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplate(co
 			return it->second;
 	}
 
-	const std::string stripped = Sage::stripDefinitionPrefix(name);
+	const std::string stripped = Sage::stripAnyDefinitionPrefix(name);
+	if (Sage::sage2PathsOn())
+	{
+		auto itPref = m_byLowerName.find(toLowerStr((std::string(Sage::nameTag(preferredGame)) + "_" + stripped).c_str()));
+		if (itPref != m_byLowerName.end())
+			return itPref->second;
+	}
 	if (Sage::isDualMode() && preferredGame == Sage::dualGame())
 	{
 		auto itRau = m_byLowerName.find(toLowerStr((std::string(Sage::dualTag()) + "_" + stripped).c_str()));

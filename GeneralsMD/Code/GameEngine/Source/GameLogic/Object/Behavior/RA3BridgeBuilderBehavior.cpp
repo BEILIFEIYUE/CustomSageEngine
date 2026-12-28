@@ -338,6 +338,14 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 		// real object (the shell's team, at the origin, angle 0, in the object list, never deleted; it also draws a logic
 		// random number, which ours do not). Ours takes its ID only; GGC_RA3_BRIDGE_REALCOPY=1 makes it (at the origin,
 		// never deleted); GGC_RA3_BRIDGE_DOUBLE_OFF=1: neither
+		Bool turned = FALSE;
+		const AsciiString &name = partTemplateName(i, &turned);
+		if (name.isEmpty() && Sage::sage2PathsOn())
+		{
+			if (i < 4)
+				m_burnt[i] = INVALID_ID;
+			continue;
+		}
 		if (i < 4 && !realCopy)
 		{
 			m_burnt[i] = doubleOff ? INVALID_ID : TheGameLogic->allocateObjectID();
@@ -345,8 +353,6 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 			if (!doubleOff)
 				RA3GameLogic::rollKeptID();
 		}
-		Bool turned = FALSE;
-		const AsciiString &name = partTemplateName(i, &turned);
 		const ThingTemplate *t = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name, FALSE);
 		if (t == nullptr)
 		{

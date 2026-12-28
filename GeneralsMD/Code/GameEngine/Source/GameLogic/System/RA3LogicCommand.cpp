@@ -114,7 +114,8 @@ const char *stripCommandButtonPrefix(const char *name, Bool *outIsRau)
 		*outIsRau = FALSE;
 	if (!name)
 		return "";
-	if (cc3LogicCmdEnumOn())
+	const bool sage2Paths = Sage::sage2PathsOn();
+	if (cc3LogicCmdEnumOn() || sage2Paths)
 	{
 		if (_strnicmp(name, "CC3CB_", 6) == 0)
 			return name + 6;
@@ -125,17 +126,17 @@ const char *stripCommandButtonPrefix(const char *name, Bool *outIsRau)
 		if (_strnicmp(name, "KW_", 3) == 0)
 			return name + 3;
 	}
-	if (_strnicmp(name, "RAUCB_", 6) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4CB_", 6) == 0))
+	if (_strnicmp(name, "RAUCB_", 6) == 0 || ((Sage::isDualCC4Mode() || sage2Paths) && _strnicmp(name, "CC4CB_", 6) == 0))
 	{
-		if (outIsRau)
+		if (outIsRau && (_strnicmp(name, "RAU", 3) == 0 || Sage::isDualCC4Mode()))
 			*outIsRau = TRUE;
 		return name + 6;
 	}
 	if (_strnicmp(name, "RA3CB_", 6) == 0)
 		return name + 6;
-	if (_strnicmp(name, "RAU_", 4) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4_", 4) == 0))
+	if (_strnicmp(name, "RAU_", 4) == 0 || ((Sage::isDualCC4Mode() || sage2Paths) && _strnicmp(name, "CC4_", 4) == 0))
 	{
-		if (outIsRau)
+		if (outIsRau && (_strnicmp(name, "RAU", 3) == 0 || Sage::isDualCC4Mode()))
 			*outIsRau = TRUE;
 		return name + 4;
 	}
@@ -197,11 +198,13 @@ Bool RA3LogicCommand::initFromAsset(const Sage::Asset &asset, Sage::Game game, B
 
 	const UnsignedInt rawType = asset.u32(4);
 	const UnsignedInt rawOpts = asset.u32(8);
-	if (cc3LogicCmdEnumOn())
+	if (cc3LogicCmdEnumOn() || (Sage::sage2PathsOn() && game == Sage::Game::TiberianTwilight))
 	{
 		m_type = mapLogicCommandTypeByName(Sage::enumName(Sage::LogicCommandTypeNames, (int)rawType));
-		// CC3 LogicCommandOptionsBitFlags omits RA3 bit 9 (NEED_TARGET_ORIENTATION), so CC3 bit 9 is OK_FOR_MULTI_EXECUTE
-		m_options = (rawOpts & 0x1FFu) | ((rawOpts & (1u << 9)) ? RA3_LOGIC_CMD_OPT_OK_FOR_MULTI_EXECUTE : 0u);
+		// CC3/KW LogicCommandOptionsBitFlags omits RA3 bit 9 (NEED_TARGET_ORIENTATION), so bit 9 is OK_FOR_MULTI_EXECUTE
+		m_options = Sage::tiberiumGame()
+			? ((rawOpts & 0x1FFu) | ((rawOpts & (1u << 9)) ? RA3_LOGIC_CMD_OPT_OK_FOR_MULTI_EXECUTE : 0u))
+			: rawOpts;
 	}
 	else
 	{
