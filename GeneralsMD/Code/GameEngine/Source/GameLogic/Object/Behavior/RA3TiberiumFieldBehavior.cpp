@@ -35,6 +35,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/CC3TiberiumFieldModBehavior.h"
 #include "GameLogic/Module/RA3DistributedMoney.h"
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
 #include "GameLogic/Module/RA3PassiveAreaEffect.h"
@@ -323,6 +324,7 @@ void RA3TiberiumFieldBehavior::spawn(Bool fullGrown)
 	crystal->setPosition(&pos);
 	crystal->setOrientation(angle);
 	crystal->setProducer(getObject());
+	CC3TiberiumFieldModBehavior::onCrystalSpawned(getObject(), crystal);
 	const char *rmcOld = GGC_LOGIC_ENV("GGC_CC3_RANDOM_MODEL_COND_OLD");
 	if (rmcOld != nullptr && rmcOld[0] == '1')
 		crystal->setModelConditionState((ModelConditionFlagType)(MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1 + crystal->getID() % 5));

@@ -76,6 +76,7 @@ const FieldParse RA3GameObjectTemplate::s_fieldParseTable[] =
 	RA3_ROW("RA3UnitCategory", m_unitCategory, INI::parseInt),
 	RA3_ROW("RA3WeaponCategory", m_weaponCategory, INI::parseInt),
 	RA3_ROW("RA3JustBuiltTime", m_justBuiltTime, INI::parseReal),
+	RA3_ROW("KWCaptureTime", m_captureTime, INI::parseReal),
 	RA3_ROW("RA3HasObjectStatuses", m_hasObjectStatuses, INI::parseBool),
 	RA3_ROW("RA3WeaponStatusSlots", m_weaponStatusSlots, INI::parseAsciiStringVector),
 	RA3_ROW("RA3InitialStatuses", m_initialStatuses, INI::parseAsciiStringVector),

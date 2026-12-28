@@ -29,6 +29,8 @@
 #pragma once
 
 #include "GameLogic/AI.h"
+#include "GameLogic/Module/CC3KWContainExtensions.h"
+#include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
@@ -81,6 +83,12 @@ public:
 	std::vector<MemberTemplateStatus> m_memberTemplateStatuses;
 	Bool m_spawnBannerCarrierImmediately = FALSE;
 	Bool m_bannerCarrierByUpgradeOnly = FALSE;
+	Int m_maxSlots = 0;
+	Bool m_destroyHordeOnBannerDeath = FALSE;
+	Bool m_exitBannerCarrierWithHorde = FALSE;
+	Bool m_followTheLeader = FALSE;
+	std::vector<KWHordeOnDeathBehaviorSpec> m_onDeathBehaviors;
+	KWHordeWiggleSpec m_wiggleSpec;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseMember(INI *ini, void *instance, void *store, const void *userData);
@@ -91,14 +99,26 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3HordeContain : public UpdateModule
+class RA3HordeContain : public UpdateModule, public CreateModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3HordeContain, "RA3HordeContain" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3HordeContain, RA3HordeContainModuleData )
 
+	friend class CC3SpawnHordeMemberSpecialPower;
+	friend class CC3KWContainExtensions;
+
 public:
 	RA3HordeContain( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
+
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_CREATE); }
+
+	virtual CreateModuleInterface *getCreate() override { return this; }
+	virtual void onCreate() override {}
+	virtual void onBuildComplete() override;
+	virtual Bool shouldDoOnBuildComplete() const override { return TRUE; }
+
+	const RA3HordeContainModuleData *getCC3HordeContainModuleData() const { return getRA3HordeContainModuleData(); }
 
 	/// IDA 25.5.1: Red Alert 3 / SAGE 2.0 HordeContain record runs in phase 1 (GGC_CC3_HORDE_CONTAIN_OLD=1: legacy phase 0 in Tiberium games)
 	virtual Int getUpdatePhaseSlot() const override;
@@ -209,6 +229,8 @@ private:
 	UnsignedInt m_outUntil;	///< its members are on their way out of a container (as through its door) until then
 	ObjectID m_bannerCarrierID = INVALID_ID;
 	Bool m_bannerCarrierGranted = FALSE;
+	Bool m_allowBackwardsReform = TRUE;
+	Real m_wigglePhase = 0.0f;
 };
 
 //-------------------------------------------------------------------------------------------------

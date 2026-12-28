@@ -44,6 +44,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -239,6 +240,8 @@ void RA3ObjectExtension::giveUpBuilding()
 void RA3ObjectExtension::destroyed()
 {
 	Object *obj = m_object;
+	CC3KWBodyFilterExtensions::onCaptureTargetInvalidated( obj );
+	CC3KWBodyFilterExtensions::onCaptorInvalidated( obj );
 	// (4EE150 -> 727890, E1) dead from now on, whatever took it away. GGC_RA3_DESTROY_DEAD_OLD=1: only if it died
 	if (!obj->isEffectivelyDead() && isNew( GGC_LOGIC_ENV("GGC_RA3_DESTROY_DEAD_OLD") ))
 		setDead( TRUE );

@@ -20,12 +20,25 @@
 
 #include "PreRTS.h"
 
+#include "Common/INI.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3HordeDispatchSpecialPower.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+
+//-------------------------------------------------------------------------------------------------
+void RA3HordeDispatchSpecialPowerModuleData::buildFieldParse( MultiIniFieldParse &p )
+{
+	RA3SpecialPowerModuleData::buildFieldParse( p );
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "MaxMembersToDispatchTo", INI::parseUnsignedInt, nullptr, offsetof( RA3HordeDispatchSpecialPowerModuleData, m_maxMembersToDispatchTo ) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add( dataFieldParse );
+}
 
 //-------------------------------------------------------------------------------------------------
 RA3HordeDispatchSpecialPower::RA3HordeDispatchSpecialPower( Thing *thing, const ModuleData *moduleData )

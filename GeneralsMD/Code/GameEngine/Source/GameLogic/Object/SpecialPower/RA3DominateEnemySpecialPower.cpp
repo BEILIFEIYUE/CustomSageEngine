@@ -37,12 +37,21 @@
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"
+#include "GameLogic/Module/RA3TemporarilyDefectUpdate.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 
 void RA3DominateEnemySpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	RA3SpecialAbilityUpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "TriggerFX", SageFXListStore::parseRA3FXList, nullptr, offsetof( RA3DominateEnemySpecialPowerModuleData, m_triggerFX ) },
+		{ "FiringFX", SageFXListStore::parseRA3FXList, nullptr, offsetof( RA3DominateEnemySpecialPowerModuleData, m_firingFX ) },
+		{ "PermanentlyConvert", INI::parseBool, nullptr, offsetof( RA3DominateEnemySpecialPowerModuleData, m_permanentlyConvert ) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add( dataFieldParse );
 }
 
 RA3DominateEnemySpecialPower::RA3DominateEnemySpecialPower( Thing *thing, const ModuleData *moduleData )
@@ -88,6 +97,11 @@ void RA3DominateEnemySpecialPower::trigger()
 	* its player's power (83B580, 83B4F0) is his team's here; what it takes is never a building */
 void RA3DominateEnemySpecialPower::changeHands( Object *target )
 {
+	if( !dominateData()->m_permanentlyConvert && RA3TemporarilyDefectUpdate::ra3TempDefectOn() )
+	{
+		RA3TemporarilyDefectUpdate::changeHandsOrDefect( target, getObject(), FALSE );
+		return;
+	}
 	static const Int busy = RA3WeaponStatuses::statusIndex( "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" );
 	if( target->getAI() != nullptr && busy >= 0 && RA3WeaponStatuses::isOn( target, busy ) )
 	{

@@ -106,6 +106,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/DestroyModule.h"
 #include "GameLogic/Module/OpenContain.h"
@@ -206,6 +207,7 @@ void RA3GameLogic::reset()
 	RA3DistributedMoney::reset();
 	RA3Crush::resetPending();	// OpenCNC (rules 4, E138 12-01, NBM-2)
 	RA3ExperienceTracker::resetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
+	CC3KWBodyFilterExtensions::resetAllCaptureTimers();
 	if (TheRA3DOTManager)
 		TheRA3DOTManager->reset();
 }

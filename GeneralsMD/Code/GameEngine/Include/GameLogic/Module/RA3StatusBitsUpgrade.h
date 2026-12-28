@@ -32,6 +32,7 @@ class RA3StatusBitsUpgradeModuleData : public RA3UpgradeModuleData
 public:
 	std::vector<AsciiString> m_statusToSet;
 	std::vector<AsciiString> m_statusToClear;
+	Bool m_applyToContained = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

@@ -1026,8 +1026,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 			if (freezeOn() && d->m_freezeTime > 0)
 				RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(now + d->m_freezeTime);
 		}
-		// (the spy's bribe: those around it become its owner's)
-		if (d->m_dominateRadius > 0.0f && obj->getControllingPlayer())
+		// (the spy's bribe: those around it become its owner's; CC3DominateEnemySpecialPower runs its own onTriggered unless GGC_CC3_DOMINATE_ENEMY_OLD=1)
+		const Bool cc3OwnDominate = dynamic_cast<const CC3DominateEnemySpecialPower *>(this) != nullptr && CC3DominateEnemySpecialPower::cc3DominateOn();
+		if (d->m_dominateRadius > 0.0f && !cc3OwnDominate && obj->getControllingPlayer())
 		{
 			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_dominateRadius, FROM_CENTER_2D);
 			MemoryPoolObjectHolder hold(iter);

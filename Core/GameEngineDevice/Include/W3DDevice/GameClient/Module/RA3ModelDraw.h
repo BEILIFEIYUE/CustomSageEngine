@@ -194,6 +194,7 @@ public:
 	void setDestructionBone(const char *boneName, Bool show);
 	Int destructionBoneShown(const char *boneName) const;
 	Bool hasSubObject(const char *name) const;
+	void onConstructionComplete();
 	/// (R10.11) whether a drawable's RA3 models may show in the camera's view (their bounds where the drawable is now);
 	/// true for one not drawn yet (its model not known), one drawn otherwise. For the drawables of the wider region of
 	/// Red Alert 3's view (W3DView::getAxisAlignedViewRegion) outside Zero Hour's

@@ -880,7 +880,9 @@ struct GameArchiveFiles : public Sage::FileSource
 {
 	bool read(const std::string &path, std::vector<uint8_t> &out) override
 	{
-		File *f = TheArchiveFileSystem ? TheArchiveFileSystem->openFile(path.c_str(), File::READ | File::BINARY, 0) : nullptr;
+		File *f = TheSageAssetManager ? TheSageAssetManager->openGameFile(path.c_str(), File::READ | File::BINARY) : nullptr;
+		if (!f && TheArchiveFileSystem)
+			f = TheArchiveFileSystem->openFile(path.c_str(), File::READ | File::BINARY, 0);
 		if (f == nullptr)
 			return false;
 		const Int size = f->size();
@@ -3867,6 +3869,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			pb->setPlayerRelationship(pa, r);
 			pb->setTeamRelationship(pa->getDefaultTeam(), r);
 		}
+		return;
+	}
+	// (tests) mission: from here on the rules that ask whether it is a mission (4D5400: the game's mode, 5 to 8) hear that it is. The map stays as it is
+	if (w[0] == "mission")
+	{
+		TheGameLogic->setGameMode(GAME_SINGLE_PLAYER);
 		return;
 	}
 	if (w[0] == "playertype" && w.size() >= 3)
@@ -7488,7 +7496,7 @@ void RA3Game::importGameData()
 	// (multi-game 0.2) Command & Conquer 3 and Kane's Wrath keep their factions in an INI file of the engine's own format,
 	// RefPack-compressed in the archives
 	const bool iniFactions = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
-	std::string playerTemplateIni, gameDataIni;
+	std::string playerTemplateIni, gameDataIni, mouseIni;
 	if (iniFactions)
 	{
 		GameArchiveFiles files;
@@ -7501,13 +7509,15 @@ void RA3Game::importGameData()
 			gameDataIni = text + "\n";
 		if (Sage::readGameIni(files, "data\\ini\\gamedata.ini", text))
 			gameDataIni += text;
+		Sage::readGameIni(files, "data\\ini\\mouse.ini", mouseIni);
 	}
 	// the game's settings assets (Common/SageSettings): the units', the camera's, the lobby's, the players' colours...
 	SageSettings::loadAll(TheSageAssetManager);
 	Sage::GameDataIni gd;
 	Sage::writeGameDataIni(TheSageAssetManager->database(),
 	                       [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); }, gd,
-	                       iniFactions ? &playerTemplateIni : nullptr, iniFactions ? &gameDataIni : nullptr);
+	                       iniFactions ? &playerTemplateIni : nullptr, iniFactions ? &gameDataIni : nullptr,
+	                       (iniFactions && !mouseIni.empty()) ? &mouseIni : nullptr);
 	for (const std::string &n : gd.notes)
 		say("game data: %s", n.c_str());
 	SageUnitAISettings::get().setFromGameDataIni(gd.gameData);
@@ -8371,17 +8381,47 @@ std::vector<Int> RA3Game::skirmishMoney(Int &byDefault)
 {
 	std::vector<Int> list;
 	byDefault = 0;
-	// +8 LoCash, +12 HiCash, +16 ChoiceStepAmount, +20 DefaultChoiceIndex (from 1)
-	const SageAssetManager *mgr = SageAssetManager::active();
+	SageAssetManager *mgr = SageAssetManager::active();
 	const Sage::Asset *rules = mgr ? mgr->find("MpGameRules", "TheMpGameRules") : nullptr;
-	if (rules && rules->data && rules->size >= 24)
+	if (!rules && mgr)
 	{
-		const Int lo = static_cast<Int>(rules->u32(8)), hi = static_cast<Int>(rules->u32(12));
-		const Int step = static_cast<Int>(rules->u32(16)), index = static_cast<Int>(rules->u32(20));
-		for (Int v = lo; step > 0 && v <= hi && list.size() < 64; v += step)
-			list.push_back(v);
-		if (index >= 1 && index <= static_cast<Int>(list.size()))
-			byDefault = list[index - 1];
+		const std::vector<const Sage::Asset *> allRules = mgr->database().all(Sage::hash("MpGameRules"));
+		if (!allRules.empty())
+			rules = mgr->find(allRules.front()->typeId, allRules.front()->instanceId);
+	}
+	if (rules && mgr && mgr->database().ensureData(rules))
+	{
+		const Sage::XmlLayout *layout = Sage::structLayout(mgr->game());
+		const Sage::XmlView rv = layout ? Sage::XmlView::of(rules, *layout) : Sage::XmlView();
+		const Sage::XmlView cash = rv.valid() ? rv.child("SkirmishStartCash") : Sage::XmlView();
+		if (cash.valid())
+		{
+			const Int lo = static_cast<Int>(cash.integer("LoCash", 0));
+			const Int hi = static_cast<Int>(cash.integer("HiCash", 0));
+			const Int step = static_cast<Int>(cash.integer("ChoiceStepAmount", 0));
+			const Int index = static_cast<Int>(cash.integer("DefaultChoiceIndex", 1));
+			for (Int v = lo; step > 0 && v <= hi && list.size() < 64; v += step)
+				list.push_back(v);
+			if (!list.empty())
+			{
+				if (Sage::tiberiumGame() && index >= 0 && index < static_cast<Int>(list.size()))
+					byDefault = list[index];
+				else if (index >= 1 && index <= static_cast<Int>(list.size()))
+					byDefault = list[index - 1];
+				else
+					byDefault = list.front();
+			}
+		}
+		else if (rules->data && rules->size >= 24)
+		{
+			// +8 LoCash, +12 HiCash, +16 ChoiceStepAmount, +20 DefaultChoiceIndex (from 1)
+			const Int lo = static_cast<Int>(rules->u32(8)), hi = static_cast<Int>(rules->u32(12));
+			const Int step = static_cast<Int>(rules->u32(16)), index = static_cast<Int>(rules->u32(20));
+			for (Int v = lo; step > 0 && v <= hi && list.size() < 64; v += step)
+				list.push_back(v);
+			if (index >= 1 && index <= static_cast<Int>(list.size()))
+				byDefault = list[index - 1];
+		}
 	}
 	if (TheMultiplayerSettings)
 	{
@@ -8410,7 +8450,8 @@ static Bool isMissionMap(const AsciiString &map)
 {
 	const char *slash = strrchr(map.str(), '\\');
 	const char *name = slash ? slash + 1 : map.str();
-	return _strnicmp(name, "camp_", 5) == 0 || _strnicmp(name, "tutorial_", 9) == 0;
+	return _strnicmp(name, "camp_", 5) == 0 || _strnicmp(name, "tutorial_", 9) == 0 ||
+	       _strnicmp(name, "map_sp_", 7) == 0 || _strnicmp(name, "cm_", 3) == 0;
 }
 
 Bool RA3Game::isTestMission()

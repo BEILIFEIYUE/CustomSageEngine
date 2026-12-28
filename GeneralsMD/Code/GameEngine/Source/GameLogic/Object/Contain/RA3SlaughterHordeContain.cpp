@@ -20,6 +20,7 @@
 
 #include "GameClient/RA3InGameUI.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/Module/CC3KWContainExtensions.h"
 #include "GameLogic/Module/RA3SlaughterHordeContain.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
@@ -109,8 +110,14 @@ Bool RA3SlaughterHordeContain::isVictim( const Object *obj ) const
 /** (6E7F90, E1) not into one that is packing or disabled; what can drive on the ground, or into one over water what can swim; and the filter.
 	* (CanAlwaysEnterStatus: no data has it.) GGC_RA3_CONTAIN_WHO_OLD=1: any locomotor, and a dead one, one that is built or sold takes none.
 	* (7E37A0, 7E37D0 -> 7E3720, E1) any locomotor of any set of its template counts. GGC_RA3_SLAUGHTER_SETS_OLD=1: of the set it uses now */
-Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*checkCapacity*/ ) const
+Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
+	if (CC3KWContainExtensions::kwContainUpgradeOn())
+	{
+		const RA3SlaughterHordeContainModuleData *d = getRA3SlaughterHordeContainModuleData();
+		return CC3KWContainExtensions::canTiberiumSlaughterAccept(
+			getObject(), d, obj, checkCapacity, m_kwUpgradesGranted, d->m_kwUpgradeOnContain );
+	}
 	if (!isVictim(obj))
 		return FALSE;
 	const Object *us = getObject();
@@ -131,12 +138,27 @@ Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*ch
 
 Bool RA3SlaughterHordeContain::canAlwaysEnter( const Object *obj ) const
 {
+	if (CC3KWContainExtensions::kwContainUpgradeOn())
+	{
+		const RA3SlaughterHordeContainModuleData *d = getRA3SlaughterHordeContainModuleData();
+		return CC3KWContainExtensions::canTiberiumSlaughterAccept(
+			getObject(), d, obj, TRUE, m_kwUpgradesGranted, d->m_kwUpgradeOnContain );
+	}
 	return isVictim(obj);
 }
 
 /** (750090, E1) not one that is in something, nor while it is disabled */
 void RA3SlaughterHordeContain::addToContain( Object *obj )
 {
+	if (CC3KWContainExtensions::kwContainUpgradeOn())
+	{
+		if (obj == nullptr || obj->isDestroyed() || (whoOn() && obj->getContainedBy() != nullptr))
+			return;
+		const RA3SlaughterHordeContainModuleData *d = getRA3SlaughterHordeContainModuleData();
+		CC3KWContainExtensions::slaughterTiberiumObject(
+			getObject(), d, obj, m_kwUpgradesGranted, d->m_kwUpgradeOnContain );
+		return;
+	}
 	if (!isVictim(obj) || obj->isDestroyed() || (whoOn() && obj->getContainedBy() != nullptr))
 		return;
 	const Object *us = getObject();

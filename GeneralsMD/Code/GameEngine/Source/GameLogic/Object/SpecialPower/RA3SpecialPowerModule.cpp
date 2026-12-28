@@ -50,6 +50,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3SpawnHordeMemberSpecialPower.h"
 #include "GameLogic/Module/DeletionUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
@@ -1110,12 +1111,12 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 	{
 		if( cmdOn && TheRA3SpecialPowerStore && !TheRA3SpecialPowerStore->canUseSpecialPower( const_cast<Object *>( user ), sp ) )
 			return "its player may not use it now (canUseSpecialPower: its protocol, ForbiddenPlayerTech, the objects it needs; SPT-8)";
-		if( ra3FireOn() )
+		if( ra3FireOn() || ( Sage::tiberiumGame() && CC3SpawnHordeMemberSpecialPower::kwSpawnHordeMemberOn() ) )
 			if( const RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule( user, sp ) )
 			{
 				if( !module->ra3CanUse( loc ) )
 					return "it may not be used now (7204C0: disabled, the money, what it needs)";
-				if( !module->ra3UpdateAllows( loc, angle ) )
+				if( ra3FireOn() && !module->ra3UpdateAllows( loc, angle ) )
 					return "its ability cannot be used there (7204C0: the update's +24)";
 			}
 		if( stateOn && RA3WeaponStatuses::isOn( user, "CARRYING_FLAG" ) )

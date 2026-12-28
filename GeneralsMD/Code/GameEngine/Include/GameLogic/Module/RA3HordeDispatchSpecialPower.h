@@ -23,13 +23,23 @@
 
 #pragma once
 
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
+
+//-------------------------------------------------------------------------------------------------
+class RA3HordeDispatchSpecialPowerModuleData : public RA3SpecialPowerModuleData
+{
+public:
+	UnsignedInt m_maxMembersToDispatchTo = CC3KWBodyFilterExtensions::kDefaultMaxMembersToDispatchTo;
+
+	static void buildFieldParse( MultiIniFieldParse &p );
+};
 
 //-------------------------------------------------------------------------------------------------
 class RA3HordeDispatchSpecialPower : public RA3SpecialPowerModule
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3HordeDispatchSpecialPower, "RA3HordeDispatchSpecialPower" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3HordeDispatchSpecialPower, RA3SpecialPowerModuleData )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3HordeDispatchSpecialPower, RA3HordeDispatchSpecialPowerModuleData )
 
 public:
 	RA3HordeDispatchSpecialPower( Thing *thing, const ModuleData *moduleData );
@@ -40,6 +50,6 @@ public:
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
 	virtual Bool isReady() const override;
 
-private:
+protected:
 	std::vector<std::pair<Object *, RA3SpecialPowerModule *> > members() const;
 };

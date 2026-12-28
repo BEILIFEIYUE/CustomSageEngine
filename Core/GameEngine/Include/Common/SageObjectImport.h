@@ -738,6 +738,15 @@ struct BinaryBodyModuleSpec
 	std::string shieldDepleteFX;
 	std::string shieldRechargeEndFX;
 	std::string shieldTakeDamageFX;
+	struct KWDamageTriggerSpec
+	{
+		float healthLevelBelowPercent = 0.0f;
+		std::string removeUpgrade;
+		std::vector<std::string> removeStatus;
+	};
+	std::string secondChanceUpgrade;
+	uint32_t secondChanceHeal = 0;
+	std::vector<KWDamageTriggerSpec> kwDamageTriggers;
 };
 
 struct BinaryDumbProjectileSpec
@@ -1303,6 +1312,7 @@ struct BinaryAIUpdateSpec
 	// RA3DeployStyleAIUpdate fields
 	float deployUnpackTimeSec = 0.0f;
 	float deployPackTimeSec = 0.0f;
+	bool deployCannotUndeploy = false;
 
 	// RA3SupplyTruckAIUpdate fields
 	float supplyCenterActionDelaySec = 0.0f;
@@ -1381,6 +1391,8 @@ struct BinaryProductionUpdateSpec
 	uint32_t doorOpeningTimeR4Ms = 0;
 	uint32_t doorWaitOpenTimeR4Ms = 0;
 	uint32_t doorCloseTimeR4Ms = 0;
+	uint32_t doorOpeningTimeMetaUnitMs = 0;
+	uint32_t doorOpeningTimeMetaUnitR4Ms = 0;
 	bool ra3GiveNoXP = false;
 	std::vector<std::pair<std::string, std::string> > ra3GiveUpgrades;
 	bool hasRA3NewObjectFadeInTime = false;
@@ -1638,6 +1650,7 @@ struct BinaryUpgradeModuleSpec
 	// RA3StatusBitsUpgrade
 	std::vector<std::string> statusToSet;
 	std::vector<std::string> statusToClear;
+	bool applyToContained = false;
 	// RA3LevelUpUpgrade
 	int levelsToGain = 1;
 	int levelCap = 4;
@@ -1889,6 +1902,10 @@ struct BinarySpecialAbilityUpdateSpec
 	float dominateRadius = 0.0f;
 	std::string dominateFilter;
 	std::string dominatedFX;
+	std::string dominateTriggerFX;
+	std::string dominateFiringFX;
+	bool hasDominatePermanentlyConvert = false;
+	bool dominatePermanentlyConvert = false;
 	std::vector<std::string> replaceWith;
 	std::string projectileReplaceOCL;
 	bool hasReplaceUnpackTime = false;
@@ -2270,6 +2287,38 @@ struct BinaryContainFamilySpec
 	float hordeFlankedDurationSec = 5.0f;
 	uint32_t hordeMinimumSize = 0;
 	std::string hordeFormation;
+
+	int hordeMaxSlots = 0;
+	bool hordeDestroyOnBannerDeath = false;
+	bool hordeFollowTheLeader = false;
+
+	// KW Contain & Horde extensions
+	struct KWUpgradeOnContainEntry
+	{
+		std::string id;
+		std::vector<std::string> unitFilters;
+		std::vector<std::string> upgrades;
+	};
+	std::vector<KWUpgradeOnContainEntry> kwUpgradeOnContain;
+	std::string kwOpenOverrideUpgrade;
+	std::vector<std::string> kwOpenOverrideStatuses;
+	bool hasKWOpenOverride = false;
+	std::vector<std::string> kwModelConditionsNotEmpty;
+	std::string kwTransportOverrideUpgrade;
+	int kwTransportAdditionalSlots = 0;
+
+	struct HordeOnDeathSpec
+	{
+		std::vector<std::string> requiredStatuses;
+		std::vector<std::string> ocls;
+	};
+	std::vector<HordeOnDeathSpec> hordeOnDeathBehaviors;
+	bool hordeExitBannerWithHorde = false;
+	bool hasHordeWiggle = false;
+	float hordeWiggleAmp = 0.0f;
+	float hordeWiggleFreq = 0.0f;
+	float hordeWiggleIdleAmp = 0.0f;
+	float hordeWiggleIdleFreq = 0.0f;
 };
 
 struct BinarySlowDeathAndStructSpec
@@ -2472,6 +2521,7 @@ struct BinarySlowDeathAndStructSpec
 	float friendlyOpacityMaxPct = 100.0f;
 	bool hasPulseFrequency = false;
 	uint32_t pulseFrequencyMs = 0;
+	std::vector<std::string> kwRequiredUpgrades;
 	bool hasDisguisesAsTeam = false;
 	bool disguisesAsTeam = false;
 	bool hasRevealDistance = false;
@@ -3238,7 +3288,12 @@ struct BinaryCC3ModuleSpec
 		CC3_BEAM_TARGET,
 		CC3_LARGE_GROUP_AUDIO,
 		CC3_TIBERIUM_FIELD_BEHAVIOR,
-		CC3_TIBERIUM_CRYSTAL_BEHAVIOR
+		CC3_TIBERIUM_CRYSTAL_BEHAVIOR,
+		CC3_TEMP_DEFECT,
+		CC3_SPAWN_HORDE_MEMBER,
+		CC3_SALVAGER_INFO,
+		KW_TIBERIUM_FIELD_MOD,
+		KW_FLOOD_UPDATE
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -3316,6 +3371,49 @@ struct BinaryCC3ModuleSpec
 
 	// RA3TemporaryOwnerSpecialPower
 	std::vector<std::string> slaveStatus;
+
+	// RA3TemporarilyDefectUpdate / CC3TemporarilyDefectUpdate
+	uint32_t defectionFrameCount = 0;
+
+	// CC3SalvagerInfo (KW 1.02)
+	float salvageRadius = 200.0f;
+	float percentageOfBountyRecycled = 1.0f;
+	bool useBountyNotUnitCost = false;
+
+	// CC3SpawnHordeMemberSpecialPower (KW 1.02)
+	bool allowBackwardsReformMovement = true;
+	struct SpawnHordeEntrySpec
+	{
+		std::string objectName;
+		uint32_t count = 0;
+		std::string grantUpgrade;
+		std::string spawnFX;
+		bool hasOffset = false;
+		float offsetX = 0.0f;
+		float offsetY = 0.0f;
+		bool nextSpot = false;
+	};
+	std::vector<SpawnHordeEntrySpec> spawnHordeEntries;
+
+	// CC3TiberiumFieldModBehavior (KW 1.02)
+	bool hasDieMux = false;
+	BinaryDieMuxSpec dieMux;
+	std::vector<std::string> tibFieldModStatus;
+	std::vector<std::string> tibFieldModModelCondition;
+
+	// CC3FloodUpdate (KW 1.02)
+	struct FloodMemberSpec
+	{
+		std::string unitType;
+		float speed = 0.0f;
+		float cp[4][3] = {};
+	};
+	float angleOfFlow = 0.0f;
+	bool isDirectionRelative = false;
+	std::vector<FloodMemberSpec> floodMembers;
+
+	// CC3HordeDispatchSpecialPower (KW 1.02)
+	uint32_t maxMembersToDispatchTo = 99;
 
 	// RA3InvisibilityUpdate & CC3InvisibilityUpdate
 	std::string invisTemplate;
@@ -3840,6 +3938,7 @@ struct BinaryObjectItem
 	uint32_t ra3MaxSimultaneousOfType = 0;
 	uint32_t ra3RefundValue = 0;
 	float ra3JustBuiltTime = 0.0f;
+	float kwCaptureTime = 0.0f;
 	bool ra3HasObjectStatuses = false;
 	std::vector<std::string> ra3WeaponStatusSlots;
 	std::vector<std::string> ra3InitialStatuses;

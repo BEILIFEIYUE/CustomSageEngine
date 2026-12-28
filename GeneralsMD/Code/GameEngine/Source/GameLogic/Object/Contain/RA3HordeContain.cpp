@@ -39,6 +39,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/CC3SpawnHordeMemberSpecialPower.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3HordeContainers.h"
@@ -213,6 +214,12 @@ void RA3HordeContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "MemberTemplateStatus",          RA3HordeContainModuleData::parseMemberTemplateStatus, nullptr, offsetof(RA3HordeContainModuleData, m_memberTemplateStatuses) },
 		{ "SpawnBannerCarrierImmediately", INI::parseBool,                                       nullptr, offsetof(RA3HordeContainModuleData, m_spawnBannerCarrierImmediately) },
 		{ "BannerCarrierByUpgradeOnly",    INI::parseBool,                                       nullptr, offsetof(RA3HordeContainModuleData, m_bannerCarrierByUpgradeOnly) },
+		{ "Slots",                         INI::parseInt,                                        nullptr, offsetof(RA3HordeContainModuleData, m_maxSlots) },
+		{ "DestroyHordeOnBannerDeath",     INI::parseBool,                                       nullptr, offsetof(RA3HordeContainModuleData, m_destroyHordeOnBannerDeath) },
+		{ "ExitBannerCarrierWithHorde",    INI::parseBool,                                       nullptr, offsetof(RA3HordeContainModuleData, m_exitBannerCarrierWithHorde) },
+		{ "FollowTheLeader",               INI::parseBool,                                       nullptr, offsetof(RA3HordeContainModuleData, m_followTheLeader) },
+		{ "OnDeathBehavior",               CC3KWContainExtensions::parseHordeOnDeathBehavior,    nullptr, offsetof(RA3HordeContainModuleData, m_onDeathBehaviors) },
+		{ "WiggleBehavior",                CC3KWContainExtensions::parseHordeWiggleBehavior,     nullptr, offsetof(RA3HordeContainModuleData, m_wiggleSpec) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -289,6 +296,12 @@ RA3HordeContain::RA3HordeContain( Thing *thing, const ModuleData *moduleData ) :
 //-------------------------------------------------------------------------------------------------
 RA3HordeContain::~RA3HordeContain()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3HordeContain::onBuildComplete()
+{
+	CC3KWContainExtensions::onHordeBuildCompleteExitBanner(this, getRA3HordeContainModuleData()->m_exitBannerCarrierWithHorde);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -390,7 +403,10 @@ void RA3HordeContain::makeMembers()
 	}
 	if (bannerCarrierOn())
 	{
-		if (m_bannerCarrierGranted || (d->m_spawnBannerCarrierImmediately && !d->m_bannerCarrierByUpgradeOnly))
+		const Bool spawnInitialBanner = d->m_exitBannerCarrierWithHorde
+			? CC3KWContainExtensions::kwHordeExtOn()
+			: (d->m_spawnBannerCarrierImmediately && !d->m_bannerCarrierByUpgradeOnly);
+		if (m_bannerCarrierGranted || spawnInitialBanner)
 		{
 			m_bannerCarrierGranted = TRUE;
 			if (const ObjectID bcId = addBannerCarrier(); bcId != INVALID_ID)
@@ -416,7 +432,8 @@ ObjectID RA3HordeContain::addBannerCarrier()
 		return INVALID_ID;
 	const RA3HordeContainModuleData *d = getRA3HordeContainModuleData();
 	Object *squad = getObject();
-	if (squad == nullptr || squad->isEffectivelyDead() || d->m_bannerCarriersAllowed.empty())
+	if (squad == nullptr || squad->isEffectivelyDead() ||
+	    (d->m_bannerCarriersAllowed.empty() && d->m_bannerCarrierPositions.empty()))
 		return INVALID_ID;
 	if (m_bannerCarrierID != INVALID_ID)
 	{
@@ -428,7 +445,9 @@ ObjectID RA3HordeContain::addBannerCarrier()
 		m_bannerCarrierID = INVALID_ID;
 	}
 
-	const AsciiString &bcName = d->m_bannerCarriersAllowed.front();
+	const AsciiString &bcName = !d->m_bannerCarriersAllowed.empty()
+		? d->m_bannerCarriersAllowed.front()
+		: d->m_bannerCarrierPositions.front().unitType;
 	const ThingTemplate *tt = TheThingFactory ? TheThingFactory->findTemplate(bcName) : nullptr;
 	if (tt == nullptr)
 		return INVALID_ID;
@@ -464,7 +483,10 @@ ObjectID RA3HordeContain::addBannerCarrier()
 
 	slot.id = member->getID();
 	m_bannerCarrierID = slot.id;
-	m_members.push_back(slot);
+	if (d->m_followTheLeader)
+		m_members.insert(m_members.begin(), slot);
+	else
+		m_members.push_back(slot);
 
 	if (Object *container = squad->getContainedBy())
 		membersIn(container);
@@ -625,6 +647,10 @@ void RA3HordeContain::driveMember( Object *member, const Coord3D &place, Real an
 void RA3HordeContain::placeMembers()
 {
 	const RA3HordeContainModuleData *d = getRA3HordeContainModuleData();
+	if (CC3KWContainExtensions::placeFollowTheLeaderWithWiggle(this, d->m_wiggleSpec, m_wigglePhase))
+		return;
+	if (CC3SpawnHordeMemberSpecialPower::placeFollowTheLeader(this))
+		return;
 	Object *squad = getObject();
 	AIUpdateInterface *ai = squad->getAI();
 	if (ai == nullptr)
@@ -1450,6 +1476,8 @@ void RA3HordeContain::membersUsePower(const SpecialPowerTemplate *power, Object 
 //-------------------------------------------------------------------------------------------------
 void RA3HordeContain::onMemberDeath( ObjectID member, const DamageInfo *damageInfo )
 {
+	const Object *deadObj = TheGameLogic ? TheGameLogic->findObjectByID(member) : nullptr;
+	CC3SpawnHordeMemberSpecialPower::onBannerOrMemberDeath(this, member);
 	if (member == m_bannerCarrierID)
 		m_bannerCarrierID = INVALID_ID;
 	for (size_t i = 0; i < m_members.size(); ++i)
@@ -1469,6 +1497,7 @@ void RA3HordeContain::onMemberDeath( ObjectID member, const DamageInfo *damageIn
 	Object *killer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
 	if (killer != nullptr)
 		killer->scoreTheKill(squad);
+	CC3KWContainExtensions::triggerHordeOnDeathBehaviors(squad, deadObj, getRA3HordeContainModuleData()->m_onDeathBehaviors);
 	TheGameLogic->destroyObject(squad);
 }
 
@@ -1498,6 +1527,8 @@ UpdateSleepTime RA3HordeContain::update()
 		syncMemberTemplateStatuses();
 	if (m_members.empty())
 	{
+		if (getRA3HordeContainModuleData()->m_exitBannerCarrierWithHorde && !CC3KWContainExtensions::kwHordeExtOn())
+			return UPDATE_SLEEP(SQUAD_FRAMES);
 		TheGameLogic->destroyObject(squad);
 		return UPDATE_SLEEP_FOREVER;
 	}
@@ -1520,6 +1551,7 @@ UpdateSleepTime RA3HordeContain::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_outUntil)
 		return UPDATE_SLEEP(m_outUntil - now);
+	CC3KWContainExtensions::advanceHordeWigglePhase(getRA3HordeContainModuleData()->m_wiggleSpec, m_wigglePhase);
 	const Bool moves = formUp();
 	return hordeFormOn() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP(moves ? MOVING_FRAMES : SQUAD_FRAMES);
 }
@@ -1540,6 +1572,10 @@ void RA3HordeContain::crc( Xfer *xfer )
 void RA3HordeContain::xfer( Xfer *xfer )
 {
 	XferVersion currentVersion = 5;
+	if (xfer->getXferMode() == XFER_LOAD || m_wigglePhase != 0.0f)
+		currentVersion = 7;
+	else if (m_bannerCarrierID != INVALID_ID || m_bannerCarrierGranted || !m_allowBackwardsReform)
+		currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -1580,6 +1616,16 @@ void RA3HordeContain::xfer( Xfer *xfer )
 		for (Slot &slot : m_members)
 			xfer->xferBool( &slot.away );
 		xfer->xferUnsignedInt( &m_lastIn );
+	}
+	if (version >= 6)
+	{
+		xfer->xferObjectID( &m_bannerCarrierID );
+		xfer->xferBool( &m_bannerCarrierGranted );
+		xfer->xferBool( &m_allowBackwardsReform );
+	}
+	if (version >= 7)
+	{
+		xfer->xferReal( &m_wigglePhase );
 	}
 }
 

@@ -216,6 +216,8 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 	const RA3ProductionUpdateModuleData *d = getRA3ProductionUpdateModuleData();
 	UnsignedInt now = TheGameLogic->getFrame();
 
+	CC3KWBodyFilterExtensions::syncMetaUnitQueueModelCondition(
+		us, ( production != nullptr && production->m_type == PRODUCTION_UNIT ) ? production->m_objectToProduce : nullptr );
 	if ( d->m_numDoorAnimations > 0 )
 		updateDoors();
 
@@ -414,6 +416,7 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 	{
 		if ( production->m_type == PRODUCTION_UNIT )
 		{
+			CC3KWBodyFilterExtensions::syncMetaUnitDoorBuildModelCondition( us, production->m_objectToProduce );
 			Object *creationBuilding = us;
 			ExitInterface *exitInterface = creationBuilding->getObjectExitInterface();
 			if ( exitInterface )

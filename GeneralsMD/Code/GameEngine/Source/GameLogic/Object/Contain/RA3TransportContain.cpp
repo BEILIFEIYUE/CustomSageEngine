@@ -79,6 +79,7 @@ void RA3TransportContainModuleData::buildFieldParse( MultiIniFieldParse &p )
 		{ "ExitDelay", INI::parseDurationUnsignedInt, nullptr, offsetof( D, m_exitDelay ) },
 		{ "RA3ExtendedExitChecks", INI::parseBool, nullptr, offsetof( D, m_extendedExitChecks ) },
 		{ "ResetMoodCheckTimeOnExit", INI::parseBool, nullptr, offsetof( D, m_resetMoodCheckTimeOnExit ) },
+		{ "KWTransportUpgradeOverride", CC3KWContainExtensions::parseTransportUpgradeOverride, nullptr, offsetof( D, m_kwTransportOverride ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add( fields );
@@ -98,7 +99,8 @@ RA3TransportContain::~RA3TransportContain()
 //-------------------------------------------------------------------------------------------------
 Int RA3TransportContain::getContainMax() const
 {
-	return getRA3TransportContainModuleData()->m_slotCapacity;		// (6E3F90: ContainMax)
+	const RA3TransportContainModuleData *d = getRA3TransportContainModuleData();
+	return CC3KWContainExtensions::resolveTransportContainMax( getObject(), d->m_slotCapacity, d->m_kwTransportOverride );
 }
 
 namespace

@@ -21,6 +21,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/CC3HordeDispatchSpecialPowerModule.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 
 //-------------------------------------------------------------------------------------------------
 CC3HordeDispatchSpecialPowerModule::CC3HordeDispatchSpecialPowerModule( Thing *thing, const ModuleData *moduleData )
@@ -31,4 +32,38 @@ CC3HordeDispatchSpecialPowerModule::CC3HordeDispatchSpecialPowerModule( Thing *t
 //-------------------------------------------------------------------------------------------------
 CC3HordeDispatchSpecialPowerModule::~CC3HordeDispatchSpecialPowerModule()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
+{
+	if (RA3HordeContain::of( getObject() ) == nullptr)
+		return;
+	RA3SpecialPowerModule::doSpecialPower( commandOptions );
+	CC3KWBodyFilterExtensions::dispatchPowerToHordeMembers(
+		getObject(), getSpecialPowerTemplate(),
+		getCC3HordeDispatchSpecialPowerModuleData()->m_maxMembersToDispatchTo, commandOptions );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
+{
+	if (obj == nullptr || RA3HordeContain::of( getObject() ) == nullptr)
+		return;
+	CC3KWBodyFilterExtensions::dispatchPowerAtObjectToHordeMembers(
+		getObject(), getSpecialPowerTemplate(), obj,
+		getCC3HordeDispatchSpecialPowerModuleData()->m_maxMembersToDispatchTo, commandOptions );
+	RA3SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
+{
+	if (loc == nullptr || RA3HordeContain::of( getObject() ) == nullptr)
+		return;
+	const Coord3D at = *loc;
+	RA3SpecialPowerModule::doSpecialPowerAtLocation( &at, angle, commandOptions );
+	CC3KWBodyFilterExtensions::dispatchPowerAtLocationToHordeMembers(
+		getObject(), getSpecialPowerTemplate(), &at, angle,
+		getCC3HordeDispatchSpecialPowerModuleData()->m_maxMembersToDispatchTo, commandOptions );
 }

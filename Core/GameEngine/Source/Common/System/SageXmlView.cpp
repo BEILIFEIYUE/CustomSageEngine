@@ -434,6 +434,9 @@ std::vector<uint32_t> XmlView::ids(const char *name) const
 		n = u32(v);
 		p = ptr(v + 4);
 	}
+	const uint64_t stride = f->itemSize ? f->itemSize : 1u;
+	if (!m_asset || !p || n > 65536u || static_cast<uint64_t>(p) + static_cast<uint64_t>(n) * stride > m_asset->size)
+		return out;
 	for (uint32_t i = 0; p && i < n; ++i)
 	{
 		const uint32_t q = p + i * f->itemSize;
@@ -499,6 +502,9 @@ std::vector<uint32_t> XmlView::itemOffsets(const char *name) const
 		n = u32(v);
 		p = ptr(v + 4);
 	}
+	const uint64_t stride = f->itemSize ? f->itemSize : 1u;
+	if (!m_asset || !p || n > 65536u || static_cast<uint64_t>(p) + static_cast<uint64_t>(n) * stride > m_asset->size)
+		return out;
 	for (uint32_t i = 0; p && i < n; ++i)
 		out.push_back(p + i * f->itemSize);
 	return out;
@@ -528,6 +534,8 @@ void XmlView::choiceItems(uint32_t listAt, const XmlField &f, std::vector<XmlVie
                           std::vector<std::string> *warnings) const
 {
 	const uint32_t n = u32(listAt), p = ptr(listAt + 4);
+	if (!m_asset || !p || n > 65536u || static_cast<uint64_t>(p) + static_cast<uint64_t>(n) * 4ull > m_asset->size)
+		return;
 	for (uint32_t i = 0; p && i < n; ++i)
 	{
 		const uint32_t q = ptr(p + 4 * i);
@@ -568,6 +576,9 @@ void XmlView::items(const XmlField &f, std::vector<XmlView> &out, std::vector<st
 	{
 		const uint32_t n = u32(at), p = ptr(at + 4);
 		const XmlType &t = m_layout->types[f.type];
+		const uint64_t stride = t.size ? t.size : 1u;
+		if (!m_asset || !p || n > 65536u || static_cast<uint64_t>(p) + static_cast<uint64_t>(n) * stride > m_asset->size)
+			break;
 		for (uint32_t i = 0; p && i < n; ++i)
 			out.push_back(XmlView(m_asset, p + i * t.size, &t, m_layout, f.name));
 		break;
@@ -583,14 +594,21 @@ void XmlView::items(const XmlField &f, std::vector<XmlView> &out, std::vector<st
 	case XF_POLY_LIST:
 	{
 		const uint32_t n = u32(at), p = ptr(at + 4);
-		if (p && f.type >= 0 && !m_asset->isPointerSlot(p))
+		if (!m_asset || !p || n > 65536u)
+			break;
+		if (f.type >= 0 && !m_asset->isPointerSlot(p))
 		{
 			// (version 5) an array that holds no pointers holds the items themselves, of the declared type
 			const XmlType &t = m_layout->types[f.type];
+			const uint64_t stride = t.size ? t.size : 1u;
+			if (static_cast<uint64_t>(p) + static_cast<uint64_t>(n) * stride > m_asset->size)
+				break;
 			for (uint32_t i = 0; i < n; ++i)
 				out.push_back(XmlView(m_asset, p + i * t.size, &t, m_layout, f.name));
 			break;
 		}
+		if (static_cast<uint64_t>(p) + static_cast<uint64_t>(n) * 4ull > m_asset->size)
+			break;
 		for (uint32_t i = 0; p && i < n; ++i)
 		{
 			XmlView v = poly(ptr(p + 4 * i), f, warnings);
@@ -694,6 +712,9 @@ bool XmlView::simpleText(uint32_t at, XmlValueKind kind, int enumIndex, uint16_t
 	{
 		const uint32_t n = u32(at), p = ptr(at + 4);
 		text.clear();
+		const uint64_t stride = itemSize ? itemSize : 1u;
+		if (!p || n > 65536u || static_cast<uint64_t>(p) + static_cast<uint64_t>(n) * stride > a.size)
+			return false;
 		for (uint32_t i = 0; i < n; ++i)
 		{
 			std::string item;

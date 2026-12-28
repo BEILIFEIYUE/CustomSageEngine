@@ -158,6 +158,10 @@ void parseRA3PassengerUpgrade( INI *ini, void *, void *store, const void * )
 		{ "RA3SlingMax",                    INI::parseInt,                 nullptr, offsetof( RA3OpenContainModuleData, m_slingMax ) },
 		{ "SlingFilter",                    parseRA3PassengerFilter,       nullptr, offsetof( RA3OpenContainModuleData, m_slingFilter ) },
 		{ "RA3SlingFilter",                 parseRA3PassengerFilter,       nullptr, offsetof( RA3OpenContainModuleData, m_slingFilter ) },
+		{ "KWUpgradeOnContain",             CC3KWContainExtensions::parseUpgradeContainerOnContain, nullptr, offsetof( RA3OpenContainModuleData, m_kwUpgradeOnContain ) },
+		{ "KWUpgradeOnContainFilter",       CC3KWContainExtensions::parseUpgradeContainerOnContainFilter, nullptr, offsetof( RA3OpenContainModuleData, m_kwUpgradeOnContain ) },
+		{ "KWOpenContainUpgradeOverride",   CC3KWContainExtensions::parseOpenContainUpgradeOverride, nullptr, offsetof( RA3OpenContainModuleData, m_kwOpenContainOverride ) },
+		{ "ModelConditionsWhenNotEmpty",    ModelConditionFlags::parseFromINI, nullptr, offsetof( RA3OpenContainModuleData, m_kwModelConditionsNotEmpty ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add( dataFieldParse );
@@ -264,6 +268,12 @@ Int RA3OpenContain::getContainMax() const
 }
 
 //-------------------------------------------------------------------------------------------------
+UnsignedInt RA3OpenContain::getContainCount() const
+{
+	return CC3KWContainExtensions::effectiveContainCount( m_containListSize, m_kwUpgradesGranted );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (6D69A0, E1) */
 void RA3OpenContain::containReactToTransformChange()
 {
@@ -290,8 +300,10 @@ UpdateSleepTime RA3OpenContain::update()
 const std::vector<AsciiString> *RA3OpenContain::getStatusOfContained() const
 {
 	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
-	return d->m_hasStatusOfContained || RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_NO_CONTAINED_STATUS_OLD" ) ) ?
+	const std::vector<AsciiString> *base =
+		d->m_hasStatusOfContained || RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_NO_CONTAINED_STATUS_OLD" ) ) ?
 		&d->m_statusOfContained : nullptr;
+	return CC3KWContainExtensions::resolveStatusOfContained( getObject(), d->m_kwOpenContainOverride, base );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -390,6 +402,10 @@ void RA3OpenContain::addToContain( Object *rider )
 	Object *us = getObject();
 	const Bool wasSelected = rider->getDrawable() != nullptr && rider->getDrawable()->isSelected();
 	addToContainList( rider );
+	const RA3OpenContainModuleData *kwData = getRA3OpenContainModuleData();
+	CC3KWContainExtensions::onContainAddedModelConditions( us, kwData->m_kwModelConditionsNotEmpty );
+	CC3KWContainExtensions::grantUpgradeContainerOnContain( us, kwData->m_kwUpgradeOnContain, getContainMax(), m_kwUpgradesGranted, rider );
+	CC3KWContainExtensions::syncRiderContainedStatuses( us, rider, getStatusOfContained(), TRUE );
 	RA3SecondaryObjectListenerModule::notifyPassengerChanged( us, rider, TRUE, m_containList );
 	setOccupied( TRUE );
 	m_playerEnteredMask = rider->getControllingPlayer()->getPlayerMask();
@@ -462,6 +478,9 @@ void RA3OpenContain::letGo( Object *rider )
 	const size_t before = m_containList.size();
 	m_containList.remove( rider );		// (71F480)
 	m_containListSize -= (UnsignedInt)( before - m_containList.size() );
+	const RA3OpenContainModuleData *kwData = getRA3OpenContainModuleData();
+	CC3KWContainExtensions::syncRiderContainedStatuses( us, rider, getStatusOfContained(), FALSE );
+	CC3KWContainExtensions::onContainRemovedModelConditions( us, getContainCount(), kwData->m_kwModelConditionsNotEmpty );
 	if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
 		--m_stealthUnitsContained;
 	RA3WeaponStatuses::set( rider, "TAGGED", FALSE );
@@ -1392,7 +1411,7 @@ template<class MAP, class ONE> void xferMap( Xfer *xfer, MAP &map, ONE one )
 	* 3: the seats and their bones; whether they die with it */
 void RA3OpenContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = ( xfer->getXferMode() != XFER_LOAD && m_kwUpgradesGranted == 0 ) ? 3 : 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1443,6 +1462,8 @@ void RA3OpenContain::xfer( Xfer *xfer )
 		xferMap( xfer, m_boneOf, [xfer]( AsciiString &bone ) { xfer->xferAsciiString( &bone ); } );
 		xfer->xferBool( &m_diesWithThem );
 	}
+	if ( version >= 4 )
+		xfer->xferUnsignedInt( &m_kwUpgradesGranted );
 }
 
 //-------------------------------------------------------------------------------------------------

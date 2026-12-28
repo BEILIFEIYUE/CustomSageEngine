@@ -83,9 +83,10 @@ typedef std::function<const Asset *(const char *type, uint32_t instanceId)> Asse
 
 /// playerTemplateIni: the text of the game's data\ini\playertemplate.ini (Command & Conquer 3, Kane's Wrath); nullptr:
 /// the PlayerTemplate assets (Red Alert 3, Uprising). gameDataIni (1.1.5): the text of its data\ini\default\gamedata.ini
-/// and data\ini\gamedata.ini, for the camera when the game has no CameraSettings asset (Command & Conquer 3, Kane's Wrath)
+/// and data\ini\gamedata.ini, for the camera when the game has no CameraSettings asset (Command & Conquer 3, Kane's Wrath).
+/// mouseIni: the text of its data\ini\mouse.ini when the game has no MouseCursor assets (Command & Conquer 3, Kane's Wrath)
 void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni = nullptr,
-                      const std::string *gameDataIni = nullptr);
+                      const std::string *gameDataIni = nullptr, const std::string *mouseIni = nullptr);
 
 /// (1.1.5) an INI file of the game's archives (Command & Conquer 3, Kane's Wrath keep theirs RefPack-compressed there):
 /// false when there is none

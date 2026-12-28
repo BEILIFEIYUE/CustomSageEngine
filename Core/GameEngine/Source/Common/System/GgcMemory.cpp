@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 1223, "named pool table changed size");	// 1223: -2 retired legacy CC3 dispatch pools + 12 SAGE 2.0 base/CC3 derived modules (Step 6)
+static_assert(kPoolSizeCount == 1230, "named pool table changed size");	// 1230: 1223 (main) + 7 KW tactical object modules
 
 static const DmaRow kDmaRows[] =
 {

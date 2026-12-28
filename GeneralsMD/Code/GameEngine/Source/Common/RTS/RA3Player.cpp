@@ -322,7 +322,24 @@ void RA3Player::onObjectCaptured( Object *obj )
 	RA3AutoDepositUpdate *radu = obj->areModulesReady() ? RA3AutoDepositUpdate::of(obj) : nullptr;		// (not as it is made)
 	if (radu)
 		radu->awardInitialCaptureBonus( this );
-	applyLastingEffects( obj );		// (7AEDB0 -> 84D4D0)
+	if (!lastingOnDefection())
+		applyLastingEffects( obj );
+}
+
+//=============================================================================
+/// (84A020, E1: only from 84A0B0, 84D460 and 7AEF3C) what a spy left lasts on what is put down, comes out or defects to him. One that is still being
+/// made (7C1C90) or only changes its team (7AE280) does not get it. GGC_RA3_LASTING_BORN_OLD=1: whatever joins one of his teams
+Bool RA3Player::lastingOnDefection()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_LASTING_BORN_OLD" );
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// (7AEF3C -> 84D4D0, E1)
+void RA3Player::onDefectedTo( Object *obj )
+{
+	if (lastingOnDefection())
+		applyLastingEffects( obj );
 }
 
 //=============================================================================

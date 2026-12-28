@@ -436,7 +436,9 @@ void RA3Player::onStructureCreated( Object *builder, Object *structure )
 	if (m_ra3RedAlertManager)
 	{
 		m_ra3RedAlertManager->onStructureCreated( structure );		// (842660)
-		m_ra3RedAlertManager->onObjectCreated( structure );
+		// (83C6A0, E1: called from 84D460 only) his threat level's modifier is for units. GGC_RA3_THREAT_BUILT_OLD=1: buildings had it too
+		if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_THREAT_BUILT_OLD" ) ))
+			m_ra3RedAlertManager->onObjectCreated( structure );
 	}
 }
 
@@ -610,7 +612,10 @@ void RA3Player::noteDeath()
 	* still his (73E2F0; GGC_RA3_TRANSFER_QUEUE_OLD=1: it goes on); his finished upgrades; his money. (Not here: the status 83
 	* INHERITED_FROM_ALLY_TEAM each gets: nothing reads it. +0x125C, how many EMOTION_DISSIDENT ones he has, 8387F0, added to mine: nothing
 	* puts that condition on; one with the status 65 TEMPORARILY_DEFECTED goes back to its team instead,
-	* 7D0A00, after the others) GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money) */
+	* 7D0A00, after the others) GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money).
+	* (8526C3-8526E5, E2: both calls of 8460C0 are given his +176, his own list, never the one his engine AI holds, +140's +20, 854400) what is in a
+	* computer's teams of the map stays his. (846359, E2: the list's +4, here +172) mine go into my default team, in a mission too.
+	* GGC_RA3_TRANSFER_LISTS_OLD=1: all his teams' things, into the team getSpareTeam gives */
 void RA3Player::transferAssetsFromThat( Player *that )
 {
 	Team *mine = getSpareTeam();
@@ -619,10 +624,16 @@ void RA3Player::transferAssetsFromThat( Player *that )
 	if (isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_ALL_OLD" ) ))
 	{
 		RA3Player *giver = RA3Player::of( that );
+		const Bool ownList = isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_LISTS_OLD" ) );
+		const Bool mapsStay = ownList && giver->m_ai != nullptr;
+		if (ownList)
+			mine = getDefaultTeam();
 		std::vector<Object *> all;
 		std::vector<ObjectID> lured;
-		forEachTeam( *that->getPlayerTeams(), [&all, &lured, giver]( Team *team )
+		forEachTeam( *that->getPlayerTeams(), [&all, &lured, giver, mapsStay]( Team *team )
 		{
+			if (mapsStay && team != giver->m_defaultTeam && giver->scriptsHold( team->getPrototype() ))
+				return;
 			for (Object *obj : membersInOrder( team ))
 				if (obj->getID() != giver->getRA3SpellBook() && !obj->isKindOf( KINDOF_INERT ) && !obj->isKindOf( KINDOF_IGNORED_IN_GUI )
 					&& !RA3GameObjectTemplate::isNamedKindOf( obj->getTemplate(), "MOVE_ONLY" ))

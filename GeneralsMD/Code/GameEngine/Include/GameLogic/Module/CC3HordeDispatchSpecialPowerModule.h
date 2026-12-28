@@ -23,6 +23,8 @@
 
 #include "GameLogic/Module/RA3HordeDispatchSpecialPower.h"
 
+using CC3HordeDispatchSpecialPowerModuleData = RA3HordeDispatchSpecialPowerModuleData;
+
 //-------------------------------------------------------------------------------------------------
 class CC3HordeDispatchSpecialPowerModule : public RA3HordeDispatchSpecialPower
 {
@@ -31,4 +33,13 @@ class CC3HordeDispatchSpecialPowerModule : public RA3HordeDispatchSpecialPower
 
 public:
 	CC3HordeDispatchSpecialPowerModule( Thing *thing, const ModuleData *moduleData );
+
+	const CC3HordeDispatchSpecialPowerModuleData *getCC3HordeDispatchSpecialPowerModuleData() const
+	{
+		return static_cast<const CC3HordeDispatchSpecialPowerModuleData *>( getModuleData() );
+	}
+
+	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
+	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
+	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
 };

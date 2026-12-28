@@ -55,6 +55,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3DominateEnemySpecialPower.h"
 #include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CC3TiberiumThiefSpecialAbilityUpdate.h"
 #include "GameLogic/RA3ExperienceTracker.h"

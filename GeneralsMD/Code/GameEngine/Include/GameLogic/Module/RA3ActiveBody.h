@@ -26,6 +26,7 @@
 #include "Common/AsciiString.h"
 #include "Common/DamageFX.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/RA3ArmorTemplate.h"
 #include "GameLogic/RA3ArmorTemplateSet.h"
@@ -60,6 +61,9 @@ public:
 	Bool m_removeUpgradesOnDeath = FALSE;
 	Bool m_burningDeathBehavior = FALSE;
 	const SageFXList *m_burningDeathFX = nullptr;
+	AsciiString m_secondChanceUpgrade;
+	UnsignedInt m_secondChanceHeal = 0;
+	std::vector<KWDamageTriggerSpec> m_kwDamageTriggers;
 
 	RA3ActiveBodyModuleData() = default;
 
