@@ -29,7 +29,7 @@
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3TeleportToCasterSpecialPower.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -120,7 +120,7 @@ void RA3TeleportToCasterSpecialPower::teleport( const std::vector<ObjectID> &who
 			to = at;
 		obj->setOrientation( heading );
 		obj->setPosition( &to );
-		if (CC3HordeContain *squad = CC3HordeContain::of( obj ))
+		if (RA3HordeContain *squad = RA3HordeContain::of( obj ))
 			squad->membersTeleport( to, heading );
 		if (AIUpdateInterface *ai = obj->getAI())
 			RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_PLAYER );

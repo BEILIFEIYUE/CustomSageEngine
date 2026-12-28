@@ -32,7 +32,7 @@
 
 #include <vector>
 
-class CC3HordeContain;
+class RA3HordeContain;
 class Object;
 
 //-------------------------------------------------------------------------------------------------
@@ -92,18 +92,18 @@ public:
 	/// puts every non-player-power SpecialPowerModule on `obj` onto full recharge cooldown (1.0f).
 	static void rechargeAllObjectPowers( Object *obj );
 
-	/// Clean static hooks for CC3HordeContain (BannerCarrierPosition 0x0069BAF2,
+	/// Clean static hooks for RA3HordeContain (BannerCarrierPosition 0x0069BAF2,
 	/// FollowTheLeader 0x00651F31, DestroyHordeOnBannerDeath 0x0068C1FB).
-	static void makeBannerCarrier( CC3HordeContain *horde );
-	static Bool placeFollowTheLeader( CC3HordeContain *horde );
-	static void onBannerOrMemberDeath( CC3HordeContain *horde, ObjectID deadMember );
+	static void makeBannerCarrier( RA3HordeContain *horde );
+	static Bool placeFollowTheLeader( RA3HordeContain *horde );
+	static void onBannerOrMemberDeath( RA3HordeContain *horde, ObjectID deadMember );
 
 protected:
 	virtual void onTriggerSpecialPower( const Coord3D *location ) override;
 
 private:
 	UnsignedInt totalMembersToSpawn() const;
-	Bool hasRoomInHorde( const CC3HordeContain *horde ) const;
+	Bool hasRoomInHorde( const RA3HordeContain *horde ) const;
 
 	template <typename H>
 	static Int queryMaxBodySlots( const H *horde );

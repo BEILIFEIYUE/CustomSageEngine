@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 1146, "named pool table changed size");	// 1146: +7 KW tactical object modules; 949: +RA3Weapon +RA3WeaponTemplate
+static_assert(kPoolSizeCount == 1230, "named pool table changed size");	// 1230: 1223 (main) + 7 KW tactical object modules
 
 static const DmaRow kDmaRows[] =
 {

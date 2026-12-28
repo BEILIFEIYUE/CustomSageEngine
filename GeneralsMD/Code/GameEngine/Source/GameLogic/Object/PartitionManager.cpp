@@ -1201,6 +1201,7 @@ PartitionCell::PartitionCell()
 	m_cellX = m_cellY = 0;
 	m_firstCoiInCell = nullptr;
 	m_coiCount = 0;
+	m_isOutside = FALSE;
 #ifdef PM_CACHE_TERRAIN_HEIGHT
 	m_loTerrainZ = HUGE_DIST;		// huge positive
 	m_hiTerrainZ = -HUGE_DIST;	// huge negative
@@ -1360,6 +1361,8 @@ CellShroudStatus PartitionCell::getShroudStatusForPlayer( Int playerIndex ) cons
 {
 	// There are now three answers, but the question still requires "to whom"
 
+	if( m_isOutside )
+		return CELLSHROUD_SHROUDED;
 	if( m_shroudLevel[playerIndex].m_currentShroud == 1 )
 		return s_neverSeen;
 	else if( m_shroudLevel[playerIndex].m_currentShroud == 0 )

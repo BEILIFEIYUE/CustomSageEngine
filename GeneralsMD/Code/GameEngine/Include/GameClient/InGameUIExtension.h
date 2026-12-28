@@ -98,5 +98,6 @@ public:
 	virtual Real floatingTextVanish( Real perFrame ) const { return perFrame; }
 	virtual Real floatingTextRise( Real perFrame ) const { return perFrame; }
 	virtual void rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &points ) const { }
+	virtual Bool runsControlBar() const { return TRUE; }					///< FALSE: Zero Hour's control bar is kept (its commands, who is watched), not updated
 	virtual void onControlBarMade() { }									///< made again
 };

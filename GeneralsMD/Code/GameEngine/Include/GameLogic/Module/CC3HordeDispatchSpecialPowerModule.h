@@ -16,43 +16,30 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CC3HordeDispatchSpecialPowerModule.h -- Command & Conquer 3: a squad's power its members use
-// (HordeDispatchSpecialPower; 1.9: 630C7A / 640F57 / 630B68, ready when one member is: 5FD302).
-// At a place: the squad's goes off, then each member's as far from the place as the member is from the squad; at an
-// object: the members' first, then the squad's; with no target: the squad's first.
-// (Not here: 640F57 takes the farthest of the objects the members' modules recorded for the squad's own; who records them
-// is not known yet, so the squad's own goes off at the target.)
+// CC3HordeDispatchSpecialPowerModule.h -- Command & Conquer 3 / Kane's Wrath
+// SAGE 2.0 derived HordeDispatchSpecialPower over RA3HordeDispatchSpecialPower.
 
 #pragma once
 
-#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
-#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/RA3HordeDispatchSpecialPower.h"
+
+using CC3HordeDispatchSpecialPowerModuleData = RA3HordeDispatchSpecialPowerModuleData;
 
 //-------------------------------------------------------------------------------------------------
-class CC3HordeDispatchSpecialPowerModuleData : public RA3SpecialPowerModuleData
-{
-public:
-	UnsignedInt m_maxMembersToDispatchTo = CC3KWBodyFilterExtensions::kDefaultMaxMembersToDispatchTo;
-
-	static void buildFieldParse( MultiIniFieldParse &p );
-};
-
-//-------------------------------------------------------------------------------------------------
-class CC3HordeDispatchSpecialPowerModule : public RA3SpecialPowerModule
+class CC3HordeDispatchSpecialPowerModule : public RA3HordeDispatchSpecialPower
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3HordeDispatchSpecialPowerModule, "CC3HordeDispatchSpecialPowerModule" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3HordeDispatchSpecialPowerModule, CC3HordeDispatchSpecialPowerModuleData )
+	MAKE_CC3_MODULE_MACRO( CC3HordeDispatchSpecialPowerModule )
 
 public:
 	CC3HordeDispatchSpecialPowerModule( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
+
+	const CC3HordeDispatchSpecialPowerModuleData *getCC3HordeDispatchSpecialPowerModuleData() const
+	{
+		return static_cast<const CC3HordeDispatchSpecialPowerModuleData *>( getModuleData() );
+	}
 
 	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
-	virtual Bool isReady() const override;
-
-private:
-	/// the members that have a module of this power, with it
-	std::vector<std::pair<Object *, RA3SpecialPowerModule *> > members() const;
 };

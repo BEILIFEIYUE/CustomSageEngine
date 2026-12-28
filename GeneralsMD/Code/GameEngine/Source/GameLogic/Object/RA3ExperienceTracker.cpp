@@ -83,6 +83,8 @@ void applyTemplateModelConditions(Object *obj, const RA3ExperienceLevelTemplate 
 		(tmpl->getGame() == Sage::Game::Uprising) ? Sage::Enums::Uprising::ModelConditionNames
 		: (tmpl->getGame() == Sage::Game::RedAlert3) ? Sage::Enums::RedAlert3::ModelConditionNames
 		: (tmpl->getGame() == Sage::Game::TiberianTwilight) ? Sage::Enums::TiberianTwilight::ModelConditionNames
+		: (Sage::sage2PathsOn() && tmpl->getGame() == Sage::Game::TiberiumWars) ? Sage::Enums::TiberiumWars::ModelConditionNames
+		: (Sage::sage2PathsOn() && tmpl->getGame() == Sage::Game::KanesWrath) ? Sage::Enums::KanesWrath::ModelConditionNames
 		: Sage::ModelConditionNames;
 	const std::vector<UnsignedInt> &words = tmpl->getModelConditions();
 	for (size_t w = 0; w < words.size(); ++w)
@@ -356,7 +358,9 @@ RA3ExperienceTracker::RA3ExperienceTracker(Object *parent)
 	  m_isTrainable(FALSE)
 {
 	resetTrainable();
-	if (floatXPOn())
+	// CC3 1.9 ExperienceTrackerBase::ExperienceTrackerBase (0x5DE3CF, E1 + E2): m_currentExperience (+12) starts at 0.0f.
+	// Red Alert 3 1.12 (0x7437E0, E1): initializes to getRankOneStartExperience().
+	if (floatXPOn() && !Sage::cc3Sage2())
 	{
 		m_currentExperienceFloat = (Real)getRankOneStartExperience();
 		m_currentExperience = (Int)m_currentExperienceFloat;

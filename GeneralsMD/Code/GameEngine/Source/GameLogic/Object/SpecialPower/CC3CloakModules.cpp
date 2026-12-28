@@ -16,51 +16,30 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CC3CloakModules.cpp -- Command & Conquer 3's (CC3CloakModules.h)
+// CC3CloakModules.cpp -- Command & Conquer 3 / Kane's Wrath SAGE 2.0 derived cloak modules
 
 #include "PreRTS.h"
 
-#include "Common/Xfer.h"
 #include "GameLogic/Module/CC3CloakModules.h"
-#include "GameLogic/WeaponSetType.h"
-#include "GameLogic/Module/StealthUpdate.h"
-#include "GameLogic/Object.h"
 
 //-------------------------------------------------------------------------------------------------
-CC3GrantUpgradeAreaSpecialPower::CC3GrantUpgradeAreaSpecialPower( Thing *thing, const ModuleData *moduleData ) : RA3GrantUpgradeAreaSpecialPower( thing, moduleData ) { }
-CC3GrantUpgradeAreaSpecialPower::~CC3GrantUpgradeAreaSpecialPower() { }
-void CC3GrantUpgradeAreaSpecialPower::crc( Xfer *xfer ) { RA3GrantUpgradeAreaSpecialPower::crc( xfer ); }
-/** Xfer method: version 1, initial version */
-void CC3GrantUpgradeAreaSpecialPower::xfer( Xfer *xfer )
+CC3GrantUpgradeAreaSpecialPower::CC3GrantUpgradeAreaSpecialPower( Thing *thing, const ModuleData *moduleData )
+	: RA3GrantUpgradeAreaSpecialPower( thing, moduleData )
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3GrantUpgradeAreaSpecialPower::xfer( xfer );
 }
-void CC3GrantUpgradeAreaSpecialPower::loadPostProcess() { RA3GrantUpgradeAreaSpecialPower::loadPostProcess(); }
 
 //-------------------------------------------------------------------------------------------------
-CC3StealthUpgrade::CC3StealthUpgrade( Thing *thing, const ModuleData *moduleData ) : RA3UpgradeModule( thing, moduleData ) { }
-CC3StealthUpgrade::~CC3StealthUpgrade() { }
-void CC3StealthUpgrade::crc( Xfer *xfer ) { RA3UpgradeModule::crc( xfer ); }
-/** Xfer method: version 1, initial version */
-void CC3StealthUpgrade::xfer( Xfer *xfer )
+CC3GrantUpgradeAreaSpecialPower::~CC3GrantUpgradeAreaSpecialPower()
 {
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3UpgradeModule::xfer( xfer );
 }
-void CC3StealthUpgrade::loadPostProcess() { RA3UpgradeModule::loadPostProcess(); }
 
 //-------------------------------------------------------------------------------------------------
-/// (its InvisibilityUpdate, a StealthUpdate here, that is given its stealth: for good)
-void CC3StealthUpgrade::canStealth( Bool on )
+CC3StealthUpgrade::CC3StealthUpgrade( Thing *thing, const ModuleData *moduleData )
+	: RA3StealthUpgrade( thing, moduleData )
 {
-	StealthUpdate *stealth = getObject()->getStealth();
-	if (stealth != nullptr && stealth->isGrantedBySpecialPower())
-		stealth->receiveGrant( on, 0 );
-	else
-		getObject()->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_CAN_STEALTH ), on );
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3StealthUpgrade::~CC3StealthUpgrade()
+{
 }

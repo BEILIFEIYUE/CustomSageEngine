@@ -54,7 +54,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
@@ -70,6 +70,7 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/CC3Stealth.h"
+#include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Object.h"
@@ -459,15 +460,19 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 	if (obj && TheGlobalData->m_ra3Only && !empConditionOld && obj->isDisabledByType(DISABLED_EMP))
 		now.set(MODELCONDITION_AFFECTED_BY_EMP);
 	// three more the original sets with an object's state, for the model states only: PARALYZED with the disabled type
-	// USER_PARALYZED, that is with status 145 (0x007AE860; off 0x00745A50); UNDERPOWERED while the low power has a building
-	// that needs it off (0x00841E40); INSIDE_GARRISON while it is in one (UnitAIGarrisonedState, 0x00802AD0 / 0x00802B20)
-	if (obj && Sage::isRedAlert3Family())
+	// USER_PARALYZED, that is with status 145 (RA3 0x007AE860 / 0x00745A50; CC3 1.9 0x005F494B / 0x005F4CB0); UNDERPOWERED
+	// while low power or manual power-off disables a building (RA3 0x00841E40; CC3 1.9 0x0049C13F / 0x00605823);
+	// INSIDE_GARRISON while it is in one (RA3 0x00802AD0 / 0x00802B20; CC3 1.9 0x00589602 / 0x00589662)
+	if (obj && (Sage::isRedAlert3Family() || (TheGlobalData->m_ra3Only && RA3GameObjectTemplate::cc3KindOfModelCondOn())))
 	{
 		static const Int USER_PARALYZED = RA3WeaponStatuses::statusIndex("USER_PARALYZED");
 		static const Int INSIDE_GARRISON = RA3WeaponStatuses::statusIndex("INSIDE_GARRISON");
-		if (RA3WeaponStatuses::isOn(obj, USER_PARALYZED))
+		static const Int USER_POWERED_DOWN = RA3WeaponStatuses::statusIndex("USER_POWERED_DOWN");
+		if (RA3WeaponStatuses::isOn(obj, USER_PARALYZED) ||
+		    (!Sage::isRedAlert3Family() && RA3GameObjectTemplate::cc3KindOfModelCondOn() && RA3ObjectExtension::isUserParalyzed(obj)))
 			now.set(MODELCONDITION_PARALYZED);
-		if (obj->isKindOf(KINDOF_POWERED) && obj->isDisabledByType(DISABLED_UNDERPOWERED))
+		if ((obj->isKindOf(KINDOF_POWERED) && obj->isDisabledByType(DISABLED_UNDERPOWERED)) ||
+		    (!Sage::isRedAlert3Family() && RA3GameObjectTemplate::cc3KindOfModelCondOn() && RA3WeaponStatuses::isOn(obj, USER_POWERED_DOWN)))
 			now.set(MODELCONDITION_UNDERPOWERED);
 		if (RA3WeaponStatuses::isOn(obj, INSIDE_GARRISON))
 			now.set(MODELCONDITION_INSIDE_GARRISON);
@@ -1118,6 +1123,8 @@ void RA3DrawableExtension::getFriendlyOpacity(Real &opacity) const
 	const Object *obj = m_drawable->getObject();
 	if( const RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of( obj ) )
 		opacity = disguise->getFriendlyOpacity();
+	else if( RA3InvisibilityManager::getCC3FriendlyOpacity( obj, opacity ) )
+		return;
 	else if( RA3WeaponStatuses::hasFieldInvisibilityGrant( obj ) )
 		opacity = RA3WeaponStatuses::getFieldInvisibilityFriendlyOpacity( obj );
 	else
@@ -2290,7 +2297,7 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
 	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member, while its squad is selected or under the mouse
-	const Drawable *self = CC3HordeMemberUpdate::standIn(m_drawable);
+	const Drawable *self = RA3HordeMemberUpdate::standIn(m_drawable);
 	// OpenCNC (R11.3): Red Alert 3's ShowAllHealthBars key: every unit's and building's (what can be selected, anyone's;
 	// not the trees and the props: GameClient/RA3HotKeys.h)
 	const Bool all = RA3HotKeys::allHealthBars() && ((healthBarKindsOn() && barAsOriginal(getenv("GGC_RA3_ALL_BARS_OLD"))) || self->isSelectable());

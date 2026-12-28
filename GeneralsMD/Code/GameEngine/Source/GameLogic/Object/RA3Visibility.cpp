@@ -30,6 +30,7 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -44,8 +45,23 @@ namespace
 
 Bool testsOn()
 {
+	if (RA3InvisibilityManager::cc3On())
+		return TRUE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIDDEN_TEST_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+Bool hasCanAttackStealthed(const Object *obj)
+{
+	const RA3GameObjectTemplate &ext = RA3GameObjectTemplate::of(obj->getTemplate());
+	if (RA3InvisibilityManager::cc3On())
+	{
+		const Int bit = RA3GameObjectTemplate::cc3KindOfModelCondOn()
+			? RA3GameObjectTemplate::gameKindOfBit("CAN_ATTACK_STEALTHED")
+			: RA3GameObjectTemplate::kindOfBit("CAN_ATTACK_STEALTHED");
+		return ext.hasGameKindOfBit(bit);
+	}
+	return ext.hasKindOfBit(227);
 }
 
 /// invisible (+200: 0x800 STEALTH, 0x1000 CAMOUFLAGE; a prop's disguise is one, 7CA0D0) or its status 17 on. The engine's
@@ -69,6 +85,17 @@ Bool looksHarmless(const Object *obj, const Player *player)
 	return looks != nullptr && player->getRelationship(RA3Player::givenTeam(looks)) != ENEMIES;
 }
 
+/// 6FB880 (E1): one with the KindOf 275 ATTACH_ATTACK (the Terror Drone) that sits on it. GGC_RA3_ATTACH_SEES_OLD=1: not asked
+Bool sitsOn(const Object *source, const Object *victim)
+{
+	static const Int attachAttack = RA3GameObjectTemplate::kindOfBit("ATTACH_ATTACK");
+	if (attachAttack < 0 || !RA3GameObjectTemplate::of(source->getTemplate()).hasKindOfBit(attachAttack) || Sage::tiberiumGame() ||
+		!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_SEES_OLD")))
+		return FALSE;
+	const RA3AttachUpdate *its = RA3AttachUpdate::of(source);
+	return its != nullptr && its->getParentID() == victim->getID();
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -84,7 +111,7 @@ Bool RA3Visibility::ignoresStealth(const Object *obj)
 	return obj->testStatus(OBJECT_STATUS_IGNORING_STEALTH) || RA3WeaponStatuses::isOn(obj, "INSIDE_GARRISON") ||
 		RA3WeaponStatuses::isOn(obj, "CAN_ATTACK_WHILE_STEALTHED") ||
 		(draw != nullptr && draw->getModelConditionFlags().test(MODELCONDITION_ATTACK_MOVING)) ||
-		RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(227);	// (CAN_ATTACK_STEALTHED)
+		hasCanAttackStealthed(obj);	// (CAN_ATTACK_STEALTHED)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -92,7 +119,7 @@ Bool RA3Visibility::ignoresStealth(const Object *obj)
 Bool RA3Visibility::looksForTargets(const Object *obj)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INVIS_NOSCAN_OLD");
-	if (!Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+	if ((!Sage::isRedAlert3Family() && !RA3InvisibilityManager::cc3On()) || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return TRUE;
 	return !isInvisible(obj) || ignoresStealth(obj);
 }
@@ -169,9 +196,11 @@ Bool RA3Visibility::hiddenInScan(const Object *target, const Object *viewer)
 Bool RA3Visibility::preventsAttack(const Object *source, const Object *victim, Bool forced)
 {
 	const Player *player = source->getControllingPlayer();
-	// 7AC770 (E1): an enemy that looks harmless, unless forced; then what is hidden, forced or not
+	// 7AC770 (E1): an enemy that looks harmless, unless forced; then what is hidden, forced or not; neither to one that sits on it (7AC88D)
 	if (player != nullptr && testsOn())
 	{
+		if (sitsOn(source, victim))
+			return FALSE;
 		if (!forced && source->getRelationship(victim) == ENEMIES && looksHarmless(victim, player))
 			return TRUE;
 		if (ignoresStealth(source) || (forced && player == victim->getControllingPlayer()))

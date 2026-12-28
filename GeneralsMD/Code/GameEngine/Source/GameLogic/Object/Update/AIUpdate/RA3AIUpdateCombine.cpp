@@ -30,7 +30,7 @@
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -41,6 +41,16 @@
 #include "GameLogic/Weapon.h"
 
 #include <algorithm>
+
+//-------------------------------------------------------------------------------------------------
+/// (5D829C; 6F0500) index of childID in m_combineChildren, or -1 if absent
+Int RA3AIUpdateInterface::getCombineChildIndex( ObjectID childID ) const
+{
+	for (size_t i = 0; i < m_combineChildren.size(); ++i)
+		if (m_combineChildren[i] == childID)
+			return (Int)i;
+	return -1;
+}
 
 //-------------------------------------------------------------------------------------------------
 /// (5F125A, 5D82DC) both have an AI, it is with none yet, the other has room (its MaxCombineChildren) and is no CLONED one
@@ -172,7 +182,7 @@ void RA3AIUpdateInterface::updateCombined()
 			const Real reach = getObject()->getVisionRange() * SageUnitAISettings::get().m_garrisonedRangeMultiplier;
 			if (way.lengthSqr() < reach * reach)
 			{
-				const Object *squad = CC3HordeMemberUpdate::squadOf( next );
+				const Object *squad = RA3HordeMemberUpdate::squadOf( next );
 				m_combineTarget = squad != nullptr ? squad->getID() : next->getID();
 				wakeUpNow();
 				return;

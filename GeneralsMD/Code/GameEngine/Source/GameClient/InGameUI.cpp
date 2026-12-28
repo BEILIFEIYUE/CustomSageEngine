@@ -2087,7 +2087,8 @@ void InGameUI::update()
 	updateFloatingText();
 
 	// update the control bar
-	TheControlBar->update();
+	if (InGameUIExtension::get().runsControlBar())
+		TheControlBar->update();
 
 	updateIdleWorker();
 

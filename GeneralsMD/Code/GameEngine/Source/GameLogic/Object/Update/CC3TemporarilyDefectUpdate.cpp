@@ -33,7 +33,7 @@
 #include "Common/SageGame.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -100,7 +100,7 @@ void CC3TemporarilyDefectUpdate::propagateDefectionToContained( Object *target, 
 {
 	if( target == nullptr || caster == nullptr )
 		return;
-	CC3HordeContain *squad = CC3HordeContain::of( target );
+	RA3HordeContain *squad = RA3HordeContain::of( target );
 	if( squad == nullptr )
 		return;
 	squad->makeNow();
@@ -122,7 +122,7 @@ void CC3TemporarilyDefectUpdate::onDefectionEnteredAI( Object *target, Bool perm
 	AIUpdateInterface *ai = target->getAI();
 	if( ai == nullptr )
 		return;
-	const Bool isHordeMember = CC3HordeMemberUpdate::of( target ) != nullptr || RA3WeaponStatuses::isOn( target, "HORDE_MEMBER" );
+	const Bool isHordeMember = RA3HordeMemberUpdate::of( target ) != nullptr || RA3WeaponStatuses::isOn( target, "HORDE_MEMBER" );
 	if( !isHordeMember )
 	{
 		static const Int busy = RA3WeaponStatuses::statusIndex( "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" );
@@ -145,7 +145,7 @@ void CC3TemporarilyDefectUpdate::onDefectionStoppedAI( Object *obj ) const
 	AIUpdateInterface *ai = obj->getAI();
 	if( ai == nullptr )
 		return;
-	const Bool isHordeMember = CC3HordeMemberUpdate::of( obj ) != nullptr || RA3WeaponStatuses::isOn( obj, "HORDE_MEMBER" );
+	const Bool isHordeMember = RA3HordeMemberUpdate::of( obj ) != nullptr || RA3WeaponStatuses::isOn( obj, "HORDE_MEMBER" );
 	if( !isHordeMember )
 	{
 		static const Int busy = RA3WeaponStatuses::statusIndex( "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" );

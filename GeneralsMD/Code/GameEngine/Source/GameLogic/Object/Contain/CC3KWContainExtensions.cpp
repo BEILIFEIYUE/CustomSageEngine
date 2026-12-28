@@ -61,9 +61,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3SlaughterHordeContain.h"
 #include "GameLogic/Module/RA3StatusBitsUpgrade.h"
@@ -181,7 +181,7 @@ void collectContainedTargets( ContainModuleInterface *contain, std::vector<Objec
 	for (Object *rider : items)
 	{
 		addUniqueTarget( outTargets, rider );
-		if (CC3HordeContain *horde = CC3HordeContain::of( rider ))
+		if (RA3HordeContain *horde = RA3HordeContain::of( rider ))
 		{
 			const Int count = horde->getMemberCount();
 			for (Int i = 0; i < count; ++i)
@@ -551,8 +551,8 @@ Bool CC3KWContainExtensions::slaughterTiberiumObject(
 		(RA3GameObjectTemplate::of( us->getTemplate() ).hasGameKindOfBit( RA3GameObjectTemplate::kindOfBit( "METAUNIT" ) ) ||
 		 RA3GameObjectTemplate::isNamedKindOf( us->getTemplate(), "METAUNIT" ))) || !specs.empty();
 
-	// Case 1: Full CC3HordeContain squad nexus reached the container
-	if (CC3HordeContain *horde = CC3HordeContain::of( enteringObj ))
+	// Case 1: Full RA3HordeContain squad nexus reached the container
+	if (RA3HordeContain *horde = RA3HordeContain::of( enteringObj ))
 	{
 		horde->makeNow();
 		refundTiberiumSlaughterValue( us, enteringObj, d->m_cashBackPercent );
@@ -570,11 +570,11 @@ Bool CC3KWContainExtensions::slaughterTiberiumObject(
 	}
 
 	// Case 2: Individual HORDE_MEMBER soldier reached the container (KW 1.02 0x0068CE08 / 0x0068CED0)
-	if (Object *parentSquad = CC3HordeMemberUpdate::squadOf( enteringObj ))
+	if (Object *parentSquad = RA3HordeMemberUpdate::squadOf( enteringObj ))
 	{
 		refundTiberiumSlaughterValue( us, enteringObj, d->m_cashBackPercent );
 		Bool isLastLivingMember = TRUE;
-		if (CC3HordeContain *parentHorde = CC3HordeContain::of( parentSquad ))
+		if (RA3HordeContain *parentHorde = RA3HordeContain::of( parentSquad ))
 		{
 			const Int cnt = parentHorde->getMemberCount();
 			for (Int i = 0; i < cnt; ++i)
@@ -894,7 +894,7 @@ Bool CC3KWContainExtensions::shouldSpawnInitialBannerCarrier(
 
 //-------------------------------------------------------------------------------------------------
 void CC3KWContainExtensions::onHordeBuildCompleteExitBanner(
-	CC3HordeContain *horde,
+	RA3HordeContain *horde,
 	Bool exitBannerCarrierWithHorde )
 {
 	if (!kwHordeExtOn() || horde == nullptr || !exitBannerCarrierWithHorde)
@@ -1111,7 +1111,7 @@ Bool CC3KWContainExtensions::placeFollowTheLeaderWithWiggleImpl(
 
 //-------------------------------------------------------------------------------------------------
 Bool CC3KWContainExtensions::placeFollowTheLeaderWithWiggle(
-	CC3HordeContain *horde,
+	RA3HordeContain *horde,
 	const KWHordeWiggleSpec &spec,
 	Real phase )
 {

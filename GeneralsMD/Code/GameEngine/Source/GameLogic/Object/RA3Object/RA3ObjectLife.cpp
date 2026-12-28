@@ -62,6 +62,10 @@
 #include "GameLogic/RA3PathGrid.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "Common/RA3GlobalSettings1C.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
+#include "GameLogic/Module/RA3SlavedUpdate.h"
+#include "GameLogic/Module/RA3WeaponSetUpdate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -665,9 +669,66 @@ void RA3ObjectExtension::setDead(Bool dead)
 		removed();
 	}
 	else
+	{
 		BitClear( obj->m_privateStatus, Object::EFFECTIVELY_DEAD );
+		if (was && RA3CompositeStructureInfoModule::compositeHuskOn())
+		{
+			if (TheRadar != nullptr)
+				TheRadar->addObject( obj );
+			RA3GlobalSettings1C::onObjectAdded( obj );
+			obj->handlePartitionCellMaintenance();
+		}
+	}
 	if (was != dead)
 		deadChanged();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectExtension::resurrectHusk(Object *obj, Int initialHealthPercent)
+{
+	if (obj == nullptr)
+		return;
+#if defined(RTS_DEBUG)
+	obj->m_hasDiedAlready = false;
+#endif
+	if (RA3ObjectExtension *ext = get(obj))
+		ext->m_scored = FALSE;
+
+	ModelConditionFlags clearMc, setMc;
+	clearMc.set(MODELCONDITION_DYING);
+	clearMc.set(MODELCONDITION_DYING_WASMOVING);
+	clearMc.set(MODELCONDITION_COLLAPSING);
+	clearMc.set(MODELCONDITION_RUBBLE);
+	clearMc.set(MODELCONDITION_POST_RUBBLE);
+	clearMc.set(MODELCONDITION_POST_COLLAPSE);
+	obj->clearAndSetModelConditionFlags(clearMc, setMc);
+
+	if (BodyModuleInterface *body = obj->getBodyModule())
+	{
+		if (initialHealthPercent > 0)
+			body->setInitialHealth(initialHealthPercent);
+		else
+			body->internalChangeHealth(1.0f - body->getHealth());
+	}
+
+	if (TheGameLogic != nullptr)
+	{
+		const UnsignedInt wakeAt = TheGameLogic->getFrame() + 1;
+		static const NameKeyType slavedKey = NAMEKEY("RA3SlavedUpdate");
+		static const NameKeyType spawnedKey = NAMEKEY("RA3SpawnedSlaveUpdate");
+		static const NameKeyType weaponSetKey = NAMEKEY("RA3WeaponSetUpdate");
+		for (BehaviorModule **m = obj->m_behaviors; m != nullptr && *m != nullptr; ++m)
+		{
+			UpdateModule *u = static_cast<UpdateModule *>((*m)->getUpdate());
+			if (u == nullptr)
+				continue;
+			const NameKeyType k = (*m)->getModuleNameKey();
+			if ((*m)->getAIUpdateInterface() != nullptr || k == slavedKey || k == spawnedKey || k == weaponSetKey)
+				TheGameLogic->friend_awakenUpdateModule(obj, u, wakeAt);
+		}
+	}
+	if (AIUpdateInterface *ai = obj->getAI())
+		ai->wakeUpAndAttemptToTarget();
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -39,7 +39,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
@@ -237,7 +237,7 @@ void RA3StoreObjectsSpecialPower::ra3Store(Object *obj)
 	if (!obj)
 		return;
 	Object *keep = obj;
-	if (Object *squad = CC3HordeMemberUpdate::squadOf(obj))
+	if (Object *squad = RA3HordeMemberUpdate::squadOf(obj))
 		keep = squad;
 	if (std::find(m_ra3Stored.begin(), m_ra3Stored.end(), keep->getID()) != m_ra3Stored.end())
 		return;

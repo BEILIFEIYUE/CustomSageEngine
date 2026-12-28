@@ -335,6 +335,16 @@ Bool RA3SpecialAbilityUpdate::initiateOld( const RA3SpecialPowerTemplate *specia
 				return TRUE;
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
 		return FALSE;
+	if (d->m_requireAndSpendTiberium > 0)
+	{
+		const char *thiefOld = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+		if (!(thiefOld != nullptr && thiefOld[0] == '1'))
+		{
+			const CC3TiberiumThiefSpecialAbilityUpdate *thief = CC3TiberiumThiefSpecialAbilityUpdate::of(getObject());
+			if (thief == nullptr || thief->getStolenAmount() < d->m_requireAndSpendTiberium)
+				return FALSE;
+		}
+	}
 	if (spMinRangeCursorOn() && targetObj == nullptr && targetPos != nullptr &&
 	    !isValidTargetLocation(getObject(), specialPowerTemplate, *targetPos))
 		return FALSE;
@@ -874,6 +884,20 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		{
 			finishOld();
 			return UPDATE_SLEEP_FOREVER;
+		}
+		if (d->m_requireAndSpendTiberium > 0)
+		{
+			const char *thiefOld = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+			if (!(thiefOld != nullptr && thiefOld[0] == '1'))
+			{
+				CC3TiberiumThiefSpecialAbilityUpdate *thief = CC3TiberiumThiefSpecialAbilityUpdate::of(obj);
+				if (thief == nullptr || thief->getStolenAmount() < d->m_requireAndSpendTiberium)
+				{
+					finishOld();
+					return UPDATE_SLEEP_FOREVER;
+				}
+				thief->spendStolenTiberium(d->m_requireAndSpendTiberium);
+			}
 		}
 		// OpenCNC (rules 4, E238 12-12, L5b PACK_REFUND_TRIGGER: R50-24, 7DB8D0 step 1, E2) a ReplaceSelf's queue given back now, before the
 		// room test (room or not). GGC_RA3_PACK_REFUND_TRIGGER_OLD=1: at the swap (replaceSelf), as before
@@ -1689,7 +1713,7 @@ Bool RA3SpecialAbilityUpdate::cc3LandInRange( const Coord3D &at, const Coord3D &
 	Real distSqr = dx * dx + dy * dy;
 	if (cc3ComingDown(obj))
 		distSqr += dz * dz;
-	else if (!(CC3HordeContain::of(obj) != nullptr && optBit(18)))
+	else if (!(RA3HordeContain::of(obj) != nullptr && optBit(18)))
 	{
 		const Real d = sqrtf(distSqr) - obj->getGeometryInfo().getBoundingCircleRadius();
 		distSqr = d > 0.0f ? d * d : 0.0f;
@@ -1778,11 +1802,11 @@ void RA3SpecialAbilityUpdate::cc3LandEnded( Bool aborted )
 			setStatus(obj, st, TRUE);
 		for (const AsciiString &st : d->m_exitClearStatusR4)
 			setStatus(obj, st, TRUE);
-		if (CC3HordeMemberUpdate::squadOf(obj) != nullptr)
+		if (RA3HordeMemberUpdate::squadOf(obj) != nullptr)
 			return;
 		ai->setLocomotorUpgrade(TRUE);
 	}
-	const CC3HordeContain *horde = CC3HordeContain::of(obj);
+	const RA3HordeContain *horde = RA3HordeContain::of(obj);
 	if (horde == nullptr)
 		return;
 	const Bool flies = ai->getCurLocomotorSetType() == LOCOMOTORSET_NORMAL_UPGRADED;
@@ -1970,7 +1994,7 @@ void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
 	if (ai != nullptr)
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	// (a squad: its members there with it, each at its place)
-	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+	if (RA3HordeContain *horde = RA3HordeContain::of(obj))
 		horde->membersTeleport(to, heading);
 	if (d->m_destinationWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_destinationWeapon, obj, &to);

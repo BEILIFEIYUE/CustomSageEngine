@@ -258,6 +258,26 @@
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
+#include "GameLogic/Module/RA3ClusterBombUpdate.h"
+#include "GameLogic/Module/CC3ClusterBombUpdate.h"
+#include "GameLogic/Module/RA3RandomModelCondition.h"
+#include "GameLogic/Module/CC3RandomModelCondition.h"
+#include "GameLogic/Module/RA3WanderAIUpdate.h"
+#include "GameLogic/Module/CC3WanderAIUpdate.h"
+#include "GameLogic/Module/RA3LocomotorSetUpgrade.h"
+#include "GameLogic/Module/CC3LocomotorSetUpgrade.h"
+#include "GameLogic/Module/RA3StorePurchasedUpgradeBehavior.h"
+#include "GameLogic/Module/CC3StorePurchasedUpgradeBehavior.h"
+#include "GameLogic/Module/RA3RestrictSpecialPowerBehavior.h"
+#include "GameLogic/Module/CC3RestrictSpecialPowerBehavior.h"
+#include "GameLogic/Module/RA3HelicopterSlowDeathBehavior.h"
+#include "GameLogic/Module/CC3HelicopterSlowDeathBehavior.h"
+#include "GameLogic/Module/RA3SwitchLocomotorsSpecialAbilityUpdate.h"
+#include "GameLogic/Module/CC3SwitchLocomotorsSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3BeamTargetBehavior.h"
+#include "GameLogic/Module/CC3BeamTargetBehavior.h"
+#include "GameLogic/Module/CC3LargeGroupAudioUpdate.h"
+#include "GameLogic/Module/CC3SharedSubmodules.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
 #include "GameLogic/Module/RA3CircularDamageUpdate.h"
@@ -300,15 +320,29 @@
 #include "GameLogic/Module/RA3LoseHealthUpdate.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3HordeContain.h"
+#include "GameLogic/Module/CC3HordeAIUpdate.h"
+#include "GameLogic/Module/CC3BuildingBehavior.h"
+#include "GameLogic/Module/CC3CaptureSpecialAbilityUpdate.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
-#include "GameLogic/Module/CC3DispatchSpecialPower.h"
+#include "GameLogic/Module/RA3SpecialPowerDispatchSpecialPower.h"
+#include "GameLogic/Module/RA3HordeDispatchSpecialPower.h"
+#include "GameLogic/Module/RA3MoveToPositionAndEvacuateSpecialPower.h"
+#include "GameLogic/Module/RA3CreateAndEnterObjectSpecialPower.h"
+#include "GameLogic/Module/RA3UnpauseSpecialPowerUpgrade.h"
+#include "GameLogic/Module/RA3TransportHelicopterAIUpdate.h"
+#include "GameLogic/Module/RA3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3CaptureBehavior.h"
 #include "GameLogic/Module/CC3CaptureBehavior.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
+#include "GameLogic/Module/RA3ShieldBody.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
+#include "GameLogic/Module/RA3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
@@ -328,14 +362,14 @@
 #include "GameLogic/Module/CC3DestroyDie.h"
 #include "GameLogic/Module/CC3CrushDie.h"
 #include "GameLogic/Module/CC3CreateObjectDie.h"
+#include "GameLogic/Module/CC3StructureCollapseUpdate.h"
+#include "GameLogic/Module/CC3GettingBuiltBehavior.h"
 #include "GameLogic/Module/CC3LifetimeUpdate.h"
 #include "GameLogic/Module/CC3PhysicsBehavior.h"
 #include "GameLogic/Module/CC3SquishCollide.h"
 #include "GameLogic/Module/CC3AIUpdateInterface.h"
 #include "GameLogic/Module/CC3JetAIUpdate.h"
-#include "GameLogic/Module/CC3TransportPowers.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
-#include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPowerModule.h"
 #include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/CC3OCLSpecialPower.h"
@@ -367,7 +401,8 @@
 #include "GameLogic/Module/CC3FloodUpdate.h"
 #include "GameLogic/Module/RA3MinefieldBehavior.h"
 #include "GameLogic/Module/CC3MinefieldBehavior.h"
-#include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
+#include "GameLogic/Module/CC3DistributedMoney.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
@@ -420,6 +455,37 @@
 #include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3ToppleUpdate.h"
 #include "GameLogic/Module/RA3StealthDetectorUpdate.h"
+#include "GameLogic/Module/CC3StealthDetectorUpdate.h"
+#include "GameLogic/Module/RA3InvisibilityUpdate.h"
+#include "GameLogic/Module/CC3InvisibilityUpdate.h"
+#include "GameLogic/Module/RA3KeepObjectDie.h"
+#include "GameLogic/Module/CC3KeepObjectDie.h"
+#include "GameLogic/Module/RA3InitiateRepairDie.h"
+#include "GameLogic/Module/CC3InitiateRepairDie.h"
+#include "GameLogic/Module/RA3GatherSlavesUpdate.h"
+#include "GameLogic/Module/CC3GatherSlavesUpdate.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
+#include "GameLogic/Module/CC3CompositeStructureInfoModule.h"
+#include "GameLogic/Module/CC3RebuildHoleBehavior.h"
+#include "GameLogic/Module/CC3ShroudCrateCollide.h"
+#include "GameLogic/Module/CC3BannerCarrierUpgrade.h"
+#include "GameLogic/Module/CC3FlammableUpdate.h"
+#include "GameLogic/Module/CC3TiberiumThiefSpecialAbilityUpdate.h"
+#include "GameLogic/Module/CC3AISpecialPowerUpdate.h"
+#include "GameLogic/Module/RA3WallHubBehavior.h"
+#include "GameLogic/Module/CC3WallHubBehavior.h"
+#include "GameLogic/Module/RA3CombinedInfoModule.h"
+#include "GameLogic/Module/CC3CombinedInfoModule.h"
+#include "GameLogic/Module/RA3DamageStateList.h"
+#include "GameLogic/Module/CC3DamageStateList.h"
+#include "GameLogic/Module/RA3PowerUpdate.h"
+#include "GameLogic/Module/CC3PowerUpdate.h"
+#include "GameLogic/Module/RA3HealContain.h"
+#include "GameLogic/Module/CC3HealContain.h"
+#include "GameLogic/Module/RA3TunnelTeleportContain.h"
+#include "GameLogic/Module/CC3TunnelTeleportContain.h"
+#include "GameLogic/Module/RA3TiberiumGrowthModBehavior.h"
+#include "GameLogic/Module/CC3TiberiumGrowthModBehavior.h"
 #include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/TransportAIUpdate.h"
@@ -948,8 +1014,8 @@ void ModuleFactory::init()
 	addModule( CC3HordeMemberUpdate );
 	addModule( CC3HordeTransportContain );
 	addModule( CC3HordeGarrisonContain );
-	addModule( CC3DispatchSpecialPower );
-	addModule( CC3HordeDispatchSpecialPower );
+	(void)makeDecoratedNameKey( "CC3DispatchSpecialPower", MODULETYPE_BEHAVIOR );
+	(void)makeDecoratedNameKey( "CC3HordeDispatchSpecialPower", MODULETYPE_BEHAVIOR );
 	addModule( CC3CaptureBehavior );
 	addModule( RA3BridgeBuilderBehavior );
 	addModule( CC3SuppressionUpdate );
@@ -982,9 +1048,9 @@ void ModuleFactory::init()
 	addModule( CC3AIUpdateInterface );
 	addModule( CC3JetAIUpdate );
 	addModule( CC3ShieldBodyUpdate );
-	addModule( CC3FlyOffAfterUnloadUpdate );
+	(void)makeDecoratedNameKey( "CC3FlyOffAfterUnloadUpdate", MODULETYPE_BEHAVIOR );
 	addModule( CC3TunnelContain );
-	addModule( CC3TemporaryOwnerSpecialPower );
+	(void)makeDecoratedNameKey( "CC3TemporaryOwnerSpecialPower", MODULETYPE_BEHAVIOR );
 	addModule( CC3TemporaryOwnerSpecialPowerModule );
 	addModule( CC3StoreObjectsSpecialPower );
 	addModule( CC3OCLSpecialPower );
@@ -1022,7 +1088,7 @@ void ModuleFactory::init()
 	addModule( CC3CombineSpecialPowerModule );
 	addModule( CC3UncombineSpecialPowerModule );
 	addModule( RA3TemporaryOwnerSpecialPower );
-	addModule( CC3TiberiumField );
+	(void)makeDecoratedNameKey( "CC3TiberiumField", MODULETYPE_BEHAVIOR );
 	addModule( CC3DistributedMoney );
 	// OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate (the Japanese miners' ore dump:
 	// SupplyTruckAIUpdate.h); last, so that the others' name keys stay
@@ -1073,6 +1139,20 @@ void ModuleFactory::init()
 	addModule( RA3LifetimeUpdate );
 	addModule( RA3ToppleUpdate );
 	addModule( RA3StealthDetectorUpdate );
+	addModule( CC3StealthDetectorUpdate );
+	addModule( RA3InvisibilityUpdate );
+	addModule( CC3InvisibilityUpdate );
+	addModule( CC3StructureCollapseUpdate );
+	addModule( CC3GettingBuiltBehavior );
+	addModule( RA3KeepObjectDie );
+	addModule( CC3KeepObjectDie );
+	addModule( RA3InitiateRepairDie );
+	addModule( CC3InitiateRepairDie );
+	addModule( RA3GatherSlavesUpdate );
+	addModule( CC3GatherSlavesUpdate );
+	addModule( RA3CompositeStructureInfoModule );
+	addModule( CC3CompositeStructureInfoModule );
+	addModule( CC3RebuildHoleBehavior );
 	addModule( RA3AutoDepositUpdate );
 	addModule( RA3SuppressionUpdate );
 	addModule( RA3CommandSetUpgrade );
@@ -1127,6 +1207,78 @@ void ModuleFactory::init()
 	addModule( RA3HordeTransportContain );
 	addModule( RA3HordeGarrisonContain );
 	addModule( RA3TunnelContain );
+	addModule( CC3ShroudCrateCollide );
+	addModule( CC3BannerCarrierUpgrade );
+	addModule( CC3FlammableUpdate );
+	addModule( CC3TiberiumThiefSpecialAbilityUpdate );
+	addModule( CC3AISpecialPowerUpdate );
+	addModule( RA3WallHubBehavior );
+	addModule( CC3WallHubBehavior );
+	addModule( RA3CombinedInfoModule );
+	addModule( CC3CombinedInfoModule );
+	addModule( RA3DamageStateList );
+	addModule( CC3DamageStateList );
+	addModule( RA3PowerUpdate );
+	addModule( CC3PowerUpdate );
+	addModule( RA3HealContain );
+	addModule( CC3HealContain );
+	addModule( RA3TunnelTeleportContain );
+	addModule( CC3TunnelTeleportContain );
+	addModule( RA3TiberiumGrowthModBehavior );
+	addModule( CC3TiberiumGrowthModBehavior );
+	addModule( RA3ClusterBombUpdate );
+	addModule( CC3ClusterBombUpdate );
+	addModule( RA3RandomModelCondition );
+	addModule( CC3RandomModelCondition );
+	addModule( RA3WanderAIUpdate );
+	addModule( CC3WanderAIUpdate );
+	addModule( RA3LocomotorSetUpgrade );
+	addModule( CC3LocomotorSetUpgrade );
+	addModule( RA3StorePurchasedUpgradeBehavior );
+	addModule( CC3StorePurchasedUpgradeBehavior );
+	addModule( RA3AreaRestrictSpecialPowerBehavior );
+	addModule( CC3AreaRestrictSpecialPowerBehavior );
+	addModule( RA3RestrictSpecialPowerBehavior );
+	addModule( CC3RestrictSpecialPowerBehavior );
+	addModule( RA3HelicopterSlowDeathBehavior );
+	addModule( CC3HelicopterSlowDeathBehavior );
+	addModule( RA3SwitchLocomotorsSpecialAbilityUpdate );
+	addModule( CC3SwitchLocomotorsSpecialAbilityUpdate );
+	addModule( RA3BeamTargetBehavior );
+	addModule( CC3BeamTargetBehavior );
+	addModule( CC3LargeGroupAudioUpdate );
+	addModule( CC3ArmorUpgrade );
+	addModule( CC3AudioLoopUpgrade );
+	addModule( CC3ToppleUpdate );
+	addModule( CC3AnimalAIUpdate );
+	addModule( CC3SpawnCrateUpdate );
+	addModule( CC3CrateCollide );
+	addModule( CC3HealCrateCollide );
+	addModule( CC3MoneyCrateCollide );
+	addModule( CC3VeterancyCrateCollide );
+	addModule( CC3UnitCrateCollide );
+	addModule( CC3SalvageCrateCollide );
+	addModule( CC3AttributeCrateCollide );
+	addModule( CC3RandomCrateCollide );
+	addModule( RA3CaptureBehavior );
+	addModule( RA3FindCoverBehavior );
+	addModule( RA3ShieldBody );
+	addModule( RA3ShieldBodyUpdate );
+	addModule( RA3DistributedMoney );
+	addModule( RA3TiberiumCrystalBehavior );
+	addModule( RA3TiberiumFieldBehavior );
+	addModule( RA3HordeMemberUpdate );
+	addModule( CC3HordeAIUpdate );
+	addModule( CC3BuildingBehavior );
+	addModule( CC3CaptureSpecialAbilityUpdate );
+	addModule( RA3StealthUpgrade );
+	addModule( RA3SpecialPowerDispatchSpecialPower );
+	addModule( RA3HordeDispatchSpecialPower );
+	addModule( RA3MoveToPositionAndEvacuateSpecialPower );
+	addModule( RA3CreateAndEnterObjectSpecialPower );
+	addModule( RA3UnpauseSpecialPowerUpgrade );
+	addModule( RA3TransportHelicopterAIUpdate );
+	addModule( RA3SupplyTruckAIUpdate );
 	addModule( RA3TemporarilyDefectUpdate );
 	addModule( CC3TemporarilyDefectUpdate );
 	addModule( CC3DominateEnemySpecialPower );

@@ -23,6 +23,7 @@
 #include "Common/RA3Game.h"
 #include "Common/SageAssetStream.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/SageFsm.h"
 #include "GameLogic/RA3Formation.h"
@@ -112,7 +113,8 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the shields' frame work
-#include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/Module/RA3SuppressionUpdate.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
@@ -202,6 +204,7 @@ void RA3GameLogic::reset()
 	RA3WeaponSet::ra3ListHandedShots( nullptr );
 	RA3BuildabilityGrid::resetCreated();
 	RA3Suppression::reset();	// OpenCNC (rules 4, E138 12-01, NBM-3)
+	RA3DistributedMoney::reset();
 	RA3Crush::resetPending();	// OpenCNC (rules 4, E138 12-01, NBM-2)
 	RA3ExperienceTracker::resetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
 	CC3KWBodyFilterExtensions::resetAllCaptureTimers();
@@ -2031,7 +2034,11 @@ void RA3GameLogic::xferSaved( Xfer *xfer, XferVersion version )
 	if (version >= 13 && TheRA3DOTManager)
 		TheRA3DOTManager->xferAll( xfer );
 	if (version >= 14)
+	{
 		RA3Suppression::xferAll( xfer );
+		if (Sage::tiberiumGame())
+			RA3DistributedMoney::xferAll( xfer );
+	}
 	if (xfer->getXferMode() == XFER_LOAD)
 		RA3WeaponSet::ra3ListHandedShots( TheGameLogic->getFirstObject() );
 }

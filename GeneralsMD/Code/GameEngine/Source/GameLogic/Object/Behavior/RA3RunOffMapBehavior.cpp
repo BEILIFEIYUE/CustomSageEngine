@@ -27,6 +27,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
@@ -77,7 +78,11 @@ namespace
 Bool ra3RunOffOnceOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RUNOFFMAP_ONCE_OLD");
-	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+	if (!RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return FALSE;
+	if (Sage::tiberiumGame())
+		return RA3GameObjectTemplate::cc3KindOfModelCondOn();
+	return TRUE;
 }
 } // namespace
 
@@ -157,6 +162,14 @@ UpdateSleepTime RA3RunOffMapBehavior::update()
 
 	if (!m_orderIssued)
 	{
+		const Bool cc3Parity = Sage::tiberiumGame() && RA3GameObjectTemplate::cc3KindOfModelCondOn();
+		// CC3 1.9 0x0065BCDE (E2): non-DieOnMap dispatches moveToAndDelete + FLEE_OFF_MAP + RUNNING_OFF_MAP once
+		if (cc3Parity && !d->m_dieOnMap && RA3AIUpdateInterface::of(obj) != nullptr)
+		{
+			leaveNow();
+			m_orderIssued = TRUE;
+			return UPDATE_SLEEP_FOREVER;
+		}
 		Bool foundWp = FALSE;
 		if (d->m_waypointName.isNotEmpty() && TheTerrainLogic != nullptr)
 		{
@@ -172,11 +185,29 @@ UpdateSleepTime RA3RunOffMapBehavior::update()
 			const Real orient = obj->getOrientation();
 			m_goalPos.x += 1000.0f * DETMATH_cos(orient);
 			m_goalPos.y += 1000.0f * DETMATH_sin(orient);
+			if (cc3Parity && TheTerrainLogic != nullptr)
+				m_goalPos.z = TheTerrainLogic->getGroundHeight(m_goalPos.x, m_goalPos.y);
+		}
+		if (cc3Parity && !d->m_flyingOffMap && !ai->isPathAvailable(&m_goalPos))
+		{
+			const DamageInfo *last = obj->getBodyModule() != nullptr ? obj->getBodyModule()->getLastDamageInfo() : nullptr;
+			if (Object *killer = last != nullptr ? TheGameLogic->findObjectByID(last->in.m_sourceID) : nullptr)
+				killer->scoreTheKill(obj);
+			obj->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL);
+			m_orderIssued = TRUE;
+			return UPDATE_SLEEP_FOREVER;
 		}
 		obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
 		if (d->m_flyingOffMap)
 			ai->setCurLocomotorAllowInvalidPosition(TRUE);
 		ai->aiMoveToPosition(&m_goalPos, CMD_FROM_SCRIPT);
+		if (cc3Parity)
+		{
+			RA3WeaponStatuses::set(obj, "FLEE_OFF_MAP", TRUE);
+			const Int running = ModelConditionFlags::getSingleBitFromName("RUNNING_OFF_MAP");
+			if (running >= 0)
+				obj->setModelConditionState((ModelConditionFlagType)running);
+		}
 		m_orderIssued = TRUE;
 		return UPDATE_SLEEP(3);
 	}

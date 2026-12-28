@@ -165,9 +165,10 @@ public:
 	virtual Bool isRailroad() const override { return FALSE; }
 	virtual Bool isSalvageCrateCollide() const override { return FALSE; }
 
-	// ShieldSphereUpdate / MagneticEffectUpdate / FireWeaponWhenDeadBehavior hooks
+	// ShieldSphereUpdate / MagneticEffectUpdate / FireWeaponWhenDeadBehavior / ScatterProjectileNugget hooks
 	void ra3Redirect(const Object *victim);
 	void ra3ComesDown(const Coord3D &at);		///< 761920
+	void cc3ScatterDestination(const Coord3D &at);	///< CC3 1.9 0x6475D7
 	ObjectID getVictimID() const { return m_victimID; }
 	const Coord3D &getRA3Destination() const { return m_flightPathEnd; }
 	ObjectID getRA3StoredTarget() const { return m_ra3StoredTargetID; }

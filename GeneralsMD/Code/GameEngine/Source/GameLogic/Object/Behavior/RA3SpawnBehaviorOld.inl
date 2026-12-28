@@ -175,8 +175,9 @@ Bool RA3SpawnBehavior::createSpawnOld()
 	ExitDoorType exitDoor = DOOR_NONE_NEEDED;
 	if ( exitInterface == nullptr )
 	{
-		const Bool ra3AllowNoExit = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' );
+		const Bool ra3AllowNoExit = ( TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+			!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' ) ) ||
+			( RA3CombinedInfoModule::combinedInfoOn() && ( Sage::tiberiumGame() || md->m_combineOnCreate ) );
 		if ( !ra3AllowNoExit && ( !TheGlobalData->m_ra3Only ||
 			SageAssetManager::gameForEngineName( parent->getTemplate()->getName().str() ) != Sage::Game::Uprising ) )
 		{
@@ -305,6 +306,29 @@ Bool RA3SpawnBehavior::createSpawnOld()
 				{
 					newSpawn->setOrientation( parent->getOrientation() );
 				}
+			}
+		}
+		if ( RA3CombinedInfoModule::combinedInfoOn() )
+		{
+			if ( reclaimedOrphan == FALSE )
+			{
+				for ( BehaviorModule **m = newSpawn->getBehaviorModules(); *m; ++m )
+					if ( CreateModuleInterface *create = ( *m )->getCreate() )
+						create->onBuildComplete();
+			}
+			if ( md->m_passExperienceToSpawned )
+			{
+				const VeterancyLevel parentVet = parent->getVeterancyLevel();
+				RA3ObjectExtension *ext = RA3ObjectExtension::get( newSpawn );
+				if ( RA3ExperienceTracker *rxp = ext ? static_cast<RA3ExperienceTracker *>( ext->getExperienceSnapshot() ) : nullptr )
+					rxp->setVeterancyLevel( parentVet, FALSE );
+				else if ( ExperienceTracker *xp = newSpawn->getExperienceTracker() )
+					xp->setVeterancyLevel( parentVet, FALSE );
+			}
+			if ( md->m_combineOnCreate )
+			{
+				if ( RA3AIUpdateInterface *sai = RA3AIUpdateInterface::of( newSpawn ) )
+					sai->combineWith( parent );
 			}
 		}
 		RA3Scripts::notifyObjectReady( newSpawn );

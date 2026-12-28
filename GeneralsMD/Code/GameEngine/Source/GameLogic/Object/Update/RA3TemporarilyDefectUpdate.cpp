@@ -41,8 +41,8 @@
 #include "GameClient/InGameUI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
@@ -170,7 +170,7 @@ void RA3TemporarilyDefectUpdate::propagateDefectionToContained( Object *target, 
 			if( p != nullptr && !p->isEffectivelyDead() )
 				changeHandsOrDefect( p, caster, FALSE );
 	}
-	if( CC3HordeContain *squad = CC3HordeContain::of( target ) )
+	if( RA3HordeContain *squad = RA3HordeContain::of( target ) )
 	{
 		squad->makeNow();
 		for( Int i = 0; i < squad->getMemberCount(); ++i )
@@ -330,7 +330,7 @@ UpdateSleepTime RA3TemporarilyDefectUpdate::update()
 		m_externallyRestored = FALSE;
 		deselectIfLocalPlayerOwned( obj );
 		// (RA3 0x007D786E, KW 0x0069F717) Contained units / squad members let their container / squad restore them.
-		if( obj != nullptr && obj->getContainedBy() == nullptr && CC3HordeMemberUpdate::squadOf( obj ) == nullptr )
+		if( obj != nullptr && obj->getContainedBy() == nullptr && RA3HordeMemberUpdate::squadOf( obj ) == nullptr )
 			stopTemporarilyDefecting( obj );
 		return UPDATE_SLEEP_FOREVER;
 	}
@@ -363,7 +363,7 @@ void RA3TemporarilyDefectUpdate::changeHandsOrDefect( Object *target, Object *ca
 			return;
 		if( AIUpdateInterface *ai = target->getAI() )
 		{
-			const Bool isHordeMember = isTiberium && ( CC3HordeMemberUpdate::of( target ) != nullptr || RA3WeaponStatuses::isOn( target, "HORDE_MEMBER" ) );
+			const Bool isHordeMember = isTiberium && ( RA3HordeMemberUpdate::of( target ) != nullptr || RA3WeaponStatuses::isOn( target, "HORDE_MEMBER" ) );
 			if( !isHordeMember )
 			{
 				static const Int busy = RA3WeaponStatuses::statusIndex( "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" );
@@ -393,7 +393,7 @@ void RA3TemporarilyDefectUpdate::changeHandsOrDefect( Object *target, Object *ca
 	for( BehaviorModule **m = target->getBehaviorModules(); m != nullptr && *m != nullptr; ++m )
 	{
 		SlavedUpdateInterface *slave = ( *m )->getSlavedUpdateInterface();
-		if( slave != nullptr && dynamic_cast<CC3HordeMemberUpdate *>( *m ) == nullptr )
+		if( slave != nullptr && dynamic_cast<RA3HordeMemberUpdate *>( *m ) == nullptr )
 		{
 			slave->onSlaverDie( nullptr );
 			break;
@@ -422,7 +422,7 @@ void RA3TemporarilyDefectUpdate::changeHandsOrDefect( Object *target, Object *ca
 	}
 	else if( isTiberium )
 	{
-		if( CC3HordeContain *squad = CC3HordeContain::of( target ) )
+		if( RA3HordeContain *squad = RA3HordeContain::of( target ) )
 		{
 			squad->makeNow();
 			for( Int i = 0; i < squad->getMemberCount(); ++i )
@@ -455,7 +455,7 @@ void RA3TemporarilyDefectUpdate::stopTemporarilyDefecting( Object *obj )
 		return;
 
 	ContainModuleInterface *contain = obj->getContain();
-	CC3HordeContain *squad = CC3HordeContain::of( obj );
+	RA3HordeContain *squad = RA3HordeContain::of( obj );
 
 	RA3WeaponStatuses::set( obj, "TEMPORARILY_DEFECTED", FALSE );
 

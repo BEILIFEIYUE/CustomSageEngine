@@ -475,6 +475,20 @@ void RA3Player::hackRA3Radar(const Player *from, UnsignedInt until)
 	eachRadarVictim(from, [until](RA3Player &victim) { victim.m_ra3RadarHacked = (std::max)(victim.m_ra3RadarHacked, until); });
 }
 
+/// (CC3 1.9 0x603AD8 / 0x4C0493) clear active radar jam (0x04), freeze (0x08), hack (0x10), spy (0x20), or all (0x40)
+void RA3Player::resetRA3RadarAttacks(UnsignedInt infoWarMask)
+{
+	const Bool had = hasRadar();
+	const Bool clearAll = (infoWarMask & 0x40u) != 0;
+	if (clearAll || (infoWarMask & 0x04u) != 0)
+		m_ra3RadarJams.clear();
+	if (clearAll || (infoWarMask & 0x08u) != 0)
+		m_ra3RadarFrozen = 0;
+	if (clearAll || (infoWarMask & 0x10u) != 0 || (infoWarMask & 0x20u) != 0)
+		m_ra3RadarHacked = 0;
+	ra3RadarEdge(had);
+}
+
 //=============================================================================
 Bool RA3Player::hasRA3Tech(const RA3PlayerTech *tech) const
 {
@@ -733,6 +747,14 @@ static void countQueued( Object *obj, void *userData )
 	QueuedCount *q = static_cast<QueuedCount *>( userData );
 	if (clonesDoNotCount() || !obj->isEffectivelyDead())
 		q->n += queuedAt( obj, q->what );
+}
+
+Bool RA3Player::ownsAny( const ThingTemplate *what ) const
+{
+	Int have = 0;
+	KindCounts k = { 1, &what, &have, livesAndIsNoClone };
+	forUnitsAndBuildings( countKinds, &k );
+	return have != 0;
 }
 
 Bool RA3Player::hasAllOfType( const ThingTemplate *what ) const

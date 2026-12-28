@@ -1,0 +1,33 @@
+# dep_code_order (rules 4; GGC_RA3_DEP_CODE_ORDER_OLD=1, the ifr4old lines: the buildings first, as before): in what order a GameDependency is asked.
+# 1.12 (4E2C10 -> 4DEA60, E1): what is forbidden, NeededUpgrade, then the filter and RequiredObject. Tanya needs both Upgrade_AlliedTech3 on the barracks,
+# which the yard hands on, and a Defense Bureau. The yard EMP'd: code 6, she waits in the queue (6F4BA0 passes her by, 7BA770 cancels no code 6), and
+# still does when the bureau is destroyed meanwhile; before, the bureau was asked first, and she was taken off. The EMP over, the bureau is what is
+# missing: she is taken off, her money back.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
+0: spawn br me AlliedBarracks near start 300 650 facing 270
+0: spawn db me AlliedTechStructure near start 700 -450 facing 270
+0: spawn pp1 me AlliedPowerPlant near start 950 -450 facing 270
+0: spawn pp2 me AlliedPowerPlant near start 1100 -450 facing 270
+0: spawn pp3 me AlliedPowerPlant near start 1250 -450 facing 270
+1: ay upgrade RA3_Upgrade_AlliedTech2
+2: ay upgrade RA3_Upgrade_AlliedTech3
+4: expect br upgraded RA3_Upgrade_AlliedTech3
+4: expect power enough
+5: expect br canbuild AlliedCommandoTech1
+5: br produce AlliedCommandoTech1
+7: expect br queue = 1
+40: ay disable EMP 150
+42: expect br queue = 1
+60: db kill
+64: ifr4new GGC_RA3_DEP_CODE_ORDER_OLD expect br queue = 1
+64: ifr4new GGC_RA3_DEP_CODE_ORDER_OLD expect money < 20000
+64: ifr4old GGC_RA3_DEP_CODE_ORDER_OLD expect br queue = 0
+64: ifr4old GGC_RA3_DEP_CODE_ORDER_OLD expect money = 20000
+180: ifr4new GGC_RA3_DEP_CODE_ORDER_OLD expect br queue = 1
+196: expect br queue = 0
+196: expect money = 20000
+200: quit

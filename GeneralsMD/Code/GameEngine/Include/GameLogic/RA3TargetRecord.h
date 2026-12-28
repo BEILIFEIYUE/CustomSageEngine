@@ -28,6 +28,7 @@
 #include <vector>
 
 class Object;
+class Player;
 class PolygonTrigger;
 class RA3TurretAI;
 class Xfer;
@@ -71,6 +72,8 @@ public:
 	static Bool passengersKeepPlace();
 	/// (7AF7B0 over 7AE610) it may attack that one by itself: from where it is, or after a move it may make by itself
 	static Bool mayAttackByItself( const Object *obj, const Object *target );
+	/// (839170 with 4) that one's player is an enemy of the player, not only its team made one by a script. GGC_RA3_PICK_PLAYER_OLD=1: always TRUE
+	static Bool isEnemyPlayers( const Player *player, const Object *other );
 
 	/// turret, above: a turret's, with its unit's (nullptr: the unit has none)
 	RA3TargetRecord( const Object *owner, const RA3TargetChooserData &data, const RA3TurretAI *turret, RA3TargetRecord *above );
@@ -109,7 +112,8 @@ public:
 	Bool keeps( const Object *target );			///< 826310 for the one given: it still counts (kept 0.8 seconds, as 837E90 asks it)
 	Bool sees( const Object *target );			///< the same, and in view (719630)
 	Bool isInArc( const Object *target ) const { return inArc( target ); }		///< 7F2940
-	/// (837270) the first of these, in its order, that is a target at all; they are left in that order
+	/// (837270) the first of these that is a target at all, by UnitAISettings' CompleteTargetingCompareList (+132: the nearest, in both games' data)
+	/// and as if without a weapon; they are left in that order. GGC_RA3_SQUAD_PICK_OLD=1: in its own order
 	Object *firstOf( std::vector<Object *> &among ) const;
 	Bool takes( const Object *target ) const { return acceptable( target ); }
 	Bool inReach( const Object *target ) const;	///< 7F2B40, 7FE210
@@ -136,8 +140,8 @@ private:
 	void lookForOne();																			///< 8378F0
 	void collect( Look look, std::vector<Object *> &found ) const;								///< 836A80
 	const PolygonTrigger *area() const;															///< 8265B0
-	void sort( std::vector<Object *> &found ) const;											///< 831B50
-	Bool before( const Object *a, const Object *b ) const;										///< 7FE3F0
+	void sort( std::vector<Object *> &found, const char *list, Bool armed ) const;				///< 831B50
+	Bool before( const Object *a, const Object *b, const char *list, Bool armed ) const;		///< 7FE3F0
 	void friendsNear( std::vector<Object *> &friends ) const;									///< 835930
 	void pickToRepair();																		///< 836890
 	void pick( const Object *target );															///< 8318D0

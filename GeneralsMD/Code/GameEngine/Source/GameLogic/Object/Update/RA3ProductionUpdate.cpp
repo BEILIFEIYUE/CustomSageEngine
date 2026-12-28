@@ -50,6 +50,7 @@
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3ModuleCast.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3StorePurchasedUpgradeBehavior.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
@@ -538,8 +539,16 @@ CanMakeType RA3ProductionUpdate::canQueueUpgrade( const UpgradeTemplate * /*upgr
 	return CANMAKE_NO_PREREQ;
 }
 
-CanMakeType RA3ProductionUpdate::canQueueRA3Upgrade( const RA3UpgradeTemplate * /*upgrade*/ ) const
+CanMakeType RA3ProductionUpdate::canQueueRA3Upgrade( const RA3UpgradeTemplate *upgrade ) const
 {
+	if ( upgrade != nullptr && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
+	{
+		if ( const RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( getObject() ) )
+		{
+			if ( !spu->hasRoomForUpgrade() || m_productionCount > 0 )
+				return CANMAKE_QUEUE_FULL;
+		}
+	}
 	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
 		return CANMAKE_QUEUE_FULL;
 
@@ -604,6 +613,14 @@ Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 		return FALSE;
 	if ( !ofObject && ( player->hasRA3UpgradeComplete( upgrade ) || player->hasRA3UpgradeInProduction( upgrade ) ) )
 		return FALSE;
+	if ( !ofObject )
+	{
+		if ( const RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( us ) )
+		{
+			if ( !spu->hasRoomForUpgrade() || m_productionCount > 0 )
+				return FALSE;
+		}
+	}
 	if ( isQueueFull() )
 		return FALSE;
 
@@ -887,6 +904,11 @@ static Int ra3UnitDepCode( const Player *player, const Object *factory, const Th
 	const RA3GameDependency *dep = RA3GameDependency::findForTemplate( unit );
 	if ( dep == nullptr || dep->isEmpty() )
 		return 0;
+	// (4E2C10, 4DEA60, E1) what it needs of upgrades before its buildings: one whose tech building is out of work waits (6), whatever else is missing.
+	// GGC_RA3_DEP_CODE_ORDER_OLD=1: the buildings first, as before
+	const char *orderOld = GGC_LOGIC_ENV( "GGC_RA3_DEP_CODE_ORDER_OLD" );
+	if ( Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( orderOld != nullptr && orderOld[0] == '1' ) )
+		return dep->evaluate( factory, player );
 	for ( const AsciiString &reqName : dep->getRequiredObjects() )
 	{
 		const ThingTemplate *tt = TheThingFactory ? TheThingFactory->findTemplate( reqName, FALSE ) : nullptr;
@@ -978,7 +1000,8 @@ Int RA3ProductionUpdate::conditionCodeOf( const Object *factory, const ThingTemp
 	return ra3UnitDepCode( factory->getControllingPlayer(), factory, what );
 }
 
-/// 8451F0 (E1): allowed by the scripts, and of a UNIQUE_UNIT there is none yet
+/// 8451F0 (E1): allowed by the scripts, and of a UNIQUE_UNIT there is none yet (844DF0 with 1 and 0: whatever lives counts). GGC_RA3_UNIQUE_COUNT_OLD=1:
+/// only a building, and one that works
 Bool RA3ProductionUpdate::mayBuildNow( const Object *factory, const ThingTemplate *what )
 {
 	const Player *player = factory->getControllingPlayer();
@@ -987,6 +1010,9 @@ Bool RA3ProductionUpdate::mayBuildNow( const Object *factory, const ThingTemplat
 	if ( !player->allowedToBuild( what ) )
 		return FALSE;
 	Int there = 0;
+	const char *countOld = GGC_LOGIC_ENV( "GGC_RA3_UNIQUE_COUNT_OLD" );
+	if ( Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( countOld != nullptr && countOld[0] == '1' ) )
+		return !hasKind( what, "UNIQUE_UNIT" ) || !RA3Player::of( player )->ownsAny( what );
 	if ( hasKind( what, "UNIQUE_UNIT" ) )
 		RA3Player::of( player )->ra3DepCountObjects( 1, &what, &there, FALSE, FALSE );
 	return there == 0;
@@ -1205,6 +1231,8 @@ void RA3ProductionUpdate::giveResearched( RA3ProductionEntry *entry )
 	else
 	{
 		RA3Player::of( player )->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
+		if ( RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( us ) )
+			spu->recordPurchasedUpgrade( upgrade );
 		if ( TheEva && us->isLocallyViewed() && !showsResearched() )
 		{
 			if ( upgrade->getResearchCompleteEvaEvent().isNotEmpty() )

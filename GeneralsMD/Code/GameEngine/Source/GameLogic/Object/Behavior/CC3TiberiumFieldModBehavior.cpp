@@ -31,8 +31,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/CC3Tiberium.h"
-#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -147,7 +146,7 @@ static void removeFieldActiveMods(const Object *fieldObj, const std::vector<Asci
 
 static Bool isTiberiumFieldObject(const Object *obj)
 {
-	return obj != nullptr && (CC3TiberiumFieldBehavior::of(obj) != nullptr || CC3TiberiumField::of(obj) != nullptr);
+	return obj != nullptr && RA3TiberiumFieldBehavior::of(obj) != nullptr;
 }
 
 // KW 0x00623F48: PartitionFilterDisallowSelf (vtable 0x00A24BE0)

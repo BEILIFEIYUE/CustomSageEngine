@@ -31,7 +31,7 @@
 
 #include "Common/Player.h"
 #include "Common/Xfer.h"
-#include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/TerrainLogic.h"
@@ -130,8 +130,8 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 
 	// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 refinery: what fits in its player's storage buildings
 	// (CC3DistributedMoney), the rest is lost
-	if( value > 0 && CC3DistributedMoney::of( getObject() ) )
-		value = CC3DistributedMoney::store( getObject(), value );
+	if( value > 0 && RA3DistributedMoney::of( getObject() ) )
+		value = RA3DistributedMoney::store( getObject(), value );
 
 	if( value > 0)
 	{

@@ -61,8 +61,8 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
@@ -117,7 +117,7 @@ void initSpawnedHordeMember( Object *squad, Object *member )
 	if (squad == nullptr || member == nullptr)
 		return;
 	member->setProducer( squad );
-	if (CC3HordeMemberUpdate *mu = CC3HordeMemberUpdate::of( member ))
+	if (RA3HordeMemberUpdate *mu = RA3HordeMemberUpdate::of( member ))
 		mu->onEnslave( squad );
 	// KW 1.02 0x0069B946 -> 0x0062E3EB: sync experience sink and min veterancy level
 	if (ExperienceTracker *xp = member->getExperienceTracker())
@@ -398,8 +398,8 @@ Object *CC3SpawnHordeMemberSpecialPower::spawnMemberInHorde( H *horde, Object *s
 			{
 				Object *leader = nullptr;
 				Coord2D prevPlace = { 0.0f, 0.0f };
-				if constexpr (requires { hd->m_bannerPlace; })
-					prevPlace = hd->m_bannerPlace;
+				if (!hd->m_bannerCarrierPositions.empty())
+					prevPlace = hd->m_bannerCarrierPositions.front().pos;
 				for (size_t i = horde->m_members.size(); i-- > 0;)
 				{
 					Object *cand = TheGameLogic->findObjectByID( horde->m_members[i].id );
@@ -463,7 +463,7 @@ Object *CC3SpawnHordeMemberSpecialPower::spawnMemberInHorde( H *horde, Object *s
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool CC3SpawnHordeMemberSpecialPower::hasRoomInHorde( const CC3HordeContain *horde ) const
+Bool CC3SpawnHordeMemberSpecialPower::hasRoomInHorde( const RA3HordeContain *horde ) const
 {
 	if (horde == nullptr)
 		return FALSE;
@@ -484,7 +484,7 @@ Bool CC3SpawnHordeMemberSpecialPower::ra3CanUse( const Coord3D *at ) const
 	if (!isHordeObject( obj ))
 		return FALSE;
 
-	const CC3HordeContain *horde = CC3HordeContain::of( obj );
+	const RA3HordeContain *horde = RA3HordeContain::of( obj );
 	if (!hasRoomInHorde( horde ))
 		return FALSE;
 
@@ -505,7 +505,7 @@ void CC3SpawnHordeMemberSpecialPower::doSpecialPower( UnsignedInt commandOptions
 	if (!isHordeObject( obj ))
 		return;
 
-	CC3HordeContain *horde = CC3HordeContain::of( obj );
+	RA3HordeContain *horde = RA3HordeContain::of( obj );
 	if (horde == nullptr)
 		return;
 
@@ -620,7 +620,7 @@ void CC3SpawnHordeMemberSpecialPower::makeBannerCarrierImpl( H *horde )
 }
 
 //-------------------------------------------------------------------------------------------------
-void CC3SpawnHordeMemberSpecialPower::makeBannerCarrier( CC3HordeContain *horde )
+void CC3SpawnHordeMemberSpecialPower::makeBannerCarrier( RA3HordeContain *horde )
 {
 	makeBannerCarrierImpl( horde );
 }
@@ -719,7 +719,7 @@ Bool CC3SpawnHordeMemberSpecialPower::placeFollowTheLeaderImpl( H *horde )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool CC3SpawnHordeMemberSpecialPower::placeFollowTheLeader( CC3HordeContain *horde )
+Bool CC3SpawnHordeMemberSpecialPower::placeFollowTheLeader( RA3HordeContain *horde )
 {
 	return placeFollowTheLeaderImpl( horde );
 }
@@ -754,7 +754,7 @@ void CC3SpawnHordeMemberSpecialPower::onBannerOrMemberDeathImpl( H *horde, Objec
 }
 
 //-------------------------------------------------------------------------------------------------
-void CC3SpawnHordeMemberSpecialPower::onBannerOrMemberDeath( CC3HordeContain *horde, ObjectID deadMember )
+void CC3SpawnHordeMemberSpecialPower::onBannerOrMemberDeath( RA3HordeContain *horde, ObjectID deadMember )
 {
 	onBannerOrMemberDeathImpl( horde, deadMember );
 }

@@ -244,11 +244,14 @@ void ra3SnapWallCorner(const ThingTemplate *t, Coord3D &pos, Real angle)
 	pos.y = h * (qy - u) - oy;
 }
 
+Bool wallStepsOn();
+
 Bool wallTemplateConnectsTo(const ThingTemplate *what, const RA3WallPieceModuleData *wd, const Object *other, const Player *player, const Object *ignoreSelf)
 {
-	if (!what || !wd || !other || other == ignoreSelf || other->isEffectivelyDead() || other->testStatus(OBJECT_STATUS_SOLD) || !RA3WallPiece::of(other))
+	if (!what || !wd || !other || other == ignoreSelf || other->isEffectivelyDead() || !RA3WallPiece::of(other))
 		return FALSE;
-	if (other->getControllingPlayer() != player)
+	const Bool anyones = wallStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WALL_OWNERS_OLD"));
+	if (!anyones && (other->testStatus(OBJECT_STATUS_SOLD) || other->getControllingPlayer() != player))
 		return FALSE;
 	if (wd->m_connects.empty())
 		return other->getTemplate()->isEquivalentTo(what);
@@ -362,6 +365,8 @@ Bool wallTraceSegments(const ThingTemplate *what, const RA3WallPieceModuleData *
 	const Real stepX = (vx * invDist) * step;
 	const Real stepY = (vy * invDist) * step;
 	outPts.reserve(nSteps - 1);
+	// (764990) judged for the owner of the wall it joins, (4E7A10 with 0x800) and the ground and the cells also for the one who puts it down
+	Player *owner = wallStepsOn() && targetHub->getControllingPlayer() ? targetHub->getControllingPlayer() : player;
 	for (Int k = 1; k < nSteps; ++k)
 	{
 		Coord3D pt;
@@ -370,7 +375,8 @@ Bool wallTraceSegments(const ThingTemplate *what, const RA3WallPieceModuleData *
 		pt.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(pt.x, pt.y) : tp->z;
 		ra3SnapWallCorner(what, pt, outAngle);
 		pt.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(pt.x, pt.y) : tp->z;
-		if (!wallSegmentLegalAt(what, pt, outAngle, player, ignoreHub, targetHub))
+		if (!wallSegmentLegalAt(what, pt, outAngle, owner, ignoreHub, targetHub) ||
+			(owner != player && RA3BuildAssistant::gridCode(pt, what, outAngle, RA3BuildAssistant::PLACE_ANYWHERE, player) != RA3BuildAssistant::PLACE_OK))
 		{
 			outPts.clear();
 			return FALSE;
@@ -378,6 +384,44 @@ Bool wallTraceSegments(const ThingTemplate *what, const RA3WallPieceModuleData *
 		outPts.push_back(pt);
 	}
 	return TRUE;
+}
+
+/// (71DAF0, E1) the walls a post at `pos` may join: whoever's they are (ConnectingObjectFilter names no Relationship: 4E39C0), one being sold too, in
+/// the partition's order (9977E0), within MaxNumSegments pieces less the wall's own sphere. GGC_RA3_WALL_OWNERS_OLD=1: the player's own that are
+/// not being sold, the oldest first
+Bool wallOwnersOn()
+{
+	return wallStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WALL_OWNERS_OLD"));
+}
+
+std::vector<Object *> wallsToJoin(const ThingTemplate *what, const RA3WallPieceModuleData *wd, const Coord3D &pos, Player *player)
+{
+	const Real radius = 2.0f * what->getTemplateGeometryInfo().getMajorRadius() * (Real)wd->m_maxSegments;
+	std::vector<Object *> found;
+	if (!wallOwnersOn())
+	{
+		found = wallPiecesNear(player, pos, radius + 1.0f);
+		std::sort(found.begin(), found.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
+		return found;
+	}
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, radius, FROM_BOUNDINGSPHERE_3D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+		if (!o->isEffectivelyDead() && !o->isOffMap() && RA3WallPiece::of(o))
+			found.push_back(o);
+	return found;
+}
+
+/// (6FE190, E1) no ground in the way from the post's foot to the top of the wall it would join (5C63F0).
+/// GGC_RA3_WALL_VIEW_OLD=1: not looked at
+Bool wallSeen(const Coord3D &pos, const Object *target)
+{
+	if (!wallStepsOn() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WALL_VIEW_OLD")))
+		return TRUE;
+	Coord3D from = pos, to = *target->getPosition();
+	from.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	to.z += target->getGeometryInfo().getMaxHeightAbovePosition();
+	return ThePartitionManager->isClearLineOfSightTerrain(nullptr, from, nullptr, to);
 }
 
 Int wallOppositeDir(Int dir)
@@ -443,10 +487,8 @@ void RA3WallPiece::previewAutoConnectCells(const ThingTemplate *what, const Coor
 	const RA3WallPieceModuleData *wd = dataOf(what);
 	if (!wd || wd->m_maxSegments <= 0)
 		return;
-	const Real radius = 2.0f * what->getTemplateGeometryInfo().getMajorRadius() * (Real)wd->m_maxSegments + 1.0f;
 	const Real tx = RA3BuildabilityGrid::gridTranslation();
-	std::vector<Object *> cands = wallPiecesNear(player, pos, radius);
-	std::sort(cands.begin(), cands.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
+	const std::vector<Object *> cands = wallsToJoin(what, wd, pos, player);
 	std::vector<Coord3D> pts;
 	std::vector<std::pair<Int, Int> > segFoot;
 	for (Object *cand : cands)
@@ -454,7 +496,7 @@ void RA3WallPiece::previewAutoConnectCells(const ThingTemplate *what, const Coor
 		if (!wallTemplateConnectsTo(what, wd, cand, player, nullptr))
 			continue;
 		Int dir = -1;
-		if (!wallCheck4DirAlign(pos, *cand->getPosition(), dir))
+		if (!wallCheck4DirAlign(pos, *cand->getPosition(), dir) || !wallSeen(pos, cand))
 			continue;
 		Real segAngle = 0.0f;
 		if (!wallTraceSegments(what, wd, pos, cand, player, nullptr, segAngle, pts))
@@ -483,9 +525,7 @@ void RA3WallPiece::autoConnectPlacedHub(Object *hub, Object *yard)
 	if (!what || !wd || !player || wd->m_maxSegments <= 0)
 		return;
 	const Coord3D hubPos = *hub->getPosition();
-	const Real radius = 2.0f * what->getTemplateGeometryInfo().getMajorRadius() * (Real)wd->m_maxSegments + 1.0f;
-	std::vector<Object *> cands = wallPiecesNear(player, hubPos, radius);
-	std::sort(cands.begin(), cands.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
+	const std::vector<Object *> cands = wallsToJoin(what, wd, hubPos, player);
 	const UnsignedInt costPerPiece = (UnsignedInt)what->calcCostToBuild(player);
 	std::vector<Coord3D> pts;
 	Object *maker = wallStepsOn() ? hub : yard;		// (77DAF0 -> 552920: the pieces are the hub's)
@@ -497,7 +537,7 @@ void RA3WallPiece::autoConnectPlacedHub(Object *hub, Object *yard)
 		if (!targetWp)
 			continue;
 		Int dir = -1;
-		if (!wallCheck4DirAlign(hubPos, *targetHub->getPosition(), dir))
+		if (!wallCheck4DirAlign(hubPos, *targetHub->getPosition(), dir) || !wallSeen(hubPos, targetHub))
 			continue;
 		Real segAngle = 0.0f;
 		if (!wallTraceSegments(what, wd, hubPos, targetHub, player, hub, segAngle, pts))
@@ -638,6 +678,10 @@ UpdateSleepTime RA3WallPiece::update()
 
 void RA3WallPiece::onDie( const DamageInfo * /*damageInfo*/ )
 {
+	// (WallBuilderBehavior's tables, 72F193, E1: nothing of its own at a death, and nobody reads the links 6E6750 writes) those next to it stay what
+	// they are. GGC_RA3_WALL_DEATH_OLD=1: the pieces it was linked to become posts
+	if (wallStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WALL_DEATH_OLD")))
+		return;
 	if (wallBuilderConnectOn())
 	{
 		const ObjectID myId = getObject()->getID();

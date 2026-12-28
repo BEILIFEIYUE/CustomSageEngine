@@ -1393,7 +1393,7 @@ void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 	// VETERAN_FX (6F9650, E1): from a HEROIC shooter FireVeteranFX, when there is one. (FireFlankFX never: 746A20 says no to all, E2)
 	const char *vetOld = GGC_LOGIC_ENV("GGC_RA3_VETERAN_FX_OLD");
 	if (ra3Fx != nullptr || !shot.detonation)
-		if (m_ra3FireVeteranFX != nullptr && source->getVeterancyLevel() == LEVEL_HEROIC && !( vetOld != nullptr && vetOld[0] == '1' ) && !Sage::tiberiumGame())
+		if (m_ra3FireVeteranFX != nullptr && source->getVeterancyLevel() == LEVEL_HEROIC && !( vetOld != nullptr && vetOld[0] == '1' ) && (!Sage::tiberiumGame() || Sage::sage2PathsOn()))
 			ra3Fx = m_ra3FireVeteranFX;
 	if (weapon != nullptr && TheGameLogic->getFrame() < weapon->getSuspendFXFrame())
 		ra3Fx = nullptr;

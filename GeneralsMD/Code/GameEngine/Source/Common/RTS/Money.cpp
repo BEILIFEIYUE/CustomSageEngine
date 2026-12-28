@@ -54,6 +54,7 @@
 #include "GameLogic/GameLogic.h"
 #include "Common/GlobalData.h"	// (E234: m_ra3Only, the save's version read back)
 #include "Common/LogicSwitch.h"	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: GGC_LOGIC_ENV)
+#include "GameLogic/Module/RA3DistributedMoney.h"
 
 #include <cmath>
 #include <vector>
@@ -78,6 +79,7 @@ UnsignedInt Money::withdraw(UnsignedInt amountToWithdraw, Bool playSound)
 		triggerAudioEvent(TheAudio->getMiscAudio()->m_moneyWithdrawSound);
 	}
 
+	RA3DistributedMoney::onPlayerWithdraw(m_playerIndex, amountToWithdraw);
 	m_money -= amountToWithdraw;
 
 	return amountToWithdraw;
@@ -120,6 +122,7 @@ void Money::deposit(UnsignedInt amountToDeposit, Bool playSound, Bool trackIncom
 void Money::setStartingCash(UnsignedInt amount)
 {
 	m_money = amount;
+	RA3DistributedMoney::onSetStartingCash(m_playerIndex, amount);
 	std::fill(m_incomeBuckets, m_incomeBuckets + ARRAY_SIZE(m_incomeBuckets), 0u);
 	m_currentBucket = 0u;
 	m_cashPerMinute = 0u;

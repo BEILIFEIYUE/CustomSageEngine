@@ -119,7 +119,10 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 		return FALSE;
 
 	const bool isDualSecondary = (TheRauAssetManager != nullptr && mgr == TheRauAssetManager);
-	const std::string prefix = isDualSecondary ? (Sage::isDualCC4Mode() ? "CC4_" : "RAU:RA3_") : "RA3_";
+	const bool sage2Paths = Sage::sage2PathsOn();
+	const std::string legacyPrefix = isDualSecondary ? (Sage::isDualCC4Mode() ? "CC4_" : "RAU:RA3_") : "RA3_";
+	const std::string upgPrefix = sage2Paths ? Sage::definitionPrefix() : legacyPrefix;
+	const std::string oclPrefix = sage2Paths ? (std::string(Sage::nameTag()) + "OCL_") : legacyPrefix;
 	const std::string modPrefix = isDualSecondary ? std::string(Sage::dualTag()) + ":" : std::string();
 
 	m_name = asset.instanceName();
@@ -149,14 +152,14 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 	if (const Sage::Asset *ocl = t.getRef("LevelUpOCL"))
 	{
 		m_levelUpOCLId = ocl->instanceId;
-		m_levelUpOCLName = (prefix + ocl->instanceName()).c_str();
+		m_levelUpOCLName = (oclPrefix + ocl->instanceName()).c_str();
 	}
 	else if (t.has("LevelUpOCL"))
 	{
 		m_levelUpOCLId = t.getU32("LevelUpOCL");
 		if (m_levelUpOCLId)
 			if (const Sage::Asset *foundOcl = mgr->find(Sage::hash("ObjectCreationList"), m_levelUpOCLId))
-				m_levelUpOCLName = (prefix + foundOcl->instanceName()).c_str();
+				m_levelUpOCLName = (oclPrefix + foundOcl->instanceName()).c_str();
 	}
 
 	m_modelConditions.clear();
@@ -233,7 +236,7 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 			continue;
 		m_upgradeIds.push_back((UnsignedInt)id);
 		if (const Sage::Asset *upg = mgr->find(Sage::hash("UpgradeTemplate"), id))
-			m_upgradeNames.push_back(AsciiString((prefix + upg->instanceName()).c_str()));
+			m_upgradeNames.push_back(AsciiString((upgPrefix + upg->instanceName()).c_str()));
 	}
 
 	m_modifierIds.clear();

@@ -69,7 +69,7 @@
 
 #include <vector>
 
-class CC3HordeContain;
+class RA3HordeContain;
 class INI;
 class Object;
 class RA3OpenContain;
@@ -274,7 +274,7 @@ public:
 	/// KW 1.02 0x0068141F / 0x00625AFE: immediately materializes ExitBannerCarrierWithHorde
 	/// banner carrier on build completion so AlienMillipedeHead exits the factory on frame 0.
 	static void onHordeBuildCompleteExitBanner(
-		CC3HordeContain *horde,
+		RA3HordeContain *horde,
 		Bool exitBannerCarrierWithHorde );
 
 	/// KW 1.02 0x0069364F (+0x006937E4): advances per-horde sinusoidal phase by WiggleFrequency.
@@ -300,7 +300,7 @@ public:
 	/// KW 1.02 0x00651F31 + 0x00652891: FollowTheLeader + WiggleBehavior placement driver.
 	/// Returns TRUE when FollowTheLeader + WiggleBehavior handled member placement for this frame.
 	static Bool placeFollowTheLeaderWithWiggle(
-		CC3HordeContain *horde,
+		RA3HordeContain *horde,
 		const KWHordeWiggleSpec &spec,
 		Real phase );
 

@@ -73,6 +73,7 @@ public:
 	virtual Real floatingTextVanish( Real perFrame ) const override;
 	virtual Real floatingTextRise( Real perFrame ) const override;
 	virtual void rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &points ) const override;
+	virtual Bool runsControlBar() const override;
 	virtual void onControlBarMade() override;
 
 private:

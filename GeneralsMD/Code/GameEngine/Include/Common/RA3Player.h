@@ -56,6 +56,7 @@ public:
 	virtual void update() override;
 	virtual Bool allowedToBuild( const ThingTemplate *tmplate ) const override;
 	virtual Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const override;
+	Bool ownsAny( const ThingTemplate *what ) const;			///< 844DF0: one of it lives, units too, finished or not, a CLONED one left out
 	Bool hasAllOfType( const ThingTemplate *what ) const;		///< as many as its MaxSimultaneousOfType lets him have, what waits in his queues left out
 	Bool hasNothingLeft() const;								///< 570FF0: nothing that keeps him in the game (RA3VictoryConditions.cpp)
 	virtual Bool addSkillPointsForKill( const Object *killer, const Object *victim ) override;
@@ -218,6 +219,7 @@ public:
 	static void jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius);
 	static void hackRA3Radar(const Player *from, UnsignedInt until);
 	void takeRadarJam(UnsignedInt until);		///< (750600) him alone, everywhere: a spy's
+	void resetRA3RadarAttacks(UnsignedInt infoWarMask);	///< (CC3 1.9 0x603AD8 / 0x4C0493) clear jam/freeze/hack per InfoWarType bits
 	Bool isRA3RadarHacked() const { return m_ra3RadarHacked != 0; }
 	/// (4DBFA0, B198A0) the seconds left of the first jam, rounded up; 0: no radar taken by one
 	UnsignedInt ra3RadarJamSeconds() const;

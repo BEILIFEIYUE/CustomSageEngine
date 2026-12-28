@@ -28,7 +28,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3FXListBehavior.h"
@@ -61,7 +61,7 @@ void emptyBuilding( Object *obj )
 void defectTo( Object *obj, Team *team )
 {
 	std::vector<ObjectID> members;
-	if (const CC3HordeContain *squad = CC3HordeContain::of( obj ))
+	if (const RA3HordeContain *squad = RA3HordeContain::of( obj ))
 		for (Int i = 0; i < squad->getMemberCount(); ++i)
 			members.push_back( squad->getMember( i ) );
 	obj->defect( team, 0 );
@@ -114,7 +114,7 @@ void RA3TemporaryOwnerSpecialPower::doSpecialPowerAtObject( Object *obj, Unsigne
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
 	Object *target = obj;
-	if (Object *squad = CC3HordeMemberUpdate::squadOf( obj ))
+	if (Object *squad = RA3HordeMemberUpdate::squadOf( obj ))
 		target = squad;
 	release();
 	const Player *before = target->getControllingPlayer();
@@ -198,7 +198,7 @@ void RA3TemporaryOwnerSpecialPower::release()
 			RA3ObjectExtension::defectWith( held, RA3Player::givenTeam( before ), 0, TRUE, FALSE, !ridersStay );
 		else
 			held->setTeam( before->getDefaultTeam() );
-		if (const CC3HordeContain *squad = CC3HordeContain::of( held ))
+		if (const RA3HordeContain *squad = RA3HordeContain::of( held ))
 			for (Int i = 0; i < squad->getMemberCount(); ++i)
 				if (Object *member = TheGameLogic->findObjectByID( squad->getMember( i ) ))
 					member->setTeam( before->getDefaultTeam() );

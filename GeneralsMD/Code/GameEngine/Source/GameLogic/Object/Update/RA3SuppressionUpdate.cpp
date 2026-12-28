@@ -17,30 +17,34 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3SuppressionUpdate.cpp -- 1:1 Red Alert 3 module for SuppressionUpdate.xsd
+// RA3SuppressionUpdate.cpp -- 1:1 Red Alert 3 / SAGE 2.0 SuppressionUpdate
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
 
 #include "Common/GlobalData.h"
-#include "Common/SageAssetManager.h"
-#include "GameLogic/RA3Object/RA3ObjectExtension.h"
-#include "GameLogic/Module/RA3ActiveBody.h"
 #include "Common/INI.h"
+#include "Common/KindOf.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/SageAttributeModifierPool.h"
+#include "GameLogic/Module/RA3HordeContain.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +64,7 @@ void RA3SuppressionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "AttributeModifierSuppressed", INI::parseAsciiString, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_suppressedModifier) },
 		{ "AttributeModifierForceMove", INI::parseAsciiString, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_forceMoveModifier) },
 		{ "IgnoreSuppressionObjectStatus", ObjectStatusMaskType::parseFromINI, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ignoreStatus) },
+		{ "IgnoreSuppressionStatusNames", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ignoreStatusNames) },
 		{ "RA3UpdateDelayR4", INI::parseUnsignedInt, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ra3UpdateDelayR4) },
 		{ "RA3SuppressionDurationR4", INI::parseUnsignedInt, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ra3SuppressionDurationR4) },
 		{ "RA3SuppressedModifier", INI::parseAsciiString, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ra3SuppressedModifier) },
@@ -88,10 +93,30 @@ RA3SuppressionUpdate *RA3SuppressionUpdate::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3SuppressionUpdate::isSuppressed() const
+{
+	if (RA3Suppression::on())
+		return RA3Suppression::isSuppressed(getObject());
+	return m_suppressedOn;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3SuppressionUpdate::ignores() const
 {
 	const RA3SuppressionUpdateModuleData *d = getRA3SuppressionUpdateModuleData();
-	return d->m_ignoreStatus.any() && getObject()->getStatusBits().testForAny(d->m_ignoreStatus);
+	const Object *obj = getObject();
+	if (obj == nullptr)
+		return FALSE;
+	if (d->m_ignoreStatus.any() && obj->getStatusBits().testForAny(d->m_ignoreStatus))
+		return TRUE;
+	for (const AsciiString &st : d->m_ignoreStatusNames)
+	{
+		if (st.compareNoCase("AIRBORNE_TARGET") == 0 && obj->isAirborneTarget())
+			return TRUE;
+		if (RA3WeaponStatuses::has(obj, st.str()))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -161,7 +186,8 @@ UpdateSleepTime RA3SuppressionUpdate::update()
 	Bool forceMove = FALSE;
 	if (suppressed)
 	{
-		const AIUpdateInterface *ai = obj->getAI();
+		const Object *mover = Sage::tiberiumGame() ? RA3HordeMemberUpdate::squadOf(obj) : nullptr;
+		const AIUpdateInterface *ai = (mover ? mover : obj)->getAI();
 		const CommandSourceType source = ai ? ai->getLastCommandSource() : CMD_FROM_AI;
 		forceMove = ai && (source == CMD_FROM_PLAYER || source == CMD_FROM_SCRIPT) && ai->isMoving() && !ai->isAttacking();
 	}
@@ -218,7 +244,7 @@ void RA3SuppressionUpdate::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// Red Alert 3's retail TheSuppressionManager ([0x00CD8D10]) global suppression pass
+// Retail TheSuppressionManager (RA3 1.12 [0x00CD8D10], CC3 1.9 [0x00BE5368])
 //-------------------------------------------------------------------------------------------------
 namespace
 {
@@ -237,6 +263,7 @@ struct RA3SuppressionState
 	UnsignedInt until = 0;
 	Bool on = FALSE;
 	Bool modifierOn = FALSE;
+	Bool forceMoveOn = FALSE;
 };
 
 std::map<Int, std::vector<RA3SuppressionEntry> > s_ra3Entries;
@@ -248,7 +275,50 @@ Bool ra3SuppressionLog()
 	return on;
 }
 
-void ra3SuppressionLook(Object *obj, RA3SuppressionState &s, const RA3SuppressionUpdateModuleData &d, UnsignedInt now)
+/// CC3 1.9 0x5DC737 + 0x5DC6D2: ForceMove activates when suppressed, moving under player/script move order,
+/// and not KINDOF_IGNORE_FORCE_MOVE. While ForceMove or IgnoreSuppressionObjectStatus is active,
+/// AttributeModifierSuppressed is removed (unit stands up and runs with ForceMove armor vulnerability).
+void cc3SyncSuppressionModifiers(const RA3SuppressionUpdate *module, Object *obj, RA3SuppressionState &s, const RA3SuppressionUpdateModuleData &d)
+{
+	SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj);
+	if (pool == nullptr)
+		return;
+	const Object *mover = RA3HordeMemberUpdate::squadOf(obj);
+	const AIUpdateInterface *ai = (mover ? mover : obj)->getAI();
+	const CommandSourceType source = ai ? ai->getLastCommandSource() : CMD_FROM_AI;
+	const Bool movingByOrder = ai != nullptr && (source == CMD_FROM_PLAYER || source == CMD_FROM_SCRIPT) &&
+		ai->isMoving() && !ai->isAttacking();
+	const Bool wantForceMove = s.on && movingByOrder && !obj->isKindOf(KINDOF_IGNORE_FORCE_MOVE);
+
+	if (wantForceMove != s.forceMoveOn)
+	{
+		s.forceMoveOn = wantForceMove;
+		if (d.m_forceMoveModifier.isNotEmpty())
+		{
+			if (wantForceMove)
+				pool->add(d.m_forceMoveModifier);
+			else
+				pool->remove(d.m_forceMoveModifier);
+		}
+	}
+
+	const AsciiString &suppressedMod = d.m_ra3SuppressedModifier.isNotEmpty() ? d.m_ra3SuppressedModifier : d.m_suppressedModifier;
+	const Bool wantSuppressed = s.on && !s.forceMoveOn && (module == nullptr || !module->ignores());
+	if (suppressedMod.isNotEmpty())
+	{
+		if (wantSuppressed && !s.modifierOn)
+		{
+			s.modifierOn = pool->add(suppressedMod);
+		}
+		else if (!wantSuppressed && s.modifierOn)
+		{
+			pool->remove(suppressedMod);
+			s.modifierOn = FALSE;
+		}
+	}
+}
+
+void ra3SuppressionLook(const RA3SuppressionUpdate *module, Object *obj, RA3SuppressionState &s, const RA3SuppressionUpdateModuleData &d, UnsignedInt now)
 {
 	Real sum = 0.0f;
 	const Player *mine = obj->getControllingPlayer();
@@ -282,7 +352,12 @@ void ra3SuppressionLook(Object *obj, RA3SuppressionState &s, const RA3Suppressio
 	{
 		s.on = state;
 	}
-	if (pool != nullptr && d.m_ra3SuppressedModifier.isNotEmpty())
+
+	if (Sage::tiberiumGame())
+	{
+		cc3SyncSuppressionModifiers(module, obj, s, d);
+	}
+	else if (pool != nullptr && d.m_ra3SuppressedModifier.isNotEmpty())
 	{
 		if (s.on && !s.modifierOn)
 		{
@@ -307,6 +382,11 @@ void ra3SuppressionLook(Object *obj, RA3SuppressionState &s, const RA3Suppressio
 
 Bool RA3Suppression::on()
 {
+	if (Sage::tiberiumGame())
+	{
+		const char *cc3Old = GGC_LOGIC_ENV("GGC_CC3_SUPPRESSION_UPDATE_OLD");
+		return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(cc3Old != nullptr && cc3Old[0] == '1');
+	}
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESSION_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
@@ -349,7 +429,7 @@ void RA3Suppression::created(const Object *obj)
 		TheGameLogic->friend_awakenUpdateModule(module->getObject(), module, s.next);
 }
 
-/// 7112B0 (E1), the module's update; under none of what disables a unit (C2CA10: 6EAA50, E2), then it looks as soon as it may
+/// 7112B0 / 5EB6C9 (E1 + E2), the module's update
 UpdateSleepTime RA3Suppression::look(RA3SuppressionUpdate *module)
 {
 	Object *obj = module->getObject();
@@ -357,7 +437,18 @@ UpdateSleepTime RA3Suppression::look(RA3SuppressionUpdate *module)
 	if (it == s_ra3Objects.end() || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	ra3SuppressionLook(obj, it->second, *module->getRA3SuppressionUpdateModuleData(), now);
+	const RA3SuppressionUpdateModuleData &d = *module->getRA3SuppressionUpdateModuleData();
+	if (Sage::tiberiumGame())
+	{
+		if (now >= it->second.next)
+			ra3SuppressionLook(module, obj, it->second, d, now);
+		else
+			cc3SyncSuppressionModifiers(module, obj, it->second, d);
+		if (it->second.on)
+			return UPDATE_SLEEP(1);
+		return UPDATE_SLEEP(it->second.next > now ? it->second.next - now : 1);
+	}
+	ra3SuppressionLook(module, obj, it->second, d, now);
 	return UPDATE_SLEEP(it->second.next - now);
 }
 
@@ -410,7 +501,7 @@ void RA3Suppression::update()
 		RA3SuppressionUpdate *mod = RA3SuppressionUpdate::of(obj);
 		if (mod == nullptr)
 			continue;
-		ra3SuppressionLook(obj, s, *mod->getRA3SuppressionUpdateModuleData(), now);
+		ra3SuppressionLook(mod, obj, s, *mod->getRA3SuppressionUpdateModuleData(), now);
 	}
 }
 
@@ -462,6 +553,8 @@ void RA3Suppression::xferAll(Xfer *xfer)
 		xfer->xferUnsignedInt(&state.until);
 		xfer->xferBool(&state.on);
 		xfer->xferBool(&state.modifierOn);
+		if (Sage::tiberiumGame())
+			xfer->xferBool(&state.forceMoveOn);
 		if (xfer->getXferMode() == XFER_LOAD)
 			s_ra3Objects[id] = state;
 	};
@@ -478,6 +571,11 @@ Bool RA3Suppression::isSuppressed(const Object *obj)
 {
 	if (obj == nullptr)
 		return FALSE;
+	if (!on())
+	{
+		const RA3SuppressionUpdate *mod = RA3SuppressionUpdate::of(obj);
+		return mod != nullptr && mod->m_suppressedOn;
+	}
 	std::map<ObjectID, RA3SuppressionState>::const_iterator it = s_ra3Objects.find(obj->getID());
 	return it != s_ra3Objects.end() && it->second.on;
 }

@@ -1,0 +1,44 @@
+# area_pick: whom an attack of an area takes (NAMED_ATTACK_AREA, state 31: 81BD30 -> 814480, E1).
+# 1. With a script's priorities (which 814480 can take, but its one caller, state 31, never gives it: 81BDFE), two alike after the way is taken off (less 1 for each 80 of it): the first in the queries' trees (997820, 996AD0),
+#    not the nearer one. This map's square is 6800: 1700 to 2550 of it is halved at 2125, the half of the lower y comes first. From t (1500 2100)
+#    both are within the second 80: low, 180 off, on the near side of 2125; high, 150 off, beyond it.
+#    Without priorities: the nearer.
+# 2. 746E80: a computer's unit takes any building there, NOT_AUTOACQUIRABLE or not. 3. A man's takes no unarmed one.
+# 4. 7F75B0: one only its team is an enemy of, not his player, is not found (GGC_RA3_PICK_PLAYER_OLD=1: it is).
+# GGC_RA3_AREA_PICK_OLD=1: the nearer of two alike; the computer's unit leaves the power plant alone.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: area Two 1460 1880 1540 2290
+0: area Plant 1720 1980 1800 2060
+0: area Theirs 1240 1980 1320 2060
+0: spawn t me AlliedAntiVehicleVehicleTech1 at 1500 2100 facing 0
+0: spawn low enemy SovietAntiVehicleVehicleTech3 at 1500 1920 facing 0
+0: spawn high enemy SovietAntiVehicleVehicleTech3 at 1500 2250 facing 0
+0: spawn c enemy SovietAntiVehicleVehicleTech1 at 1640 2020 facing 0
+0: spawn plant me AlliedPowerPlant at 1760 2020
+0: spawn m me AlliedAntiVehicleVehicleTech1 at 1400 2020 facing 180
+0: spawn theirs enemy SovietPowerPlant at 1280 2020
+0: area Civil 1360 2180 1440 2260
+0: spawn civ neutral SovietAntiVehicleVehicleTech1 at 1400 2220 facing 0
+0: everyone stance HOLD_FIRE
+3: campaign5 scripts_on
+3: campaign5 name_unit t Unit_T
+3: campaign5 name_unit civ Unit_Civ
+3: campaign5 act UNIT_SET_TEAM Unit_T Player_1/teamPlayer_1
+3: campaign5 act NAMED_TRANSFER_OWNERSHIP_PLAYER Unit_Civ PlyrCivilian
+4: campaign5 act TEAM_SET_OVERRIDE_RELATION_TO_PLAYER Player_1/teamPlayer_1 PlyrCivilian Enemy
+4: campaign5 act SET_DEFAULT_ATTACK_PRIORITY Alike 10
+# (asked as state 31 would: no armed object of the game's data has a root for that state)
+10: ifr4new GGC_RA3_AREA_PICK_OLD expect t takesin Two low Alike
+10: ifr4old GGC_RA3_AREA_PICK_OLD expect t takesin Two high Alike
+10: expect t takesin Two high
+10: ifr4new GGC_RA3_AREA_PICK_OLD expect c takesin Plant plant
+10: ifr4old GGC_RA3_AREA_PICK_OLD expect c takesin Plant none
+10: expect m takesin Theirs none
+10: ifr4new GGC_RA3_AREA_PICK_OLD ifr4new GGC_RA3_PICK_PLAYER_OLD expect t takesin Civil none
+10: ifr4new GGC_RA3_AREA_PICK_OLD ifr4old GGC_RA3_PICK_PLAYER_OLD expect t takesin Civil civ
+11: quit

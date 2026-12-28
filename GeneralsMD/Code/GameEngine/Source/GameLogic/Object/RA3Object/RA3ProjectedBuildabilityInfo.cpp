@@ -27,6 +27,7 @@
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
 #include "Common/AudioEventRTS.h"
@@ -241,11 +242,21 @@ static const Real SQRT_HALF = 0.70710677f;   // (float) cos 45 = (float) sin 45,
 static const Real INV_CELL = 1.0f / 30.0f;
 static const Real EDGE = 0.51f;
 
-/// the grid's x translation: the map's height (its playable area, TerrainLogic::getExtent) times sin 45
+/// Red Alert 3's and Uprising's own steps, but for a switch that asks for those before
+Bool ownStep(const char *old)
+{
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// the grid's x translation: the map's height times sin 45. (4FBCF0 -> 4FB2C0, E1) worked out once, as the map is opened, from the terrain's slot 56
+/// (5C6290: the largest of all its borders), so a script's MAP_SWITCH_BORDER does not move the grid. GGC_RA3_GRID_ORIGIN_OLD=1: the border in force
 Real translation()
 {
 	Region3D e;
-	TheTerrainLogic->getExtent(&e);
+	if (ownStep(GGC_LOGIC_ENV("GGC_RA3_GRID_ORIGIN_OLD")))
+		TheTerrainLogic->getMaximumPathfindExtent(&e);
+	else
+		TheTerrainLogic->getExtent(&e);
 	return e.hi.y * SQRT_HALF;
 }
 
@@ -290,8 +301,23 @@ Span span(Real x, Real y, Real heading, Real rx, Real ry, Real tx)
 
 typedef std::vector<std::pair<Int, Int> > Cells;
 
-/// (4EB070, E1) one shape's cells: a box's span; a round one's, those of the span with their middle within its radius
-void addShape(GeometryType type, Real major, Real minor, const Coord3D &at, Real angle, Real tx, Cells &out)
+/// (4EB070's shape type 3, E1) the Nanoswarm Hive's dome is a RING, which our geometry has as a sphere (its RA3EncloseUpdate knows). It takes only the
+/// cells along its edge: one may build inside. GGC_RA3_GRID_RING_OLD=1: all the cells in it
+Bool isRing(const ThingTemplate *what)
+{
+	if (!ownStep(GGC_LOGIC_ENV("GGC_RA3_GRID_RING_OLD")))
+		return FALSE;
+	const ModuleInfo &modules = what->getBehaviorModuleInfo();
+	for (Int i = 0; i < modules.getCount(); ++i)
+		if (const RA3EncloseUpdateModuleData *dome = dynamic_cast<const RA3EncloseUpdateModuleData *>(modules.getNthData(i)))
+			return dome->m_ra3RingInnerRadius > 0.0f;
+	return FALSE;
+}
+
+/// (4EB070, E1) one shape's cells: a box's span; a round one's, those of the span with their middle within its radius; a ring's, of those the ones
+/// more than its radius less 30.1 from its middle (its MinorRadius is not asked). The original's squared distance has 1 too many (4EB3F9: the third
+/// element of the place on the grid, always 1, is squared too): kept. GGC_RA3_GRID_ROUND_OLD=1: without it
+void addShape(GeometryType type, Real major, Real minor, const Coord3D &at, Real angle, Real tx, Cells &out, Bool ring = FALSE)
 {
 	if (type == GEOMETRY_BOX)
 	{
@@ -305,11 +331,14 @@ void addShape(GeometryType type, Real major, Real minor, const Coord3D &at, Real
 	Real qx, qy;
 	toGrid(at.x, at.y, tx, qx, qy);
 	const Span s = span(at.x, at.y, angle, major, major, tx);
+	const Bool oneMore = ownStep(GGC_LOGIC_ENV("GGC_RA3_GRID_ROUND_OLD"));
+	const Real hole = (major - 30.1f) * (major - 30.1f);
 	for (Int j = s.jlo; j < s.jhi; ++j)
 		for (Int i = s.ilo; i < s.ihi; ++i)
 		{
 			const Real dx = 30.0f * i + 15.0f - qx, dy = 30.0f * j + 15.0f - qy;
-			if (dx * dx + dy * dy <= major * major)
+			const Real away = oneMore ? (dy * dy + 1.0f) + dx * dx : dx * dx + dy * dy;
+			if (away <= major * major && (!ring || hole < away))
 				out.push_back(std::make_pair(i, j));
 		}
 }
@@ -348,14 +377,14 @@ void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real t
 		addShape(a.shape == 3 ? GEOMETRY_BOX : a.shape == 2 ? GEOMETRY_CYLINDER : GEOMETRY_SPHERE, a.major, a.minor, at, angle, tx, out);
 	}
 	else if (!shapes || shapes->empty())
-		addShape(g.getGeomType(), g.getMajorRadius(), g.getMinorRadius(), pos, angle, tx, out);
+		addShape(g.getGeomType(), g.getMajorRadius(), g.getMinorRadius(), pos, angle, tx, out, g.getGeomType() == GEOMETRY_SPHERE && isRing(what));
 	else
 		for (size_t i = 0; i < shapes->size(); ++i)
 		{
 			GeometryInfo one = g;
 			Coord3D at;
 			RA3GeometryInfo::placeShape(g, i, pos, angle, one, at);
-			addShape(one.getGeomType(), one.getMajorRadius(), one.getMinorRadius(), at, angle, tx, out);
+			addShape(one.getGeomType(), one.getMajorRadius(), one.getMinorRadius(), at, angle, tx, out, one.getGeomType() == GEOMETRY_SPHERE && isRing(what));
 		}
 	// (2026-11-02) a footprint smaller than a cell can miss every cell's centre (a wall piece, 30 apart along a line
 	// that is not along the grid: every other one had no cell and could not be put down, walls had half their pieces):

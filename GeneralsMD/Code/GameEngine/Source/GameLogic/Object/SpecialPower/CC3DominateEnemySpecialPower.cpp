@@ -34,8 +34,8 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3TemporarilyDefectUpdate.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -108,7 +108,7 @@ void CC3DominateEnemySpecialPower::onTriggered( Object *target, const Coord3D &a
 		MemoryPoolObjectHolder hold( iter );
 		for( Object *o = iter->first(); o != nullptr; o = iter->next() )
 		{
-			if( CC3HordeMemberUpdate::of( o ) != nullptr || RA3WeaponStatuses::isOn( o, "HORDE_MEMBER" ) )
+			if( RA3HordeMemberUpdate::of( o ) != nullptr || RA3WeaponStatuses::isOn( o, "HORDE_MEMBER" ) )
 				continue;
 			victims.push_back( o );
 		}
@@ -147,7 +147,7 @@ void CC3DominateEnemySpecialPower::dominateCC3( Object *target, Bool isDirectTar
 
 	// (KW 0x0069C582..0x0069C5C6) Squad member handling: in AOE (!isDirectTarget) return immediately;
 	// on direct target (isDirectTarget) redirect target to its KINDOF_HORDE squad.
-	if( Object *squad = CC3HordeMemberUpdate::squadOf( target ) )
+	if( Object *squad = RA3HordeMemberUpdate::squadOf( target ) )
 	{
 		if( !isDirectTarget )
 			return;
@@ -167,7 +167,7 @@ void CC3DominateEnemySpecialPower::dominateCC3( Object *target, Bool isDirectTar
 	{
 		// Fallback when GGC_CC3_TEMP_DEFECT_OLD=1 while GGC_CC3_DOMINATE_ENEMY_OLD is unset.
 		target->setTemporaryTeam( owner->getDefaultTeam() );
-		if( CC3HordeContain *squad = CC3HordeContain::of( target ) )
+		if( RA3HordeContain *squad = RA3HordeContain::of( target ) )
 		{
 			squad->makeNow();
 			for( Int i = 0; i < squad->getMemberCount(); ++i )
@@ -180,7 +180,7 @@ void CC3DominateEnemySpecialPower::dominateCC3( Object *target, Bool isDirectTar
 	// (KW 0x0069C5ED..0x0069C610) Post-defection AI idle order on target (and OpenCNC squad members).
 	if( AIUpdateInterface *ai = target->getAI() )
 		RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI );
-	if( CC3HordeContain *squad = CC3HordeContain::of( target ) )
+	if( RA3HordeContain *squad = RA3HordeContain::of( target ) )
 	{
 		for( Int i = 0; i < squad->getMemberCount(); ++i )
 			if( Object *m = TheGameLogic->findObjectByID( squad->getMember( i ) ) )
@@ -193,7 +193,7 @@ void CC3DominateEnemySpecialPower::dominateCC3( Object *target, Bool isDirectTar
 	// otherwise plays DominatedFX directly on target.
 	if( d->m_dominatedFX != nullptr )
 	{
-		if( CC3HordeContain *squad = CC3HordeContain::of( target ) )
+		if( RA3HordeContain *squad = RA3HordeContain::of( target ) )
 		{
 			for( Int i = 0; i < squad->getMemberCount(); ++i )
 				if( Object *m = TheGameLogic->findObjectByID( squad->getMember( i ) ) )

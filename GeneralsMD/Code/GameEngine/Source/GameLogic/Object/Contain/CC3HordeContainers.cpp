@@ -24,7 +24,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
@@ -45,7 +45,7 @@ CC3HordeTransportContain::~CC3HordeTransportContain()
 //-------------------------------------------------------------------------------------------------
 Bool CC3HordeTransportContain::isSpecificRiderFreeToExit( Object *obj )
 {
-	if (!CC3HordeContain::enterOn())
+	if (!RA3HordeContain::enterOn())
 		return RA3HordeTransportContain::isSpecificRiderFreeToExit( obj );
 	if (obj == nullptr)
 		return TRUE;

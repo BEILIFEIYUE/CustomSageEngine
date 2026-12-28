@@ -40,9 +40,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -309,7 +309,7 @@ void CC3KWBodyFilterExtensions::dispatchPowerToHordeMembers(
 	// KW 1.02 HordeDispatchSpecialPower::doSpecialPower (0x00668E78, E1 + E2):
 	// Iterates HordeContain members in contain-list order while `count < MaxMembersToDispatchTo`,
 	// incrementing `count` on every member iterated (0x00668EEA).
-	const CC3HordeContain *squad = CC3HordeContain::of(squadObj);
+	const RA3HordeContain *squad = RA3HordeContain::of(squadObj);
 	if (squad == nullptr || powerTemplate == nullptr || TheGameLogic == nullptr)
 		return;
 	const UnsignedInt limit = effectiveMaxMembersToDispatch(configuredMaxMembers);
@@ -333,7 +333,7 @@ void CC3KWBodyFilterExtensions::dispatchPowerAtObjectToHordeMembers(
 	UnsignedInt commandOptions)
 {
 	// KW 1.02 HordeDispatchSpecialPower::doSpecialPowerAtObject (0x00668D42, E1 + E2):
-	const CC3HordeContain *squad = CC3HordeContain::of(squadObj);
+	const RA3HordeContain *squad = RA3HordeContain::of(squadObj);
 	if (squad == nullptr || powerTemplate == nullptr || targetObj == nullptr || TheGameLogic == nullptr)
 		return;
 	const UnsignedInt limit = effectiveMaxMembersToDispatch(configuredMaxMembers);
@@ -359,7 +359,7 @@ void CC3KWBodyFilterExtensions::dispatchPowerAtLocationToHordeMembers(
 {
 	// KW 1.02 HordeDispatchSpecialPower::doSpecialPowerAtLocation (0x00668C19, E1 + E2):
 	// Each member aims at `*memberPos + (*loc - *squadPos)` (0x00668CA7..0x00668CEB).
-	const CC3HordeContain *squad = CC3HordeContain::of(squadObj);
+	const RA3HordeContain *squad = RA3HordeContain::of(squadObj);
 	if (squad == nullptr || powerTemplate == nullptr || loc == nullptr || TheGameLogic == nullptr)
 		return;
 	const Coord3D at = *loc;

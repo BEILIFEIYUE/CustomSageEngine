@@ -68,7 +68,7 @@
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -1387,14 +1387,14 @@ static Bool ra3AiFire14On()
 /// OpenCNC (multi-game 1.3.7): a Command & Conquer 3 squad's member dead under an attack: the member of its squad nearest
 /// the attacker (who attacks a squad's member attacks the squad: on to the next until the squad is gone); nullptr when
 /// there is none left, or the attacker is a squad or a squad's member (a squad does its fighting through its members, and
-/// they get their targets from it, CC3HordeContain)
+/// they get their targets from it, RA3HordeContain)
 static Object *nextSquadMember(const Object *source, const Object *dead)
 {
-	if (!TheGlobalData->m_ra3Only || dead == nullptr || CC3HordeContain::of(source) != nullptr
-		|| CC3HordeMemberUpdate::of(source) != nullptr)
+	if (!TheGlobalData->m_ra3Only || dead == nullptr || RA3HordeContain::of(source) != nullptr
+		|| RA3HordeMemberUpdate::of(source) != nullptr)
 		return nullptr;
-	const Object *squad = CC3HordeMemberUpdate::squadOf(dead);
-	const CC3HordeContain *horde = squad ? CC3HordeContain::of(squad) : nullptr;
+	const Object *squad = RA3HordeMemberUpdate::squadOf(dead);
+	const RA3HordeContain *horde = squad ? RA3HordeContain::of(squad) : nullptr;
 	return horde ? horde->getNearestMember(source) : nullptr;
 }
 
@@ -7842,7 +7842,7 @@ StateReturnType SageAIAttackAreaState::update()
 
 		// do NOT do line of sight check - we want to find everything
 		Object *victim = RA3TargetScan::on()
-			? RA3TargetScan::findInArea( owner, info != TheScriptEngine->getDefaultAttackInfo() ? info : nullptr, &polyFilter )
+			? RA3TargetScan::findForAreaAttack( owner, info != TheScriptEngine->getDefaultAttackInfo() ? info : nullptr, ai->getAreaToGuard() )
 			: huntLook( owner, info, &polyFilter );
 		m_attackMachine->setGoalObject( victim );
 
