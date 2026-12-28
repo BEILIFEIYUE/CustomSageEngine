@@ -51,6 +51,7 @@
 #include "GameLogic/RA3ShapeTest.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Weapon/CC3SpendStolenTiberiumNugget.h"
+#include "GameLogic/RA3Weapon/CC3WeaponNuggets.h"
 #include "GameLogic/RA3Weapon/RA3ActivateCircularDamageNugget.h"
 #include "GameLogic/RA3Weapon/RA3ActivateLaserNugget.h"
 #include "GameLogic/RA3Weapon/RA3ActivateLiftObjectNugget.h"
@@ -179,6 +180,9 @@ static RA3WeaponEffectNugget *newNugget(UnsignedInt typeId)
 		case 0x4127F7E0u: return new RA3GrapplingHookNugget;
 		case 0xEFBB5226u: return new RA3DOTNugget;
 		case 0xFF7B0869u: return new CC3SpendStolenTiberiumNugget;
+		case 0x24575E0Bu: return new CC3ContainedObjectAttackNugget;
+		case 0xF64222BEu: return new CC3ScatterProjectileNugget;
+		case 0x3A4D3175u: return new CC3InformationWarfareNugget;
 		default: return new RA3WeaponEffectNugget;
 	}
 }

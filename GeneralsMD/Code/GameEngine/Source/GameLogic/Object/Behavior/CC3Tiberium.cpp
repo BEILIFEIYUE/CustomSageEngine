@@ -190,8 +190,10 @@ Bool CC3TiberiumField::spawn( Cell &cell, Int boxes, Bool grows )
 	crystal->setPosition(&cell.pos);
 	crystal->setOrientation(GameLogicRandomValueReal(0.0f, 2.0f * PI));
 	crystal->setProducer(getObject());
-	// its look: one of five (the games' RandomModelCondition), by its ID (not the logic's random numbers)
-	crystal->setModelConditionState((ModelConditionFlagType)(MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1 + crystal->getID() % 5));
+	// its look: one of five (the games' RandomModelCondition), by its ID when GGC_CC3_RANDOM_MODEL_COND_OLD=1
+	const char *rmcOld = GGC_LOGIC_ENV("GGC_CC3_RANDOM_MODEL_COND_OLD");
+	if (rmcOld != nullptr && rmcOld[0] == '1')
+		crystal->setModelConditionState((ModelConditionFlagType)(MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1 + crystal->getID() % 5));
 	if (SupplyWarehouseDockUpdate *w = warehouseOf(crystal))
 	{
 		w->setBoxesStored(boxes);

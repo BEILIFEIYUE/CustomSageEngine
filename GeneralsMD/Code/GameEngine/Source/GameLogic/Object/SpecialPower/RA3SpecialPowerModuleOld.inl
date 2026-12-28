@@ -513,7 +513,8 @@ void RA3SpecialPowerModule::doSpecialPowerAtObjectOld( Object *obj, UnsignedInt 
 		return;
 	if (ra3SPHeldWhileLeaving( getObject(), getRA3SpecialPowerModuleData()->m_specialPowerTemplate, obj, nullptr, INVALID_ANGLE, commandOptions ))
 		return;
-	if (!byScript && (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( obj )))
+	if (!byScript && (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( obj ) ||
+		RA3SpecialPowerRestrictionInterface::anyRestrictsLocation( getRA3SpecialPowerModuleData()->m_specialPowerTemplate, *obj->getPosition() )))
 		return;
 
 	if (TheGlobalData->m_ra3Only)
@@ -533,7 +534,8 @@ void RA3SpecialPowerModule::doSpecialPowerAtLocationOld( const Coord3D *loc, Rea
 		return;
 	if (ra3SPHeldWhileLeaving( getObject(), getRA3SpecialPowerModuleData()->m_specialPowerTemplate, nullptr, loc, angle, commandOptions ))
 		return;
-	if (!byScript && (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )))
+	if (!byScript && (m_pausedCount > 0 || !ra3CanAfford() || !ra3ConditionsAllow( nullptr ) ||
+		RA3SpecialPowerRestrictionInterface::anyRestrictsLocation( getRA3SpecialPowerModuleData()->m_specialPowerTemplate, *loc )))
 		return;
 
 	if (TheGlobalData->m_ra3Only)

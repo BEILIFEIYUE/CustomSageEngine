@@ -976,6 +976,47 @@ struct BinaryFXListDieSpec
 	bool orientToObject = true;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
+
+	// RA3HelicopterSlowDeathBehaviorModuleData
+	bool hasHeliOrbitTurnRate = false;
+	float heliOrbitTurnRateDegPerSec = 140.0f;
+	bool hasHeliOrbitFwdSpeed = false;
+	float heliOrbitFwdSpeed = 0.0f;
+	bool hasHeliOrbitFwdDamping = false;
+	float heliOrbitFwdDamping = 1.0f;
+	bool hasHeliMinSelfSpin = false;
+	float heliMinSelfSpinDegPerSec = 100.0f;
+	bool hasHeliMaxSelfSpin = false;
+	float heliMaxSelfSpinDegPerSec = 300.0f;
+	bool hasHeliSelfSpinUpdateDelay = false;
+	uint32_t heliSelfSpinUpdateDelayMs = 0;
+	bool hasHeliSelfSpinUpdateAmount = false;
+	float heliSelfSpinUpdateAmountDegPerSec = 0.0f;
+	bool hasHeliFallHowFast = false;
+	float heliFallHowFastPct = 50.0f;
+	bool hasHeliMaxBraking = false;
+	float heliMaxBraking = 99999.0f;
+	std::string heliSoundDeathLoop;
+	bool hasHeliMinBladeFlyOffDelay = false;
+	uint32_t heliMinBladeFlyOffDelayMs = 0;
+	bool hasHeliMaxBladeFlyOffDelay = false;
+	uint32_t heliMaxBladeFlyOffDelayMs = 0;
+	std::string heliBladeObjectName;
+	std::string heliBladeBoneName;
+	std::string heliFXBlade;
+	std::string heliOCLBlade;
+	std::string heliFXHitGround;
+	std::string heliOCLHitGround;
+	std::string heliFXFinalBlowUp;
+	std::string heliOCLFinalBlowUp;
+	bool hasHeliDelayFromGround = false;
+	uint32_t heliDelayFromGroundMs = 0;
+	std::string heliFinalRubbleObject;
+	std::string heliOCLEjectPilot;
+	std::string heliAttachParticle;
+	std::string heliAttachParticleBone;
+	bool heliHasAttachParticleLoc = false;
+	float heliAttachLocX = 0.0f, heliAttachLocY = 0.0f, heliAttachLocZ = 0.0f;
 	std::vector<EventSpec> ra3Events;
 };
 
@@ -1147,7 +1188,8 @@ struct BinaryAIUpdateSpec
 		AI_RA3_ANIMAL = 3,
 		AI_RA3_PLAIN = 4,
 		AI_RA3_JET = 5,
-		AI_RA3_HORDE = 6
+		AI_RA3_HORDE = 6,
+		AI_RA3_WANDER = 7
 	};
 	AIKind aiKind = AI_PLAIN;
 	BinaryTurretSpec turrets[9];
@@ -1248,6 +1290,12 @@ struct BinaryAIUpdateSpec
 	bool afraidOfCastles = true;
 	bool hasInitialFleeBlindlyRadius = false;
 	float initialFleeBlindlyRadius = 50.0f;
+
+	// RA3WanderAIUpdate fields
+	std::vector<std::string> wanderEntryConditions;
+	int wanderDistance = 0;
+	bool wanderAttackAll = false;
+	bool wanderSelectable = false;
 };
 
 struct BinaryConstructionQueueSpec
@@ -1520,7 +1568,8 @@ struct BinaryUpgradeModuleSpec
 		UPG_RA3_AUDIO_LOOP,
 		UPG_RA3_SUB_OBJECTS,
 		UPG_RA3_MODEL_CONDITION,
-		UPG_CC3_BANNER_CARRIER
+		UPG_CC3_BANNER_CARRIER,
+		UPG_RA3_LOCOMOTOR_SET
 	};
 	SubKind subKind = UPG_POWER_PLANT;
 	BinaryUpgradeMuxSpec mux;
@@ -1578,6 +1627,8 @@ struct BinaryUpgradeModuleSpec
 	std::string soundToPlay;
 	uint32_t killAfterMS = 0;
 	bool killOnDeath = true;
+	// RA3LocomotorSetUpgrade
+	bool killLocomotorUpgrade = false;
 };
 
 struct BinaryCreateObjectDieSpec
@@ -1639,6 +1690,47 @@ struct BinarySpawnBehaviorSpec
 	std::vector<std::string> spawnTemplateNames;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
+
+	// RA3HelicopterSlowDeathBehaviorModuleData
+	bool hasHeliOrbitTurnRate = false;
+	float heliOrbitTurnRateDegPerSec = 140.0f;
+	bool hasHeliOrbitFwdSpeed = false;
+	float heliOrbitFwdSpeed = 0.0f;
+	bool hasHeliOrbitFwdDamping = false;
+	float heliOrbitFwdDamping = 1.0f;
+	bool hasHeliMinSelfSpin = false;
+	float heliMinSelfSpinDegPerSec = 100.0f;
+	bool hasHeliMaxSelfSpin = false;
+	float heliMaxSelfSpinDegPerSec = 300.0f;
+	bool hasHeliSelfSpinUpdateDelay = false;
+	uint32_t heliSelfSpinUpdateDelayMs = 0;
+	bool hasHeliSelfSpinUpdateAmount = false;
+	float heliSelfSpinUpdateAmountDegPerSec = 0.0f;
+	bool hasHeliFallHowFast = false;
+	float heliFallHowFastPct = 50.0f;
+	bool hasHeliMaxBraking = false;
+	float heliMaxBraking = 99999.0f;
+	std::string heliSoundDeathLoop;
+	bool hasHeliMinBladeFlyOffDelay = false;
+	uint32_t heliMinBladeFlyOffDelayMs = 0;
+	bool hasHeliMaxBladeFlyOffDelay = false;
+	uint32_t heliMaxBladeFlyOffDelayMs = 0;
+	std::string heliBladeObjectName;
+	std::string heliBladeBoneName;
+	std::string heliFXBlade;
+	std::string heliOCLBlade;
+	std::string heliFXHitGround;
+	std::string heliOCLHitGround;
+	std::string heliFXFinalBlowUp;
+	std::string heliOCLFinalBlowUp;
+	bool hasHeliDelayFromGround = false;
+	uint32_t heliDelayFromGroundMs = 0;
+	std::string heliFinalRubbleObject;
+	std::string heliOCLEjectPilot;
+	std::string heliAttachParticle;
+	std::string heliAttachParticleBone;
+	bool heliHasAttachParticleLoc = false;
+	float heliAttachLocX = 0.0f, heliAttachLocY = 0.0f, heliAttachLocZ = 0.0f;
 };
 
 struct BinarySpecialPowerBaseSpec
@@ -1823,6 +1915,10 @@ struct BinarySpecialAbilityUpdateSpec
 	int thiefCapacity = 1;
 	std::vector<std::string> thiefStatusWhenNotEmpty;
 	std::vector<std::string> thiefModelCondWhenNotEmpty;
+	// RA3SwitchLocomotorsSpecialAbilityUpdate
+	bool useUpgradedLocomotor = false;
+	bool triggersFlight = false;
+	bool triggersLanding = false;
 };
 
 struct BinarySpecialPowerModuleSpec
@@ -1916,6 +2012,47 @@ struct BinaryContainFamilySpec
 	std::string ra3SlingFilter;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
+
+	// RA3HelicopterSlowDeathBehaviorModuleData
+	bool hasHeliOrbitTurnRate = false;
+	float heliOrbitTurnRateDegPerSec = 140.0f;
+	bool hasHeliOrbitFwdSpeed = false;
+	float heliOrbitFwdSpeed = 0.0f;
+	bool hasHeliOrbitFwdDamping = false;
+	float heliOrbitFwdDamping = 1.0f;
+	bool hasHeliMinSelfSpin = false;
+	float heliMinSelfSpinDegPerSec = 100.0f;
+	bool hasHeliMaxSelfSpin = false;
+	float heliMaxSelfSpinDegPerSec = 300.0f;
+	bool hasHeliSelfSpinUpdateDelay = false;
+	uint32_t heliSelfSpinUpdateDelayMs = 0;
+	bool hasHeliSelfSpinUpdateAmount = false;
+	float heliSelfSpinUpdateAmountDegPerSec = 0.0f;
+	bool hasHeliFallHowFast = false;
+	float heliFallHowFastPct = 50.0f;
+	bool hasHeliMaxBraking = false;
+	float heliMaxBraking = 99999.0f;
+	std::string heliSoundDeathLoop;
+	bool hasHeliMinBladeFlyOffDelay = false;
+	uint32_t heliMinBladeFlyOffDelayMs = 0;
+	bool hasHeliMaxBladeFlyOffDelay = false;
+	uint32_t heliMaxBladeFlyOffDelayMs = 0;
+	std::string heliBladeObjectName;
+	std::string heliBladeBoneName;
+	std::string heliFXBlade;
+	std::string heliOCLBlade;
+	std::string heliFXHitGround;
+	std::string heliOCLHitGround;
+	std::string heliFXFinalBlowUp;
+	std::string heliOCLFinalBlowUp;
+	bool hasHeliDelayFromGround = false;
+	uint32_t heliDelayFromGroundMs = 0;
+	std::string heliFinalRubbleObject;
+	std::string heliOCLEjectPilot;
+	std::string heliAttachParticle;
+	std::string heliAttachParticleBone;
+	bool heliHasAttachParticleLoc = false;
+	float heliAttachLocX = 0.0f, heliAttachLocY = 0.0f, heliAttachLocZ = 0.0f;
 
 	// TransportContainModuleData
 	bool hasSlots = false;
@@ -2110,6 +2247,47 @@ struct BinarySlowDeathAndStructSpec
 	float ra3SinkRatePerFrame = -1.0f;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
+
+	// RA3HelicopterSlowDeathBehaviorModuleData
+	bool hasHeliOrbitTurnRate = false;
+	float heliOrbitTurnRateDegPerSec = 140.0f;
+	bool hasHeliOrbitFwdSpeed = false;
+	float heliOrbitFwdSpeed = 0.0f;
+	bool hasHeliOrbitFwdDamping = false;
+	float heliOrbitFwdDamping = 1.0f;
+	bool hasHeliMinSelfSpin = false;
+	float heliMinSelfSpinDegPerSec = 100.0f;
+	bool hasHeliMaxSelfSpin = false;
+	float heliMaxSelfSpinDegPerSec = 300.0f;
+	bool hasHeliSelfSpinUpdateDelay = false;
+	uint32_t heliSelfSpinUpdateDelayMs = 0;
+	bool hasHeliSelfSpinUpdateAmount = false;
+	float heliSelfSpinUpdateAmountDegPerSec = 0.0f;
+	bool hasHeliFallHowFast = false;
+	float heliFallHowFastPct = 50.0f;
+	bool hasHeliMaxBraking = false;
+	float heliMaxBraking = 99999.0f;
+	std::string heliSoundDeathLoop;
+	bool hasHeliMinBladeFlyOffDelay = false;
+	uint32_t heliMinBladeFlyOffDelayMs = 0;
+	bool hasHeliMaxBladeFlyOffDelay = false;
+	uint32_t heliMaxBladeFlyOffDelayMs = 0;
+	std::string heliBladeObjectName;
+	std::string heliBladeBoneName;
+	std::string heliFXBlade;
+	std::string heliOCLBlade;
+	std::string heliFXHitGround;
+	std::string heliOCLHitGround;
+	std::string heliFXFinalBlowUp;
+	std::string heliOCLFinalBlowUp;
+	bool hasHeliDelayFromGround = false;
+	uint32_t heliDelayFromGroundMs = 0;
+	std::string heliFinalRubbleObject;
+	std::string heliOCLEjectPilot;
+	std::string heliAttachParticle;
+	std::string heliAttachParticleBone;
+	bool heliHasAttachParticleLoc = false;
+	float heliAttachLocX = 0.0f, heliAttachLocY = 0.0f, heliAttachLocZ = 0.0f;
 
 	// RA3BuildingDestructionModuleData
 	struct DestructionItem { std::string bonePrefix; std::string fx; };
@@ -2954,7 +3132,14 @@ struct BinaryCC3ModuleSpec
 		CC3_COMBINED_INFO,
 		CC3_DAMAGE_STATE_LIST,
 		CC3_POWER_UPDATE,
-		CC3_TIBERIUM_GROWTH_MOD
+		CC3_TIBERIUM_GROWTH_MOD,
+		CC3_CLUSTER_BOMB,
+		CC3_RANDOM_MODEL_COND,
+		CC3_STORE_PURCHASED_UPGRADE,
+		CC3_AREA_RESTRICT_POWER,
+		CC3_RESTRICT_POWER,
+		CC3_BEAM_TARGET,
+		CC3_LARGE_GROUP_AUDIO
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -3209,6 +3394,34 @@ struct BinaryCC3ModuleSpec
 	float tgmBlueMult = 1.0f;
 	bool tgmHasDieMux = false;
 	BinaryDieMuxSpec tgmDieMux;
+
+	// RA3ClusterBombUpdate & CC3ClusterBombUpdate
+	std::string cbWeapon;
+	std::string cbInitialWeapon;
+	float cbRadius = 0.0f;
+	int cbNumBomblets = 0;
+	float cbMinDelaySec = 0.0f;
+	float cbMaxDelaySec = 0.0f;
+	std::string cbBombletFX;
+
+	// RA3RandomModelCondition & CC3RandomModelCondition
+	std::vector<std::vector<std::string> > rmcConditionSets;
+
+	// RA3StorePurchasedUpgradeBehavior & CC3StorePurchasedUpgradeBehavior
+	uint32_t spuMaxPlayerUpgrades = 0;
+
+	// RA3AreaRestrictSpecialPowerBehavior & RA3RestrictSpecialPowerBehavior
+	int rspRestrictionType = 0;
+	std::string rspAreaName;
+	std::string rspDependentObject;
+	std::vector<float> rspDependentRadii;
+	bool rspConsiderSpecialPowerRadius = false;
+
+	// CC3LargeGroupAudioUpdate
+	int lgaFramesMin = 3;
+	int lgaFramesVar = 2;
+	int lgaUnitWeight = 1;
+	std::vector<uint32_t> lgaKeys;
 };
 
 struct BinaryModuleSpec

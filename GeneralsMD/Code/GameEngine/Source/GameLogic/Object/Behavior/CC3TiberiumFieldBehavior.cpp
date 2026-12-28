@@ -271,8 +271,10 @@ void CC3TiberiumFieldBehavior::spawn( Bool fullGrown )
 	crystal->setPosition(&pos);
 	crystal->setOrientation(angle);
 	crystal->setProducer(getObject());
-	// (its look, one of five, by its ID: not the logic's random numbers)
-	crystal->setModelConditionState((ModelConditionFlagType)(MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1 + crystal->getID() % 5));
+	// (its look, one of five: handled by CC3RandomModelCondition unless GGC_CC3_RANDOM_MODEL_COND_OLD=1)
+	const char *rmcOld = GGC_LOGIC_ENV("GGC_CC3_RANDOM_MODEL_COND_OLD");
+	if (rmcOld != nullptr && rmcOld[0] == '1')
+		crystal->setModelConditionState((ModelConditionFlagType)(MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1 + crystal->getID() % 5));
 	if (CC3TiberiumCrystalBehavior *c = CC3TiberiumCrystalBehavior::of(crystal))
 	{
 		m_spawnedMoney += c->getBoxes() * c->getValuePerBox();

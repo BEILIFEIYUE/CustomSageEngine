@@ -58,6 +58,7 @@
 #include "GameLogic/Module/RA3MovementSpecialPower.h"
 #include "GameLogic/Module/RA3ReconstituteStateSpecialAbility.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3RestrictSpecialPowerBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
@@ -965,7 +966,8 @@ Bool RA3SpecialPowerModule::ra3CanUse( const Coord3D *at ) const
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	const Object *obj = getObject();
 	return sp != nullptr && !ra3PausesFor( obj->getDisabledFlags() ) && meetsRequirements( TRUE ) && !RA3WeaponStatuses::isOn( obj, "CLONED" ) &&
-		!RA3WeaponStatuses::isOn( obj, "OUT_OF_PHASE" ) && !sp->ra3ScrambleBlocks( obj );
+		!RA3WeaponStatuses::isOn( obj, "OUT_OF_PHASE" ) && !sp->ra3ScrambleBlocks( obj ) &&
+		( at == nullptr || !RA3SpecialPowerRestrictionInterface::anyRestrictsLocation( sp, *at ) );
 }
 
 //-------------------------------------------------------------------------------------------------

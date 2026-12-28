@@ -69,6 +69,15 @@ Bool RA3ProductionUpdate::queueRA3UpgradeOld( const RA3UpgradeTemplate *upgrade 
 		( RA3Player::of(player)->hasRA3UpgradeComplete( upgrade ) || RA3Player::of(player)->hasRA3UpgradeInProduction( upgrade ) ) )
 		return FALSE;
 
+	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
+	{
+		if ( const RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( getObject() ) )
+		{
+			if ( !spu->hasRoomForUpgrade() || m_productionCount > 0 )
+				return FALSE;
+		}
+	}
+
 	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
 	{
 		DEBUG_CRASH( ( "Production Queue is full... how did we get here?" ) );
@@ -608,7 +617,11 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 			}
 
 			if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
+			{
 				RA3Player::of(player)->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
+				if ( RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( us ) )
+					spu->recordPurchasedUpgrade( upgrade );
+			}
 			else
 				RA3ObjectExtension::giveUpgrade(us, upgrade );
 

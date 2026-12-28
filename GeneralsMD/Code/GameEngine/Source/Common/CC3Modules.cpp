@@ -96,6 +96,33 @@ const ClassPair s_core[] =
 	{ "RA3HealContain", "CC3HealContain" },
 	{ "RA3TunnelTeleportContain", "CC3TunnelTeleportContain" },
 	{ "RA3TiberiumGrowthModBehavior", "CC3TiberiumGrowthModBehavior" },
+	{ "RA3ClusterBombUpdate", "CC3ClusterBombUpdate" },
+	{ "RA3RandomModelCondition", "CC3RandomModelCondition" },
+	{ "RA3WanderAIUpdate", "CC3WanderAIUpdate" },
+	{ "RA3LocomotorSetUpgrade", "CC3LocomotorSetUpgrade" },
+	{ "RA3StorePurchasedUpgradeBehavior", "CC3StorePurchasedUpgradeBehavior" },
+	{ "RA3AreaRestrictSpecialPowerBehavior", "CC3AreaRestrictSpecialPowerBehavior" },
+	{ "RA3RestrictSpecialPowerBehavior", "CC3RestrictSpecialPowerBehavior" },
+	{ "RA3HelicopterSlowDeathBehavior", "CC3HelicopterSlowDeathBehavior" },
+	{ "RA3SwitchLocomotorsSpecialAbilityUpdate", "CC3SwitchLocomotorsSpecialAbilityUpdate" },
+	{ "RA3BeamTargetBehavior", "CC3BeamTargetBehavior" },
+};
+
+const ClassPair s_sharedSubmodules[] =
+{
+	{ "RA3ArmorUpgrade", "CC3ArmorUpgrade" },
+	{ "RA3AudioLoopUpgrade", "CC3AudioLoopUpgrade" },
+	{ "RA3ToppleUpdate", "CC3ToppleUpdate" },
+	{ "RA3AnimalAIUpdate", "CC3AnimalAIUpdate" },
+	{ "RA3SpawnCrateUpdate", "CC3SpawnCrateUpdate" },
+	{ "RA3CrateCollide", "CC3CrateCollide" },
+	{ "RA3HealCrateCollide", "CC3HealCrateCollide" },
+	{ "RA3MoneyCrateCollide", "CC3MoneyCrateCollide" },
+	{ "RA3VeterancyCrateCollide", "CC3VeterancyCrateCollide" },
+	{ "RA3UnitCrateCollide", "CC3UnitCrateCollide" },
+	{ "RA3SalvageCrateCollide", "CC3SalvageCrateCollide" },
+	{ "RA3AttributeCrateCollide", "CC3AttributeCrateCollide" },
+	{ "RA3RandomCrateCollide", "CC3RandomCrateCollide" },
 };
 
 }
@@ -110,6 +137,18 @@ const char *CC3Modules::engineClass(const char *className)
 		const char *old = GGC_LOGIC_ENV("GGC_CC3_INVISIBILITY_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3StealthDetectorUpdate";
 	}
+	if (strcmp(className, "RA3SpotlightDraw") == 0)
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_CC3_SPOTLIGHT_DRAW_OLD");
+		return (old != nullptr && old[0] == '1') ? className : "CC3SpotlightDraw";
+	}
+	const char *subOld = GGC_LOGIC_ENV("GGC_CC3_SHARED_SUBMODULES_OLD");
+	if (!(subOld != nullptr && subOld[0] == '1'))
+	{
+		for (const ClassPair &p : s_sharedSubmodules)
+			if (strcmp(p.ra3, className) == 0)
+				return p.cc3;
+	}
 	for (const ClassPair &p : s_core)
 		if (strcmp(p.ra3, className) == 0)
 			return p.cc3;
@@ -121,7 +160,7 @@ std::string CC3Modules::engineIni(const std::string &text)
 {
 	if (!cc3Game())
 		return text;
-	static const char *const LINES[] = { "\n  Behavior = ", "\n  Body = " };
+	static const char *const LINES[] = { "\n  Behavior = ", "\n  Body = ", "\n  Draw = ", "\n  ClientUpdate = " };
 	std::string out = text;
 	for (const char *line : LINES)
 	{

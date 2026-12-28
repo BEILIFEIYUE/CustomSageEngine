@@ -581,6 +581,23 @@ void RA3BezierProjectileUpdate::ra3ComesDown(const Coord3D &at)
 }
 
 //-------------------------------------------------------------------------------------------------
+// CC3 1.9 0x6475D7: retarget an in-flight BezierProjectile to scattered endpoint `at` and rebuild curve.
+void RA3BezierProjectileUpdate::cc3ScatterDestination(const Coord3D &at)
+{
+	Object *obj = getObject();
+	if (obj == nullptr || m_state != STATE_FLYING)
+		return;
+	m_victimID = INVALID_ID;
+	m_flightPathEnd = at;
+	m_flightPathStart = *obj->getPosition();
+	m_currentFlightPathStep = 0;
+	if (ownFlight())
+		buildPath(TRUE, FALSE);
+	else
+		calcFlightPathOld(TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** 7D8670's second part (E1): its end moves after a target one can see and that is no building or IMMOBILE, by
 	* FlightPathAdjustDistPerSecond's part of a frame at most (ADJUST_STRAIGHT_ONLY: along its way only). DONT_TRACK_TARGET: once. (Not
 	* here: a target with DEFLECT_INCOMING_FIRE throws it off, 702AD0; nothing in the data gives that status) */

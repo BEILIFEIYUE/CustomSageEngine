@@ -49,6 +49,7 @@
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3ModuleCast.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3StorePurchasedUpgradeBehavior.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
@@ -533,8 +534,16 @@ CanMakeType RA3ProductionUpdate::canQueueUpgrade( const UpgradeTemplate * /*upgr
 	return CANMAKE_NO_PREREQ;
 }
 
-CanMakeType RA3ProductionUpdate::canQueueRA3Upgrade( const RA3UpgradeTemplate * /*upgrade*/ ) const
+CanMakeType RA3ProductionUpdate::canQueueRA3Upgrade( const RA3UpgradeTemplate *upgrade ) const
 {
+	if ( upgrade != nullptr && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
+	{
+		if ( const RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( getObject() ) )
+		{
+			if ( !spu->hasRoomForUpgrade() || m_productionCount > 0 )
+				return CANMAKE_QUEUE_FULL;
+		}
+	}
 	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
 		return CANMAKE_QUEUE_FULL;
 
@@ -599,6 +608,14 @@ Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 		return FALSE;
 	if ( !ofObject && ( player->hasRA3UpgradeComplete( upgrade ) || player->hasRA3UpgradeInProduction( upgrade ) ) )
 		return FALSE;
+	if ( !ofObject )
+	{
+		if ( const RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( us ) )
+		{
+			if ( !spu->hasRoomForUpgrade() || m_productionCount > 0 )
+				return FALSE;
+		}
+	}
 	if ( isQueueFull() )
 		return FALSE;
 
@@ -1194,6 +1211,8 @@ void RA3ProductionUpdate::giveResearched( RA3ProductionEntry *entry )
 	else
 	{
 		RA3Player::of( player )->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
+		if ( RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( us ) )
+			spu->recordPurchasedUpgrade( upgrade );
 		if ( TheEva && us->isLocallyViewed() && !showsResearched() )
 		{
 			if ( upgrade->getResearchCompleteEvaEvent().isNotEmpty() )

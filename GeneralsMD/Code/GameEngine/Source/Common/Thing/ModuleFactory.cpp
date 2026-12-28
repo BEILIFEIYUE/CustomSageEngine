@@ -258,6 +258,26 @@
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
+#include "GameLogic/Module/RA3ClusterBombUpdate.h"
+#include "GameLogic/Module/CC3ClusterBombUpdate.h"
+#include "GameLogic/Module/RA3RandomModelCondition.h"
+#include "GameLogic/Module/CC3RandomModelCondition.h"
+#include "GameLogic/Module/RA3WanderAIUpdate.h"
+#include "GameLogic/Module/CC3WanderAIUpdate.h"
+#include "GameLogic/Module/RA3LocomotorSetUpgrade.h"
+#include "GameLogic/Module/CC3LocomotorSetUpgrade.h"
+#include "GameLogic/Module/RA3StorePurchasedUpgradeBehavior.h"
+#include "GameLogic/Module/CC3StorePurchasedUpgradeBehavior.h"
+#include "GameLogic/Module/RA3RestrictSpecialPowerBehavior.h"
+#include "GameLogic/Module/CC3RestrictSpecialPowerBehavior.h"
+#include "GameLogic/Module/RA3HelicopterSlowDeathBehavior.h"
+#include "GameLogic/Module/CC3HelicopterSlowDeathBehavior.h"
+#include "GameLogic/Module/RA3SwitchLocomotorsSpecialAbilityUpdate.h"
+#include "GameLogic/Module/CC3SwitchLocomotorsSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3BeamTargetBehavior.h"
+#include "GameLogic/Module/CC3BeamTargetBehavior.h"
+#include "GameLogic/Module/CC3LargeGroupAudioUpdate.h"
+#include "GameLogic/Module/CC3SharedSubmodules.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
 #include "GameLogic/Module/RA3CircularDamageUpdate.h"
@@ -1186,6 +1206,40 @@ void ModuleFactory::init()
 	addModule( CC3TunnelTeleportContain );
 	addModule( RA3TiberiumGrowthModBehavior );
 	addModule( CC3TiberiumGrowthModBehavior );
+	addModule( RA3ClusterBombUpdate );
+	addModule( CC3ClusterBombUpdate );
+	addModule( RA3RandomModelCondition );
+	addModule( CC3RandomModelCondition );
+	addModule( RA3WanderAIUpdate );
+	addModule( CC3WanderAIUpdate );
+	addModule( RA3LocomotorSetUpgrade );
+	addModule( CC3LocomotorSetUpgrade );
+	addModule( RA3StorePurchasedUpgradeBehavior );
+	addModule( CC3StorePurchasedUpgradeBehavior );
+	addModule( RA3AreaRestrictSpecialPowerBehavior );
+	addModule( CC3AreaRestrictSpecialPowerBehavior );
+	addModule( RA3RestrictSpecialPowerBehavior );
+	addModule( CC3RestrictSpecialPowerBehavior );
+	addModule( RA3HelicopterSlowDeathBehavior );
+	addModule( CC3HelicopterSlowDeathBehavior );
+	addModule( RA3SwitchLocomotorsSpecialAbilityUpdate );
+	addModule( CC3SwitchLocomotorsSpecialAbilityUpdate );
+	addModule( RA3BeamTargetBehavior );
+	addModule( CC3BeamTargetBehavior );
+	addModule( CC3LargeGroupAudioUpdate );
+	addModule( CC3ArmorUpgrade );
+	addModule( CC3AudioLoopUpgrade );
+	addModule( CC3ToppleUpdate );
+	addModule( CC3AnimalAIUpdate );
+	addModule( CC3SpawnCrateUpdate );
+	addModule( CC3CrateCollide );
+	addModule( CC3HealCrateCollide );
+	addModule( CC3MoneyCrateCollide );
+	addModule( CC3VeterancyCrateCollide );
+	addModule( CC3UnitCrateCollide );
+	addModule( CC3SalvageCrateCollide );
+	addModule( CC3AttributeCrateCollide );
+	addModule( CC3RandomCrateCollide );
 
 }
 
