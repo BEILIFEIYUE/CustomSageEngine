@@ -738,6 +738,15 @@ struct BinaryBodyModuleSpec
 	std::string shieldDepleteFX;
 	std::string shieldRechargeEndFX;
 	std::string shieldTakeDamageFX;
+	struct KWDamageTriggerSpec
+	{
+		float healthLevelBelowPercent = 0.0f;
+		std::string removeUpgrade;
+		std::vector<std::string> removeStatus;
+	};
+	std::string secondChanceUpgrade;
+	uint32_t secondChanceHeal = 0;
+	std::vector<KWDamageTriggerSpec> kwDamageTriggers;
 };
 
 struct BinaryDumbProjectileSpec
@@ -976,6 +985,47 @@ struct BinaryFXListDieSpec
 	bool orientToObject = true;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
+
+	// RA3HelicopterSlowDeathBehaviorModuleData
+	bool hasHeliOrbitTurnRate = false;
+	float heliOrbitTurnRateDegPerSec = 140.0f;
+	bool hasHeliOrbitFwdSpeed = false;
+	float heliOrbitFwdSpeed = 0.0f;
+	bool hasHeliOrbitFwdDamping = false;
+	float heliOrbitFwdDamping = 1.0f;
+	bool hasHeliMinSelfSpin = false;
+	float heliMinSelfSpinDegPerSec = 100.0f;
+	bool hasHeliMaxSelfSpin = false;
+	float heliMaxSelfSpinDegPerSec = 300.0f;
+	bool hasHeliSelfSpinUpdateDelay = false;
+	uint32_t heliSelfSpinUpdateDelayMs = 0;
+	bool hasHeliSelfSpinUpdateAmount = false;
+	float heliSelfSpinUpdateAmountDegPerSec = 0.0f;
+	bool hasHeliFallHowFast = false;
+	float heliFallHowFastPct = 50.0f;
+	bool hasHeliMaxBraking = false;
+	float heliMaxBraking = 99999.0f;
+	std::string heliSoundDeathLoop;
+	bool hasHeliMinBladeFlyOffDelay = false;
+	uint32_t heliMinBladeFlyOffDelayMs = 0;
+	bool hasHeliMaxBladeFlyOffDelay = false;
+	uint32_t heliMaxBladeFlyOffDelayMs = 0;
+	std::string heliBladeObjectName;
+	std::string heliBladeBoneName;
+	std::string heliFXBlade;
+	std::string heliOCLBlade;
+	std::string heliFXHitGround;
+	std::string heliOCLHitGround;
+	std::string heliFXFinalBlowUp;
+	std::string heliOCLFinalBlowUp;
+	bool hasHeliDelayFromGround = false;
+	uint32_t heliDelayFromGroundMs = 0;
+	std::string heliFinalRubbleObject;
+	std::string heliOCLEjectPilot;
+	std::string heliAttachParticle;
+	std::string heliAttachParticleBone;
+	bool heliHasAttachParticleLoc = false;
+	float heliAttachLocX = 0.0f, heliAttachLocY = 0.0f, heliAttachLocZ = 0.0f;
 	std::vector<EventSpec> ra3Events;
 };
 
@@ -1147,7 +1197,11 @@ struct BinaryAIUpdateSpec
 		AI_RA3_ANIMAL = 3,
 		AI_RA3_PLAIN = 4,
 		AI_RA3_JET = 5,
-		AI_RA3_HORDE = 6
+		AI_RA3_HORDE = 6,
+		AI_RA3_WANDER = 7,
+		AI_RA3_DEPLOY_STYLE = 8,
+		AI_RA3_SUPPLY_TRUCK = 9,
+		AI_RA3_TRANSPORT_HELI = 10
 	};
 	AIKind aiKind = AI_PLAIN;
 	BinaryTurretSpec turrets[9];
@@ -1248,6 +1302,31 @@ struct BinaryAIUpdateSpec
 	bool afraidOfCastles = true;
 	bool hasInitialFleeBlindlyRadius = false;
 	float initialFleeBlindlyRadius = 50.0f;
+
+	// RA3WanderAIUpdate fields
+	std::vector<std::string> wanderEntryConditions;
+	int wanderDistance = 0;
+	bool wanderAttackAll = false;
+	bool wanderSelectable = false;
+
+	// RA3DeployStyleAIUpdate fields
+	float deployUnpackTimeSec = 0.0f;
+	float deployPackTimeSec = 0.0f;
+	bool deployCannotUndeploy = false;
+
+	// RA3SupplyTruckAIUpdate fields
+	float supplyCenterActionDelaySec = 0.0f;
+	float harvestActivationRange = 0.0f;
+	float harvestPreparationTimeSec = 0.0f;
+	float harvestActionTimeSec = 0.0f;
+	bool harvestsFromRearEnd = false;
+	bool hasCanPathThroughUnits = false;
+	bool canPathThroughUnitsWhileHarvesting = true;
+
+	// RA3TransportHelicopterAIUpdate fields
+	bool flyOffMapOnUnload = false;
+	int flyOffMap = 1;
+	float transportHeliDelaySec = 0.0f;
 };
 
 struct BinaryConstructionQueueSpec
@@ -1312,6 +1391,8 @@ struct BinaryProductionUpdateSpec
 	uint32_t doorOpeningTimeR4Ms = 0;
 	uint32_t doorWaitOpenTimeR4Ms = 0;
 	uint32_t doorCloseTimeR4Ms = 0;
+	uint32_t doorOpeningTimeMetaUnitMs = 0;
+	uint32_t doorOpeningTimeMetaUnitR4Ms = 0;
 	bool ra3GiveNoXP = false;
 	std::vector<std::pair<std::string, std::string> > ra3GiveUpgrades;
 	bool hasRA3NewObjectFadeInTime = false;
@@ -1392,11 +1473,18 @@ struct BinaryDockUpdateSpec
 	float ra3SnappingDistance = 0.0f;
 	std::string ra3PlacementRequirement;
 
-	// SupplyCenterDockUpdate
+	// SupplyCenterDockUpdate & CC3SupplyCenterDockUpdate
 	bool hasGrantTemporaryStealth = false;
 	uint32_t grantTemporaryStealthMs = 0;
 	bool hasCC3MinDockTime = false;
 	uint32_t cc3MinDockTimeMs = 0;
+	bool hasCC3DockMinTimeSec = false;
+	float cc3DockMinTimeSec = 0.0f;
+	bool hasCC3ObjectsInLineWeight = false;
+	float cc3ObjectsInLineWeightSec = 13.0f;
+	bool hasCC3ValueMultiplier = false;
+	float cc3ValueMultiplier = 1.0f;
+	bool cc3DistributedDeposit = false;
 
 	// SupplyWarehouseDockUpdate
 	bool hasStartingBoxes = false;
@@ -1519,7 +1607,12 @@ struct BinaryUpgradeModuleSpec
 		UPG_RA3_TECH_RECEIVER,
 		UPG_RA3_AUDIO_LOOP,
 		UPG_RA3_SUB_OBJECTS,
-		UPG_RA3_MODEL_CONDITION
+		UPG_RA3_MODEL_CONDITION,
+		UPG_CC3_BANNER_CARRIER,
+		UPG_RA3_LOCOMOTOR_SET,
+		UPG_RA3_STEALTH,
+		UPG_RA3_REPLACE_SELF,
+		UPG_RA3_REMOVE_UPGRADE
 	};
 	SubKind subKind = UPG_POWER_PLANT;
 	BinaryUpgradeMuxSpec mux;
@@ -1557,6 +1650,7 @@ struct BinaryUpgradeModuleSpec
 	// RA3StatusBitsUpgrade
 	std::vector<std::string> statusToSet;
 	std::vector<std::string> statusToClear;
+	bool applyToContained = false;
 	// RA3LevelUpUpgrade
 	int levelsToGain = 1;
 	int levelCap = 4;
@@ -1577,6 +1671,18 @@ struct BinaryUpgradeModuleSpec
 	std::string soundToPlay;
 	uint32_t killAfterMS = 0;
 	bool killOnDeath = true;
+	// RA3LocomotorSetUpgrade
+	bool killLocomotorUpgrade = false;
+	// RA3ReplaceSelfUpgrade
+	std::vector<std::string> replaceTemplates;
+	float replaceUnpackTimeSec = 0.0f;
+	bool replaceIgnoreTerrain = false;
+	bool replaceCopyUpgrades = false;
+	bool replaceBusyDuringUnpack = false;
+	bool replaceCheckRoom = false;
+	// RA3RemoveUpgradeUpgrade
+	std::vector<std::string> upgradesToRemove;
+	bool removeFromAllPlayerObjects = false;
 };
 
 struct BinaryCreateObjectDieSpec
@@ -1633,9 +1739,52 @@ struct BinarySpawnBehaviorSpec
 	bool hasRA3FadeInTime = false;
 	uint32_t ra3FadeInTimeMs = 0;
 	bool slavesHaveFreeWill = false;
+	bool combineOnCreate = false;
+	bool passExperienceToSpawned = false;
 	std::vector<std::string> spawnTemplateNames;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
+
+	// RA3HelicopterSlowDeathBehaviorModuleData
+	bool hasHeliOrbitTurnRate = false;
+	float heliOrbitTurnRateDegPerSec = 140.0f;
+	bool hasHeliOrbitFwdSpeed = false;
+	float heliOrbitFwdSpeed = 0.0f;
+	bool hasHeliOrbitFwdDamping = false;
+	float heliOrbitFwdDamping = 1.0f;
+	bool hasHeliMinSelfSpin = false;
+	float heliMinSelfSpinDegPerSec = 100.0f;
+	bool hasHeliMaxSelfSpin = false;
+	float heliMaxSelfSpinDegPerSec = 300.0f;
+	bool hasHeliSelfSpinUpdateDelay = false;
+	uint32_t heliSelfSpinUpdateDelayMs = 0;
+	bool hasHeliSelfSpinUpdateAmount = false;
+	float heliSelfSpinUpdateAmountDegPerSec = 0.0f;
+	bool hasHeliFallHowFast = false;
+	float heliFallHowFastPct = 50.0f;
+	bool hasHeliMaxBraking = false;
+	float heliMaxBraking = 99999.0f;
+	std::string heliSoundDeathLoop;
+	bool hasHeliMinBladeFlyOffDelay = false;
+	uint32_t heliMinBladeFlyOffDelayMs = 0;
+	bool hasHeliMaxBladeFlyOffDelay = false;
+	uint32_t heliMaxBladeFlyOffDelayMs = 0;
+	std::string heliBladeObjectName;
+	std::string heliBladeBoneName;
+	std::string heliFXBlade;
+	std::string heliOCLBlade;
+	std::string heliFXHitGround;
+	std::string heliOCLHitGround;
+	std::string heliFXFinalBlowUp;
+	std::string heliOCLFinalBlowUp;
+	bool hasHeliDelayFromGround = false;
+	uint32_t heliDelayFromGroundMs = 0;
+	std::string heliFinalRubbleObject;
+	std::string heliOCLEjectPilot;
+	std::string heliAttachParticle;
+	std::string heliAttachParticleBone;
+	bool heliHasAttachParticleLoc = false;
+	float heliAttachLocX = 0.0f, heliAttachLocY = 0.0f, heliAttachLocZ = 0.0f;
 };
 
 struct BinarySpecialPowerBaseSpec
@@ -1753,6 +1902,10 @@ struct BinarySpecialAbilityUpdateSpec
 	float dominateRadius = 0.0f;
 	std::string dominateFilter;
 	std::string dominatedFX;
+	std::string dominateTriggerFX;
+	std::string dominateFiringFX;
+	bool hasDominatePermanentlyConvert = false;
+	bool dominatePermanentlyConvert = false;
 	std::vector<std::string> replaceWith;
 	std::string projectileReplaceOCL;
 	bool hasReplaceUnpackTime = false;
@@ -1804,6 +1957,57 @@ struct BinarySpecialAbilityUpdateSpec
 	bool beamDissipateOnDead = false;
 	bool hasMinimumUnpackTime = false;
 	uint32_t minimumUnpackTimeMs = 0;
+	bool hasPreparationTime = false;
+	uint32_t preparationTimeMs = 0;
+	bool hasPersistentPrepTime = false;
+	uint32_t persistentPrepTimeMs = 0;
+	bool hasPersistentCount = false;
+	int persistentCount = -1;
+	bool startRechargeOnExit = false;
+	std::string packSound;
+	std::string unpackSound;
+	uint32_t requireAndSpendTiberium = 0;
+	// CC3TiberiumThiefSpecialAbilityUpdate
+	int thiefStolenPerUpdate = 1;
+	float thiefDelaySec = 0.0f;
+	int thiefCapacity = 1;
+	std::vector<std::string> thiefStatusWhenNotEmpty;
+	std::vector<std::string> thiefModelCondWhenNotEmpty;
+	// RA3SwitchLocomotorsSpecialAbilityUpdate
+	bool useUpgradedLocomotor = false;
+	bool triggersFlight = false;
+	bool triggersLanding = false;
+	// RA3GiveOrRestoreUpgradeSpecialPower
+	std::string upgradeToGive;
+	// RA3CloneStoredObjectsSpecialPower
+	float cloneMinRadius = 0.0f;
+	float cloneMaxRadius = 0.0f;
+	float cloneLifetimeSec = 0.0f;
+	std::string cloneModifier;
+	std::string cloneTriggerFX;
+	std::string cloneTargetFX;
+	// RA3RadarScanMapSpecialAbilityUpdate
+	struct ScanFilterSpec
+	{
+		bool notOwn = true;
+		std::vector<int> kinds;
+		std::vector<std::string> statuses;
+		std::vector<std::string> conditions;
+	};
+	std::vector<ScanFilterSpec> scanFilters;
+	// ActivateModuleSpecialPower & ra3AbilityMoreLines / ra3AbilityStageLines fields
+	std::vector<std::pair<std::string, int> > activatePowers; ///< (specialPowerName, triggerType 0/1/2)
+	bool hasPreTriggerUnstealthTime = false;
+	uint32_t preTriggerUnstealthTimeMs = 0;
+	float packUnpackVariationFactor = 0.0f;
+	int unpackingVariation = 0;
+	bool hasParalyzeDoneTime = false;
+	uint32_t paralyzeDoneTimeMs = 0;
+	int awardXPForTriggering = 0;
+	std::string triggerAttributeModifier;
+	bool hasAttributeModifierDuration = false;
+	uint32_t attributeModifierDurationMs = 0;
+	float fleeRangeAfterCompletion = 0.0f;
 };
 
 struct BinarySpecialPowerModuleSpec
@@ -1822,6 +2026,23 @@ struct BinarySpecialPowerModuleSpec
 	bool hasRA3CreateLocationOffset = false;
 	float ra3CreateLocationOffset = 0.0f;
 	std::string ra3NearestSecondary;
+	bool hasPlace = false;
+	int place = -1;
+	// RA3GrantUpgradeAreaSpecialPower & RA3PlayerUpgradeSpecialPower
+	float grantRadius = 0.0f;
+	std::string grantAcceptFilter;
+	std::vector<std::string> grantUpgrades;
+	// RA3RadarJamSpecialPower & RA3RadarHackSpecialPower
+	bool hasRadarDuration = false;
+	uint32_t radarDurationMs = 0;
+	float jamRadius = 0.0f;
+	// RA3GiveProductionBonusSpecialPower
+	float buildCostBonus = 0.0f;
+	float buildCostBonusAllies = 0.0f;
+	float buildTimeBonus = 0.0f;
+	float buildTimeBonusAllies = 0.0f;
+	float harvesterBonus = 0.0f;
+	float harvesterBonusAllies = 0.0f;
 };
 
 // Stage 2E: Pure-field binary descriptors for all remaining long-tail Behavior families
@@ -1836,6 +2057,8 @@ struct BinaryContainFamilySpec
 		CNT_GARRISON,
 		CNT_CC3_GARRISON,
 		CNT_CC3_TUNNEL,
+		CNT_RA3_HEAL_CONTAIN,
+		CNT_RA3_TUNNEL_TELEPORT,
 		CNT_RA3_ENGINEER,
 		CNT_RA3_INFILTRATOR,
 		CNT_RA3_SLAUGHTER,
@@ -1896,6 +2119,47 @@ struct BinaryContainFamilySpec
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
 
+	// RA3HelicopterSlowDeathBehaviorModuleData
+	bool hasHeliOrbitTurnRate = false;
+	float heliOrbitTurnRateDegPerSec = 140.0f;
+	bool hasHeliOrbitFwdSpeed = false;
+	float heliOrbitFwdSpeed = 0.0f;
+	bool hasHeliOrbitFwdDamping = false;
+	float heliOrbitFwdDamping = 1.0f;
+	bool hasHeliMinSelfSpin = false;
+	float heliMinSelfSpinDegPerSec = 100.0f;
+	bool hasHeliMaxSelfSpin = false;
+	float heliMaxSelfSpinDegPerSec = 300.0f;
+	bool hasHeliSelfSpinUpdateDelay = false;
+	uint32_t heliSelfSpinUpdateDelayMs = 0;
+	bool hasHeliSelfSpinUpdateAmount = false;
+	float heliSelfSpinUpdateAmountDegPerSec = 0.0f;
+	bool hasHeliFallHowFast = false;
+	float heliFallHowFastPct = 50.0f;
+	bool hasHeliMaxBraking = false;
+	float heliMaxBraking = 99999.0f;
+	std::string heliSoundDeathLoop;
+	bool hasHeliMinBladeFlyOffDelay = false;
+	uint32_t heliMinBladeFlyOffDelayMs = 0;
+	bool hasHeliMaxBladeFlyOffDelay = false;
+	uint32_t heliMaxBladeFlyOffDelayMs = 0;
+	std::string heliBladeObjectName;
+	std::string heliBladeBoneName;
+	std::string heliFXBlade;
+	std::string heliOCLBlade;
+	std::string heliFXHitGround;
+	std::string heliOCLHitGround;
+	std::string heliFXFinalBlowUp;
+	std::string heliOCLFinalBlowUp;
+	bool hasHeliDelayFromGround = false;
+	uint32_t heliDelayFromGroundMs = 0;
+	std::string heliFinalRubbleObject;
+	std::string heliOCLEjectPilot;
+	std::string heliAttachParticle;
+	std::string heliAttachParticleBone;
+	bool heliHasAttachParticleLoc = false;
+	float heliAttachLocX = 0.0f, heliAttachLocY = 0.0f, heliAttachLocZ = 0.0f;
+
 	// TransportContainModuleData
 	bool hasSlots = false;
 	int slots = 0;
@@ -1933,6 +2197,8 @@ struct BinaryContainFamilySpec
 	bool healObjects = false;
 	bool hasTimeForFullHeal = false;
 	float timeForFullHealMs = 0.0f;
+	bool hasTimeForFullHealSec = false;
+	float timeForFullHealSec = 0.0f;
 	std::string initialRosterName;
 	int initialRosterCount = 1;
 	bool hasImmuneToClearBuilding = false;
@@ -2002,6 +2268,57 @@ struct BinaryContainFamilySpec
 	bool hasSlowHordeMovement = false;
 	bool slowHordeMovement = true;
 	float hordeLeash = -1.0f;	///< MeleeAttackLeashDistance (-1: not given)
+	struct HordeBannerPosSpec
+	{
+		std::string unitType;
+		float x = 0.0f;
+		float y = 0.0f;
+	};
+	std::vector<std::string> hordeBannerCarriersAllowed;
+	std::vector<HordeBannerPosSpec> hordeBannerPositions;
+	std::vector<std::pair<std::string, std::string> > hordeMemberTemplateStatuses;
+	bool spawnBannerCarrierImmediately = false;
+	bool bannerCarrierByUpgradeOnly = false;
+	bool hasFrontAngle = false;
+	float hordeFrontAngle = 6.283f;
+	bool hasFlankedDelay = false;
+	float hordeFlankedDelaySec = 0.0f;
+	bool hasFlankedDuration = false;
+	float hordeFlankedDurationSec = 5.0f;
+	uint32_t hordeMinimumSize = 0;
+	std::string hordeFormation;
+
+	int hordeMaxSlots = 0;
+	bool hordeDestroyOnBannerDeath = false;
+	bool hordeFollowTheLeader = false;
+
+	// KW Contain & Horde extensions
+	struct KWUpgradeOnContainEntry
+	{
+		std::string id;
+		std::vector<std::string> unitFilters;
+		std::vector<std::string> upgrades;
+	};
+	std::vector<KWUpgradeOnContainEntry> kwUpgradeOnContain;
+	std::string kwOpenOverrideUpgrade;
+	std::vector<std::string> kwOpenOverrideStatuses;
+	bool hasKWOpenOverride = false;
+	std::vector<std::string> kwModelConditionsNotEmpty;
+	std::string kwTransportOverrideUpgrade;
+	int kwTransportAdditionalSlots = 0;
+
+	struct HordeOnDeathSpec
+	{
+		std::vector<std::string> requiredStatuses;
+		std::vector<std::string> ocls;
+	};
+	std::vector<HordeOnDeathSpec> hordeOnDeathBehaviors;
+	bool hordeExitBannerWithHorde = false;
+	bool hasHordeWiggle = false;
+	float hordeWiggleAmp = 0.0f;
+	float hordeWiggleFreq = 0.0f;
+	float hordeWiggleIdleAmp = 0.0f;
+	float hordeWiggleIdleFreq = 0.0f;
 };
 
 struct BinarySlowDeathAndStructSpec
@@ -2077,6 +2394,47 @@ struct BinarySlowDeathAndStructSpec
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
 
+	// RA3HelicopterSlowDeathBehaviorModuleData
+	bool hasHeliOrbitTurnRate = false;
+	float heliOrbitTurnRateDegPerSec = 140.0f;
+	bool hasHeliOrbitFwdSpeed = false;
+	float heliOrbitFwdSpeed = 0.0f;
+	bool hasHeliOrbitFwdDamping = false;
+	float heliOrbitFwdDamping = 1.0f;
+	bool hasHeliMinSelfSpin = false;
+	float heliMinSelfSpinDegPerSec = 100.0f;
+	bool hasHeliMaxSelfSpin = false;
+	float heliMaxSelfSpinDegPerSec = 300.0f;
+	bool hasHeliSelfSpinUpdateDelay = false;
+	uint32_t heliSelfSpinUpdateDelayMs = 0;
+	bool hasHeliSelfSpinUpdateAmount = false;
+	float heliSelfSpinUpdateAmountDegPerSec = 0.0f;
+	bool hasHeliFallHowFast = false;
+	float heliFallHowFastPct = 50.0f;
+	bool hasHeliMaxBraking = false;
+	float heliMaxBraking = 99999.0f;
+	std::string heliSoundDeathLoop;
+	bool hasHeliMinBladeFlyOffDelay = false;
+	uint32_t heliMinBladeFlyOffDelayMs = 0;
+	bool hasHeliMaxBladeFlyOffDelay = false;
+	uint32_t heliMaxBladeFlyOffDelayMs = 0;
+	std::string heliBladeObjectName;
+	std::string heliBladeBoneName;
+	std::string heliFXBlade;
+	std::string heliOCLBlade;
+	std::string heliFXHitGround;
+	std::string heliOCLHitGround;
+	std::string heliFXFinalBlowUp;
+	std::string heliOCLFinalBlowUp;
+	bool hasHeliDelayFromGround = false;
+	uint32_t heliDelayFromGroundMs = 0;
+	std::string heliFinalRubbleObject;
+	std::string heliOCLEjectPilot;
+	std::string heliAttachParticle;
+	std::string heliAttachParticleBone;
+	bool heliHasAttachParticleLoc = false;
+	float heliAttachLocX = 0.0f, heliAttachLocY = 0.0f, heliAttachLocZ = 0.0f;
+
 	// RA3BuildingDestructionModuleData
 	struct DestructionItem { std::string bonePrefix; std::string fx; };
 	struct DebrisItem { std::string bonePrefix; std::string object; bool hasFling = false; float fling = 0.0f; };
@@ -2094,6 +2452,7 @@ struct BinarySlowDeathAndStructSpec
 	bool hasCostPercent = false;
 	float costPercent[4] = {};
 	bool toggleable = false;
+	bool repairableWhenDead = false;
 	std::vector<std::string> wallConnects;
 	bool hasMaxSegments = false;
 	int maxSegments = 5;
@@ -2162,6 +2521,7 @@ struct BinarySlowDeathAndStructSpec
 	float friendlyOpacityMaxPct = 100.0f;
 	bool hasPulseFrequency = false;
 	uint32_t pulseFrequencyMs = 0;
+	std::vector<std::string> kwRequiredUpgrades;
 	bool hasDisguisesAsTeam = false;
 	bool disguisesAsTeam = false;
 	bool hasRevealDistance = false;
@@ -2207,6 +2567,8 @@ struct BinarySlowDeathAndStructSpec
 	std::vector<std::string> extraForbiddenKindOf;
 	bool canDetectWhileGarrisoned = false;
 	bool canDetectWhileContained = false;
+	BinaryUpgradeMuxSpec detectorMux;
+	std::string detectorRequiredUpgrade;
 
 	// RA3BridgeBuilderBehaviorModuleData
 	std::string endCap;
@@ -2438,6 +2800,8 @@ struct BinaryRA3PowerDroneIntelSpec
 	float guardWanderRange = 0.0f;
 	float attackRange = 0.0f;
 	bool dieOnMastersDeath = false;
+	std::string dieOnMastersDeathDamageType;
+	std::string dieOnMastersDeathType;
 	bool spawnedSlave = false;
 	std::vector<std::string> removeUpgrades;
 	bool letSlaveLive = false;
@@ -2900,7 +3264,36 @@ struct BinaryCC3ModuleSpec
 		CC3_DISTRIBUTED_MONEY,
 		CC3_FIND_COVER,
 		CC3_SUPPRESSION,
-		CC3_TEMPORARY_OWNER
+		CC3_TEMPORARY_OWNER,
+		CC3_INVISIBILITY_UPDATE,
+		CC3_STRUCTURE_COLLAPSE,
+		CC3_GETTING_BUILT,
+		CC3_KEEP_OBJECT_DIE,
+		CC3_INITIATE_REPAIR_DIE,
+		CC3_GATHER_SLAVES_UPDATE,
+		CC3_COMPOSITE_STRUCTURE_INFO,
+		CC3_REBUILD_HOLE,
+		CC3_FLAMMABLE_UPDATE,
+		CC3_AI_SPECIAL_POWER_UPDATE,
+		CC3_WALL_HUB,
+		CC3_COMBINED_INFO,
+		CC3_DAMAGE_STATE_LIST,
+		CC3_POWER_UPDATE,
+		CC3_TIBERIUM_GROWTH_MOD,
+		CC3_CLUSTER_BOMB,
+		CC3_RANDOM_MODEL_COND,
+		CC3_STORE_PURCHASED_UPGRADE,
+		CC3_AREA_RESTRICT_POWER,
+		CC3_RESTRICT_POWER,
+		CC3_BEAM_TARGET,
+		CC3_LARGE_GROUP_AUDIO,
+		CC3_TIBERIUM_FIELD_BEHAVIOR,
+		CC3_TIBERIUM_CRYSTAL_BEHAVIOR,
+		CC3_TEMP_DEFECT,
+		CC3_SPAWN_HORDE_MEMBER,
+		CC3_SALVAGER_INFO,
+		KW_TIBERIUM_FIELD_MOD,
+		KW_FLOOD_UPDATE
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -2927,6 +3320,8 @@ struct BinaryCC3ModuleSpec
 	bool hasRA3CreateLocationOffset = false;
 	float ra3CreateLocationOffset = 0.0f;
 	std::string ra3NearestSecondary;
+	bool hasPlace = false;
+	int place = -1;
 
 	// CC3DispatchSpecialPower
 	struct DispatchPowerSpec
@@ -2969,12 +3364,344 @@ struct BinaryCC3ModuleSpec
 	std::string suppressedModifier;
 	std::string forceMoveModifier;
 	std::vector<std::string> ignoreSuppressionStatus;
+	std::vector<std::string> ignoreSuppressionStatusNames;
 	uint32_t ra3UpdateDelayR4 = 15;
 	uint32_t ra3SuppressionDurationR4 = 45;
 	std::string ra3SuppressedModifier;
 
 	// RA3TemporaryOwnerSpecialPower
 	std::vector<std::string> slaveStatus;
+
+	// RA3TemporarilyDefectUpdate / CC3TemporarilyDefectUpdate
+	uint32_t defectionFrameCount = 0;
+
+	// CC3SalvagerInfo (KW 1.02)
+	float salvageRadius = 200.0f;
+	float percentageOfBountyRecycled = 1.0f;
+	bool useBountyNotUnitCost = false;
+
+	// CC3SpawnHordeMemberSpecialPower (KW 1.02)
+	bool allowBackwardsReformMovement = true;
+	struct SpawnHordeEntrySpec
+	{
+		std::string objectName;
+		uint32_t count = 0;
+		std::string grantUpgrade;
+		std::string spawnFX;
+		bool hasOffset = false;
+		float offsetX = 0.0f;
+		float offsetY = 0.0f;
+		bool nextSpot = false;
+	};
+	std::vector<SpawnHordeEntrySpec> spawnHordeEntries;
+
+	// CC3TiberiumFieldModBehavior (KW 1.02)
+	bool hasDieMux = false;
+	BinaryDieMuxSpec dieMux;
+	std::vector<std::string> tibFieldModStatus;
+	std::vector<std::string> tibFieldModModelCondition;
+
+	// CC3FloodUpdate (KW 1.02)
+	struct FloodMemberSpec
+	{
+		std::string unitType;
+		float speed = 0.0f;
+		float cp[4][3] = {};
+	};
+	float angleOfFlow = 0.0f;
+	bool isDirectionRelative = false;
+	std::vector<FloodMemberSpec> floodMembers;
+
+	// CC3HordeDispatchSpecialPower (KW 1.02)
+	uint32_t maxMembersToDispatchTo = 99;
+
+	// RA3InvisibilityUpdate & CC3InvisibilityUpdate
+	std::string invisTemplate;
+	float invisUpdatePeriodSec = 1.0f;
+	float invisInverseRange = 0.0f;
+	std::vector<std::string> invisOptions;
+	float invisBroadcastRange = 0.0f;
+	bool hasInvisOpacityMin = false;
+	float invisOpacityMinPct = 40.0f;
+	bool hasInvisOpacityMax = false;
+	float invisOpacityMaxPct = 100.0f;
+	bool hasInvisBroadcastFilter = false;
+	std::string invisBroadcastFilter;
+	std::vector<std::string> invisRequiresUpgrades;
+	std::string invisNuggetName;
+	bool hasInvisForbiddenConditions = false;
+	std::vector<std::string> invisForbiddenConditions;
+	std::vector<std::string> invisForbiddenConditionExceptions;
+	std::vector<std::string> invisForbiddenWeaponSets;
+	bool hasInvisForbiddenStatus = false;
+	std::vector<std::string> invisForbiddenStatus;
+	bool hasInvisHintDetectableStates = false;
+	std::vector<std::string> invisHintDetectableStates;
+	std::string invisEnteringStealthFX;
+	std::string invisLeavingStealthFX;
+	float invisNoStealthForAttackWindow = 0.0f;
+	float invisCamouflageDetectorOverride = -1.0f;
+	std::string invisType;
+	std::vector<std::string> invisNuggetOptions;
+
+	// CC3StructureCollapseUpdate
+	struct SCPhaseListEntry
+	{
+		std::string phase;
+		std::vector<std::string> names;
+	};
+	uint32_t scMinCollapseDelay = 0;
+	uint32_t scMaxCollapseDelay = 0;
+	uint32_t scMinBurstDelay = 9999;
+	uint32_t scMaxBurstDelay = 0;
+	int scBigBurstFrequency = 0;
+	float scCollapseDamping = 0.0f;
+	float scMaxShudder = 0.0f;
+	float scCollapseHeight = 0.0f;
+	std::string scCrushingWeapon;
+	std::vector<SCPhaseListEntry> scOCLPhases;
+	std::vector<SCPhaseListEntry> scFXPhases;
+	bool scHasDieMux = false;
+	BinaryDieMuxSpec scDieMux;
+	bool scDestroyObjectWhenDone = false;
+
+	// CC3GettingBuiltBehavior
+	std::string gbWorkerTemplate;
+	std::string gbEvilWorkerTemplate;
+	float gbSpawnTimerSec = -1.0f;
+	std::string gbHealWeapon;
+	float gbRebuildTimeSec = 0.0f;
+	float gbDisallowRebuildRange = 0.0f;
+	bool gbHasRebuildCostPct = false;
+	float gbRebuildCostPct[4] = {0.5f, 0.5f, 0.5f, 0.5f};
+	std::string gbSelfBuildingLoop;
+	std::string gbSelfRepairFromDamageLoop;
+	std::string gbSelfRepairFromRubbleLoop;
+	bool gbHasDisallowRebuildFilter = false;
+	std::string gbDisallowRebuildFilter;
+	bool gbTestFaction = false;
+	bool gbRebuildWhenDead = false;
+	bool gbUseSpawnTimerWithoutWorker = false;
+
+	// RA3KeepObjectDie & CC3KeepObjectDie
+	float kodCollapsingTimeSec = 0.0f;
+	bool kodStayOnRadar = false;
+	BinaryDieMuxSpec kodDieMux;
+
+	// RA3InitiateRepairDie & CC3InitiateRepairDie
+	bool irdHasDieMux = false;
+	BinaryDieMuxSpec irdDieMux;
+	float irdDelayTimeSec = 0.0f;
+	std::string irdMasterDeadDieFX;
+	bool irdRepairInstant = false;
+	std::string irdInstantRepairMC;
+	float irdInstantRepairAnimSec = 0.0f;
+
+	// RA3GatherSlavesUpdate & CC3GatherSlavesUpdate
+	std::string gsuSlaveTemplate;
+	float gsuRadius = 0.0f;
+	uint32_t gsuAmount = 0;
+
+	// RA3CompositeStructureInfoModule & CC3CompositeStructureInfoModule
+	std::string csiThingTemplate;
+	uint32_t csiCount = 0;
+	float csiBuildableDistance = 0.0f;
+	bool csiHasConnectionShadow = false;
+
+	// CC3RebuildHoleBehavior
+	std::string rhWorkerTemplate;
+	float rhWorkerRespawnDelaySec = 0.0f;
+	bool rhHasHealthRegenPct = false;
+	float rhHealthRegenPct = 0.0f;
+
+	// CC3FlammableUpdate
+	float flamBurnedDelaySec = 0.0f;
+	float flamAflameDurationSec = 0.0f;
+	int flamAflameDamageAmount = 0;
+	float flamAflameDamageDelaySec = 0.0f;
+	std::string flamBurningSound;
+	float flamDamageLimit = 20.0f;
+	float flamDamageExpirationSec = 10.0f;
+	float flamRunToWaterDepth = 0.0f;
+	float flamRunToWaterRadius = 200.0f;
+	float flamRunToWaterIncrement = 60.0f;
+	bool flamAnyDamageType = true;
+	std::string flamDamageType;
+	std::string flamFireFXBone;
+	std::string flamFireFX;
+	std::string flamCustomAnim;
+	uint32_t flamCustomAnimFrames = 0;
+	bool flamSetBurnedStatus = true;
+	bool flamSwapModelAflame = false;
+	bool flamSwapModelQuenched = false;
+	bool flamSwapTexAflame = false;
+	bool flamSwapTexQuenched = false;
+	bool flamBurnContained = false;
+	bool flamRunToWater = false;
+
+	// CC3AISpecialPowerUpdate
+	std::string aispCommandButton;
+	std::string aispSecondaryCommandButton;
+	int aispType = 0;
+	float aispRadius = -1.0f;
+	float aispReinforceDistance = 0.0f;
+	std::string aispSpellMakesStructure;
+	std::string aispSpecificUnit;
+	std::vector<std::string> aispUnitKindOf;
+	std::vector<std::string> aispAllyInclude;
+	std::vector<std::string> aispAllyExclude;
+	std::vector<std::string> aispEnemyInclude;
+	std::vector<std::string> aispEnemyExclude;
+	int aispMinimumCutoff = 0;
+	float aispUpdateTimeSec = 1.0f;
+	int aispMaxFrequency = 0;
+	bool aispRandomizeTarget = false;
+
+	// RA3WallHubBehavior & CC3WallHubBehavior
+	std::string whHubCap;
+	std::string whDefaultSeg;
+	std::string whCliffCap;
+	std::string whShoreCap;
+	std::string whBorderCap;
+	std::string whElevatedSeg;
+	float whBuilderRadius = 0.0f;
+	float whMaxBuildoutDist = 0.0f;
+	uint32_t whOptions = 0;
+	int whStaggeredFactor = 0;
+	std::vector<std::string> whSegmentPattern;
+
+	// RA3CombinedInfoModule & CC3CombinedInfoModule
+	std::string ciDockingBone;
+
+	// RA3DamageStateList & CC3DamageStateList
+	struct DamageStateEntrySpec
+	{
+		float minHealth = 0.0f;
+		float maxHealth = 1.0f;
+		std::vector<std::string> statuses;
+		std::vector<std::string> modelConds;
+	};
+	std::vector<DamageStateEntrySpec> dslEntries;
+
+	// RA3PowerUpdate & CC3PowerUpdate
+	float puUpdatePeriodSec = 1.0f;
+	float puReloadTimeSec = 0.0f;
+	float puDurationSec = 0.0f;
+	int puType = 1;
+
+	// RA3TiberiumGrowthModBehavior & CC3TiberiumGrowthModBehavior
+	float tgmGreenMult = 1.0f;
+	float tgmBlueMult = 1.0f;
+	bool tgmHasDieMux = false;
+	BinaryDieMuxSpec tgmDieMux;
+
+	// RA3ClusterBombUpdate & CC3ClusterBombUpdate
+	std::string cbWeapon;
+	std::string cbInitialWeapon;
+	float cbRadius = 0.0f;
+	int cbNumBomblets = 0;
+	float cbMinDelaySec = 0.0f;
+	float cbMaxDelaySec = 0.0f;
+	std::string cbBombletFX;
+
+	// RA3RandomModelCondition & CC3RandomModelCondition
+	std::vector<std::vector<std::string> > rmcConditionSets;
+
+	// RA3StorePurchasedUpgradeBehavior & CC3StorePurchasedUpgradeBehavior
+	uint32_t spuMaxPlayerUpgrades = 0;
+
+	// RA3AreaRestrictSpecialPowerBehavior & RA3RestrictSpecialPowerBehavior
+	int rspRestrictionType = 0;
+	std::string rspAreaName;
+	std::string rspDependentObject;
+	std::vector<float> rspDependentRadii;
+	bool rspConsiderSpecialPowerRadius = false;
+
+	// CC3LargeGroupAudioUpdate
+	int lgaFramesMin = 3;
+	int lgaFramesVar = 2;
+	int lgaUnitWeight = 1;
+	std::vector<uint32_t> lgaKeys;
+
+	// RA3TiberiumFieldBehavior & CC3TiberiumFieldBehavior
+	std::string tfbThingToSpawn;
+	float tfbRadius = 0.0f;
+	int tfbFieldResolution = 40;
+	int tfbMaxFieldMoney = 0;
+	int tfbStartingFieldMoney = 0;
+	float tfbSpawnOffset = 0.0f;
+	float tfbClusterScaleFactor = 1.0f;
+	float tfbClusterPowerFactor = 1.0f;
+	int tfbCrystalGrowthRate = 0;
+	uint32_t tfbLifetimeFieldMoney = 0;
+	bool tfbKillWhenEmpty = false;
+	bool tfbAllowStartingGrow = false;
+	float tfbDamageUpdateFreqSec = 1.0f;
+	float tfbHealUpdateFreqSec = 1.0f;
+	float tfbDamageRadiusAdd = 30.0f;
+	float tfbHealRadiusAdd = 30.0f;
+	std::string tfbDamageFilter;
+	std::string tfbHealFilter;
+
+	// RA3TiberiumCrystalBehavior & CC3TiberiumCrystalBehavior
+	uint32_t tcbNumBoxes = 0;
+	uint32_t tcbValuePerBox = 0;
+	uint32_t tcbGrowthStages = 1;
+	float tcbTimeBetweenStages = 5.0f;
+	float tcbGrowthTimePerStage = 3.0f;
+	bool tcbHasRadarColor = false;
+	int tcbRadarR = 0, tcbRadarG = 0, tcbRadarB = 0, tcbRadarA = 255;
+};
+
+struct BinaryStageD1AndMiscSpec
+{
+	enum SubKind
+	{
+		SD1_GRANT_UPGRADE_CREATE,
+		SD1_UPGRADE_DIE,
+		SD1_RA3_MINEFIELD,
+		SD1_STRUCTURE_PLACEMENT,
+		SD1_FREEFALL_UPDATE,
+		SD1_HEIGHT_DIE_UPDATE,
+		SD1_REPLACE_DRAW_MODULE,
+		SD1_SWITCH_LOCOMOTOR_UPDATE,
+		SD1_TIMED_OPACITY_UPDATE,
+		SD1_SP_ASSIST_RESPONSE,
+		SD1_DYNAMICS_UPDATE,
+		SD1_PLAYER_POWER_MANAGER,
+		SD1_LUA_EVENT_LIST,
+		SD1_BUILDING_BEHAVIOR,
+		SD1_TRACK_DAMAGE,
+		SD1_INVISIBILITY_BEHAVIOR
+	};
+	SubKind subKind = SD1_GRANT_UPGRADE_CREATE;
+	BinaryDieMuxSpec dieMux;
+	bool hasDieMux = false;
+	std::string strA;
+	std::string strB;
+	std::string strC;
+	std::string strD;
+	std::vector<std::string> listA;
+	std::vector<std::string> listB;
+	float f0 = 0.0f;
+	float f1 = 0.0f;
+	float f2 = 0.0f;
+	float f3 = 0.0f;
+	float f4 = 0.0f;
+	float f5 = 0.0f;
+	int i0 = 0;
+	int i1 = 0;
+	int i2 = 0;
+	int i3 = 0;
+	int i4 = 0;
+	uint32_t u0 = 0;
+	uint32_t u1 = 0;
+	bool b0 = false;
+	bool b1 = false;
+	bool b2 = false;
+	bool hasF0 = false;
+	bool hasF1 = false;
+	bool hasU0 = false;
 };
 
 struct BinaryModuleSpec
@@ -3029,6 +3756,7 @@ struct BinaryModuleSpec
 		MOD_RA3_POWER_DRONE_INTEL_FAMILY,
 		MOD_RA3_COMBAT_ABILITY_FAMILY,
 		MOD_CC3_FAMILY,
+		MOD_STAGE_D1_AND_MISC,
 		MOD_INI_SNIPPET
 	};
 	Kind kind = MOD_EMPTY;
@@ -3210,6 +3938,7 @@ struct BinaryObjectItem
 	uint32_t ra3MaxSimultaneousOfType = 0;
 	uint32_t ra3RefundValue = 0;
 	float ra3JustBuiltTime = 0.0f;
+	float kwCaptureTime = 0.0f;
 	bool ra3HasObjectStatuses = false;
 	std::vector<std::string> ra3WeaponStatusSlots;
 	std::vector<std::string> ra3InitialStatuses;

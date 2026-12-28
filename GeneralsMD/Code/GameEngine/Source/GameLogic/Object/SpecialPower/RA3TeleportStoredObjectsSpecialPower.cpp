@@ -28,7 +28,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"

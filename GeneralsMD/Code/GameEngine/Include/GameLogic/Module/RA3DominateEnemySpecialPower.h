@@ -26,6 +26,10 @@
 class RA3DominateEnemySpecialPowerModuleData : public RA3SpecialAbilityUpdateModuleData
 {
 public:
+	const SageFXList *m_triggerFX = nullptr;	///< (RA3 +244 / 0xF4, KW +240 / 0xF0) TriggerFX
+	const SageFXList *m_firingFX = nullptr;		///< (KW +248 / 0xF8) FiringFX played on caster
+	Bool m_permanentlyConvert = TRUE;			///< (RA3/KW +256 / 0x100) PermanentlyConvert (importer emits XSD value; INI fallback TRUE)
+
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
@@ -41,6 +45,7 @@ public:
 	Real radius() const { return getRA3DominateEnemySpecialPowerModuleData()->m_dominateRadius; }	///< (6D7440)
 
 protected:
+	const RA3DominateEnemySpecialPowerModuleData *dominateData() const { return getRA3DominateEnemySpecialPowerModuleData(); }
 	void dominate( Object *target );
 	void changeHands( Object *target );
 };

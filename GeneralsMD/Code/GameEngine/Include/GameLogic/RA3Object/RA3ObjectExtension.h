@@ -252,6 +252,9 @@ public:
 	virtual RadarPriorityType radarPriority() const override;
 	virtual Bool isMobile() const override;
 	virtual void setDead(Bool dead) override;
+	/// Resurrects an isEffectivelyDead() husk (KeepObjectDie / InitiateRepairDie / RepairUpdate)
+	/// back into an active, targetable, firing unit at initialHealthPercent (or 1 HP if <= 0).
+	static void resurrectHusk(Object *obj, Int initialHealthPercent);
 	virtual void pauseAllPowers(Bool pause) override;
 	virtual void collide(Object *other, const Coord3D *at, const Coord3D *normal) override;
 	virtual Real heightAboveSurface() const override;
@@ -501,8 +504,14 @@ private:
 	Byte m_weaponState[RA3_WEAPONSLOT_COUNT];	///< (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) each slot's state as its machine entered it (as the last weapon condition, but an attack's end does not clear it; not saved)
 	Byte m_weaponStateBefore[RA3_WEAPONSLOT_COUNT];	///< (E233) m_weaponState before this frame's first change (not saved: read in that frame only)
 	UnsignedInt m_weaponStateBeforeFrame = 0xFFFFFFFF;	///< (E233) the frame it was kept in (0xFFFFFFFF: none)
+	UnsignedInt m_creationFrame = 0;					///< (CC3 +0x430 / RA3 +0x4C8) TheGameLogic->getFrame() when created
 
 public:
+	static UnsignedInt creationFrame(const Object *obj)
+	{
+		const RA3ObjectExtension *x = get(obj);
+		return x != nullptr ? x->m_creationFrame : 0;
+	}
 	/// (538C50) its owner is told that it is under attack: the announcer and the radar
 	static void warnOfAttack(Object *victim, const DamageInfo *damageInfo);
 

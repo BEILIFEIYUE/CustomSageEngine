@@ -28,6 +28,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,7 @@ struct StatRow
 	std::string soviet;
 	std::string allies;
 	std::string japan;
+	std::map<std::string, std::string> sides;	///< Per-side formatted values (including CC3 3 / KW 9 factions)
 };
 
 struct MatchRecord
@@ -154,36 +156,74 @@ struct CampaignMission
 	std::string mapPreview;					///< "file:data\maps\official\...\*.tga"
 	std::vector<std::string> objectiveKeys;	///< {"MISSIONOBJ:S01_OBJECTIVE_1", ...}
 	std::vector<std::string> objectives;	///< translated UTF-8 objective lines
-	std::string introMovieName;				///< "SFS01"
+	std::string introMovieName;				///< "SFS01" / CC3/KW IntroMovieName
 	std::vector<std::string> introMovieFiles;	///< resolved VP6 base names
+	std::string titleKey;					///< CC3/KW Title key
+	std::string title;						///< translated Title
+	std::string briefingTextKey;			///< CC3/KW BriefingText key
+	std::string briefingText;				///< translated BriefingText
+	std::string briefingMovie;				///< CC3/KW BriefingMovie
+	std::vector<std::string> briefingMovieFiles;
+	bool briefingMovieFullScreen = false;
+	std::string victoryMovieName;			///< CC3/KW VictoryMovieName
+	std::vector<std::string> victoryMovieFiles;
+	std::string loadScreenImage;			///< CC3/KW LoadScreenImage
+	std::string loadScreenTextKey;			///< CC3/KW LoadScreenText
+	std::string loadScreenText;				///< translated LoadScreenText
+	int towIndex = 0;						///< 1-based TheaterOfWar index
+	int towMissionIndex = 0;				///< 1-based mission index inside its TheaterOfWar
+	bool requiredToCompleteTow = true;
+	std::vector<int> prerequisites;			///< 0-based TOW mission indices (-1: none)
 	std::vector<CampaignCommander> commanders;
+};
+
+struct CampaignTow
+{
+	std::string id;							///< "GDI_1", "NOD_1", "KW_1", ...
+	int index = 0;							///< 1-based TOW index
+	std::string displayNameKey;				///< "ToWName:GDI_1", "ToWName:Act_1"
+	std::string displayName;				///< translated UTF-8
+	std::string aptTow;						///< "TowGdi_1", "TowNod_1", "TowAlien_1"
+	int autoStartMission = -1;				///< 0-based auto-start mission index, or -1
+	std::string selectionMusic;
+	std::string summaryMusic;
+	std::vector<int> missionIndices;		///< 1-based indices into CampaignFaction::missions
 };
 
 struct CampaignFaction
 {
-	std::string faction;					///< "Soviet", "Allies", "Japan", "Yuriko"
+	std::string faction;					///< "Soviet", "Allies", "Japan", "Yuriko" (or "GDI", "NOD", "Alien", "Tutorial")
 	std::string displayNameKey;				///< "Side:Soviet", "Side:Allies", "Side:Japan", "APT:YURIKOSHORTNAME"
 	std::string displayName;				///< translated UTF-8
 	std::string finalMovieName;
 	std::vector<std::string> finalMovieFiles;
+	std::string alternateFinalMovieName;
+	std::vector<std::string> alternateFinalMovieFiles;
 	bool forceSinglePlayer = false;			///< Uprising: skips co-commander overview screen
-	std::vector<CampaignMission> missions;	///< 9 chapters in RA3; 4 Soviet / 3 Allies / 3 Japan / 3 Yuriko in Uprising
+	std::vector<CampaignTow> tows;			///< CC3 / KW Theater of War acts
+	std::vector<CampaignMission> missions;	///< 9 chapters in RA3; 4 Soviet / 3 Allies / 3 Japan / 3 Yuriko in Uprising; 17/17/4 in CC3; 13 in KW
 };
 
 struct CampaignProgress
 {
 	std::string profile;
-	std::string faction = "Soviet";			///< "Soviet", "Allies", "Japan", "Yuriko"
+	std::string faction = "Soviet";			///< "Soviet", "Allies", "Japan", "Yuriko", "GDI", "NOD", "Alien"
 	int mission = 1;						///< 1..maxMissions
 	std::string difficulty = "medium";		///< "easy", "medium", "hard"
 	int sovietMission = 1;
 	int alliesMission = 1;
 	int japanMission = 1;
 	int yurikoMission = 1;
+	int gdiMission = 1;
+	int nodMission = 1;
+	int alienMission = 1;
 	int sovietUnlocked = 9;
 	int alliesUnlocked = 9;
 	int japanUnlocked = 9;
 	int yurikoUnlocked = 3;
+	int gdiUnlocked = 17;
+	int nodUnlocked = 17;
+	int alienUnlocked = 4;
 	bool hasContinue = false;
 	int launchCount = 0;
 	std::string lastLaunchedFaction;

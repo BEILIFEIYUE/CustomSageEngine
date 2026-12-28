@@ -16,14 +16,16 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3GrantUpgradeAreaSpecialPower.cpp -- upgrades for what is round a place (RA3GrantUpgradeAreaSpecialPower.h)
+// RA3GrantUpgradeAreaSpecialPower.cpp -- SAGE 2.0 GrantUpgradeAreaOfEffectSpecialPower and StealthUpgrade
 
 #include "PreRTS.h"
 
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Xfer.h"
-#include "GameLogic/Module/RA3GrantUpgradeAreaSpecialPower.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/RA3GrantUpgradeAreaSpecialPower.h"
+#include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
@@ -98,4 +100,36 @@ void RA3GrantUpgradeAreaSpecialPower::doSpecialPowerAtLocation( const Coord3D *l
 	for (Object *obj = iter->first(); obj != nullptr; obj = iter->next())
 		if (d->m_filter.matches( obj, getObject() ))
 			grant( obj );
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StealthUpgrade::RA3StealthUpgrade( Thing *thing, const ModuleData *moduleData ) : RA3UpgradeModule( thing, moduleData ) { }
+RA3StealthUpgrade::~RA3StealthUpgrade() { }
+void RA3StealthUpgrade::crc( Xfer *xfer ) { RA3UpgradeModule::crc( xfer ); }
+void RA3StealthUpgrade::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	RA3UpgradeModule::xfer( xfer );
+}
+void RA3StealthUpgrade::loadPostProcess() { RA3UpgradeModule::loadPostProcess(); }
+
+//-------------------------------------------------------------------------------------------------
+// CC3 1.9 0x603158 / 0x603165 (E1 + E2): directly toggles OBJECT_STATUS_CAN_STEALTH.
+// GGC_CC3_STEALTH_UPGRADE_OLD=1 or GGC_CC3_INVISIBILITY_OLD=1: preserves legacy StealthUpdate::receiveGrant fallback.
+void RA3StealthUpgrade::canStealth( Bool on )
+{
+	const char *suOld = GGC_LOGIC_ENV("GGC_CC3_STEALTH_UPGRADE_OLD");
+	const char *invOld = GGC_LOGIC_ENV("GGC_CC3_INVISIBILITY_OLD");
+	if ((suOld != nullptr && suOld[0] == '1') || (invOld != nullptr && invOld[0] == '1'))
+	{
+		StealthUpdate *stealth = getObject()->getStealth();
+		if (stealth != nullptr && stealth->isGrantedBySpecialPower())
+		{
+			stealth->receiveGrant( on, 0 );
+			return;
+		}
+	}
+	getObject()->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_CAN_STEALTH ), on );
 }

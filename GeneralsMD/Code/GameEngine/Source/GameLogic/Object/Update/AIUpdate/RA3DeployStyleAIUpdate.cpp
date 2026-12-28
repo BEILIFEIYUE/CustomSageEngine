@@ -32,6 +32,7 @@ void RA3DeployStyleAIUpdateModuleData::buildFieldParse( MultiIniFieldParse &p )
 	{
 		{ "UnpackTime", INI::parseReal, nullptr, offsetof( RA3DeployStyleAIUpdateModuleData, m_unpackTime ) },
 		{ "PackTime", INI::parseReal, nullptr, offsetof( RA3DeployStyleAIUpdateModuleData, m_packTime ) },
+		{ "CannotUndeploy", INI::parseBool, nullptr, offsetof( RA3DeployStyleAIUpdateModuleData, m_cannotUndeploy ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add( dataFieldParse );

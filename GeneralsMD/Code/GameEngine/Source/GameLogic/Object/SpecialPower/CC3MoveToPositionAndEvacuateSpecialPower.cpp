@@ -16,58 +16,19 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CC3MoveToPositionAndEvacuateSpecialPower.cpp -- Command & Conquer 3: a transport to the place, then everyone out
+// CC3MoveToPositionAndEvacuateSpecialPower.cpp -- Command & Conquer 3 / Kane's Wrath SAGE 2.0 derived move-and-evacuate power
 
 #include "PreRTS.h"
 
-#include "Common/Xfer.h"
-#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3MoveToPositionAndEvacuateSpecialPower.h"
-#include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Object.h"
-#include "GameLogic/RA3Orders.h"
 
 //-------------------------------------------------------------------------------------------------
 CC3MoveToPositionAndEvacuateSpecialPower::CC3MoveToPositionAndEvacuateSpecialPower( Thing *thing, const ModuleData *moduleData )
-	: RA3SpecialPowerModule( thing, moduleData )
+	: RA3MoveToPositionAndEvacuateSpecialPower( thing, moduleData )
 {
 }
 
 //-------------------------------------------------------------------------------------------------
 CC3MoveToPositionAndEvacuateSpecialPower::~CC3MoveToPositionAndEvacuateSpecialPower()
 {
-}
-
-//-------------------------------------------------------------------------------------------------
-void CC3MoveToPositionAndEvacuateSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real, UnsignedInt )
-{
-	const ContainModuleInterface *contain = getObject()->getContain();
-	AIUpdateInterface *ai = getObject()->getAI();
-	if (loc != nullptr && ai != nullptr && contain != nullptr && contain->getContainCount() > 0)
-		RA3Orders::aiMoveToAndEvacuate( ai, RA3Orders::ORIGIN_TRANSPORT, loc, CMD_FROM_PLAYER );
-}
-
-//-------------------------------------------------------------------------------------------------
-void CC3MoveToPositionAndEvacuateSpecialPower::crc( Xfer *xfer )
-{
-	RA3SpecialPowerModule::crc( xfer );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** Xfer method
-	* Version Info:
-	* 1: Initial version */
-//-------------------------------------------------------------------------------------------------
-void CC3MoveToPositionAndEvacuateSpecialPower::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	RA3SpecialPowerModule::xfer( xfer );
-}
-
-//-------------------------------------------------------------------------------------------------
-void CC3MoveToPositionAndEvacuateSpecialPower::loadPostProcess()
-{
-	RA3SpecialPowerModule::loadPostProcess();
 }

@@ -147,6 +147,8 @@ public:
 	static DestructionBoneQuery s_destructionBoneQuery;
 	typedef Bool (*DynamicsQuery)(const char *gameObjectName, Int drawIndex, Int *outDrawPrio, Int *outLodPrio, Int *outBoneContactTag, Int *outUpdateContactTag, Int *outUpdateDrawPrio);
 	static DynamicsQuery s_dynamicsQuery;
+	typedef void (*ConstructionCompleteHook)(Drawable *draw);
+	static ConstructionCompleteHook s_constructionComplete;
 
 	virtual ~RA3DrawableExtension() override;
 

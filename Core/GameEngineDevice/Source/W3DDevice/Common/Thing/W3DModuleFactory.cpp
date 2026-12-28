@@ -57,6 +57,9 @@
 #include "W3DDevice/GameClient/Module/RA3StreamDraw.h"
 #include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
 #include "W3DDevice/GameClient/Module/RA3DynamicsDraw.h"
+#include "W3DDevice/GameClient/Module/RA3SpotlightDraw.h"
+#include "W3DDevice/GameClient/Module/CC3SpotlightDraw.h"
+#include "W3DDevice/GameClient/Module/CC3StreakDraw.h"
 
 //-------------------------------------------------------------------------------------------------
 /** Initialize method */
@@ -100,5 +103,8 @@ void W3DModuleFactory::init()
 	addModule( RA3PropDraw );
 	addModule( RA3StreamDraw );
 	addModule( RA3DynamicsDraw );
+	addModule( RA3SpotlightDraw );
+	addModule( CC3SpotlightDraw );
+	addModule( CC3StreakDraw );
 
 }

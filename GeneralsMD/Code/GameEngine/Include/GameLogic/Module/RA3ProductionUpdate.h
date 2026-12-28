@@ -73,6 +73,8 @@ public:
 	UnsignedInt m_doorOpeningTimeR4;
 	UnsignedInt m_doorWaitOpenTimeR4;
 	UnsignedInt m_doorClosingTimeR4;
+	UnsignedInt m_doorOpeningTimeMetaUnit;
+	UnsignedInt m_doorOpeningTimeMetaUnitR4;
 	Bool m_doorTimesR4;
 	Bool m_giveNoXP;
 	UnsignedInt m_newObjectFadeInFrames;

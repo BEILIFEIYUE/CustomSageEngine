@@ -38,6 +38,7 @@
 #include "Common/SageTokenized.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -140,6 +141,7 @@ void RA3ObjectFilter::clear()
 	m_ra3Status.clear();
 	m_ra3StatusExclude.clear();
 	m_conditions.clear();
+	m_acceptConditions.clear();
 	m_conditionsExclude.clear();
 	m_includeTemplates.clear();
 	m_excludeTemplates.clear();
@@ -149,6 +151,7 @@ void RA3ObjectFilter::clear()
 	m_ra3Exclude.clear();
 	m_ra3KindsKnown = TRUE;
 	m_ra3KindsAlways = FALSE;
+	m_gameKindsAlways = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -160,6 +163,9 @@ void RA3ObjectFilter::initFromTokenObject(const Sage::TokenObject &tok, Sage::Ga
 
 	Sage::ScopedGame sg(game);
 	m_set = TRUE;
+	const char *cc3AiOld = GGC_LOGIC_ENV("GGC_CC3_AI_SPECIAL_POWER_OLD");
+	if ((game == Sage::Game::TiberiumWars || game == Sage::Game::KanesWrath) && !(cc3AiOld != nullptr && cc3AiOld[0] == '1'))
+		m_gameKindsAlways = TRUE;
 
 	// Retail binary Rule enum (0x004DC740): 0 = UNPARSED, 1 = ALL, 2 = ANY, 3 = NONE (default NONE = 3)
 	const Int rawRule = tok.has("Rule") ? tok.getInt("Rule", 3) : 3;
@@ -201,11 +207,18 @@ void RA3ObjectFilter::initFromTokenObject(const Sage::TokenObject &tok, Sage::Ga
 					const Int engBit = KindOfMaskType::getSingleBitFromName(kname);
 					if (engBit >= 0)
 						engMask.set(engBit);
-					const Int ra3Bit = RA3GameObjectTemplate::kindOfBit(kname);
-					if (ra3Bit >= 0)
-						ra3Bits.push_back(ra3Bit);
-					else
+					if (m_gameKindsAlways)
+					{
 						ra3Bits.push_back(bitIdx);
+					}
+					else
+					{
+						const Int ra3Bit = RA3GameObjectTemplate::kindOfBit(kname);
+						if (ra3Bit >= 0)
+							ra3Bits.push_back(ra3Bit);
+						else
+							ra3Bits.push_back(bitIdx);
+					}
 				}
 				else
 				{
@@ -242,6 +255,9 @@ void RA3ObjectFilter::initFromTokenObject(const Sage::TokenObject &tok, Sage::Ga
 	};
 	loadStatuses("StatusBitFlags", m_status, m_ra3Status);
 	loadStatuses("StatusBitFlagsExclude", m_statusExclude, m_ra3StatusExclude);
+	CC3KWBodyFilterExtensions::loadTokenRejectStatusesKw(tok, m_statusExclude, m_ra3StatusExclude);
+	CC3KWBodyFilterExtensions::loadTokenModelConditionsKw(tok, "AcceptModelCondition", m_acceptConditions);
+	CC3KWBodyFilterExtensions::loadTokenModelConditionsKw(tok, "RejectModelCondition", m_conditionsExclude);
 
 	for (uint32_t id : tok.ids("IncludeThing"))
 		if (id)
@@ -327,6 +343,8 @@ void RA3ObjectFilter::parseString(const char *text)
 				(minus ? m_excludeThings : m_includeThings).push_back(AsciiString(name + 6));
 			else if (strnicmp(name, "THINGHASH:", 10) == 0)
 				(minus ? m_excludeThingHashes : m_includeThingHashes).push_back((UnsignedInt)strtoul(name + 10, nullptr, 0));
+			else if (!minus && CC3KWBodyFilterExtensions::parseAcceptConditionTokenKw(name, m_acceptConditions))
+				;
 			else if (strnicmp(name, "CONDITION:", 10) == 0)
 			{
 				const Int bit = ModelConditionFlags::getSingleBitFromName(name + 10);
@@ -338,7 +356,10 @@ void RA3ObjectFilter::parseString(const char *text)
 				const Int bit = KindOfMaskType::getSingleBitFromName(name);
 				if (bit >= 0)
 					(minus ? m_exclude : m_include).set(bit);
-				const Int ra3 = RA3GameObjectTemplate::kindOfBit(name);
+				const Bool useGameBits = m_gameKindsAlways && RA3GameObjectTemplate::cc3KindOfModelCondOn();
+				Int ra3 = useGameBits ? RA3GameObjectTemplate::gameKindOfBit(name) : RA3GameObjectTemplate::kindOfBit(name);
+				if (ra3 < 0 && stricmp(name, "TECH_BUILDING") == 0)
+					ra3 = useGameBits ? RA3GameObjectTemplate::gameKindOfBit("NEUTRAL_TECH") : RA3GameObjectTemplate::kindOfBit("NEUTRAL_TECH");
 				if (ra3 >= 0)
 					(minus ? m_ra3Exclude : m_ra3Include).push_back(ra3);
 				else
@@ -409,19 +430,8 @@ Bool RA3ObjectFilter::alignmentAllowsTemplate(const ThingTemplate *vt) const
 /** ours: CONDITION: in a text filter, for Command & Conquer 3's and our own; 1.12's ObjectFilter has no such field */
 Bool RA3ObjectFilter::conditionsAllow(const Object *victim) const
 {
-	if (m_conditions.empty() && m_conditionsExclude.empty())
-		return TRUE;
-	const Drawable *d = victim->getDrawable();
-	if (!d)
-		return m_conditions.empty();
-	const ModelConditionFlags &flags = d->getModelConditionFlags();
-	for (Int bit : m_conditions)
-		if (!flags.test(bit))
-			return FALSE;
-	for (Int bit : m_conditionsExclude)
-		if (flags.test(bit))
-			return FALSE;
-	return TRUE;
+	return CC3KWBodyFilterExtensions::modelConditionsAllowKw(
+		victim, m_conditions, m_acceptConditions, m_conditionsExclude);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -500,6 +510,23 @@ Bool RA3ObjectFilter::ra3KindsPass(const ThingTemplate *vt, Bool old2) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3ObjectFilter::gameKindsPass(const ThingTemplate *vt, Bool old2) const
+{
+	for (Int bit : m_ra3Exclude)
+		if (RA3GameObjectTemplate::of(vt).hasGameKindOfBit(bit))
+			return FALSE;
+	if (m_rule == RULE_ALL)
+		return TRUE;
+	if (m_rule == RULE_UNPARSED || m_ra3Include.empty())
+		return FALSE;
+	const Bool every = m_rule == RULE_NONE && !old2;
+	for (Int bit : m_ra3Include)
+		if (RA3GameObjectTemplate::of(vt).hasGameKindOfBit(bit) != every)
+			return !every;
+	return every;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (4DFF50 with its last argument 0, E1) for a template, before there is an object: no statuses; a relationship needs both players */
 Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *victimPlayer, const Object *source, Bool ignoreRelationship) const
 {
@@ -534,9 +561,13 @@ Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *vic
 	}
 	if (excludesThingTemplate(vt))
 		return FALSE;
+	if (RA3GameObjectTemplate::cc3KindOfModelCondOn() && m_gameKindsAlways && m_ra3KindsKnown && RA3GameObjectTemplate::has(vt))
+		return gameKindsPass(vt, old2);
 	const Bool ra3Kinds = m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew());
 	if (ra3Kinds)
 		return ra3KindsPass(vt, old2);
+	if (m_gameKindsAlways && m_ra3KindsKnown && RA3GameObjectTemplate::has(vt))
+		return gameKindsPass(vt, old2);
 	if (m_exclude.any() && vt->isAnyKindOf(m_exclude))
 		return FALSE;
 	switch (m_rule)
@@ -574,9 +605,19 @@ Bool RA3ObjectFilter::restAllows(const Object *victim) const
 	{
 		if (excludesThingTemplate(vt))
 			return FALSE;
-		if (m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew()))
+		if (RA3GameObjectTemplate::cc3KindOfModelCondOn() && m_gameKindsAlways && m_ra3KindsKnown && RA3GameObjectTemplate::has(vt))
+		{
+			if (!gameKindsPass(vt, old2))
+				return FALSE;
+		}
+		else if (m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew()))
 		{
 			if (!ra3KindsPass(vt, old2))
+				return FALSE;
+		}
+		else if (m_gameKindsAlways && m_ra3KindsKnown && RA3GameObjectTemplate::has(vt))
+		{
+			if (!gameKindsPass(vt, old2))
 				return FALSE;
 		}
 		else

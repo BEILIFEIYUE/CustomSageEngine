@@ -16,41 +16,30 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CC3CloakModules.h -- Command & Conquer 3: Nod's cloaking field (GrantUpgradeAreaOfEffectSpecialPower 640F30, 630A9B: Red
-// Alert 3's, nothing of its own) and what its upgrade does to a vehicle (StealthUpgrade 603158, 603165: CAN_STEALTH on, off
-// again with the upgrade; Red Alert 3 has no such module)
+// CC3CloakModules.h -- Command & Conquer 3 / Kane's Wrath SAGE 2.0 derived
+// GrantUpgradeAreaOfEffectSpecialPower (0x640F30, 0x630A9B) and StealthUpgrade
+// (0x670F66, 0x603158, 0x603165).
 
 #pragma once
 
 #include "GameLogic/Module/RA3GrantUpgradeAreaSpecialPower.h"
-#include "GameLogic/Module/RA3UpgradeModule.h"
 
 //-------------------------------------------------------------------------------------------------
 class CC3GrantUpgradeAreaSpecialPower : public RA3GrantUpgradeAreaSpecialPower
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3GrantUpgradeAreaSpecialPower, "CC3GrantUpgradeAreaSpecialPower" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3GrantUpgradeAreaSpecialPower, RA3GrantUpgradeAreaSpecialPowerModuleData )
+	MAKE_CC3_MODULE_MACRO( CC3GrantUpgradeAreaSpecialPower )
 
 public:
 	CC3GrantUpgradeAreaSpecialPower( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
 };
 
 //-------------------------------------------------------------------------------------------------
-class CC3StealthUpgrade : public RA3UpgradeModule
+class CC3StealthUpgrade : public RA3StealthUpgrade
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3StealthUpgrade, "CC3StealthUpgrade" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3StealthUpgrade, RA3UpgradeModuleData )
+	MAKE_CC3_MODULE_MACRO( CC3StealthUpgrade )
 
 public:
 	CC3StealthUpgrade( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
-
-	virtual void undoUpgrade() override { canStealth( FALSE ); }
-
-protected:
-	virtual void upgradeImplementation() override { canStealth( TRUE ); }
-
-private:
-	void canStealth( Bool on );
 };

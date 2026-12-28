@@ -97,6 +97,8 @@ struct ActiveCampaignMission
 	std::string mapName;
 	std::string displayNameKey;
 	std::string displayName;
+	std::string loadScreenImage;
+	std::string loadScreenText;
 	std::string commanderPortrait;
 	std::string commanderPersonality;
 	std::string commanderOverridePersonality;

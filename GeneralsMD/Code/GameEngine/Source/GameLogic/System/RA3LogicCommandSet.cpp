@@ -25,6 +25,7 @@
 
 #include "GameLogic/RA3LogicCommandSet.h"
 
+#include "Common/LogicSwitch.h"
 #include "Common/SageTextCase.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageObjectImport.h"
@@ -62,17 +63,30 @@ const char *stripCommandSetPrefix(const char *name, Bool *outIsRau)
 		*outIsRau = FALSE;
 	if (!name)
 		return "";
-	if (_strnicmp(name, "RAUCS_", 6) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4CS_", 6) == 0))
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_LOGIC_CMD_ENUM_OLD");
+	const bool sage2Paths = Sage::sage2PathsOn();
+	if ((Sage::tiberiumGame() && !(old != nullptr && old[0] == '1')) || sage2Paths)
 	{
-		if (outIsRau)
+		if (_strnicmp(name, "CC3CS_", 6) == 0)
+			return name + 6;
+		if (_strnicmp(name, "KWCS_", 5) == 0)
+			return name + 5;
+		if (_strnicmp(name, "CC3_", 4) == 0)
+			return name + 4;
+		if (_strnicmp(name, "KW_", 3) == 0)
+			return name + 3;
+	}
+	if (_strnicmp(name, "RAUCS_", 6) == 0 || ((Sage::isDualCC4Mode() || sage2Paths) && _strnicmp(name, "CC4CS_", 6) == 0))
+	{
+		if (outIsRau && (_strnicmp(name, "RAU", 3) == 0 || Sage::isDualCC4Mode()))
 			*outIsRau = TRUE;
 		return name + 6;
 	}
 	if (_strnicmp(name, "RA3CS_", 6) == 0)
 		return name + 6;
-	if (_strnicmp(name, "RAU_", 4) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4_", 4) == 0))
+	if (_strnicmp(name, "RAU_", 4) == 0 || ((Sage::isDualCC4Mode() || sage2Paths) && _strnicmp(name, "CC4_", 4) == 0))
 	{
-		if (outIsRau)
+		if (outIsRau && (_strnicmp(name, "RAU", 3) == 0 || Sage::isDualCC4Mode()))
 			*outIsRau = TRUE;
 		return name + 4;
 	}

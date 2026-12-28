@@ -89,28 +89,30 @@ Bool RA3ActionManager::judgesParking( const Object *aircraft, const Object *airf
 //-------------------------------------------------------------------------------------------------
 Bool RA3ActionManager::entersFactionStructures( const ContainModuleInterface *contain ) const
 {
-	return RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain);
+	return RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain) ||
+		(RA3TunnelTeleportContain::tunnelTeleportOn() && dynamic_cast<const RA3TunnelTeleportContain *>(contain) != nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ActionManager::squadMayEnter( const Object *obj, const Object *container ) const
 {
 	if( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) &&
-			!( CC3HordeContain::enterOn() && CC3HordeContain::isMemberOfOneInside( obj, container ) ) )
+			!( RA3HordeContain::enterOn() && RA3HordeContain::isMemberOfOneInside( obj, container ) ) )
 		return FALSE;
-	return !obj->isKindOf( KINDOF_MOB_NEXUS ) || ( CC3HordeContain::of( obj ) && CC3HordeContain::takesSquads( container ) );
+	return !obj->isKindOf( KINDOF_MOB_NEXUS ) ||
+		( RA3HordeContain::of( obj ) && ( RA3HordeContain::takesSquads( container ) || RA3TunnelTeleportContain::of( container ) != nullptr ) );
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ActionManager::judgesAttack( const Object *obj, const Object *target, CommandSourceType commandSource, AbleToAttackType type, CanAttackResult &result ) const
 {
-	const CC3HordeContain *horde = CC3HordeContain::of( obj );
+	const RA3HordeContain *horde = RA3HordeContain::of( obj );
 	if( horde == nullptr )
 		return FALSE;
-	if( const CC3HordeContain *enemy = CC3HordeContain::of( target ) )
+	if( const RA3HordeContain *enemy = RA3HordeContain::of( target ) )
 		target = enemy->getNearestMember( obj );
 	// (645BDF, 615F9D, 5FA46E) one of its members speaks for it. GGC_CC3_HORDE_ATTACK_OLD=1: any of them, as before
-	if( CC3HordeContain::attackOn() )
+	if( RA3HordeContain::attackOn() )
 	{
 		result = TheActionManager->getCanAttackObject( horde->getSpeaker(), target, commandSource, type );
 		return TRUE;
@@ -538,7 +540,7 @@ Bool RA3ActionManager::canEnterObjectOld( const Object *obj, const Object *objec
 	if( RA3OpenContain::canAlwaysEnter( contain, obj ) )
 		return contain->isValidContainerFor( obj, FALSE );
 
-	if( contain->isHealContain() )
+	if( contain->isHealContain() && !( RA3HealContain::healContainOn() && dynamic_cast<const RA3HealContain *>(contain) != nullptr ) )
 	{
 		BodyModuleInterface *body = obj->getBodyModule();
 		if( body->getHealth() == body->getMaxHealth() )

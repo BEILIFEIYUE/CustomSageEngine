@@ -17,8 +17,9 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3SuppressionUpdate.h -- 1:1 Red Alert 3 module for SuppressionUpdate.xsd
-// (completely decoupled from Command & Conquer 3's CC3SuppressionUpdate).
+// RA3SuppressionUpdate.h -- 1:1 Red Alert 3 / SAGE 2.0 SuppressionUpdate
+// (RA3 1.12 0x004D99C0 / 0x007112B0; CC3 1.9 0x4CCC59 / 0x670C33 / 0x5EB6C9 /
+// 0x5DC737 / 0x5DC6D2).
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -41,6 +42,7 @@ public:
 	AsciiString m_suppressedModifier;
 	AsciiString m_forceMoveModifier;
 	ObjectStatusMaskType m_ignoreStatus;
+	std::vector<AsciiString> m_ignoreStatusNames;
 	UnsignedInt m_ra3UpdateDelayR4 = 15;
 	UnsignedInt m_ra3SuppressionDurationR4 = 45;
 	AsciiString m_ra3SuppressedModifier;
@@ -61,7 +63,8 @@ public:
 	static RA3SuppressionUpdate *of(const Object *obj);
 
 	void suppress(Real amount, UnsignedInt frames);
-	Bool isSuppressed() const { return m_suppressedOn; }
+	Bool isSuppressed() const;
+	Bool ignores() const;
 
 	virtual UpdateSleepTime update() override;
 
@@ -79,13 +82,12 @@ private:
 	Bool m_forceMoveOn;
 	Bool m_looking;
 
-	Bool ignores() const;
 	void setModifier(const AsciiString &name, Bool &on, Bool want);
 };
 
 //-------------------------------------------------------------------------------------------------
-/** Red Alert 3's retail TheSuppressionManager ([0x00CD8D10]) global suppression pass (0x004D99C0 / 0x007112B0)
- *  operating directly on objects carrying RA3SuppressionUpdate. */
+/** Retail TheSuppressionManager (RA3 1.12 [0x00CD8D10] 0x004D99C0 / 0x007112B0;
+ *  CC3 1.9 [0x00BE5368] 0x004CCC59 / 0x005EB6C9) operating on RA3SuppressionUpdate / CC3SuppressionUpdate. */
 class RA3Suppression
 {
 public:
@@ -94,8 +96,8 @@ public:
 	static void created(const Object *obj);
 	static void update();
 	static Bool byModule();										///< SUPPRESS_LOOK: each unit is looked at in its module's own update
-	static UpdateSleepTime look(RA3SuppressionUpdate *module);	///< 7112B0
+	static UpdateSleepTime look(RA3SuppressionUpdate *module);	///< 7112B0 / 5EB6C9
 	static void reset();
 	static Bool isSuppressed(const Object *obj);
-	static void xferAll(Xfer *xfer);			///< CHUNK_SuppressionSystem and each module's own (6F75C0's bytes): the entries, who is suppressed until when
+	static void xferAll(Xfer *xfer);			///< CHUNK_SuppressionSystem and each module's own (6F75C0 / 5C8882)
 };

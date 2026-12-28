@@ -29,6 +29,17 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-28：远端 main（CC3 模块重写、五款游戏统一 SAGE 2.0 路径）和 jing-2 合并，红警 3 有 3 个场景出红，没有修
+
+- **内容**：`f46594c13` 合进 jing-2（玩家、队伍、胜负那一条，`716e8725e`）。冲突只有本日志，两边的条目都留着。
+- **验证**：编译 0 错误；将军 3 个回放和以前一样；窗口测试和教程 109 项全过；820 个场景和合并前逐个比，794 个相同，26 个不同，其中 3 个出红。jing-2 的 8 个新开关全退回，这 26 个的结果不变，所以差别来自 main 这边的提交。
+- **已知问题（没有修）**：
+  - `drone_repair` 第 50、52 行：战车工厂的 1 号维修无人机到第 300 帧还没飞到要修的坦克上。`assign_slaves` 第 46、53 行：指派维修以后目标的血量不对。`GGC_CC3_SAGE2_PATHS_OLD=1` 时两个都和合并前完全相同；是它管的哪一处影响了红警 3，还没有查。
+  - `evaplayer` 第 48 行：幻影坦克力场里的维和兵在第 120 帧多了 `DETECTED`，校验和没有变。main 新加的 81 个开关逐个设 1 都不能恢复，来源没有查到。
+  - 其余 23 个没有新红，只是校验和变了：19 个在 `GGC_CC3_SAGE2_PATHS_OLD=1` 时恢复；`bridge_break`、`pf_survey3`、`pf_survey5`、`test16_8` 不恢复，没有查。
+- **没有测**：CC3、凯恩之怒、CC4（本机没有数据），存读档。
+- **提交**：本条所在的合并提交。
+
 ## 2026-12-28：玩家、队伍、胜负照 1.12 核完（红警 3 和将军脱开）
 
 - **内容**：玩家、队伍、胜负和科技权限的 285 个函数（没人核过的 249 个，加上旧账里“初对”“有差没改”“只有作者自己说”一类的 36 个）。一致 144，有差已改 9，有差没改 9，自有代码 97，只有老开关走 19，初对 7（断在哪写在账里）。每个由两个人读，互相不看结论；改过的代码又由没写过的人对过 1.12，第 8 处就是这样查出来的。改到的函数另有 3 个不在名单里，账上单列。
@@ -57,6 +68,23 @@
   - 1.12 有、我们没有的：胜负音乐（580F30、56D8D0）、结算里的几项分数、脚本条件 145。
   - 旧场景里有 4 行检查命令不认识，一直没有起作用（`friend_weapon_target` 第 45 行、`rau_ai_fsm_xsd`、`route1_b2_weapons_parity`），没有动。
 - **提交**：本条所在的提交。
+
+## 2026-12-28：五款游戏统一 SAGE 2.0 路径、多炮台与桥体/空列表导入修复、KindOf/模型状态补齐、全量旧 CC3 模块 IDA 重写与 100% 二进制直绑（分支 skirmishai-split）
+
+- **现象**：
+  1. CC3 / 凯恩之怒 / CC4 在部分导入器、模板前缀剥离、武器槽（12 槽 / 9 炮塔）与运行时规则处先前仅放行红警 3 家族，导致 `GDIBattleship` 等 5 炮台舰艇折回将军 3 武器槽并在无直属武器的 `WeaponSlotHierarchicalTurret` 上漏生 `TurretAI`；`Germany_Iconic_Bridge_01` 的 `BridgeBuilder` 因未填可选 `EndCap` / `GateHouse` 被整块跳过；37 个对象的 `CreateObjectDie` 因空 `CreationList`（`NoSpawn` 覆盖）报错记入漏项。
+  2. CC3 与凯恩之怒的 195 个 `KindOf` 枚举值（含 `AIRFIELD`）尚未接入引擎位表，且 `PARALYZED`、`UNDERPOWERED`、`INSIDE_GARRISON` 运行时模型状态及单次触发 `RunOffMapBehavior` 未按 CC3 1.9 IDA 驱动。
+  3. 早期遗留的 `CC3*` 旧模块（`CC3ShieldBody`、`CC3CaptureBehavior`、`CC3SuppressionUpdate`、`CC3FindCoverBehavior`、`CC3Tiberium` / `CC3TiberiumCrystalBehavior` / `CC3TiberiumFieldBehavior`、`CC3Horde` 小队容器与成员/小队 AI、`CC3BuildingBehavior`、`CC3StealthUpgrade`、`CC3DispatchSpecialPower` / `CC3HordeDispatchSpecialPower`、`CC3MoveToPositionAndEvacuateSpecialPower`、`CC3CreateAndEnterObjectSpecialPower`、`CC3UnpauseSpecialPowerUpgrade`、`CC3TransportHelicopterAIUpdate`、`CC3SupplyTruckAIUpdate` 等）直接从将军基类派生或混杂旧代码，未按 SAGE 2.0 双层 `RA3*` 基类 + `CC3*` 派生重构，且 `SageBinaryBinder` 仍残留少量 `[SNIPPET_FALLBACK]` 文本回退。
+- **原因**：五款 SAGE 2.0 游戏（红警 3、起义时刻、CC3、凯恩之怒、CC4）共用同一套二进制资产流与 15 帧逻辑底座，共用同名模块应统一由红警 3 1.12 IDA 建立 `RA3*` 基类、再由 `CC3*` 按 CC3 1.9 IDA 派生并在 `CC3Modules` 映射，同时通过 `SageBinaryBinder` 完成 100% 二进制直绑。
+- **修改**：
+  - **统一五款游戏 SAGE 2.0 路径与三项导入修复（提交 `b838e0dc5`）**：在 `SageGame.h` 新增 `Sage::sage2Game()`、`Sage::sage2PathsOn()`（开关 `GGC_CC3_SAGE2_PATHS_OLD`）与 `Sage::stripAnyDefinitionPrefix()`，打通五款游戏的 SAGE 2.0 导入器、12 武器槽 / 9 炮塔（含无直属武器炮塔 `0x64E691` / `0x65742B`）、独立资产库前缀查找与经验/逻辑命令链路；修复 `RA3BridgeBuilderBehavior` 仅要求必填 `CenterPiece`、空 `CreateObjectDie`（`0x64A4AA` / `0x64A58E`）静默放行及空 CSF 文本判空。
+  - **补齐 CC3/凯恩之怒 `KindOf` 与 IDA 运行时模型状态（提交 `88584694b`）**：扩充 `SAGE_KINDOFS` 共 195 项、`RA3GameObjectTemplate::KINDOF_WORDS = 11`（352 位），并在开关 `GGC_CC3_KINDOF_MODELCOND_OLD` 下按 CC3 1.9 IDA 驱动 `PARALYZED`（`0x5F494B` / `0x5F4CB0`）、`UNDERPOWERED`（`0x49C13F` / `0x605823`）、`INSIDE_GARRISON`（`0x589602` / `0x589662`）与单次触发 `RunOffMapBehavior`（`0x65BCDE`）。
+  - **清理死代码并按 IDA 重写全部旧 CC3 模块与 100% 二进制直绑（提交 `7d46b3a92` + 本次提交）**：
+    - 删除废弃文件 `CC3TemporaryOwnerSpecialPower`、`CC3TransportPowers`、`CC3Tiberium`、`CC3Horde` 与 `CC3DispatchSpecialPower.h`（保留 `ModuleFactory` 既有 `NameKeyType` 槽位序号不变）。
+    - 第一批（`7d46b3a92`）：按红警 3 1.12 与 CC3 1.9 IDA 重建 `RA3ShieldBody` / `CC3ShieldBody`（`0x65D14F`、`0x65D54E`）、`RA3CaptureBehavior` / `CC3CaptureBehavior`（`0x602F2C`、`0x602EA0`）、`RA3SuppressionUpdate` / `CC3SuppressionUpdate`（`0x5EB6C9`、`0x5DC6D2`、`0x64C129`）、`RA3FindCoverBehavior` / `CC3FindCoverBehavior`（`0x6280FD`、`0x62825D`）、`RA3DistributedMoney` / `CC3DistributedMoney`（`0x49DEB3`；RA3 `0x844280`）、`RA3TiberiumCrystalBehavior` / `CC3TiberiumCrystalBehavior`（`0x611A7F`、`0x601EBD`）与 `RA3TiberiumFieldBehavior` / `CC3TiberiumFieldBehavior`（`0x66ABCA`、`0x666E24`）。
+    - 第二批（本次提交）：将小队容器与成员系统提炼为 `RA3HordeContain` / `RA3HordeMemberUpdate` 基类（阶段 1 更新槽 `0x65DE7A`，开关 `GGC_CC3_HORDE_CONTAIN_OLD`，并按 CC3 1.9 `0x65DF9F` / `0x65DF29`、`0x5DE3CF` 与 `0x65E376` / `0x65E1FF` 打通 SAGE 2.0 `RA3ExperienceTracker` 初始 0 经验值、班员向小队转发击杀经验与星级同步及 `RA3HordeTransportContain` 载具阵亡击杀舱内整班班员）并派生 `CC3HordeContain`、`CC3HordeMemberUpdate` 与 `CC3HordeAIUpdate`；补建双层模块 `RA3BuildingBehavior` / `CC3BuildingBehavior`（`0x5CE9AA`，开关 `GGC_CC3_BUILDING_BEHAVIOR_OLD`）、`CC3CaptureSpecialAbilityUpdate`、`RA3StealthUpgrade` / `CC3StealthUpgrade`（`0x603158`，开关 `GGC_CC3_STEALTH_UPGRADE_OLD`）、`RA3SpecialPowerDispatchSpecialPower` / `CC3SpecialPowerDispatchSpecialPower`（RA3 `0x7DFBE0`；CC3 `0x62313F`）、`RA3HordeDispatchSpecialPower` / `CC3HordeDispatchSpecialPower`（RA3 `0x7410F0`；CC3 `0x603727`）、`RA3MoveToPositionAndEvacuateSpecialPower` / `CC3MoveToPositionAndEvacuateSpecialPower`（RA3 `0x7051A0`；CC3 `0x5E3AA7`）、`RA3CreateAndEnterObjectSpecialPower` / `CC3CreateAndEnterObjectSpecialPower`（RA3 `0x733240`；CC3 `0x5FB755`）、`RA3UnpauseSpecialPowerUpgrade` / `CC3UnpauseSpecialPowerUpgrade`（RA3 `0x748140`；CC3 `0x60651F`）、`RA3TransportHelicopterAIUpdate` / `CC3TransportHelicopterAIUpdate`（RA3 `0x7CF7C0`；CC3 `0x61C3ED`）及 `RA3SupplyTruckAIUpdate` / `CC3SupplyTruckAIUpdate`（RA3 `0x7C9FC0`；CC3 `0x632BCE`）；补齐 `SageObjectImport` 与 `SageBinaryBinder` 全部剩余行为与技能模块的二进制直绑（`GgcMemory.cpp` `kPoolSizeCount == 1223`），并将尚未表达的 `.big` 二进制资产流登记入 `DEFERRED.md` 待办。
+- **提交**：`b838e0dc5`、`88584694b`、`7d46b3a92` 及本次提交
+- **验证**：将军 5 个回放 0 差；五款 SAGE 2.0 游戏（红警 3 507、起义时刻 597、CC3 661 全局 / 1,010 全图、凯恩之怒 1,045、CC4 455）在 `GGC_SAGE_ASSERT_NO_SNIPPET=1` 下全量导入 0 `[SNIPPET_FALLBACK]`，CC3 全图 1,010 对象 0 `import` 缺口、0 拒收；新建正反矩阵 `cc3_m4_step6_ida` 及 `cc3_squads`、`cc3_squadapc`、`cc3_squadfanatic`、`cc3_cloakfield`、`cc3_airlift`（d1/d2 逻辑 CRC 完全一致，o 档全过）与 CC3 第 1–6 批矩阵、凯恩之怒 `kw_harvester`、起义时刻 `rau_grinder` / `rau_futuretank` / `rau_desolator`、红警 3 `cannot_detect` 回归全过。
 
 ## 2026-12-28：红警 3 选中正在研究升级的建筑就崩（停掉将军的旧操作栏）
 
@@ -107,6 +135,72 @@
   - 桥壳断了以后还能不能当目标（80CBB0、7FE650）：桥壳能不能点中没有证实。
   - `ReplaceSelfUpgrade` 和 1.12 差几步，官方数据里一次都没有用到。
   - 脚本 `UNIT_SPAWN_NAMED_OBJECT_ON_TEAM_AT_NAMED_OBJECT_LOCATION` 造的如果是楼，1.12 会展开，我们直接是成品；没有找到这样用的地图。
+
+## 2026-12-27：CC3 剩余共用/专属行为、大群音效、聚光灯与拖尾绘制、武器效果块及全量 1010 对象复核收官（分支 skirmishai-split）
+
+- **现象**：CC3 剩余的共用同名模块（`ClusterBombUpdate`、`RandomModelCondition`、`WanderAIUpdate`、`LocomotorSetUpgrade`、`StorePurchasedUpgradeBehavior`、`AreaRestrictSpecialPowerBehavior`、`RestrictSpecialPowerBehavior`、`HelicopterSlowDeath`、非飞行型 `SwitchLocomotorsSpecialAbilityUpdate`、`BeamTargetBehavior`、`SpotlightDraw`）、CC3 独占模块（`LargeGroupAudioUpdate`、`StreakDraw`）、共用已建基类在 CC3 侧的派生与门控（`ToppleUpdate`、`AnimalAIUpdate`、`ArmorUpgrade`、`AudioLoopUpgrade`、`SpawnCrateUpdate` 及经验/升级/治疗/金钱/单位箱子碰撞、抛射体 `FireWeaponUpdate` 与 `LifetimeUpdate` 的 `IgnoreProjectileState`），以及 3 个武器效果块（`ContainedObjectAttackNugget`、`ScatterProjectileNugget`、`InformationWarfareNugget`）此前尚未完整接入：集束炸弹母体不会散射子炸弹，泰矿晶缺少原版随机外观模块，泰矿兽不会空闲游荡或无差别攻击，离子炮护盾发生器无法拦截超武落点，战役奥卡与战列舰缺少坠毁螺旋和移除机动能力，步兵班测距仪、风暴柱偏转导弹与神殿反电子干扰武器效果未生效。
+- **原因**：红警 3 与 CC3 同名 XSD 模块需按双层继承规则先按红警 3 1.12 IDA 建 `RA3*` 基类再由 `CC3*` 按 CC3 1.9 IDA 派生并在 `CC3Modules` 映射；CC3 独占模块需建独立 `CC3*` 类；已有 `RA3*` 共用模块此前在 `SageObjectImport` 中仅对红警 3 放行或未派生 `CC3*` 子类。
+- **修改**：
+  - 按红警 3 1.12 与 CC3 1.9 IDA 新增双层模块：`RA3ClusterBombUpdate` / `CC3ClusterBombUpdate`（RA3 `0x7E1020`、`0x72E4F0`；CC3 `0x670671`、`0x5F81D9`）、`RA3RandomModelCondition` / `CC3RandomModelCondition`（RA3 `0x7E1BC0`、`0x704A20`；CC3 `0x67173D`、`0x5E3840`，并在启用时关掉泰矿田按对象 ID 取模的旧外观赋值）、`RA3WanderAIUpdate` / `CC3WanderAIUpdate`（RA3 `0x7C9D30`、`0x7CC510`；CC3 `0x66EE01`、`0x61C63C`、`0x61C930`）、`RA3LocomotorSetUpgrade` / `CC3LocomotorSetUpgrade`（RA3 `0x7E1740`；CC3 `0x670FA5`、`0x5C923B`、`0x5C925B`）、`RA3StorePurchasedUpgradeBehavior` / `CC3StorePurchasedUpgradeBehavior`（RA3 `0x704890`；CC3 `0x6717B5`、`0x5E3770`、`0x5E37DF`，联动 `RA3ProductionUpdate` 限购与死后撤销玩家升级）、`RA3AreaRestrictSpecialPowerBehavior` / `CC3AreaRestrictSpecialPowerBehavior` 与 `RA3RestrictSpecialPowerBehavior` / `CC3RestrictSpecialPowerBehavior`（RA3 `0x704B60`、`0x704F60`、`0x7204C0`、`0x8479E0`；CC3 `0x66E915`、`0x5BF90F`、`0x66E8FD`、`0x5D04B3`、`0x5D058E`、`0x5D05EA`，联动 `RA3SpecialPowerModule` 校验落点禁区）、`RA3HelicopterSlowDeathBehavior` / `CC3HelicopterSlowDeathBehavior`（RA3 `0x7E02C0`、`0x71FB00`；CC3 `0x66EB87`、`0x5EBE4D`）、`RA3SwitchLocomotorsSpecialAbilityUpdate` / `CC3SwitchLocomotorsSpecialAbilityUpdate`（RA3 `0x7E18C0`、`0x73FE60`；CC3 `0x671139`、`0x602ED8`）、`RA3BeamTargetBehavior` / `CC3BeamTargetBehavior`（RA3 `0x7E1BA0`；CC3 `0x6716FE`）、`RA3SpotlightDraw` / `CC3SpotlightDraw`（RA3 `0x53BE80`；CC3 `0x7AA124`）。
+  - 按 CC3 1.9 IDA 新增独立模块与武器效果块：`CC3LargeGroupAudioUpdate`（`0x66EBE8`、`0x60154F`、`0x6209FC`）、`CC3StreakDraw`（`0x7AA25B`、`0x7ADC30`）、`CC3ContainedObjectAttackNugget`（`0x625B09`、`0x625AA0`）、`CC3ScatterProjectileNugget`（`0x64ECC9`、`0x6475D7`，联动 `RA3BezierProjectileUpdate::cc3ScatterDestination`）与 `CC3InformationWarfareNugget`（`0x603AD8`、`0x4C0493`，联动 `RA3Player::resetRA3RadarAttacks`）。
+  - 在 `CC3SharedSubmodules` 派生并映射 `CC3ArmorUpgrade`、`CC3AudioLoopUpgrade`、`CC3ToppleUpdate`、`CC3AnimalAIUpdate`、`CC3SpawnCrateUpdate` 及 5 类箱子碰撞模块，放开抛射体 `FireWeaponUpdate` 与 `LifetimeUpdate`（`IgnoreProjectileState`），并完成 `SageObjectImport`、`SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`）、`CC3Modules`、`ModuleFactory`、`W3DModuleFactory`、`GgcPoolTable.inl` / `GgcMemory.cpp`（1209 池项）与 `xmake/targets.lua` 登记。
+  - 开关：`GGC_RA3_CLUSTER_BOMB_OLD`、`GGC_CC3_CLUSTER_BOMB_OLD`、`GGC_RA3_RANDOM_MODEL_COND_OLD`、`GGC_CC3_RANDOM_MODEL_COND_OLD`、`GGC_RA3_WANDER_AI_OLD`、`GGC_CC3_WANDER_AI_OLD`、`GGC_RA3_LOCO_SET_UPGRADE_OLD`、`GGC_CC3_LOCO_SET_UPGRADE_OLD`、`GGC_RA3_STORE_PURCHASED_UPGRADE_OLD`、`GGC_CC3_STORE_PURCHASED_UPGRADE_OLD`、`GGC_RA3_RESTRICT_POWER_OLD`、`GGC_CC3_RESTRICT_POWER_OLD`、`GGC_RA3_HELI_SLOW_DEATH_OLD`、`GGC_CC3_HELI_SLOW_DEATH_OLD`、`GGC_RA3_SWITCH_LOCO_ABILITY_OLD`、`GGC_CC3_SWITCH_LOCO_ABILITY_OLD`、`GGC_RA3_BEAM_TARGET_OLD`、`GGC_CC3_BEAM_TARGET_OLD`、`GGC_CC3_LARGE_GROUP_AUDIO_OLD`、`GGC_RA3_SPOTLIGHT_DRAW_OLD`、`GGC_CC3_SPOTLIGHT_DRAW_OLD`、`GGC_CC3_STREAK_DRAW_OLD`、`GGC_CC3_SHARED_SUBMODULES_OLD`、`GGC_CC3_WEAPON_NUGGETS_OLD`（均已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；CC3 全量 661 个全局 `GameObject`（`RA3_IMPORT_ALL=1`：0 拒绝）与全图共 1,010 个对象（`GGC_RA3_GAP=1`：0 `[SNIPPET_FALLBACK]`、0 剩余未导入机制/绘制模块及武器效果块）复核全过；自建正反矩阵 `cc3_pkg6_matrix`（d 23/23 两次运行逻辑 CRC `C57E8EF3` 完全一致、o 22/22）全过；`cc3_pkg5_matrix`（61/61）、`cc3_pkg5_lineup`（5/5）、`cc3_pkg4_matrix`（37/37）、`cc3_pkg4_ai`（5/5）、`cc3_pkg3_matrix`（33/33）、`cc3_pkg2_matrix`（22/22）、`cc3_invis_matrix`（25/25）、`cc3_squads`（11/11）与红警 3 `cannot_detect`（4/4）回归全过。
+
+## 2026-12-27：CC3 围墙枢纽、航母子机挂载、分段伤态、备用发电机、医疗补编舱、虫洞传送与催熟孢子模块（分支 skirmishai-split）
+
+- **现象**：CC3 的 `WallHubBehavior`、`CombinedInfoModule`（连同 `SpawnBehavior` 的 `CombineOnCreate` 与 `PassExperienceToSpawned`）、`DamageStateList`、`PowerUpdate`、`HealContain`、`TunnelTeleportContain` 与 `TiberiumGrowthModBehavior` 先前在导入器里整块跳过：围墙枢纽无法按 `SegmentPattern` 拉出墙段与末端节点，思金行星突击航母生出的入侵者战机不会自动合体吸附到 `FIGHTER_` 挂点或继承母舰星级，思金母舰不会按 `0..25%/50%/75%/100%` 血量区间同步 `HEALTH_PERCENT_*` 武器状态与模型状态，Nod 建造场中了 EMP 后备用发电机不会自动解控并在 10 秒后恢复剩余瘫痪或进入 30 秒冷却，GDI 军械库医疗舱无法收治残编/残血步兵班并按 50% 初始血量补齐阵亡班员与旗手，成对思金虫洞无法瞬移车辆与整编步兵班，催熟加速器也无法给邻近泰矿田挂上 1.5 倍长晶倍率与 `HAS_TIBERIUM_GROWTH_MOD` 状态。
+- **原因**：这 7 个模块在红警 3 与 CC3 的 XSD 中同名（红警 3 原版数据未使用），需按共用模块双层继承规则先按红警 3 1.12 XSD/IDA 建 `RA3*` 基类，再由 `CC3*` 子类按 CC3 1.9 IDA 补齐小队医疗补编、泰矿田半径查找与长晶倍率联动，同时打通 `RA3AIUpdateInterface` 合体槽位骨骼变换、`RA3SpawnBehavior` 出生合体与星级传递、`RA3ObjectExtension` 出生帧记录以及 `RA3ActionManager` 对医疗舱与虫洞的小队准入判定。
+- **修改**：
+  - 按红警 3 1.12 与 CC3 1.9 IDA 新增 7 对双层模块：`RA3WallHubBehavior` / `CC3WallHubBehavior`（RA3 `0x7DFB80`、`0x764CC0`、`0x6E6450`；CC3 `0x66E0C6`、`0x5BFC07`、`0x5D9EDC`、`0x5D1467`、`0x5D14AD`）、`RA3CombinedInfoModule` / `CC3CombinedInfoModule`（RA3 `0x6D6CB0`、`0x6D6CE0`、`0x6D6D10`；CC3 `0x5D35E0`、`0x5C28E7`、`0x5C2915`）、`RA3DamageStateList` / `CC3DamageStateList`（RA3 `0x7E1E80`、`0x734BB0`；CC3 `0x671B48`、`0x5FC6C0`、`0x5FC5D6`）、`RA3PowerUpdate` / `CC3PowerUpdate`（RA3 `0x7E0800`、`0x7BA6C0`、`0x7BA560`；CC3 `0x66F1CA`、`0x60D226`、`0x60D194`、`0x5DA4C4`）、`RA3HealContain` / `CC3HealContain`（RA3 `0x7DFE00`、`0x71F3F0`、`0x71F2E0`、`0x7C5CD0`；CC3 `0x66E993`、`0x5FBE70`、`0x5FBD27`、`0x5FBD45`、`0x668F2D`、`0x62E720`）、`RA3TunnelTeleportContain` / `CC3TunnelTeleportContain`（RA3 `0x7E0920`、`0x734850`、`0x751C30`；CC3 `0x66EADE`、`0x5FC49E`、`0x62F743`、`0x65F6CB`）、`RA3TiberiumGrowthModBehavior` / `CC3TiberiumGrowthModBehavior`（RA3 `0x7E05C0`、`0x72ECB0`、`0x72ED10`；CC3 `0x66F011`、`0x5F89E8`、`0x5F88EF`、`0x5F8898`、`0x5F88C7`、`0x5F8A35`）。
+  - 打通配套原语：`RA3AIUpdateInterface::getCombineChildIndex`（CC3 `0x5D829C` / RA3 `0x6F0500`）与 `RA3CombinedMoveState` / `RA3CombinedIdleState` 出生同帧吸附及 `DockingBone` 挂点位姿跟随、`RA3SpawnBehavior` 接入 `CombineOnCreate` 与 `PassExperienceToSpawned`（CC3 `0x62B5BA`）、`RA3ObjectExtension::creationFrame` 记录逻辑出生帧供同帧虫洞配对、`CC3HordeContain` 补齐 `needsHealContain` / `replenishFromHealContain`（阵亡班员与已购旗手按 50% 初始血量补编）及虫洞小队整队步行进洞瞬移、`CC3TiberiumFieldBehavior` / `CC3TiberiumField` 接入 `setGrowthMod` 倍率缩放、`RA3ActionManager` 放行小队进入医疗舱与虫洞。
+  - 补齐 `SageObjectImport`（含 `HealContain` 与 `TunnelTeleportContain` 复合容器副槽分流）、`SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`）、`CC3Modules`、`ModuleFactory`、`GgcPoolTable.inl` / `GgcMemory.cpp` 与 `xmake/targets.lua` 登记。
+  - 开关：`GGC_CC3_WALL_HUB_OLD`、`GGC_RA3_WALL_HUB_OLD`、`GGC_CC3_COMBINED_INFO_OLD`、`GGC_RA3_COMBINED_INFO_OLD`、`GGC_CC3_DAMAGE_STATE_LIST_OLD`、`GGC_RA3_DAMAGE_STATE_LIST_OLD`、`GGC_CC3_POWER_UPDATE_OLD`、`GGC_RA3_POWER_UPDATE_OLD`、`GGC_CC3_HEAL_CONTAIN_OLD`、`GGC_RA3_HEAL_CONTAIN_OLD`、`GGC_CC3_TUNNEL_TELEPORT_OLD`、`GGC_RA3_TUNNEL_TELEPORT_OLD`、`GGC_CC3_TIBERIUM_GROWTH_MOD_OLD`、`GGC_RA3_TIBERIUM_GROWTH_MOD_OLD`（均已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；自建正反矩阵 `cc3_pkg5_matrix`（d 61/61 两次运行逻辑 CRC `8300878F` 完全一致、o 32/32）与全阵营建造阵列 `cc3_pkg5_lineup`（5/5）全过；`cc3_pkg4_matrix`（37/37）、`cc3_pkg4_ai`（5/5）、`cc3_pkg3_matrix`（33/33）、`cc3_pkg2_matrix`（22/22）、`cc3_invis_matrix`（25/25）、`cc3_squads`（11/11）与红警 3 `cannot_detect`（4/4）回归全过；新增模块 `GGC_SAGE_ASSERT_NO_SNIPPET=1` 与 `GGC_RA3_GAP=1` 校验 0 `[SNIPPET_FALLBACK]`、0 `skipped`。
+
+## 2026-12-27：CC3 电脑放技能、思金吞噬者偷泰矿、易燃蔓延、旗手扩编与开图箱子模块（分支 skirmishai-split）
+
+- **现象**：CC3 专属模块 `ShroudCrateCollide`（1 处）、`BannerCarrierUpgrade`（2 处）、`FlammableUpdate`（4 处）、`TiberiumThiefSpecialAbilityUpdate`（1 处，连同武器效果 `SpendStolenTiberiumNugget`）与 `AISpecialPowerUpdate`（59 处）先前在导入器里整块跳过：捡到迷雾箱子不会给全图开雾，GDI 狙击班与 Nod 狂热分子买升级后不会刷出观察员或忏悔者补编，火焰伤害点不着建筑与中立草木也不会扩散引燃或烧焦冷却，思金吞噬者坦克无法从矿晶和储藏井吸取泰伯利亚矿来挂满弹药增益并按发消耗，遭遇战电脑也无法按 30 种启发式自动释放单位技能。
+- **原因**：前四个模块在红警 3 XSD 中不存在，第五个 `TiberiumThiefSpecialAbilityUpdate` 在红警 3 1.12 二进制里只有空数据名而无模块实现，均属于 CC3 独占的 SAGE 2.0 机制模块，导入器、二进制直绑器与武器效果块此前未接入；此外 CC3 二进制 `RA3ObjectFilter` 先前未强制走游戏专属 `KindOf` 位表匹配 `TIBERIUM` 与 `FS_MONEY_STORAGE`，且 `CC3TiberiumCrystalBehavior` 在 `RA3WeaponStatuses` 初始化前设 `DOES_CONTAIN_TIBERIUM` 导致状态丢失。
+- **修改**：
+  - 按 CC3 1.9 IDA 新增 5 个独立模块与 1 个武器效果块：`CC3ShroudCrateCollide`（`0x671CC2`、`0x5D1F9E`、`0x7FB820`、`0x7FEE61`）、`CC3BannerCarrierUpgrade`（`0x670E2B`、`0x636AD6`、`0x636B5B`，联动 `CC3HordeContain::addBannerCarrier` `0x65DF9F`、`0x65DF52` 与 `PRIMARY_MEMBER_PRESENT` 状态同步）、`CC3FlammableUpdate`（`0x66F6C5`、`0x662537`、`0x60CA34`、`0x60CA8B`、`0x667035`、`0x60111B`、`0x5C6FE5`、`0x5D927A`）、`CC3TiberiumThiefSpecialAbilityUpdate`（`0x6701CE`、`0x631F85`、`0x660D4A`、`0x660CE3`、`0x5FD932`、`0x5FD87E`、`0x5FD8FD`、`0x417A82`、`0x5FD9CB`、`0x63204C`）及 `CC3SpendStolenTiberiumNugget`（`0x60409A`）、`CC3AISpecialPowerUpdate`（`0x670D2F`、`0x5E2604`、`0x5E28A3`、`0x6D104A`、`0x6E10EB`、`0x6CE7D3`、`0x6CE81C`、`0x5E2A02`、`0x495501`）。
+  - 打通配套原语：`CC3DistributedMoney::stealFrom` 与 `DOES_CONTAIN_TIBERIUM` 状态同步、`CC3TiberiumCrystalBehavior` 首帧同步 `DOES_CONTAIN_TIBERIUM` 与吸矿扣箱销毁、`RA3SpecialAbilityUpdate` 暴露 `RequireAndSpendTiberiumOnCaster` 供子类查扣、`RA3ObjectFilter::initFromTokenObject` 在 CC3 下开启游戏专属 `KindOf` 位匹配，并在 `-ra3scenario` 增加只读测试指令 `shroud` 与 `expect <unit> explored|shrouded`。
+  - 补齐 `SageObjectImport`、`SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`）、`ModuleFactory`、`GgcPoolTable.inl` / `GgcMemory.cpp` 与 `xmake/targets.lua` 登记。
+  - 开关：`GGC_CC3_SHROUD_CRATE_OLD`、`GGC_CC3_BANNER_CARRIER_OLD`、`GGC_CC3_FLAMMABLE_OLD`、`GGC_CC3_TIBERIUM_THIEF_OLD`、`GGC_CC3_AI_SPECIAL_POWER_OLD`（均已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；自建正反矩阵 `cc3_pkg4_matrix`（d 37/37 两次运行 CRC `033C2119` 完全一致、o 17/17）与遭遇战电脑放技能 `cc3_pkg4_ai`（d 5/5 两次运行 CRC `86EA86EA` 完全一致、o 4/4）全过；`cc3_pkg3_matrix`（33/33）、`cc3_pkg2_matrix`（22/22）、`cc3_invis_matrix`（25/25）、`cc3_squads`（11/11）与红警 3 `cannot_detect`（4/4）回归全过；新增模块 `GGC_SAGE_ASSERT_NO_SNIPPET=1` 校验 0 `[SNIPPET_FALLBACK]`、0 `skipped`。
+
+## 2026-12-27：CC3 Nod 复合防御枢纽、防御塔残骸自修链与坑洞重建模块（分支 skirmishai-split）
+
+- **现象**：CC3 的 `KeepObjectDie`（3 处）、`InitiateRepairDie`（3 处）、`GatherSlavesUpdate`（12 处）、`CompositeStructureInfoModule`（3 处）与 `RebuildHoleBehavior`（3 处）先前在导入器里整块跳过：Nod 激光炮、粉碎机炮塔与防空导弹塔的子塔被打掉后直接消失而非留下残骸并在 20 秒后满血原地复活，独立无主防御塔无法按无主判定清场，点击主枢纽维修或派破坏者进入主枢纽不会连带修好受损或阵亡的子塔，且 CC3 建造场因 `LogicCommandType` 比红警 3 多出 `11=SELL` 导致 `14=CONSTRUCTION_YARD_CONSTRUCT` 错位到 `HORDE_TOGGLE_FORMATION` 而无法建造建筑。
+- **原因**：前四个模块在红警 3 与 CC3 的 XSD 中同名（红警 3 原版数据未使用），需按共用模块双层继承规则先建 `RA3*` 基类再由 `CC3*` 继承，并打通 SAGE 2.0 残骸保留/复活、`SlavedUpdate` 主从殉爆死亡类型、`RepairUpdate` / `EngineerContain` / `InvisibilityManager` / 建造队列放置的复合子节点联动；`RebuildHoleBehavior` 为 CC3 专属模块；`RA3LogicCommand::initFromAsset` 先前直接按红警 3 枚举序号强转 CC3 二进制命令类型与标志位。
+- **修改**：
+  - 按红警 3 1.12 与 CC3 1.9 IDA 新增双层模块：`RA3KeepObjectDie` / `CC3KeepObjectDie`（RA3 `0x6E9D60`、`0x7523E0`；CC3 `0x5D39CE`、`0x609D71`）、`RA3InitiateRepairDie` / `CC3InitiateRepairDie`（RA3 `0x7E12A0`、`0x73CC60`、`0x798A10`；CC3 `0x67082B`、`0x6012AC`、`0x634454`、`0x5E9BF5`）、`RA3GatherSlavesUpdate` / `CC3GatherSlavesUpdate`（RA3 `0x7E1CE0`、`0x798830`；CC3 `0x67186F`、`0x6342EC`）、`RA3CompositeStructureInfoModule` / `CC3CompositeStructureInfoModule`（RA3 `0x709070`、`0x795040`、`0x75A4F0`；CC3 `0x671A0D`、`0x62F963`、`0x5D367A`），以及 CC3 专属 `CC3RebuildHoleBehavior`（CC3 `0x66ED65`、`0x5F7B93`、`0x5F7C19`、`0x65B8F2`、`0x5F7CFA`、`0x6023FA`）。
+  - 打通 SAGE 2.0 复合枢纽与残骸原语：`RA3ObjectExtension::resurrectHusk` / `setDead(FALSE)` 恢复雷达与分区维护、`RA3SlavedUpdate` 主死亡伤害与死亡类型（`SUICIDED`）及残骸无主判定（`0x602446`）、`RA3RepairUpdate`（`RepairableWhenDead` 与主枢纽开关同步子节点 `0x622260` / `0x5C7FD2`）、`RA3EngineerContain`（主枢纽进工程师修满或复活全部子塔 `0x609817` / `0x62E35B`）、`RA3Invisibility` / `CC3InvisibilityUpdate` 复合子节点隐形同步、`RA3ConstructionQueue` 放置复合枢纽时在 `BuildableDistance` 内生成并绑定 `Count` 座子塔，以及 `RA3LogicCommand` 按 CC3 枚举表名映射命令类型与 `OK_FOR_MULTI_EXECUTE` 位。
+  - 补齐 `SageObjectImport`、`SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`）、`ModuleFactory`、`CC3Modules`、`GgcPoolTable.inl` / `GgcMemory.cpp` 与 `xmake/targets.lua` 登记。
+  - 开关：`GGC_CC3_COMPOSITE_HUSK_OLD`、`GGC_RA3_COMPOSITE_HUSK_OLD`、`GGC_CC3_REBUILD_HOLE_OLD`、`GGC_CC3_LOGIC_CMD_ENUM_OLD`（均已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；自建正反矩阵 `cc3_pkg3_matrix`（d 33/33 两次运行 CRC `71140272` 完全一致、o 10/10）、`cc3_pkg2_matrix`（d 22/22）、`cc3_stealth`（d 14/14）、`cc3_capture`（d 13/13）、`cc3_deploy`（d 16/16）与红警 3 `cannot_detect`（d 4/4）全过；661 个 CC3 `GameObject` 全量扫描新增模块 0 `[SNIPPET_FALLBACK]`、0 `skipped`。
+
+## 2026-12-27：CC3 建筑倒塌与建造过程模块（分支 skirmishai-split）
+
+- **现象**：CC3 专属模块 `StructureCollapseUpdate`（15 处，含 `AlienWormHole`、`ControlPoint`、`BaseTiberiumShaft`、`TibTree01` 等）与 `GettingBuilt`（11 处，三阵营围墙节点、墙段与城墙 `GDIWallHub`、`GDIWallSegment`、`SiegeWall` 等）先前在导入器里整块跳过：虫洞和中立控制点被打毁后没有按阶段播坍塌特效、抛射碎片或下沉清场，围墙建造过程中缺少按建造进度涨血并在完工时脱掉建造状态与免疫护甲的逻辑。
+- **原因**：这两个模块不在红警 3 XSD 中，属于 CC3 独占的 SAGE 2.0 机制模块，导入器与二进制直绑器此前未接入对应类。
+- **修改**：
+  - 按 CC3 1.9 IDA 新增独立模块 `CC3StructureCollapseUpdate`（`0x6708EF`、`0x5D9AA5`、`0x628098`、`0x5D9BF4`、`0x61C245`、`0x64E4EE`、`0x64E677`），实现 `DieMuxData` 过滤、坍塌延迟抖动、按阻尼重力加速下沉、阶段性 `OCL` / `FXList` 突发与 `DestroyObjectWhenDone` 收尾销毁。
+  - 按 CC3 1.9 IDA 新增独立模块 `CC3GettingBuiltBehavior`（`0x66E105`、`0x6075FC`、`0x6655D5`、`0x613025`、`0x6132F9`、`0x5CF57E`、`0x65A8E0`、`0x5F6C97`、`0x665274`、`0x65ABB1`、`0x65AA82`、`0x5F71BB`），实现建造期 `UNDER_CONSTRUCTION` 状态与血量跟进、施工取消自毁、完工激活以及死后原地重建计时与阻挡过滤。
+  - 补齐 `SageObjectImport`、`SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`）、`ModuleFactory`、`GgcPoolTable.inl` / `GgcMemory.cpp` 与 `xmake/targets.lua` 登记。
+  - 开关：`GGC_CC3_STRUCTURECOLLAPSE_OLD`、`GGC_CC3_GETTINGBUILT_OLD`（已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；自建正反矩阵 `cc3_pkg2_matrix`（d 22/22、o 10/10）、`cc3_deploy`（d/o 16/16）、`cc3_capture`（d/o 13/13）、`cc3_stealth`（d 14/14）、`cc3_combat`（d 900 帧 CRC `238868C9`）与红警 3 `cannot_detect`（d 4/4）全过；661 个 CC3 `GameObject` 全量扫描新增模块 0 `[SNIPPET_FALLBACK]`、0 `skipped`。
+
+## 2026-12-27：CC3 隐形、广播隐形与反隐探测模块（分支 skirmishai-split）
+
+- **现象**：CC3 的 `InvisibilityUpdate`（36 处）与 `StealthDetectorUpdate` 先前在导入器里折成将军 `StealthUpdate` 单槽替身或红警 3 探测模块：一个单位只能挂一条隐形条件（干扰塔盖在重伤隐形坦克上不能维持隐形、离开光环也不能独立恢复）、变种劫掠者靠近泰伯利亚矿脉显形的 `BROADCAST_INVERSE`（`TIBERIUM` / `TIBERIUM_FIELD`）失效、区域装甲兵扫描包的 `RequiredUpgrade` 与 `CanDetectWhileGarrisoned` / `CanDetectWhileContained` / `ExtraRequiredKindOf` / `ExtraForbiddenKindOf` 未按 CC3 1.9 执行。
+- **原因**：`InvisibilityUpdate` 是红警 3 与 CC3 共用名字的模块，红警 3 1.12 走 `InvisibilityNugget` 登记到 `RA3InvisibilityManager`，CC3 1.9 在此基础上扩充了 `NORMAL` / `BROADCAST` / `BROADCAST_INVERSE` 三种更新变体、多原因并存仲裁与 `DO_NOT_STEALTH` / `CANNOT_STEALTH` 门控；且 `RA3ObjectFilter` 先前在 CC3 下回退到将军 `KindOfMaskType`，不认识 `TIBERIUM` 等 CC3 专属 `KindOf`。
+- **修改**：
+  - 按共用模块双层继承规则新增 `RA3InvisibilityUpdate`（RA3 1.12 `0x6F2850`、`0x6F2A90`、`0x7114B0`）与子类 `CC3InvisibilityUpdate`（CC3 1.9 `0x60141E`、`0x601526`、`0x6203F6`、`0x62044B`、`0x60CD94`、`0x60CE0D`、`0x6207F5`），接入 `RA3InvisibilityManager`（CC3 1.9 `0x4DFBF7`、`0x4EFA34`、`0x4B47A4`、`0x4E0113`、`0x4DC095`、`0x4B213C`）及 `RA3Visibility` / `RA3DrawableExtension` / `RA3AIUpdateOrders` 的 SAGE 2.0 隐形可见性路径。
+  - 新增 `CC3StealthDetectorUpdate : public RA3StealthDetectorUpdate`（CC3 1.9 `0x602AD6`、`0x62404B`），补齐 `UpgradeMux`（`RequiredUpgrade`）、驻军与容器内反隐门控及附加 `KindOf` 过滤；为 `RA3ObjectFilter` 增加按游戏专属 `KindOf` 位表匹配的开关供广播过滤器使用。
+  - 补齐 `SageObjectImport` 与 `SageBinaryBinder` 二进制直绑（0 `[SNIPPET_FALLBACK]`），`cc3_stealth.txt` 第 32 行按 `GGC_CC3_INVISIBILITY_OLD` 拆行并补拆塔后重伤显形校验。
+  - 开关：`GGC_CC3_INVISIBILITY_OLD`、`GGC_RA3_INVISUPDATE_OLD`（已登记 `proposed.txt`，设 1 回到改动前行为）。
+- **验证**：将军 5 个回放 0 差；`cc3_stealth`（d 14/14、o 13/13）、`cc3_cloakfield`（d/o 8/8）、自建正反矩阵 `cc3_invis_matrix`（d 25/25、o 4/4）、红警 3 `cannot_detect`（d/o 4/4，CRC 0 差）与 `attrmod_broadcast`（d/o 3/3，CRC 0 差）全过，`cc3_combine` d/o 逐帧 CRC 一致。
 
 ## 2026-12-27：空间分区和寻找目标照 1.12 核完（红警 3 和将军脱开）
 
@@ -175,6 +269,7 @@
   - 50 关挑战 `one` 全过；`play` 28、`warriors` 4、`commander`（起义时刻和红警 3，赢和输）、`computers`（两款）、菜单 44 项全过。
   - 起义时刻战役 13 关、红警 3 战役抽 3 关能开局；起义时刻教程第 1、2、4、5、6 课打通。
 - **没有修**：教程第 3 课打不通，main 自己也这样。天狗演示那一段，五架要各自飞进一块区域，1 号停在离目标约 48 单位的地方，没有进去，脚本不再往下走，输入一直锁着。`GGC_RA3_*_OLD` 全设 1 也一样。
+
 
 ## 2026-12-26 晚：红警 3 和将军脱开（十二）：物体本身、技能和协议、容器（分支 work-c）
 

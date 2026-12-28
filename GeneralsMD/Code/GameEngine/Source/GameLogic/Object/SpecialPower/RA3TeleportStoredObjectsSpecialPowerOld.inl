@@ -56,7 +56,7 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtLocationOld( const Co
 			if (sd->m_filter.isSet() && !sd->m_filter.matches(o, getObject()))
 				continue;
 			Object *goes = o;
-			if (Object *squad = CC3HordeMemberUpdate::squadOf(o))
+			if (Object *squad = RA3HordeMemberUpdate::squadOf(o))
 				goes = squad;
 			if (std::find(sent.begin(), sent.end(), goes->getID()) != sent.end())
 				continue;

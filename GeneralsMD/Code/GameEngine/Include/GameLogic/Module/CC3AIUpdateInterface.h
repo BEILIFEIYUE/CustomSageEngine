@@ -33,8 +33,13 @@ class CC3AIUpdateInterface : public RA3AIUpdateInterface
 public:
 	CC3AIUpdateInterface( Thing *thing, const ModuleData *moduleData );
 
-	/// (61CBC5) once idle, into what its power has called (CC3CreateAndEnterObjectSpecialPower)
+	/// (61CBC5) once idle, into what its power has called (RA3CreateAndEnterObjectSpecialPower)
 	virtual UpdateSleepTime update() override;
+
+	/// Shared CC3 1.9 state 56 (0x59155D) + delayed airlift entry (0x61CBC5) helpers for CC3AIUpdateInterface, CC3HordeAIUpdate, and CC3SupplyTruckAIUpdate
+	typedef void (*SetCommandSourceFn)( RA3AIUpdateInterface *self, CommandSourceType source );
+	static AIStateMachine *makeCC3EnterStateMachine( Object *obj, const ModuleData *moduleData, Bool &outCalls );
+	static UpdateSleepTime updateCC3CalledTransport( RA3AIUpdateInterface *self, Object *obj, AIStateMachine *stateMachine, SetCommandSourceFn setCmdSrc, Bool calls, UpdateSleepTime baseSleep );
 
 protected:
 	virtual AIStateMachine *makeStateMachine() override;

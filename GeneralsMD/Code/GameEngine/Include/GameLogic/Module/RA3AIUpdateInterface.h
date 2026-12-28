@@ -527,6 +527,7 @@ public:
 	void combinedDefect( Team *team );
 	ObjectID getCombineParent() const { return m_combineParent; }
 	const std::vector<ObjectID> &getCombineChildren() const { return m_combineChildren; }
+	Int getCombineChildIndex( ObjectID childID ) const;
 	/// (820050) it goes off to fight that one
 	void combinedAttack( ObjectID target ) { m_combineTarget = target; }
 	Bool ra3AssistDropped( const Object *victim ) const;

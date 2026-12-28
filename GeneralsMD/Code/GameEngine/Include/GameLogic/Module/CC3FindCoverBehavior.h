@@ -17,47 +17,23 @@
 */
 
 // ---------------------------------------------------------------------------
-// CC3FindCoverBehavior.h -- OpenCNC (Command & Conquer 3, Kane's Wrath: multi-game 1.3.14): infantry in cover (the games'
-// FindCoverBehavior). While something marked COVER (KindOf COVER: the buildings, walls, fences, crates...) is within
-// CoverScanRange of it (between their bounding circles) and it is on the ground and not inside something,
-// AttributeModifierInCover is on it (the games' Modifier_Cover: it takes 75% of the damage, a hundred times as much
-// suppresses it: CC3SuppressionUpdate, it crouches: COVER). Looked at every second.
-//
-//   Behavior = CC3FindCoverBehavior ModuleTag_CC3FindCover
-//     CoverScanRange = 10
-//     AttributeModifierInCover = Modifier_Cover
-//   End
+// CC3FindCoverBehavior.h -- Command & Conquer 3 1.9 FindCoverBehavior
+// (0x66E8E5 create, 0x5CEFF6 xfer, 0x612F68 update, 0x5F68FB enterCover,
+// 0x5F697B exitCover), derived from RA3FindCoverBehavior.
 // ---------------------------------------------------------------------------
 
 #pragma once
 
-#include "Common/AsciiString.h"
-#include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Module/RA3FindCoverBehavior.h"
+
+using CC3FindCoverBehaviorModuleData = RA3FindCoverBehaviorModuleData;
 
 //-------------------------------------------------------------------------------------------------
-class CC3FindCoverBehaviorModuleData : public UpdateModuleData
+class CC3FindCoverBehavior : public RA3FindCoverBehavior
 {
-public:
-	Real m_range = 0.0f;
-	AsciiString m_modifier;	///< an AttributeModifier asset
-
-	static void buildFieldParse(MultiIniFieldParse &p);
-};
-
-//-------------------------------------------------------------------------------------------------
-class CC3FindCoverBehavior : public UpdateModule
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3FindCoverBehavior, "CC3FindCoverBehavior" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3FindCoverBehavior, CC3FindCoverBehaviorModuleData )
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(CC3FindCoverBehavior, "CC3FindCoverBehavior")
+	MAKE_CC3_MODULE_MACRO(CC3FindCoverBehavior)
 
 public:
-	CC3FindCoverBehavior( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
-
-	Bool isInCover() const { return m_inCover; }
-
-	virtual UpdateSleepTime update() override;
-
-private:
-	Bool m_inCover;	///< AttributeModifierInCover on it
+	CC3FindCoverBehavior(Thing *thing, const ModuleData *moduleData);
 };

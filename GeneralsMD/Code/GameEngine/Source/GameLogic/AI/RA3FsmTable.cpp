@@ -206,7 +206,7 @@
 #include "WWMath/DetMath.h"	// (F2 part 3: 7F7400's atan2)
 #include "Common/ActionManager.h"	// (F6: canEnterObject)
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"	// (bridge drop: takesNoDamage)
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/ContainModule.h"	// (F6)
 #include "Common/Player.h"	// (F11: the miner's player's gathering manager)
 #include "Common/ResourceGatheringManager.h"
@@ -228,6 +228,7 @@
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
+#include "GameLogic/Module/RA3CombinedInfoModule.h"
 #include "Common/PerfStats.h"	// (e14_s56) -perfReport's counts (reads only)
 #include "Common/ThingTemplate.h"	// (S-C1) RA3_KIND_CAN_CAPTURE
 #include "GameLogic/RA3ShapeTest.h"	// (S-C1) 7F6DB0's distance
@@ -7900,6 +7901,40 @@ public:
 		getMachineOwner()->getAI()->ignoreObstacle( goal );
 		return RA3UnitMoveToGoalState::onEnter();
 	}
+	virtual StateReturnType update() override
+	{
+		if ( RA3CombinedInfoModule::combinedInfoOn() )
+		{
+			Object *obj = getMachineOwner();
+			Object *parent = getMachineGoalObject();
+			RA3CombinedInfoModule *info = RA3CombinedInfoModule::of( parent );
+			const RA3AIUpdateInterface *parentAI = RA3AIUpdateInterface::of( parent );
+			if ( obj != nullptr && parent != nullptr && info != nullptr && parentAI != nullptr )
+			{
+				const Int idx = parentAI->getCombineChildIndex( obj->getID() );
+				if ( idx >= 0 )
+				{
+					Coord3D dockPos;
+					Matrix3D dockMtx;
+					const Bool hasDock = info->getDockTransform( (UnsignedInt)idx, &dockPos, &dockMtx );
+					if ( TheGameLogic != nullptr && RA3ObjectExtension::creationFrame( obj ) == TheGameLogic->getFrame() )
+					{
+						if ( hasDock )
+						{
+							obj->setTransformMatrix( &dockMtx );
+							obj->setPosition( &dockPos );
+						}
+						else
+						{
+							obj->setPosition( parent->getPosition() );
+						}
+						return STATE_SUCCESS;
+					}
+				}
+			}
+		}
+		return RA3UnitMoveToGoalState::update();
+	}
 	virtual void onExit( StateExitType status ) override
 	{
 		getMachineOwner()->getAI()->ignoreObstacle( nullptr );
@@ -7947,6 +7982,22 @@ public:
 			}
 		}
 		const Coord3D *at = parent->getPosition(), *is = obj->getPosition();
+		Coord3D dockPos;
+		Matrix3D dockMtx;
+		if ( RA3CombinedInfoModule::combinedInfoOn() )
+		{
+			RA3CombinedInfoModule *info = RA3CombinedInfoModule::of( parent );
+			const RA3AIUpdateInterface *parentAI = RA3AIUpdateInterface::of( parent );
+			if ( info != nullptr && parentAI != nullptr )
+			{
+				const Int idx = parentAI->getCombineChildIndex( obj->getID() );
+				if ( idx >= 0 && info->getDockTransform( (UnsignedInt)idx, &dockPos, &dockMtx ) )
+				{
+					obj->setTransformMatrix( &dockMtx );
+					at = &dockPos;
+				}
+			}
+		}
 		if ( at->x != is->x || at->y != is->y || at->z != is->z )
 			obj->setPosition( at );
 		return STATE_CONTINUE;
@@ -9587,7 +9638,7 @@ public:
 		if ( machine->getCurrentStateID() != me )
 			return STATE_CONTINUE;
 		// (Command & Conquer 3, 5988F7) a squad whose members come out one after another: not all out yet
-		if ( obj->getContainedBy() != nullptr && CC3HordeContain::enterOn() && CC3HordeContain::of( obj ) != nullptr )
+		if ( obj->getContainedBy() != nullptr && RA3HordeContain::enterOn() && RA3HordeContain::of( obj ) != nullptr )
 			return STATE_CONTINUE;
 		m_exited = TRUE;
 		machine->setGoalPosition( obj->getPosition() );

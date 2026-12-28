@@ -91,7 +91,7 @@ bool SageAssetManager::Files::read(const std::string &path, std::vector<uint8_t>
 	// streaming access reads straight from the archive instead of copying the file into RAM first
 	File *f = !m_privateArchives.empty()
 		? openPrivate(path, File::READ | File::BINARY | File::STREAMING)
-		: TheFileSystem->openFile(path.c_str(), File::READ | File::BINARY | File::STREAMING);
+		: openLooseOrStream(path, File::READ | File::BINARY | File::STREAMING);
 	if (f == nullptr)
 		return false;
 	const Int size = f->size();
@@ -116,11 +116,26 @@ static File *openStreaming(const std::string &path)
 	return f ? f : TheFileSystem->openFile(path.c_str(), File::READ | File::BINARY | File::STREAMING);
 }
 
+File *SageAssetManager::Files::openLooseOrStream(const std::string &path, Int access) const
+{
+	if (!m_gameDir.empty() && TheLocalFileSystem)
+	{
+		std::string rel = path;
+		while (!rel.empty() && (rel[0] == '\\' || rel[0] == '/'))
+			rel.erase(rel.begin());
+		const std::string full = m_gameDir + rel;
+		if (TheLocalFileSystem->doesFileExist(full.c_str()))
+			if (File *lf = TheLocalFileSystem->openFile(full.c_str(), access))
+				return lf;
+	}
+	return openStreaming(path);
+}
+
 int64_t SageAssetManager::Files::size(const std::string &path)
 {
 	File *f = !m_privateArchives.empty()
 		? openPrivate(path, File::READ | File::BINARY | File::STREAMING)
-		: openStreaming(path);
+		: openLooseOrStream(path, File::READ | File::BINARY | File::STREAMING);
 	if (f == nullptr)
 		return -1;
 	const Int n = f->size();
@@ -148,7 +163,7 @@ bool SageAssetManager::Files::readRange(const std::string &path, uint64_t offset
 	{
 		m_rangeFile = !m_privateArchives.empty()
 			? openPrivate(path, File::READ | File::BINARY | File::STREAMING)
-			: openStreaming(path);
+			: openLooseOrStream(path, File::READ | File::BINARY | File::STREAMING);
 		m_rangePath = path;
 	}
 	File *f = m_rangeFile;
@@ -196,6 +211,14 @@ Bool SageAssetManager::hasOwnFile(const std::string &path) const
 			if (af && af->getFileInfo(AsciiString(path.c_str()), &info))
 				return TRUE;
 		return FALSE;
+	}
+	if (!m_files.m_gameDir.empty() && TheLocalFileSystem)
+	{
+		std::string rel = path;
+		while (!rel.empty() && (rel[0] == '\\' || rel[0] == '/'))
+			rel.erase(rel.begin());
+		if (TheLocalFileSystem->doesFileExist((m_files.m_gameDir + rel).c_str()))
+			return TRUE;
 	}
 	if (TheLocalFileSystem && TheLocalFileSystem->doesFileExist(path.c_str()))
 		return TRUE;
@@ -315,6 +338,13 @@ AsciiString SageAssetManager::installedLanguage(const AsciiString &gameDir)
 
 Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language, Bool dualSecondary)
 {
+	m_files.m_gameDir = gameDir.str();
+	for (char &c : m_files.m_gameDir)
+		if (c == '/')
+			c = '\\';
+	if (!m_files.m_gameDir.empty() && m_files.m_gameDir.back() != '\\')
+		m_files.m_gameDir.push_back('\\');
+
 	std::string skuDef = modSkuDef.str();
 	if (skuDef.empty())
 	{
@@ -370,7 +400,7 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		m_db.loadStream("data\\audio.manifest");
 		m_db.loadStream("data\\locale.manifest");   // the interface images of the language
 	}
-	if (ok && sku.game == Sage::Game::RedAlert3 && !dualSecondary)
+	if (ok && (sku.game == Sage::Game::RedAlert3 || sku.game == Sage::Game::TiberiumWars || sku.game == Sage::Game::KanesWrath) && !dualSecondary)
 		loadAdditionalMaps();
 	m_db.resolveReferences();
 	m_gameStreams = m_db.streamCount();
@@ -532,6 +562,25 @@ Bool SageAssetManager::isGameFile(const AsciiString &path) const
 		return FALSE;
 	const AsciiString archive = TheArchiveFileSystem->getArchivePathForFile(path);
 	return !archive.isEmpty() && m_archives.count(archive.str()) != 0;
+}
+
+File *SageAssetManager::openGameFile(const char *path, Int access) const
+{
+	if (!path || !*path)
+		return nullptr;
+	if (!m_files.m_privateArchives.empty())
+		return m_files.openPrivate(path, access);
+	if (!m_files.m_gameDir.empty() && TheLocalFileSystem)
+	{
+		std::string rel = path;
+		while (!rel.empty() && (rel[0] == '\\' || rel[0] == '/'))
+			rel.erase(rel.begin());
+		const std::string full = m_files.m_gameDir + rel;
+		if (TheLocalFileSystem->doesFileExist(full.c_str()))
+			if (File *lf = TheLocalFileSystem->openFile(full.c_str(), access))
+				return lf;
+	}
+	return TheArchiveFileSystem ? TheArchiveFileSystem->openFile(path, access, 0) : nullptr;
 }
 
 File *SageAssetManager::openAudioFile(const Char *path)

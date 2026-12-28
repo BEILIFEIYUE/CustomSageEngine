@@ -42,7 +42,9 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/RA3ExperienceTracker.h"
-#include "GameLogic/CC3Stealth.h"
+#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3CombinedInfoModule.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3Orders.h"
@@ -496,6 +498,23 @@ Bool RA3SpawnBehavior::createSpawn()
 	for ( BehaviorModule **m = slave->getBehaviorModules(); *m; ++m )		// (727270)
 		if ( CreateModuleInterface *create = ( *m )->getCreate() )
 			create->onBuildComplete();
+	if ( RA3CombinedInfoModule::combinedInfoOn() )
+	{
+		if ( d->m_passExperienceToSpawned )
+		{
+			const VeterancyLevel parentVet = us->getVeterancyLevel();
+			RA3ObjectExtension *ext = RA3ObjectExtension::get( slave );
+			if ( RA3ExperienceTracker *rxp = ext ? static_cast<RA3ExperienceTracker *>( ext->getExperienceSnapshot() ) : nullptr )
+				rxp->setVeterancyLevel( parentVet, FALSE );
+			else if ( ExperienceTracker *xp = slave->getExperienceTracker() )
+				xp->setVeterancyLevel( parentVet, FALSE );
+		}
+		if ( d->m_combineOnCreate )
+		{
+			if ( RA3AIUpdateInterface *sai = RA3AIUpdateInterface::of( slave ) )
+				sai->combineWith( us );
+		}
+	}
 	RA3Scripts::notifyObjectReady( slave );
 
 	if ( d->m_isOneShotData )

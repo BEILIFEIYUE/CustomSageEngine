@@ -67,7 +67,7 @@
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -177,7 +177,8 @@ const Bool RA3ObjectExtension::s_registered = (ObjectExtension::setCreator(RA3Ob
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3ObjectExtension::RA3ObjectExtension(Object *obj) : m_object(obj)
+RA3ObjectExtension::RA3ObjectExtension(Object *obj)
+	: m_object(obj), m_creationFrame(TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0)
 {
 	m_upgradesCompleted.clear();
 	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) no weapon state entered
@@ -547,7 +548,7 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 {
 	if (!upgradeT)
 		return FALSE;
-	const Bool original = Sage::isRedAlert3Family();
+	const Bool original = Sage::isRedAlert3Family() || Sage::sage2PathsOn();
 	if (original && isNew(GGC_LOGIC_ENV("GGC_RA3_UPGRADE_ALLOWED_OLD")) && (obj->getControllingPlayer() == nullptr || !upgradeT->allows(obj)))
 		return FALSE;
 
@@ -802,13 +803,13 @@ void RA3ObjectExtension::undoAutoHeal()
 Bool RA3ObjectExtension::isSquad() const
 {
 	// (multi-game 1.3.4) a Command & Conquer 3 squad
-	return TheGlobalData->m_ra3Only && m_object->isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of(m_object) != nullptr;
+	return TheGlobalData->m_ra3Only && m_object->isKindOf( KINDOF_MOB_NEXUS ) && RA3HordeContain::of(m_object) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::isSquadMember() const
 {
-	return TheGlobalData->m_ra3Only && CC3HordeMemberUpdate::squadOf(m_object) != nullptr;
+	return TheGlobalData->m_ra3Only && RA3HordeMemberUpdate::squadOf(m_object) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -981,7 +982,7 @@ static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
 static Int weaponLetters()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_CONDITIONS_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? 5 : 3;
+	return (Sage::isRedAlert3Family() || Sage::sage2PathsOn()) && !(old != nullptr && old[0] == '1') ? 5 : 3;
 }
 
 static ModelConditionFlagType slotCondition(const Object *obj, Int slot)
@@ -2342,7 +2343,7 @@ void RA3ObjectExtension::getHealthBoxTop(Coord3D &pos) const
 	// (5277A0, 985D00, E1 + E2) by the object's own shapes as they are now (its scale, those that are switched off); the offset may be below 0 (the
 	// Statue of Liberty's -400). None in the data has UsedForHealthBox="false". GGC_RA3_BAR_PLACE_OLD=1: by the data's shapes, at least 0
 	static const Bool barPlaceSwitch = getenv("GGC_RA3_BAR_PLACE_OLD") != nullptr && getenv("GGC_RA3_BAR_PLACE_OLD")[0] == '1';
-	const Bool barPlaceOld = barPlaceSwitch || !Sage::isRedAlert3Family();
+	const Bool barPlaceOld = barPlaceSwitch || (!Sage::isRedAlert3Family() && !Sage::sage2PathsOn());
 	static const Bool hbOffsetOld = getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD") && getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD")[0] == '1';
 	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	if (hbOffsetNew && !barPlaceOld)
@@ -2372,7 +2373,7 @@ void RA3ObjectExtension::getHealthBoxSize(Real size, Real &healthBoxHeight, Real
 	// (52EA60, E2) 5 high, from 2.5 above its place; its width is its HealthBarTemplate's (RA3UIData::healthBarWidth), this one only without any.
 	// GGC_RA3_BAR_PLACE_OLD=1: 4
 	static const Bool barPlaceSwitch = getenv("GGC_RA3_BAR_PLACE_OLD") != nullptr && getenv("GGC_RA3_BAR_PLACE_OLD")[0] == '1';
-	const Bool barPlaceOld = barPlaceSwitch || !Sage::isRedAlert3Family();
+	const Bool barPlaceOld = barPlaceSwitch || (!Sage::isRedAlert3Family() && !Sage::sage2PathsOn());
 	if (TheGlobalData->m_ra3Only)
 	{
 		healthBoxHeight = barPlaceOld ? 4.0f : 5.0f;

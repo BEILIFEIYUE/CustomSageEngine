@@ -50,6 +50,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3SpawnHordeMemberSpecialPower.h"
 #include "GameLogic/Module/DeletionUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
@@ -58,6 +59,7 @@
 #include "GameLogic/Module/RA3MovementSpecialPower.h"
 #include "GameLogic/Module/RA3ReconstituteStateSpecialAbility.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3RestrictSpecialPowerBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
@@ -965,7 +967,8 @@ Bool RA3SpecialPowerModule::ra3CanUse( const Coord3D *at ) const
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	const Object *obj = getObject();
 	return sp != nullptr && !ra3PausesFor( obj->getDisabledFlags() ) && meetsRequirements( TRUE ) && !RA3WeaponStatuses::isOn( obj, "CLONED" ) &&
-		!RA3WeaponStatuses::isOn( obj, "OUT_OF_PHASE" ) && !sp->ra3ScrambleBlocks( obj );
+		!RA3WeaponStatuses::isOn( obj, "OUT_OF_PHASE" ) && !sp->ra3ScrambleBlocks( obj ) &&
+		( at == nullptr || !RA3SpecialPowerRestrictionInterface::anyRestrictsLocation( sp, *at ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1108,12 +1111,12 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 	{
 		if( cmdOn && TheRA3SpecialPowerStore && !TheRA3SpecialPowerStore->canUseSpecialPower( const_cast<Object *>( user ), sp ) )
 			return "its player may not use it now (canUseSpecialPower: its protocol, ForbiddenPlayerTech, the objects it needs; SPT-8)";
-		if( ra3FireOn() )
+		if( ra3FireOn() || ( Sage::tiberiumGame() && CC3SpawnHordeMemberSpecialPower::kwSpawnHordeMemberOn() ) )
 			if( const RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule( user, sp ) )
 			{
 				if( !module->ra3CanUse( loc ) )
 					return "it may not be used now (7204C0: disabled, the money, what it needs)";
-				if( !module->ra3UpdateAllows( loc, angle ) )
+				if( ra3FireOn() && !module->ra3UpdateAllows( loc, angle ) )
 					return "its ability cannot be used there (7204C0: the update's +24)";
 			}
 		if( stateOn && RA3WeaponStatuses::isOn( user, "CARRYING_FLAG" ) )

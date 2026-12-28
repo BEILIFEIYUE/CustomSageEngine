@@ -1,0 +1,128 @@
+-- cnc3/main.lua -- Top-level UI mode router for C&C3: Tiberium Wars ("cc3") and Kane's Wrath ("kw").
+
+local ui = require("ui")
+local shell = require("cnc3.shell")
+
+local launch = game.launch()
+local MODE_LOG = launch.modeLog == true
+
+local mode = nil
+local left = false
+local played = false
+local replaying = false
+
+local okEndgame, endgame = pcall(require, "hud.endgame")
+
+local fallbackInGameController = {
+  onKey = function(_, key, down)
+    if down and (key == "ESC" or key == "ESCAPE") then
+      game.exitGame()
+      return true
+    end
+    return false
+  end,
+}
+
+local function check()
+  local now = game.mode()
+  if now == mode then
+    if now == "game" and not left and okEndgame and endgame and endgame.state then
+      local st = endgame.state()
+      if st and st.closed and not game.replay() then
+        left = true
+        game.exitGame()
+      end
+    end
+    return
+  end
+
+  if MODE_LOG then
+    print(string.format("cnc3.main: mode %s -> %s at %d ms (shown: %s)",
+      tostring(mode), tostring(now), math.floor(ui.time()), tostring(shell.current())))
+  end
+
+  mode = now
+  if now == "game" then
+    left = false
+    played = true
+    replaying = game.replay() ~= nil
+    shell.stop()
+    if not ui.screen("tacticalhud") then
+      local okHud, tactical = pcall(require, "hud.tactical")
+      if okHud and tactical then
+        ui.show("tacticalhud", nil, tactical)
+      end
+    end
+    if not ui.screen("tacticalhud") and ui.screen("notificationpopup") == nil then
+      -- Ensure ESC can always return to shell if tacticalhud manifest is absent
+      ui.show("notificationpopup", nil, fallbackInGameController)
+      local np = ui.screen("notificationpopup")
+      if np then
+        np.visible = false
+      end
+    end
+  elseif now == "loading" then
+    if launch.startPending then
+      ui.hide("tacticalhud")
+    end
+    local info = game.loadInfo and game.loadInfo() or {}
+    local cm = game.campaignMission and game.campaignMission() or nil
+    local isCampaign = (cm and (cm.active or cm.wasCampaign)) or (info and info.campaign == true)
+    local loadScreen = isCampaign and "loadscreencampaign" or "loadscreen"
+    if not (shell.has(loadScreen) and shell.start(loadScreen)) then
+      if not (shell.has("loadscreenimage") and shell.start("loadscreenimage")) then
+        shell.stop()
+      end
+    end
+  else
+    ui.hide("tacticalhud")
+    if ui.screen("notificationpopup") then
+      ui.hide("notificationpopup")
+    end
+
+    local cm = game.campaignMission and game.campaignMission()
+    if cm and cm.wasCampaign then
+      local record = game.postgame and game.postgame() or nil
+      game.clearCampaignReturn()
+      played, replaying = false, false
+      if cm.faction == "Tutorial" then
+        shell.start("main")
+        return
+      end
+      if shell.has("missionsummary") and shell.start("missionsummary", {
+        faction = cm.faction,
+        mission = cm.mission,
+        difficulty = cm.difficulty,
+        won = cm.lastWon,
+        missionCount = cm.missionCount,
+        postgame = record,
+      }) then
+        return
+      end
+      if shell.has("campaign") and shell.start("campaign", { faction = cm.faction }) then
+        return
+      end
+    end
+
+    local record = played and not replaying and game.postgame and game.postgame() or nil
+    local fromReplay = played and replaying
+    played, replaying = false, false
+
+    if fromReplay and shell.has("saveload") and shell.start("saveload", { mode = "replays" }) then
+      return
+    end
+    if record and record.over and shell.has("timeline") and shell.start("timeline", {
+      returnTo = (game.lan and game.lan.isOpen and game.lan.isOpen()) and "lanlobby" or "skirmish",
+    }) then
+      return
+    end
+    if game.lan and game.lan.isOpen and game.lan.isOpen() and shell.has("lanlobby") then
+      shell.start("lanlobby")
+    else
+      shell.start("main")
+    end
+  end
+end
+
+ui.every(16, check)
+check()

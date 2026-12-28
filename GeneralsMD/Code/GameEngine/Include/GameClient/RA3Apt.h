@@ -92,7 +92,7 @@ public:
 
 	virtual ~RA3AptCanvas() {}
 	/// filled triangles (three vertices each), with the texture when it is not null (its colour times the vertices')
-	virtual void triangles(const Vertex *vertices, size_t count, const Sage::Asset *texture) = 0;
+	virtual void triangles(const Vertex *vertices, size_t count, const Sage::Asset *texture, bool wrap = false) = 0;
 	/// lines (two vertices each) of a width in window pixels
 	virtual void lines(const Vertex *vertices, size_t count, float width) = 0;
 	/// a mask's triangles: push draws them into the stencil one level up (what is drawn after is drawn only inside

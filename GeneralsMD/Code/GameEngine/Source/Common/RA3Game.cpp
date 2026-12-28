@@ -133,10 +133,10 @@
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/CC3Horde.h"
-#include "GameLogic/Module/CC3ShieldBody.h"
-#include "GameLogic/Module/CC3Tiberium.h"
-#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
+#include "GameLogic/Module/RA3HordeContain.h"
+#include "GameLogic/Module/RA3ShieldBody.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -171,6 +171,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
+#include "GameLogic/Module/RA3WallHubBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3TargetScan.h"
@@ -879,7 +880,9 @@ struct GameArchiveFiles : public Sage::FileSource
 {
 	bool read(const std::string &path, std::vector<uint8_t> &out) override
 	{
-		File *f = TheArchiveFileSystem ? TheArchiveFileSystem->openFile(path.c_str(), File::READ | File::BINARY, 0) : nullptr;
+		File *f = TheSageAssetManager ? TheSageAssetManager->openGameFile(path.c_str(), File::READ | File::BINARY) : nullptr;
+		if (!f && TheArchiveFileSystem)
+			f = TheArchiveFileSystem->openFile(path.c_str(), File::READ | File::BINARY, 0);
 		if (f == nullptr)
 			return false;
 		const Int size = f->size();
@@ -1329,6 +1332,10 @@ std::vector<std::string> scenarioObjects()
 	{
 		if (c.words.size() >= 4 && (c.words[0] == "spawn" || c.words[0] == "squad"))
 			out.push_back(c.words[3]);
+		if (c.words.size() >= 3 && (c.words[1] == "build" || c.words[1] == "produce"))
+			out.push_back(c.words[2]);
+		if (c.words.size() >= 4 && (c.words[1] == "place" || (c.words[1] == "wall" && c.words[2] != "to")))
+			out.push_back(c.words[3]);
 		// (1.1) lineup <prefix> <owner> <side> units|structures ...
 		if (c.words.size() >= 5 && c.words[0] == "lineup")
 			for (const std::string &n : lineupObjects(c.words[3], c.words[4] == "structures"))
@@ -1680,19 +1687,16 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			}
 		}
 	// (1.3.2) an infantry squad: its members, how far the farthest is from its place in the formation
-	if (const CC3HordeContain *horde = CC3HordeContain::of(o))
+	if (const RA3HordeContain *horde = RA3HordeContain::of(o))
 	{
 		char b2[96];
 		snprintf(b2, sizeof(b2), " SQUAD %d members, farthest %.1f from its place", (int)horde->getMemberCount(), horde->getFarthestFromPlace());
 		disabled += b2;
 	}
 	// (multi-game 1.4.1) a Tiberium field's crystals, what a storage building keeps, a harvester's load
-	if (const CC3TiberiumFieldBehavior *field = CC3TiberiumFieldBehavior::of(o))
+	if (const RA3TiberiumFieldBehavior *field = RA3TiberiumFieldBehavior::of(o))
 		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) + " crystals";
-	if (const CC3TiberiumField *field = CC3TiberiumField::of(o))
-		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) +
-		            " crystals, " + std::to_string(field->getBudget()) + " to grow";
-	if (const CC3DistributedMoney *storage = CC3DistributedMoney::of(o))
+	if (const RA3DistributedMoney *storage = RA3DistributedMoney::of(o))
 		disabled += " STORED " + std::to_string(storage->getStored());
 	if (const AIUpdateInterface *tai = o->getAI())
 		if (const SupplyTruckAIInterface *truck = tai->getSupplyTruckAIInterface())
@@ -1728,7 +1732,7 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			disabled += b2;
 		}
 	// (multi-game 1.3.15) a force field
-	if (const CC3ShieldBody *sb = CC3ShieldBody::of(o))
+	if (const RA3ShieldBody *sb = RA3ShieldBody::of(o))
 		if (sb->isShieldEnabled())
 		{
 			char b2[64];
@@ -2710,7 +2714,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// (multi-game 1.3.5) member <unit> <squad> <n>: the name for the squad's n-th member (from 1; an order to it is
 		// one for its squad: a selection names the squad, an attack on another squad's member is one on that squad)
 		Object *sq = unitByName(w[2]);
-		const CC3HordeContain *horde = sq ? CC3HordeContain::of(sq) : nullptr;
+		const RA3HordeContain *horde = sq ? RA3HordeContain::of(sq) : nullptr;
 		const Int k = atoi(w[3].c_str());
 		Object *m = horde && k >= 1 && k <= horde->getMemberCount() ? TheGameLogic->findObjectByID(horde->getMember(k - 1)) : nullptr;
 		if (!m)
@@ -2765,6 +2769,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (me && ThePartitionManager)
 			ThePartitionManager->revealMapForPlayerPermanently(me->getPlayerIndex());
 		scn("t=%u the map revealed", t);
+		return;
+	}
+	if (w[0] == "shroud")
+	{
+		if (me && ThePartitionManager)
+		{
+			PartitionCell::setNeverSeenStatus(CELLSHROUD_SHROUDED);
+			ThePartitionManager->shroudMapForPlayer(me->getPlayerIndex());
+		}
+		scn("t=%u the map shrouded", t);
 		return;
 	}
 	if (w[0] == "anchor" && w.size() >= 2)
@@ -5190,6 +5204,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "seen" ? seen : !seen, text);
 			return;
 		}
+		if (what == "explored" || what == "shrouded")
+		{
+			// test aid (read-only, not in CRC): whether black shroud has been cleared (CELLSHROUD_FOGGED or CELLSHROUD_CLEAR) at its position
+			Player *me = scenarioPlayer();
+			const Player *who = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+			const bool shrouded = !who || !ThePartitionManager ||
+			                      ThePartitionManager->getShroudStatusForPlayer(who->getPlayerIndex(), o->getPosition()) == CELLSHROUD_SHROUDED;
+			snprintf(text, sizeof(text), "%s %s%s", w[1].c_str(), what.c_str(), who && who != me ? " enemy" : "");
+			expectResult(c, what == "shrouded" ? shrouded : !shrouded, text);
+			return;
+		}
 		// (a test aid, read only) the local player sees the object (Object::getShroudedStatus, as the scans and the drawing ask)
 		if (what == "shown" || what == "notshown")
 		{
@@ -5432,7 +5457,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// (1.3.2) an infantry squad (Command & Conquer 3, Kane's Wrath): how many members, whether they stand in formation
 		if (what == "members" && w.size() >= 5)
 		{
-			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			const RA3HordeContain *horde = RA3HordeContain::of(o);
 			const Real n = horde ? (Real)horde->getMemberCount() : 0;
 			snprintf(text, sizeof(text), "%s members %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
 			expectResult(c, horde && compare(n, w[3], (Real)atof(w[4].c_str())), text);
@@ -5460,7 +5485,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// expect <squad> targets <op> <n>: how many different ones its members attack now
 		if (what == "targets" && w.size() >= 5)
 		{
-			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			const RA3HordeContain *horde = RA3HordeContain::of(o);
 			std::set<ObjectID> at;
 			for (Int i = 0; horde && i < horde->getMemberCount(); ++i)
 				if (const Object *m = TheGameLogic->findObjectByID(horde->getMember(i)))
@@ -5472,7 +5497,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "formed")
 		{
-			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			const RA3HordeContain *horde = RA3HordeContain::of(o);
 			const Real most = w.size() >= 4 ? (Real)atof(w[3].c_str()) : 15.0f;
 			const Real farthest = horde ? horde->getFarthestFromPlace() : 0;
 			snprintf(text, sizeof(text), "%s formed (farthest from its place %.1f, at most %.1f)", w[1].c_str(), farthest, most);
@@ -5780,8 +5805,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "shield" && w.size() >= 5)
 		{
-			// (multi-game 1.3.15) what its force field has now (CC3ShieldBody; -1: it has none)
-			const CC3ShieldBody *sb = CC3ShieldBody::of(o);
+			const RA3ShieldBody *sb = RA3ShieldBody::of(o);
 			const Real v = sb ? sb->getShield() : -1.0f;
 			snprintf(text, sizeof(text), "%s shield %.1f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
@@ -5789,19 +5813,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if ((what == "tiberium" || what == "crystals" || what == "stored" || what == "cargo") && w.size() >= 5)
 		{
-			// (multi-game 1.4.1) a Tiberium field's crystals (what they are worth, how many: CC3TiberiumField), what a storage
-			// building keeps (CC3DistributedMoney), what a harvester's load is worth (-1: none of these)
 			Real v = -1.0f;
 			if (what == "tiberium" || what == "crystals")
 			{
-				if (const CC3TiberiumFieldBehavior *f = CC3TiberiumFieldBehavior::of(o))
-					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
-				if (const CC3TiberiumField *f = CC3TiberiumField::of(o))
+				if (const RA3TiberiumFieldBehavior *f = RA3TiberiumFieldBehavior::of(o))
 					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
 			}
 			else if (what == "stored")
 			{
-				if (const CC3DistributedMoney *s = CC3DistributedMoney::of(o))
+				if (const RA3DistributedMoney *s = RA3DistributedMoney::of(o))
 					v = (Real)s->getStored();
 			}
 			else if (const AIUpdateInterface *ai = o->getAI())
@@ -6544,6 +6564,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					scn("t=%u line %d: %s cannot build %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
 				continue;
 			}
+			if (w[1] == "wall" && w.size() >= 5 && w[2] == "to")
+			{
+				size_t k = 3;
+				Coord3D to;
+				RA3WallHubBehavior *hub = RA3WallHubBehavior::of(o);
+				if (!hub || !parseWhere(w, k, to))
+					scn("t=%u line %d: %s cannot build wall: %s", t, c.line, w[0].c_str(), !hub ? "not a wall hub" : "no end point");
+				else
+					hub->beginWallBuild(to);
+				continue;
+			}
 			if (w[1] == "wall" && w.size() >= 8)
 			{
 				// (R6.4 (3)) <yard> wall <name> <piece> <where> to <where>: puts the built wall piece down and more of them
@@ -7122,13 +7153,32 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 {
 	Sage::ImportOptions opt;
 	opt.find = [mgr](const char *type, uint32_t id) { return mgr ? mgr->find(Sage::hash(type), id) : nullptr; };
-	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
+	opt.knowsKindOf = [](const char *n) {
+		const Int bit = KindOfMaskType::getSingleBitFromName(n);
+		if (bit < 0)
+			return false;
+		if (bit > (Int)KINDOF_DONT_DESTROY_IF_ON_BRIDGE &&
+		    (!Sage::tiberiumGame() || !RA3GameObjectTemplate::cc3KindOfModelCondOn()))
+			return false;
+		return true;
+	};
 	opt.knowsModelCondition = [](const char *n) { return ModelConditionFlags::getSingleBitFromName(n) >= 0; };
 	// (bridges, commit 1) Red Alert 3's bridges (BridgeBuilder, the managed bodies) with the rules' "bridge" (set by
 	// GameLogic::startNewGame before prepareMap imports the map's objects), and for RA3_IMPORT_ALL (every object anyway)
 	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || GGC_LOGIC_ENV("RA3_IMPORT_ALL") != nullptr;
 	// OpenCNC (rules 4, E213 12-08, 9-4) a rules-4 game (set before prepareMap imports, as the bridges' rule above): Sage::ImportOptions::ra3Rules4
 	opt.ra3Rules4 = RA3Pathfinder::ra3Rules4Game();
+	if (!opt.ra3Rules4 && Sage::sage2PathsOn() && TheGlobalData && TheGlobalData->m_ra3Only &&
+	    (!TheGameLogic || !TheGameLogic->isInGame()))
+	{
+		const char *pathCapOld = GGC_LOGIC_ENV("GGC_RA3_PATHCAP_OLD");
+		const char *rulesOff = getenv("GGC_RULES_OFF");
+		const bool physOff = rulesOff != nullptr && (strstr(rulesOff, "physics") != nullptr || strstr(rulesOff, "all") != nullptr);
+		const char *forcedVer = getenv("GGC_NEW_GAME_RULES");
+		const Int upcomingVer = (forcedVer && *forcedVer) ? atoi(forcedVer) : OpenCNCRules::newGameRulesVersion();
+		if (upcomingVer >= RULES_OPENCNC_4 && !physOff && !(pathCapOld != nullptr && pathCapOld[0] == '1'))
+			opt.ra3Rules4 = true;
+	}
 	opt.directBinaryTemplates = (SageBinaryBinder::directBinaryOn() != FALSE);
 	// (R6.7) the secret protocols live in TheRA3PlayerTechStore in Red Alert 3 mode
 	if (TheGlobalData->m_ra3Only && TheRA3PlayerTechStore)
@@ -7144,8 +7194,8 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 		if (!TheGameText)
 			return true;
 		Bool exists = FALSE;
-		TheGameText->fetch(label, &exists);
-		return exists != FALSE;
+		const UnicodeString text = TheGameText->fetch(label, &exists);
+		return exists != FALSE && (!Sage::sage2PathsOn() || !text.isEmpty());
 	};
 	opt.all = [mgr](const char *type)
 	{
@@ -7446,7 +7496,7 @@ void RA3Game::importGameData()
 	// (multi-game 0.2) Command & Conquer 3 and Kane's Wrath keep their factions in an INI file of the engine's own format,
 	// RefPack-compressed in the archives
 	const bool iniFactions = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
-	std::string playerTemplateIni, gameDataIni;
+	std::string playerTemplateIni, gameDataIni, mouseIni;
 	if (iniFactions)
 	{
 		GameArchiveFiles files;
@@ -7459,13 +7509,15 @@ void RA3Game::importGameData()
 			gameDataIni = text + "\n";
 		if (Sage::readGameIni(files, "data\\ini\\gamedata.ini", text))
 			gameDataIni += text;
+		Sage::readGameIni(files, "data\\ini\\mouse.ini", mouseIni);
 	}
 	// the game's settings assets (Common/SageSettings): the units', the camera's, the lobby's, the players' colours...
 	SageSettings::loadAll(TheSageAssetManager);
 	Sage::GameDataIni gd;
 	Sage::writeGameDataIni(TheSageAssetManager->database(),
 	                       [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); }, gd,
-	                       iniFactions ? &playerTemplateIni : nullptr, iniFactions ? &gameDataIni : nullptr);
+	                       iniFactions ? &playerTemplateIni : nullptr, iniFactions ? &gameDataIni : nullptr,
+	                       (iniFactions && !mouseIni.empty()) ? &mouseIni : nullptr);
 	for (const std::string &n : gd.notes)
 		say("game data: %s", n.c_str());
 	SageUnitAISettings::get().setFromGameDataIni(gd.gameData);
@@ -8329,17 +8381,47 @@ std::vector<Int> RA3Game::skirmishMoney(Int &byDefault)
 {
 	std::vector<Int> list;
 	byDefault = 0;
-	// +8 LoCash, +12 HiCash, +16 ChoiceStepAmount, +20 DefaultChoiceIndex (from 1)
-	const SageAssetManager *mgr = SageAssetManager::active();
+	SageAssetManager *mgr = SageAssetManager::active();
 	const Sage::Asset *rules = mgr ? mgr->find("MpGameRules", "TheMpGameRules") : nullptr;
-	if (rules && rules->data && rules->size >= 24)
+	if (!rules && mgr)
 	{
-		const Int lo = static_cast<Int>(rules->u32(8)), hi = static_cast<Int>(rules->u32(12));
-		const Int step = static_cast<Int>(rules->u32(16)), index = static_cast<Int>(rules->u32(20));
-		for (Int v = lo; step > 0 && v <= hi && list.size() < 64; v += step)
-			list.push_back(v);
-		if (index >= 1 && index <= static_cast<Int>(list.size()))
-			byDefault = list[index - 1];
+		const std::vector<const Sage::Asset *> allRules = mgr->database().all(Sage::hash("MpGameRules"));
+		if (!allRules.empty())
+			rules = mgr->find(allRules.front()->typeId, allRules.front()->instanceId);
+	}
+	if (rules && mgr && mgr->database().ensureData(rules))
+	{
+		const Sage::XmlLayout *layout = Sage::structLayout(mgr->game());
+		const Sage::XmlView rv = layout ? Sage::XmlView::of(rules, *layout) : Sage::XmlView();
+		const Sage::XmlView cash = rv.valid() ? rv.child("SkirmishStartCash") : Sage::XmlView();
+		if (cash.valid())
+		{
+			const Int lo = static_cast<Int>(cash.integer("LoCash", 0));
+			const Int hi = static_cast<Int>(cash.integer("HiCash", 0));
+			const Int step = static_cast<Int>(cash.integer("ChoiceStepAmount", 0));
+			const Int index = static_cast<Int>(cash.integer("DefaultChoiceIndex", 1));
+			for (Int v = lo; step > 0 && v <= hi && list.size() < 64; v += step)
+				list.push_back(v);
+			if (!list.empty())
+			{
+				if (Sage::tiberiumGame() && index >= 0 && index < static_cast<Int>(list.size()))
+					byDefault = list[index];
+				else if (index >= 1 && index <= static_cast<Int>(list.size()))
+					byDefault = list[index - 1];
+				else
+					byDefault = list.front();
+			}
+		}
+		else if (rules->data && rules->size >= 24)
+		{
+			// +8 LoCash, +12 HiCash, +16 ChoiceStepAmount, +20 DefaultChoiceIndex (from 1)
+			const Int lo = static_cast<Int>(rules->u32(8)), hi = static_cast<Int>(rules->u32(12));
+			const Int step = static_cast<Int>(rules->u32(16)), index = static_cast<Int>(rules->u32(20));
+			for (Int v = lo; step > 0 && v <= hi && list.size() < 64; v += step)
+				list.push_back(v);
+			if (index >= 1 && index <= static_cast<Int>(list.size()))
+				byDefault = list[index - 1];
+		}
 	}
 	if (TheMultiplayerSettings)
 	{
@@ -8368,7 +8450,8 @@ static Bool isMissionMap(const AsciiString &map)
 {
 	const char *slash = strrchr(map.str(), '\\');
 	const char *name = slash ? slash + 1 : map.str();
-	return _strnicmp(name, "camp_", 5) == 0 || _strnicmp(name, "tutorial_", 9) == 0;
+	return _strnicmp(name, "camp_", 5) == 0 || _strnicmp(name, "tutorial_", 9) == 0 ||
+	       _strnicmp(name, "map_sp_", 7) == 0 || _strnicmp(name, "cm_", 3) == 0;
 }
 
 Bool RA3Game::isTestMission()

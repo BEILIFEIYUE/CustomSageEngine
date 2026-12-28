@@ -16,13 +16,14 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3GrantUpgradeAreaSpecialPower.h -- a power that gives upgrades to what is round a place
-// (GrantUpgradeAreaOfEffectSpecialPower; Red Alert 3 1.12: 7C7E50, 7C7E80: none of its units has it; the same in Command &
-// Conquer 3 1.9: 640F30, 630A9B: Nod's cloaking field)
+// RA3GrantUpgradeAreaSpecialPower.h -- SAGE 2.0 GrantUpgradeAreaOfEffectSpecialPower
+// (RA3 1.12: 7C7E50, 7C7E80; CC3 1.9: 640F30, 630A9B) and StealthUpgrade
+// (CC3 1.9: 670F66, 603158, 603165).
 
 #pragma once
 
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/RA3UpgradeModule.h"
 
 class RA3UpgradeTemplate;
 
@@ -52,4 +53,25 @@ public:
 
 private:
 	void grant( Object *obj ) const;
+};
+
+//-------------------------------------------------------------------------------------------------
+// SAGE 2.0 StealthUpgrade (CC3 1.9 ctor 0x670F66, upgradeImplementation 0x603158, undoUpgrade 0x603165):
+// sets or clears OBJECT_STATUS_CAN_STEALTH when the upgrade is granted or removed.
+class RA3StealthUpgrade : public RA3UpgradeModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StealthUpgrade, "RA3StealthUpgrade" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3StealthUpgrade, RA3UpgradeModuleData )
+
+public:
+	RA3StealthUpgrade( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual void undoUpgrade() override { canStealth( FALSE ); }
+
+protected:
+	virtual void upgradeImplementation() override { canStealth( TRUE ); }
+
+private:
+	void canStealth( Bool on );
 };

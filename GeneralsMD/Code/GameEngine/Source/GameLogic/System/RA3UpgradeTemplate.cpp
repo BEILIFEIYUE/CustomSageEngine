@@ -339,7 +339,7 @@ void RA3UpgradeCenter::ensureVeterancyUpgrades()
 	for (int i = 0; i < 3; ++i)
 	{
 		const AsciiString name = vetUpgradeName(levels[i]);
-		RA3UpgradeTemplate *u = createOrGet(name.str(), Sage::Game::RedAlert3);
+		RA3UpgradeTemplate *u = createOrGet(name.str(), Sage::sage2PathsOn() ? Sage::currentGame() : Sage::Game::RedAlert3);
 		if (u)
 		{
 			u->m_rawName = name;
@@ -470,7 +470,13 @@ const RA3UpgradeTemplate *RA3UpgradeCenter::findUpgrade(const char *name, Sage::
 			return it->second;
 	}
 
-	const std::string stripped = Sage::stripDefinitionPrefix(name);
+	const std::string stripped = Sage::stripAnyDefinitionPrefix(name);
+	if (Sage::sage2PathsOn())
+	{
+		auto itPref = m_byLowerName.find(toLowerStr((std::string(Sage::nameTag(preferredGame)) + "_" + stripped).c_str()));
+		if (itPref != m_byLowerName.end())
+			return itPref->second;
+	}
 	if (Sage::isDualMode() && preferredGame == Sage::dualGame())
 	{
 		auto itRau = m_byLowerName.find(toLowerStr((std::string(Sage::dualTag()) + "_" + stripped).c_str()));

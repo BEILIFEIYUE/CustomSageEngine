@@ -89,6 +89,8 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/CC3Stealth.h"
+#include "GameLogic/RA3Invisibility.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -104,7 +106,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include <map>
 #include <cstring>	// (S-C1) strcmp
 
@@ -1470,6 +1472,8 @@ void RA3AIUpdateInterface::resetNextMoodCheckTime()
 
 Bool RA3AIUpdateInterface::canAutoAcquireWhileStealthed() const
 {
+	if (RA3InvisibilityManager::cc3On())
+		return RA3Visibility::looksForTargets( getObject() ) || (getRA3AIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) != 0;
 	if (RA3WeaponStatuses::hasFieldInvisibilityGrant( getObject() ))
 		return TRUE;
 	return CC3Stealth::isGranted( getObject() ) || (getRA3AIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) != 0;
@@ -1497,8 +1501,8 @@ static Bool asksBeforeEntering()
 void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSource )
 {
 	Object *me = getObject();
-	CC3HordeContain *horde = CC3HordeContain::of( me );
-	if (horde == nullptr || !me->isMobile() || !CC3HordeContain::enterOn() || !CC3HordeContain::takesSquads( obj )
+	RA3HordeContain *horde = RA3HordeContain::of( me );
+	if (horde == nullptr || !me->isMobile() || !RA3HordeContain::enterOn() || !RA3HordeContain::takesSquads( obj )
 		|| !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
 	{
 		if (!me->isMobile() || obj == nullptr)

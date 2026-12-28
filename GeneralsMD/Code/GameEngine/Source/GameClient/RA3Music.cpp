@@ -24,6 +24,7 @@
 
 #include "Common/ArchiveFileSystem.h"
 #include "Common/AudioAffect.h"
+#include "Common/AudioEventRTS.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
@@ -600,17 +601,66 @@ RA3Music::Status Music::status() const
 }
 } // namespace
 
+namespace
+{
+struct DirectTrackState
+{
+	std::string event;
+	AudioHandle handle = 0;
+	bool playing = false;
+	unsigned startMs = 0;
+	int played = 0;
+};
+DirectTrackState g_directTrack;
+
+void stopDirectTrack()
+{
+	if (g_directTrack.playing && g_directTrack.handle != 0 && TheAudio)
+		TheAudio->removeAudioEvent(g_directTrack.handle);
+	g_directTrack.handle = 0;
+	g_directTrack.playing = false;
+	g_directTrack.event.clear();
+}
+
+bool playDirectTrack(const char *event, bool forceRestart)
+{
+	if (!event || !*event)
+	{
+		stopDirectTrack();
+		return true;
+	}
+	if (!forceRestart && g_directTrack.event == event && g_directTrack.playing)
+		return true;
+	stopDirectTrack();
+	g_directTrack.event = event;
+	g_directTrack.startMs = timeGetTime();
+	++g_directTrack.played;
+	if (TheAudio)
+	{
+		AudioEventRTS ev{AsciiString(event)};
+		g_directTrack.handle = TheAudio->addAudioEvent(&ev);
+		g_directTrack.playing = true;
+	}
+	return true;
+}
+} // namespace
+
 namespace RA3Music
 {
 bool play(const char *event)
 {
 	if (!event || !*event)
 	{
+		stopDirectTrack();
 		g_music.stop(FADE_MS);
 		return true;
 	}
 	if (!g_music.load())
+	{
+		if (Sage::tiberiumGame())
+			return playDirectTrack(event, false);
 		return false;
+	}
 	const int e = g_music.findEvent(event);
 	if (e < 0)
 		say("no music event %s", event);
@@ -620,7 +670,11 @@ bool play(const char *event)
 bool event(const char *event)
 {
 	if (!g_music.load())
+	{
+		if (Sage::tiberiumGame())
+			return playDirectTrack(event, true);
 		return false;
+	}
 	const int e = g_music.findEvent(event);
 	if (e < 0)
 		say("no music event %s", event ? event : "");
@@ -629,6 +683,7 @@ bool event(const char *event)
 
 void stop(unsigned fadeMs)
 {
+	stopDirectTrack();
 	g_music.stop(fadeMs);
 }
 
@@ -644,7 +699,15 @@ void setLevel(float level)
 
 Status status()
 {
-	return g_music.status();
+	Status s = g_music.status();
+	if (s.event.empty() && !g_directTrack.event.empty())
+	{
+		s.event = g_directTrack.event;
+		s.output = g_directTrack.playing;
+		s.seconds = (timeGetTime() - g_directTrack.startMs) / 1000.0;
+		s.played = g_directTrack.played;
+	}
+	return s;
 }
 
 void update()

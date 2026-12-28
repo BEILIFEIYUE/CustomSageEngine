@@ -31,7 +31,6 @@
 #include "Common/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
-#include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -86,9 +85,7 @@ void RA3SuppressionNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	const UnsignedInt frames = f > 0 ? (UnsignedInt)f : 1u;
 	forEachVictim(hit, m_radius, m_specialObjectFilter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
 	{
-		if (CC3SuppressionUpdate *s = CC3SuppressionUpdate::of(victim))
-			s->suppress(m_amount, frames);
-		else if (RA3SuppressionUpdate *rs = RA3SuppressionUpdate::of(victim))
+		if (RA3SuppressionUpdate *rs = RA3SuppressionUpdate::of(victim))
 			rs->suppress(m_amount, frames);
 	});
 }
