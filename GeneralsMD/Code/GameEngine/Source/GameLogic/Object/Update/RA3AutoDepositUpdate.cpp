@@ -73,6 +73,19 @@ static Bool ownStepsOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (8493A0, E1: its v15) what he has got of it himself, after a computer's cheat, his allies' shares and the cap: that is what his score has.
+/// GGC_RA3_DEPOSIT_GOT_OLD=1: the data's amount, whatever he got
+static Int depositTo(Player *player, Int amount, Int category)
+{
+	const UnsignedInt before = player->getMoney()->countMoney();
+	RA3Player::of(player)->depositRA3Category(amount, category);
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_GOT_OLD");
+	const Int got = old != nullptr && old[0] == '1' ? amount : (Int)(player->getMoney()->countMoney() - before);
+	player->getScoreKeeper()->addMoneyEarned(got);
+	return got;
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3AutoDepositUpdate *RA3AutoDepositUpdate::of(Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("RA3AutoDepositUpdate");
@@ -106,9 +119,8 @@ void RA3AutoDepositUpdate::awardInitialCaptureBonus(Player *player)
 	m_depositOnFrame = TheGameLogic->getFrame() + ra3AutoDepositIntervalFrames(d);
 	if (player == nullptr || !m_awardInitialCaptureBonus || d->m_initialCaptureBonus <= 0)
 		return;
-	RA3Player::of(player)->depositRA3Category(d->m_initialCaptureBonus, 3);
-	player->getScoreKeeper()->addMoneyEarned(d->m_initialCaptureBonus);
-	RA3InGameUI::addCashFloatingText(getObject(), d->m_initialCaptureBonus, player);
+	const Int got = depositTo(player, d->m_initialCaptureBonus, 3);
+	RA3InGameUI::addCashFloatingText(getObject(), got, player);		// (79835D, E1) what he got, not the data's
 	m_awardInitialCaptureBonus = FALSE;
 }
 
@@ -141,11 +153,9 @@ UpdateSleepTime RA3AutoDepositUpdate::update()
 		return UPDATE_SLEEP_NONE;
 
 	Player *owner = us->getControllingPlayer();
-	if (d->m_isActualMoney)
-	{
-		RA3Player::of(owner)->depositRA3Category(d->m_depositAmount, 4);
-		owner->getScoreKeeper()->addMoneyEarned(d->m_depositAmount);
-	}
+	// (7880A0 -> 83BCF0, E1) a side nobody plays, the civilians', gets no money; the rest of it goes on. GGC_RA3_DEPOSIT_SIDE_OLD=1: it does, as before
+	if (d->m_isActualMoney && (owner->isPlayableSide() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_SIDE_OLD"))))
+		depositTo(owner, d->m_depositAmount, 4);
 	RA3ExperienceTracker *tracker = d->m_giveNoXP ? nullptr : RA3ObjectExtension::experienceTracker(us);
 	if (tracker != nullptr && tracker->isAcceptingExperiencePoints())
 		tracker->addExperiencePoints(d->m_depositAmount, TRUE);

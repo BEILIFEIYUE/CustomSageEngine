@@ -56,6 +56,7 @@ public:
 	virtual void update() override;
 	virtual Bool allowedToBuild( const ThingTemplate *tmplate ) const override;
 	virtual Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const override;
+	Bool ownsAny( const ThingTemplate *what ) const;			///< 844DF0: one of it lives, units too, finished or not, a CLONED one left out
 	Bool hasAllOfType( const ThingTemplate *what ) const;		///< as many as its MaxSimultaneousOfType lets him have, what waits in his queues left out
 	Bool hasNothingLeft() const;								///< 570FF0: nothing that keeps him in the game (RA3VictoryConditions.cpp)
 	virtual Bool addSkillPointsForKill( const Object *killer, const Object *victim ) override;

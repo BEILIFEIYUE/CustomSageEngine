@@ -1,0 +1,13 @@
+# deposit_side (rules 4; GGC_RA3_DEPOSIT_SIDE_OLD=1, the ifr4old lines: as before): what a side nobody plays gets of its oil derrick. 1.12 (E1): 7880A0
+# (given to the civilians at 3, it waits a whole interval from then on) asks 83BCF0 first, whether the owner's PlayerTemplate is a playable side: the civilians' is not, and gets no money. 15 every 2 s (OilDerrick.xml).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: spawn od me OilDerrick at 1250 1850 facing 0
+0: spawn od2 me OilDerrick at 1250 2150 facing 0
+2: campaign5 name_unit od Oil_Civ
+3: campaign5 act NAMED_TRANSFER_OWNERSHIP_PLAYER Oil_Civ PlyrCivilian
+45: ifr4new GGC_RA3_DEPOSIT_SIDE_OLD expect earned PlyrCivilian = 0
+45: ifr4old GGC_RA3_DEPOSIT_SIDE_OLD expect earned PlyrCivilian = 15
+33: expect earned me = 15
+46: quit

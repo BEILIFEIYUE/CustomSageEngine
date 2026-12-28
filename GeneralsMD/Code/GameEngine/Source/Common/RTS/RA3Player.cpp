@@ -735,6 +735,14 @@ static void countQueued( Object *obj, void *userData )
 		q->n += queuedAt( obj, q->what );
 }
 
+Bool RA3Player::ownsAny( const ThingTemplate *what ) const
+{
+	Int have = 0;
+	KindCounts k = { 1, &what, &have, livesAndIsNoClone };
+	forUnitsAndBuildings( countKinds, &k );
+	return have != 0;
+}
+
 Bool RA3Player::hasAllOfType( const ThingTemplate *what ) const
 {
 	const Int most = maxSimultaneousOn() ? (Int)RA3GameObjectTemplate::of( what ).getMaxSimultaneousOfType() : 0;

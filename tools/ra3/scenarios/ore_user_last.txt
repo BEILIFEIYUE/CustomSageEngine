@@ -1,0 +1,26 @@
+# ore_user_last (batch 4 no. 1; GGC_RA3_ORE_USER_LAST_OLD). 1.12's 81F620 notes the miner at the dock as the mine's recent user (81F75F ->
+# 6D4980: its id and the frame) each time it runs, ahead of the look at the time (81F78B): in the delivery's last frame L too. 72CE80 keeps
+# a user while now - noted < 450 (30 x 15; 812E2D asks). So an ally's miner that looks for a mine at L + 449 passes this one by for the next
+# one it can get to (812D10), and at L + 450 takes it. Ours noted it up to L - 1: at L + 449 it took it already (=1).
+# m1, the refinery's free miner, loads once at nw and is stopped at the refinery (180: it has left 105; stopped in 105 the note would be
+# gone, 7F3DC0). a and b come later, each looking in its first update: a well inside the 450 both ways, b at L + 449.
+# How seen: 145 from nw; 81 frames later one that takes nw is on its way there, within 100 of it; one that does not goes for the mine at
+# 1662 1456, over 300 from it.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270 nosolid
+30: find m1 SovietMiner near rf 0 0
+173: expect m1 cargo = 250
+180: m1 stop
+400: expect nw ore = 119
+476: spawn a me SovietMiner at 1060 1600 facing 270
+550: expect a distance nw > 100
+550: a kill
+# L = 106 (GGC_RA3_DOCK_LOG=1: nw's "crane phase 2"); b, made by line 552, looks at 555 = L + 449
+552: spawn b me SovietMiner at 1060 1600 facing 270 nosolid
+633: ifr4new GGC_RA3_ORE_USER_LAST_OLD expect b distance nw > 100
+633: ifr4old GGC_RA3_ORE_USER_LAST_OLD expect b distance nw < 100
+634: b kill
+635: quit

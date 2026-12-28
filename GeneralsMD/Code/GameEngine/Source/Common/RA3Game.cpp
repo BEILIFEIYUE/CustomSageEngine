@@ -4768,6 +4768,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare(v, w[k + 1], (Real)atof(w[k + 2].c_str())), text);
 		return;
 	}
+	// expect earned <who> <cmp> <n>: what his score says he earned
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "earned")
+	{
+		Player *who = ownerNamed(w[2], scenarioPlayer());
+		if (who == nullptr)
+			who = ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(w[2].c_str()));
+		const Real earned = who ? (Real)who->getScoreKeeper()->getTotalMoneyEarned() : -1.0f;
+		char text[128];
+		snprintf(text, sizeof(text), "earned %s %.0f %s %s", w[2].c_str(), earned, w[3].c_str(), w[4].c_str());
+		expectResult(c, who && compare(earned, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
 	if (w[0] == "expect" && w.size() >= 5 && w[1] == "objects")
 	{
 		// (several: a+b+c)

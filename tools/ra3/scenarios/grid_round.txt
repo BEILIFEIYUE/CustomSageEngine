@@ -1,0 +1,18 @@
+# grid_round (batch 3, addShape; 4EB3C5 to 4EB408 of 4EB070, E1; GGC_RA3_GRID_ROUND_OLD): a round shape takes a cell when dx^2 + dy^2 + 1 is not
+# over the radius squared: the third element of the place on the grid, always 1 (4FAD20, 4FB2C0), is squared with the other two. The original's oddity.
+# A dome (radius 200) is put 199.9985 from the middle of the cell (130, 81) along the grid's x: 39999.40 + 1 > 40000, the cell is not the dome's and
+# a base defence may stand there; =1: 39999.40 <= 40000, it is, and it may not (with the ring or the full circle alike). Then 199.90 (39960.0): the
+# dome's in both. (A float's step there is 0.00024, so the squared distance is off by 0.2 at most.)
+# Expectations from 4EB070 by hand.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Soviet
+0: reveal
+0: spawn cy3 me AlliedConstructionYard at 2317.20 1360.55 facing 315
+4: spawn d1 me NanoSwarmHiveEffect at 2238.6194 1219.1327 facing 0
+6: ifr4new GGC_RA3_GRID_ROUND_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 place yes
+6: ifr4old GGC_RA3_GRID_ROUND_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 place no
+7: remove d1
+10: spawn d2 me NanoSwarmHiveEffect at 2238.5498 1219.2023 facing 0
+12: placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 place no
+14: quit

@@ -1,0 +1,19 @@
+# deposit_score (batch 4 no. 2; GGC_RA3_DEPOSIT_GOT_OLD). 1.12's 8493A0 pays an income after the share of the allies who share too (841590:
+# floor(15 / 2) = 7 for him, 15 mod 2 + 7 = 8 for the owner), and gives the owner's score (839B10, called at 84966D) what he got himself, v15.
+# Ours gave his score the data's 15 (=1). ResourceSettings.xml: SharedMoneyTransactionCategories HARVESTER AUTO_DEPOSIT; OilDerrick.xml: 15
+# every 2 s. The money is phase1c_parity's section (1008 / 1007).
+# "expect earned": what ScoreKeeper says he earned.
+# The two scores are taken to be 0 at 0 (nothing of theirs is sold or mined before 33).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: relation me p2 allies
+0: relation p2 me allies
+0: shareresources on me
+0: shareresources on p2
+0: spawn od me OilDerrick at 1250 1850 facing 0
+1: money 1000 me
+33: expect money me = 1008
+33: ifr4new GGC_RA3_DEPOSIT_GOT_OLD expect earned me = 8
+33: ifr4old GGC_RA3_DEPOSIT_GOT_OLD expect earned me = 15
+34: quit

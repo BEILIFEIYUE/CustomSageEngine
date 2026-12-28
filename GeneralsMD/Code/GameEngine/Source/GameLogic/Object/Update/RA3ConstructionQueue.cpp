@@ -246,6 +246,7 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	slot->ra3Cost = cost;
 	slot->ra3Paid = 0;
 	slot->ra3Placed = INVALID_ID;
+	slot->ra3Lost = FALSE;
 	slot->ra3Entry = ++slot->ra3NextEntry;
 	if (instantBuildPlaceOn() && ra3YardUnpackOn() && what->calcTimeToBuild(player) <= 0)
 	{
@@ -457,6 +458,7 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	{
 		slot->ra3Placed = obj->getID();
 		slot->ra3Gate = slot->ra3Entry;
+		slot->ra3Lost = FALSE;
 		slot->ra3P = 0.0f;
 		slot->progress = 0;
 		wake();
@@ -863,7 +865,7 @@ Bool RA3ConstructionQueue::mayGoOn(Slot &s, const Player *player)
 		ra3Cancel(s, 1, FALSE);
 		return FALSE;
 	}
-	return s.ra3Placed != INVALID_ID || RA3ProductionUpdate::mayBuildNow(getObject(), s.what);
+	return s.ra3Placed != INVALID_ID || s.ra3Lost || RA3ProductionUpdate::mayBuildNow(getObject(), s.what);
 }
 
 /// 70F440 (E1): what that much of it costs, rounded up, over what was paid. Without the money: FALSE, and it is said (BuildQueuePausedDueToFunds)
@@ -888,6 +890,13 @@ Bool RA3ConstructionQueue::payFor(Slot &s, Real percent, Player *player)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_YARD_LOST_OLD=1: a building destroyed as it goes up takes its entry with it, as before
+Bool RA3ConstructionQueue::keepsLost()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_LOST_OLD");
+	return ownStepsOn() && !(old != nullptr && old[0] == '1');
+}
+
 /// 7BA770 with 70F440 (E1), a building without a BuildTime, put down: paid for as far as it has unpacked. Without the money it halts (7ABA60 with 0),
 /// and goes on when there is some (757AD0), unless it was halted by an order. Unpacked, it leaves the list by itself (placedIsUp)
 void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
@@ -898,7 +907,17 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 		return;
 	}
 	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
-	if (b == nullptr || b->isEffectivelyDead() || b->testStatus(OBJECT_STATUS_SOLD))
+	if (b == nullptr && keepsLost())
+	{
+		// (70F440, E1: no building at its +272, so the entry's own step counts, 100 for one without a BuildTime, and nothing is paid. Only 799360, its
+		// cancel, and 799390, unpacked, ever clear +272: destroyed, it is ready again, 73E190 lets it be put down, and what was paid stays paid)
+		s.ra3Placed = INVALID_ID;
+		s.ra3Lost = TRUE;
+		s.ra3P = 100.0f;
+		settleDone(s, player);
+		return;
+	}
+	if (b == nullptr || (!keepsLost() && (b->isEffectivelyDead() || b->testStatus(OBJECT_STATUS_SOLD))))
 	{
 		leave(s);
 		return;
@@ -1105,6 +1124,14 @@ void RA3ConstructionQueue::ra3Cancel(Slot &s, Int a, Bool ordered)
 		ra3CancelOrPause(s, a, ordered);
 		return;
 	}
+	if (s.ra3Lost)
+	{
+		// (7993D0 -> 7ABA60, E1, the original's own oddity: done, and with a building at +272, though it is no more: no order takes it off, nor its
+		// conditions; the yard's end does, and pays nothing back)
+		if (a == 3)
+			leave(s);
+		return;
+	}
 	ordered = saysCancelled(a, ordered);
 	Player *player = getObject()->getControllingPlayer();
 	if (player && s.ra3Paid > 0)
@@ -1121,7 +1148,10 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a, Bool ordered)
 {
 	ordered = saysCancelled(a, ordered);
 	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
-	if (!b || b->isEffectivelyDead())
+	// (7ABA60: 7ABC34, E1) gone, the entry is left as it is, but as the yard goes; dead and still there, it is halted or given up as any other
+	if (!b && a != 3 && keepsLost())
+		return;
+	if (!b || (!keepsLost() && b->isEffectivelyDead()))
 	{
 		leave(s);
 		refreshConstructing();
@@ -1154,7 +1184,8 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a, Bool ordered)
 	if (RA3WallPiece::wallBuilderConnectOn())
 		if (RA3WallPiece *wp = RA3WallPiece::of(b))
 			wp->cancelSpawnedSegments();
-	b->kill(DAMAGE_UNRESISTABLE, DEATH_PRODUCTION_CANCELLED);
+	if (!b->isEffectivelyDead())
+		b->kill(DAMAGE_UNRESISTABLE, DEATH_PRODUCTION_CANCELLED);
 }
 
 /// 789BF0 (E1): the entry leaves its list; its computer player hears of it after the updates (RA3ProductionUpdate::settleQueues)
@@ -1185,11 +1216,12 @@ void RA3ConstructionQueue::ra3ClearSlot(Slot &s)
 	s.ra3Cost = 0;
 	s.ra3Paid = 0;
 	s.ra3Placed = INVALID_ID;
+	s.ra3Lost = FALSE;
 }
 
 void RA3ConstructionQueue::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 6;
+	XferVersion currentVersion = 7;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	if (version >= 4)
@@ -1240,6 +1272,11 @@ void RA3ConstructionQueue::xfer( Xfer *xfer )
 			xfer->xferBool( &m_slots[i].ra3Done );
 		else
 			m_slots[i].ra3Done = m_slots[i].ra3P >= 100.0f;
+	for (Int i = 0; i < m_slotCount && i < MAX_QUEUES; ++i)		// (7)
+		if (version >= 7)
+			xfer->xferBool( &m_slots[i].ra3Lost );
+		else
+			m_slots[i].ra3Lost = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
