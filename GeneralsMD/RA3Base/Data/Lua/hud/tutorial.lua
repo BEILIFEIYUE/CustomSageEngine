@@ -1041,7 +1041,7 @@ local function updatePresentation(tut)
   end
 
   -- 5. Radar VP6 movie (MOVIE_PLAY_RADAR, e.g. "S00TH01")
-  local playingMovie = active and tut.radarMoviePlaying == true
+  local playingMovie = tut ~= nil and tut.radarMoviePlaying == true
   if playingMovie ~= s.radarMovieOn then
     s.radarMovieOn = playingMovie
     if radar.setMovieMode then
@@ -1156,8 +1156,10 @@ function tutorial.update(ms)
   s.cached = tut
   updateSubtitle(tut, tut and tut.fadeAlpha or 0)
   if not tut or not tut.active then
-    if s.prompt then
-      updateTutorialPrompt("")
+    -- (a skirmish's own scripts: SHOW_MILITARY_CAPTION, MOVIE_PLAY_RADAR; the commanders' films)
+    local caption = tut and tut.caption or ""
+    if s.prompt or caption ~= "" then
+      updateTutorialPrompt(caption)
     end
     if next(s.infoBoxes) then
       clearInfoBoxes()
@@ -1167,8 +1169,7 @@ function tutorial.update(ms)
     end
     updateCoopPanel(nil)
     updateCoopBeacon(nil)
-    local presAlways = game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
-    updatePresentation(presAlways and tut or nil)
+    updatePresentation(tut)
     return
   end
 

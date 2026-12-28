@@ -3222,7 +3222,8 @@ Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void
 			descKey.clear();
 		const Bool isBonus = (file.readByte() != 0);
 		const Int category = file.readInt();
-		if (category > 4 && mapAsOriginal())
+		// (Uprising has one more: its own first Allied mission, camp_ep01_a01, has two of kind 5; its reader was not found)
+		if (category > (uprisingRules() ? 5 : 4) && mapAsOriginal())
 			return FALSE;
 		const char *catName = "Attack";
 		switch (category)
@@ -3458,6 +3459,12 @@ unsigned scriptOutlineOf(const Object *obj)
 	return (it != st.scriptOutlines.end()) ? it->second : 0;
 }
 
+void disallowBuilding(const Player *player, const char *name)
+{
+	if (player)
+		state().disallowedBuildings[player->getPlayerIndex()].insert(RA3Tutorial::normalizeName(name));
+}
+
 Bool isBuildingAllowedForPlayer(const Player *player, const ThingTemplate *tmpl)
 {
 	if (!player || !tmpl)
@@ -3556,6 +3563,22 @@ void collectReferencedAssets(std::vector<AsciiString> &outObjects, std::vector<A
 Bool hasRA3Scripts()
 {
 	return state().hasRA3;
+}
+
+Bool getFlag( const char *name, Bool &value )
+{
+	const auto it = state().flags.find(variableKey(AsciiString(name)));
+	if (it == state().flags.end())
+		return FALSE;
+	value = it->second;
+	return TRUE;
+}
+
+Bool decideVictoryAlone()
+{
+	if (uprisingRules() && TheGameLogic && TheGameLogic->isInSkirmishGame())
+		return FALSE;
+	return hasRA3Scripts() || RA3Tutorial::isActive();
 }
 
 const char *scriptVictoryResult()

@@ -26,6 +26,7 @@
 class AttackPriorityInfo;
 class Object;
 class PartitionFilter;
+class PolygonTrigger;
 
 namespace RA3TargetScan
 {
@@ -47,9 +48,21 @@ Bool ignoresPriorities();
 	more; its passengers' priorities count for a container; 0 is never attacked. GGC_RA3_AREA_PRIORITY_OLD=1: AI::findClosestEnemy */
 Object *findByPriority( const Object *me, Real range, const AttackPriorityInfo &priorities, PartitionFilter *extra );
 
-/** 814480 whole: by findByPriority, or without priorities the nearest; never one that runs off the map (the status FLEE_OFF_MAP, 54).
-	GGC_RA3_AREA_FLEEING_OLD=1: that one too. GGC_RA3_AREA_CLOSEST_OLD=1: without priorities find */
-Object *findInArea( const Object *me, const AttackPriorityInfo *priorities, PartitionFilter *area );
+/** 814480 whole (E1): of the enemies in the area that it can attack and sees through no disguise nor hiding, that run off no map (the status
+	FLEE_OFF_MAP, 54) and are not flung about: with priorities the highest, less 1 for each 80 of the way (at least 1 is left), of two alike the
+	one that had more, then the one that comes first in the queries' trees; its passengers' priorities count for a container; 0 is never
+	attacked. Without priorities the nearest. A man's unit takes no building but a defence or one that is manned and armed (746E80); what a
+	unit does not take by itself (NOT_AUTOACQUIRABLE) is nothing to this look.
+	GGC_RA3_AREA_PICK_OLD=1: by findByPriority or the nearest, the ones alike by their distance, with a unit's own rule for buildings */
+Object *findInArea( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area );
+
+/// (81BD30, E2: 81BDFE) for the attack of an area, state 31: without priorities, whatever the unit's script set is.
+/// GGC_RA3_AREA_PICK_OLD=1: with them
+Object *findForAreaAttack( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area );
+
+/// 7F75F0 (E1), who is a foe to be looked at: alive, on the map, not flung about (6F4620), no UNATTACKABLE (55), no HORDE (106), an enemy; and in the
+/// trees its query goes through (7F75B0): those of the player's enemies and nobody's (6FCE50: a mine, one of a team with relations of its own)
+Bool isFoe( const Object *me, const Object *other );
 
 /// how far it looks (factors: AI's AI_VISIONFACTOR_*): in a container its longest weapon range; asleep 0
 Real vision( const Object *obj, Int factors );

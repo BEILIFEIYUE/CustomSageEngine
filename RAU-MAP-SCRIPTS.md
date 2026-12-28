@@ -11,7 +11,7 @@
 
 “挑战条件”指用了 GAME_TYPE_IS_COMMANDERS_CHALLENGE。以前引擎不认识它，这些关卡的专用脚本从来没有运行过。
 
-| 关卡 | 地图 | 脚本数 | 挑战条件 | 其他起义时刻独有的脚本 | 缺的共有脚本 |
+| 关卡 | 地图 | 脚本数 | 挑战条件 | 其他起义时刻独有的脚本 | 当时缺的共有脚本（现已实现） |
 |---|---|---|---|---|---|
 | 01 死期 | map_cc_2_feasel4_ep1 | 21 | 是 | FOR_EACH_TEAM_MEMBER_EXECUTE_SCRIPT | — |
 | 02 血戰 | map_cc_4_feasel5_ep1 | 11 | 是 | — | — |
@@ -98,11 +98,11 @@
 | 动作 | 用到的地图 | 缺什么 |
 |---|---|---|
 | 596 OVERRIDE_GLOBAL_TERRAIN_HEIGHT | y01、y03 | 0x5CE300 把一份高度图整片填成一个值并保留原图，谁读这份图没查清 |
-| 598–602 AUDIO_SET_SOUNDEFFECTS_SLIDER_FADEABLE | y02 | 0x504540 只是给淡出做标记；淡出本身（AUDIO_FADE_VOLUME）是红警 3 也有的脚本，引擎里还没有 |
+| 598–602 AUDIO_SET_SOUNDEFFECTS_SLIDER_FADEABLE | y02 | 0x504540 只是给淡出做标记；淡出本身（AUDIO_FADE_VOLUME）已经实现，这个标记还没有接上 |
 
-## 3. 红警 3 也有、但引擎里没有实现的脚本（只记录）
+## 3. 红警 3 也有的脚本
 
-起义时刻的地图用到 35 个。整理在 [RA3-SKIPPED-SCRIPTS.md](RA3-SKIPPED-SCRIPTS.md)：每条的作用、原版地址、用到的地图和缺什么。
+起义时刻的地图用到 35 个当时没有实现的，其中该做的 33 个已经实现（DEVLOG 第二十四、二十五组），另外 2 个不需要做。每条的作用、原版地址、用到的地图和现状见 [RA3-SKIPPED-SCRIPTS.md](RA3-SKIPPED-SCRIPTS.md)。
 
 ## 4. 战役 13 关
 
@@ -114,8 +114,33 @@
 
 ## 5. 其他已知缺口
 
-- 前端挑战界面的“开始”仍是模拟通关，没有接到真正的对局；挑战对局目前只能从测试或场景启动。
-- 0x4E1510 的挑战规则（可造单位的限制等）没有做。
+- 挑战已经能从菜单打完一局，规则见第 6 节。还没做的：
+  - 挑战的录像回放：录像里没有记是哪一关，回放时没有禁造单位和挑战脚本。
+  - 原版的电脑也会用玩家的紧急资金发动红色警戒（0x8D6D80），没有照做。
+  - 输了或退出后回到这一关的设置界面，原版回哪里没有证据。
 - 红警 3 的遭遇战也有 `Player_N` 命名和小队归属（0x6051C0、0x6229B0、0x868610、0x849AA0），引擎没有照做，只记录。
 - 没有挂“造好”事件的地方：技能书（0x84A090）、0x749890、工程车 0x76A480。
 - 只编译通过、没有单独看过效果的动作：585、592、594、595、604。
+
+## 6. 挑战的规则（ra3ep1_1.0.game）
+
+代码：`RAUChallenge.cpp`、`RA3Profile::completeScenario`、`RA3RedAlertManager::startDeposit`；界面 `hud/scenariopause.lua`、`hud/experience.lua`。测试：`tests/challenge/play`（一关从菜单打到结算）、`tests/challenge/one`（`CAMPAIGN_MISSION` 1–50）、`tests/challenge/commander`（指挥官的话；`CAMPAIGN_FRAMES=1` 是玩家输）、`tests/challenge/warriors`（第 2 关的混战）。
+
+- 开局（0xAA1100）：地图、位置、队伍（大于 3 算没有）、颜色、敌人的难度和性格、随机箱子都取自数据。
+- 开局资金：和遭遇战的默认值相同。0xAA1100 用默认值填好对局规则（0x636EE0、0x849DF0），没有另设资金；规则 2（+100）来自数据 `MpGameRules` 的 `SkirmishStartCash` 里 `DefaultChoiceIndex` 指的那一项（0x8603B0），开局时发给每个玩家（0x860A70）。起义时刻的数据是 10000。
+- 禁造单位（0x4E1510，真身在 0x2330000）：没打赢的关卡所解锁的单位，玩家不能造。
+- 胜负（0x57E7C0、0x55FC70）：脚本判，也按消灭判；玩家自己被消灭就算输。起义时刻的普通遭遇战也一样。
+- 奖金（0x4DD940）：时间奖金 = 标准时间 ÷ 用时 × `ParTimeScoreBonus`；加上难度奖金，再乘效率（最多 `MaxEfficiencyScoreMultiplier`）。效率 = 消灭的敌方单位造价 ÷ 自己造的单位造价（0x85C840、0x8662C0）。
+- 完成度（0x4DDD10）：标准时间内打赢算一关，超时算半关。
+- 红色警戒（0x84A9E0、0x854F10、0x85C520）：威胁到最高一级、紧急资金不少于 10000 时，按钮弹出。按下后最多取 `MaxRedAlertDeposit`，每帧到账一笔，能攻击的单位升满级；这一局按 99:59 计，没有奖金。
+- 挑战里不能存档、读档（0xA90E60、0xA90ED0），可以重新开始。
+- 指挥官说话（0x937240 → 0x936B70，红警 3 1.12 是 0x923AA0 → 0x923430，规则相同；`GameClient/RA3Commander`、`RA3AIPlayer::sayFeedback`）：
+  - 性格的 `SkirmishGameEventFeedback` 按事件给出 `FeedbackKey`，从同一个键的 `FeedbackEntry` 里随机挑一条：雷达上的影片（`Video`）、播报（`EvaEvent`），或两样都有。`FeedbackTo` 看本地玩家是他的盟友还是敌人；脚本设过 `ConditionOnFlag` 那个标志时，由标志决定。
+  - 开局后 `SkirmishTimeTillGreeting`（1.5 秒）问候（0x90AE39）；第一次看见他的单位时说一句，代替“发现敌军”（0x53FCC6）；有人出局时，等播报说完再说（0x5764A0）：玩家输了由最后摧毁玩家物体的那一方说，电脑输了说 `Lost`，玩家 120 秒内打过它的建筑再说 `DefeatedByLocalPlayer`。结算画面等他说完才出来（0x930AA0）。
+  - 台词在影片里：`Data\Movies\CH*.vp6` 和 `<语言>MovieAudio.big`。安装目录里没有影片时只显示字幕（原版没有这一步）。
+  - 没有做：`InTrouble`（盟友求援，0x9422F0），挑战的性格没有用到。
+- 测试期间 50 关默认都能选。不写档案，关卡奖励的单位仍按档案解锁。命令行加 `-raulockchallenges`（或环境变量 `RAU_ALL_CHALLENGES=0`）恢复原版的逐关解锁；界面测试默认按原版，要全开时加 `-rauallchallenges`。
+
+## 7. 教程
+
+起义时刻的数据带着和红警 3 相同的六课，主菜单的“教学”已经打开，六课都能打通（`tests/tutorial/playthrough`，`CAMPAIGN_MISSION` 1–6 只跑一课）。对白只显示以星号开头的文字（0xADB7B0，和红警 3 一样），起义时刻的 506 条教程对白都没有星号，所以没有字幕。原版的主菜单是否能点“教学”没有查到证据。

@@ -87,6 +87,7 @@ static void drawFramerateBar();
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "WWMath/wwmath.h"
 #include "WWLib/registry.h"
+#include "W3DDevice/GameClient/VulkanFailure.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/predlod.h"
@@ -1186,6 +1187,8 @@ void W3DDisplay::init()
 			++attempt;
 		}
 		while (attempt < 3 && renderDeviceError != WW3D_ERROR_OK);
+
+		ExitIfNoVulkan(ApplicationHWnd, TheGlobalData->m_ra3UI.isNotEmpty() || TheGlobalData->m_ra3Scenario.isNotEmpty());
 
 		if (renderDeviceError != WW3D_ERROR_OK)
 		{

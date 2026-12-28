@@ -94,6 +94,16 @@ local function check()
         return
       end
     end
+    -- a Commander's Challenge won: its results; left or lost: its setup again
+    local challenge = game.challenge()
+    if challenge.was then
+      game.clearChallengeReturn()
+      played, replaying = false, false
+      if shell.start(challenge.won and "scenariopostgame" or "scenariosetup",
+                     { scenario = challenge.uiName, faction = challenge.faction }) then
+        return
+      end
+    end
     local tut = game.tutorial and game.tutorial()
     if tut and tut.wasTutorial then
       game.clearTutorialReturn()

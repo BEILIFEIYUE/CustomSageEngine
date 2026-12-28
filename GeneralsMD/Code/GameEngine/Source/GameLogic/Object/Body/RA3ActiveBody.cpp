@@ -44,6 +44,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/RA3Commander.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -1005,7 +1006,10 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
 		noteHit(*damageInfo);
 		if (const Object *by = TheGameLogic->findObjectByID(m_lastDamageInfo.in.m_sourceID))
+		{
 			obj->getControllingPlayer()->setAttackedBy(by->getControllingPlayer()->getPlayerIndex());
+			RA3Commander::noteHit(obj, by->getControllingPlayer(), m_currentHealth <= 0.0f);
+		}
 
 		if (m_prevHealth > m_currentHealth)
 		{

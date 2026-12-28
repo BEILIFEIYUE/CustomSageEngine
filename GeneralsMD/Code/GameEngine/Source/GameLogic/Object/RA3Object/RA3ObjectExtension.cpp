@@ -417,6 +417,10 @@ Bool RA3ObjectExtension::seenThroughFog(Int playerIndex) const
 	if (p != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_ONLOOKER_SEES_OLD") ) &&
 			!(p->isPlayableSide() && (p->getPlayerType() == PLAYER_HUMAN || p->isSkirmishAIPlayer())))
 		return TRUE;
+	// (6FC830, 6FBA60, 6FBA90, E1) no fog lies on what is not among the shroud's: an INERT one but an INERT_SHROUD_REVEALER, a PROJECTILE.
+	// GGC_RA3_FOG_KINDS_OLD=1: on those too
+	if (Sage::isRedAlert3Family() && isNew( GGC_LOGIC_ENV("GGC_RA3_FOG_KINDS_OLD") ) && !takesShroud())
+		return TRUE;
 	return p != nullptr && RA3Player::of(p)->getRA3ScanTime() != 0 && RA3WeaponStatuses::isOn(m_object, "TIBERIUM_VIBRATING");
 }
 

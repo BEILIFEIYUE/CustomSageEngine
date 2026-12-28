@@ -170,6 +170,22 @@ Bool RA3StructureUnpackUpdate::ownStepsOn()
 	return Sage::isRedAlert3Family() && ra3UnpackPauseOn() && !(old != nullptr && old[0] == '1');
 }
 
+/// (6F7160, E2: 6F718A..6F71AE) resumed after a pause, it is finished when it would have been by the frames it had: they are reckoned anew by his
+/// power (6F6F20), but the wake up is set last, from the old ones. GGC_RA3_UNPACK_RESUME_OLD=1: when the new ones are over
+static Bool ra3ResumeDueOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_RESUME_OLD");
+	return RA3StructureUnpackUpdate::ownStepsOn() && !(old != nullptr && old[0] == '1');
+}
+
+/// (6F6F20, E2: 6F6FE8..6F705A; 985060, E1: controlfp( _PC_24 )) each step of it rounded to a float: 10 s at 0.3 of the power's speed are 255
+/// frames. GGC_RA3_UNPACK_X87_OLD=1: worked out in doubles (254)
+static Bool ra3UnpackFloatsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_X87_OLD");
+	return RA3StructureUnpackUpdate::ownStepsOn() && !(old != nullptr && old[0] == '1');
+}
+
 static Bool rauUnitUnpackOn()
 {
 	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
@@ -252,7 +268,7 @@ void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, 
 			u->m_startFrame += now - u->m_pauseFrame;
 		u->m_pauseFrame = 0;
 	}
-	u->ra3RecomputeForPower();
+	u->ra3Resumed();
 	u->setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
@@ -303,6 +319,7 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	m_frames = frames;
 	m_ra3BaseFrames = frames > 0 ? frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
 	m_startFrame = TheGameLogic->getFrame();	// (S-A3b)
+	m_ra3DueFrame = 0;
 	Object *obj = getObject();
 	obj->setConstructionPercent(0.0f);
 	// OpenCNC (rules 4, E147 RP11 12; ra3UnpackFullHpOn / ra3UnpackFullHpAllOn) its health as it was made (full), not 1
@@ -434,7 +451,7 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 		body->internalChangeHealth(body->getMaxHealth() / frames);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		m_ra3RampHealth = std::min(body->getMaxHealth(), m_ra3RampHealth + body->getMaxHealth() / frames);	// (E134)
-	if (byFrames ? elapsed < (UnsignedInt)frames : obj->getConstructionPercent() < 100.0f)
+	if (byFrames ? (m_ra3DueFrame != 0 ? now < m_ra3DueFrame : elapsed < (UnsignedInt)frames) : obj->getConstructionPercent() < 100.0f)
 	{
 		if (isUnitUnpack() && rauUnitUnpackOn())
 		{
@@ -532,8 +549,18 @@ void RA3StructureUnpackUpdate::ra3YardResume()
 			m_startFrame += now - m_pauseFrame;
 		m_pauseFrame = 0;
 	}
-	ra3RecomputeForPower();
+	ra3Resumed();
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+/// 6F7160 (E2), its last steps
+void RA3StructureUnpackUpdate::ra3Resumed()
+{
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt frames = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	const UnsignedInt due = m_active && m_startFrame != ~0u && !isUnitUnpack() && ra3ResumeDueOn() ? m_startFrame + frames : 0;
+	ra3RecomputeForPower();
+	m_ra3DueFrame = due;
 }
 
 void RA3StructureUnpackUpdate::ra3RecomputeForPower()
@@ -551,9 +578,17 @@ void RA3StructureUnpackUpdate::ra3RecomputeForPower()
 	const Player *p = obj ? obj->getControllingPlayer() : nullptr;
 	const Real rate = p ? RA3Player::of(p)->ra3PowerRate() : 1.0f;
 	const Real fraction = ra3Fraction();
-	const UnsignedInt newFrames = (UnsignedInt)((double)baseFrames + (1.0 - (double)rate) * (double)baseFrames);
+	UnsignedInt newFrames = (UnsignedInt)((double)baseFrames + (1.0 - (double)rate) * (double)baseFrames);
+	UnsignedInt elapsedNew = (UnsignedInt)((double)newFrames * (double)fraction);
+	if (ra3UnpackFloatsOn())
+	{
+		const Real lacks = 1.0f - rate, more = lacks * (Real)baseFrames, all = (Real)baseFrames + more;
+		newFrames = (UnsignedInt)all;
+		const Real gone = (Real)newFrames * fraction;
+		elapsedNew = (UnsignedInt)gone;
+	}
 	m_frames = newFrames;
-	const UnsignedInt elapsedNew = (UnsignedInt)((double)newFrames * (double)fraction);
+	m_ra3DueFrame = 0;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	m_startFrame = now > elapsedNew ? (now - elapsedNew) : 0u;
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
@@ -656,12 +691,15 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 	* 2: (S-A3b) the frame it began
 	* 3: (S-A3c) paused, the pause's frame
 	* 4: (rules 4, E134) its health undamaged (ra3UndamagedHealth)
-	* 5: (rules 4, E147 12-04, RP11 12) at its full health (m_ra3FullHealth) */
+	* 5: (rules 4, E147 12-04, RP11 12) at its full health (m_ra3FullHealth)
+	* 6: its frames before the power counts
+	* 7: its status cleared before it has unpacked
+	* 8: resumed: the frame it is finished in */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
 	const char *lowPowOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
 	const Bool lowPowOn = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(lowPowOld != nullptr && lowPowOld[0] == '1');
-	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || m_ra3StatusCleared) ? 7 : (lowPowOn && m_ra3BaseFrames > 0) ? 6 : 5;
+	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || m_ra3DueFrame != 0) ? 8 : m_ra3StatusCleared ? 7 : (lowPowOn && m_ra3BaseFrames > 0) ? 6 : 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -701,6 +739,11 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3StatusCleared );
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_ra3StatusCleared = FALSE;
+	// (8: only one that has been resumed)
+	if (version >= 8)
+		xfer->xferUnsignedInt( &m_ra3DueFrame );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3DueFrame = 0;
 }
 
 Bool RA3StructureUnpackUpdate::assembledUntold()

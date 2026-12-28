@@ -1,0 +1,23 @@
+# pick_squad: the attack of a team (NAMED_ATTACK_TEAM, state 22; its child 837270 -> 836800, E1) begins with the first of the team in the order of
+# UnitAISettings' CompleteTargetingCompareList (+132; in the data the distance alone), not of the unit's own list: Tanya's own has the combat
+# chain first (CommandoTargetingCompareList: infantry before vehicles). The tank is the nearer.
+# GGC_RA3_SQUAD_PICK_OLD=1: by her own list, the infantry.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn ta me AlliedCommandoTech1 at 1440 2000 facing 0
+0: spawn tk enemy SovietAntiVehicleVehicleTech1 at 1600 2000 facing 0
+0: spawn man enemy SovietAntiInfantryInfantry at 1800 2000 facing 0
+0: everyone stance HOLD_FIRE
+3: campaign5 scripts_on
+3: campaign5 name_unit ta Unit_Tanya
+3: campaign5 name_unit tk Unit_Tank
+3: campaign5 name_unit man Unit_Man
+4: campaign5 act UNIT_SET_TEAM Unit_Tank @enemyteam
+4: campaign5 act UNIT_SET_TEAM Unit_Man @enemyteam
+5: campaign5 act NAMED_ATTACK_TEAM Unit_Tanya @enemyteam
+7: ifr4new GGC_RA3_SQUAD_PICK_OLD expect ta attacking tk
+7: ifr4old GGC_RA3_SQUAD_PICK_OLD expect ta attacking man
+8: quit

@@ -368,8 +368,8 @@ function mainmenu.onShow(screen)
     mainmenu.HEADINGS = HEADINGS_RAU
     local campState = (game.campaignState and game.campaignState()) or {}
     -- Pure RAU: Campaign (Recap Video + 4-faction New/Load/Continue/Chapters) and Commander's Challenge enabled;
-    -- Tutorial remains disabled; Skirmish is top-level (no Versus / LAN / Online)
-    HEADINGS_RAU[1].enabled = false
+    -- Skirmish is top-level (no Versus / LAN / Online)
+    HEADINGS_RAU[1].enabled = shell.has("tutorial")
     HEADINGS_RAU[2].items[1].enabled = game.playMovie ~= nil
     HEADINGS_RAU[2].items[2].enabled = shell.has("factionmenu")
     HEADINGS_RAU[2].items[3].enabled = shell.has("saveload")

@@ -160,6 +160,7 @@ private:
 	Bool inDeathRange(Int index) const;				///< (commit 4) part index (0-3) is within it
 	Bool firstHitThisFrame(ObjectID source);		///< (4b) 7659B0: the shell's filter, one hit or heal a source a frame
 	void restoreGaps();								///< (commit 4) after a load: the broken stretches again
+	void nameParts();								///< 72B800: the gatehouses' and centre pieces' names, after the shell's
 	Object *makePart(Int index);					///< (commit 5) 792110 again: a missing part made (repair)
 
 	Coord3D m_end;					///< the second map point (after 74B7B0); z: its ground + its map z

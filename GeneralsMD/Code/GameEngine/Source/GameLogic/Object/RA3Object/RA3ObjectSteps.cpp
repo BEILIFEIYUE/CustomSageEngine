@@ -623,6 +623,14 @@ Int RA3ObjectExtension::getMostTriggerAreas() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (6FC830, E1) whether the shroud has a place for it (+156): an INERT one has only as an INERT_SHROUD_REVEALER, a PROJECTILE has none
+Bool RA3ObjectExtension::takesShroud() const
+{
+	static const Int s_reveals = RA3GameObjectTemplate::kindOfBit("INERT_SHROUD_REVEALER");
+	return m_object->isKindOf( KINDOF_INERT ) ? RA3GameObjectTemplate::of(m_object->getTemplate()).hasKindOfBit( s_reveals ) : !m_object->isKindOf( KINDOF_PROJECTILE );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (6FC830, 750E80, 717F70, E1) whether it has eyes. Not one taken out of the world: a container with ENCLOSED in its
 	* ObjectStatusOfContained takes its riders out (a garrison's too: the building looks, not those in it); an open one does not. Not an INERT
 	* one but an INERT_SHROUD_REVEALER, not a PROJECTILE: the wreck of an aircraft falls blind.
@@ -630,12 +638,8 @@ Int RA3ObjectExtension::getMostTriggerAreas() const
 Bool RA3ObjectExtension::isLooking() const
 {
 	const Object *obj = m_object;
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_KINDS_OLD") ))
-	{
-		static const Int s_reveals = RA3GameObjectTemplate::kindOfBit("INERT_SHROUD_REVEALER");
-		if (obj->isKindOf( KINDOF_INERT ) ? !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_reveals ) : obj->isKindOf( KINDOF_PROJECTILE ))
-			return FALSE;
-	}
+	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_KINDS_OLD") ) && !takesShroud())
+		return FALSE;
 	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_WORLD_OLD") ))
 		return obj->m_partitionData != nullptr;
 	const Object *in = obj->getContainedBy();

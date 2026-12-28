@@ -145,6 +145,7 @@ void RA3Player::resetExtension()
 	m_ra3Incomes.clear();
 	m_ra3Fraction = 0.0f;
 	m_ra3ClosedAreas = 0;
+	m_ra3CostBuilt = m_ra3CostDestroyed = 0;
 
 	if (!m_ra3PlayerTechManager)
 		m_ra3PlayerTechManager = NEW RA3PlayerTechManager(this);
@@ -325,8 +326,22 @@ void RA3Player::onObjectCaptured( Object *obj )
 }
 
 //=============================================================================
+/// (their KindOf bit 40) the units the score counts
+static Int scoredCost( const Object *obj )
+{
+	const ThingTemplate *t = obj->getTemplate();
+	return t->isKindOf( KINDOF_SCORE ) && !t->isKindOf( KINDOF_STRUCTURE ) ? t->friend_getBuildCost() : 0;
+}
+
+Real RA3Player::getRA3Efficiency() const
+{
+	return m_ra3CostBuilt != 0 ? (Real)m_ra3CostDestroyed / (Real)m_ra3CostBuilt : (Real)m_ra3CostDestroyed;
+}
+
 void RA3Player::onObjectBuilt( Object *obj, Bool byProducer )
 {
+	if (obj && TheGameLogic && TheGameLogic->isScoringEnabled())
+		m_ra3CostBuilt += scoredCost( obj );
 	if (RA3Scripts::hasRA3Scripts() && (byProducer || (TheGameLogic && TheGameLogic->getFrame() >= 1)))
 		RA3Scripts::notifyObjectBuilt(this, obj);
 }
@@ -350,6 +365,8 @@ Bool RA3Player::addSkillPointsForKill( const Object *killer, const Object *victi
 	// srj sez: per dustin, no experience (et al) for killing things under construction.
 	if (victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return false;
+	if (TheGameLogic && TheGameLogic->isScoringEnabled())
+		m_ra3CostDestroyed += scoredCost( victim );
 	if (m_ra3RedAlertManager)
 		m_ra3RedAlertManager->onUnitKilled(victim->getControllingPlayer(), (Real)victim->getTemplate()->friend_getBuildCost());
 	return false;
@@ -730,6 +747,14 @@ static void countQueued( Object *obj, void *userData )
 	QueuedCount *q = static_cast<QueuedCount *>( userData );
 	if (clonesDoNotCount() || !obj->isEffectivelyDead())
 		q->n += queuedAt( obj, q->what );
+}
+
+Bool RA3Player::ownsAny( const ThingTemplate *what ) const
+{
+	Int have = 0;
+	KindCounts k = { 1, &what, &have, livesAndIsNoClone };
+	forUnitsAndBuildings( countKinds, &k );
+	return have != 0;
 }
 
 Bool RA3Player::hasAllOfType( const ThingTemplate *what ) const

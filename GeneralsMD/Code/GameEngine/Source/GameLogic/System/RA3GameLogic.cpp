@@ -21,6 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/RA3Game.h"
+#include "Common/SageAssetStream.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/RA3DistributedMoney.h"
 #include "GameLogic/RA3OrderChain.h"
@@ -246,9 +247,13 @@ Bool RA3GameLogic::positionsBeforeSides() const
 }
 
 /// each inline draw the word % n (61BA1B the faction: % 1001 % the list's length, randomFactionIndex; 61BB42 the colour, t44s E3: 7; 613715 /
-/// 6137F3 the position)
+/// 6137F3 the position). One place or one colour to choose from: no draw (613702, 6137E0, 61BB2C, E2; Uprising's colours 626FDC, E2).
+/// GGC_RA3_ONE_CHOICE_DRAW_OLD=1: a draw then too
 Int RA3GameLogic::randomStartIndex( Int count ) const
 {
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ONE_CHOICE_DRAW_OLD");
+	if (count <= 1 && positionsBeforeSides() && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+		return 0;
 	return positionsBeforeSides() ? GetGameLogicRandomModulo( count, __FILE__, __LINE__ ) : GameLogicExtension::randomStartIndex( count );
 }
 
@@ -419,7 +424,9 @@ AsciiString RA3GameLogic::getSlotPlayerName( const GameInfo &game, Int slot ) co
 	if (!namesByStart() || !s)
 		return GameLogicExtension::getSlotPlayerName(game, slot);
 	AsciiString name;
-	if (s->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER || s->getStartPos() < 0)
+	// (once the game has begun an observer's slot has the observers' template, and a start position)
+	const PlayerTemplate *pt = s->getPlayerTemplate() >= 0 ? ThePlayerTemplateStore->getNthPlayerTemplate(s->getPlayerTemplate()) : nullptr;
+	if (s->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER || s->getStartPos() < 0 || (pt && pt->isObserver()))
 		name.format("Observer_%d", slot + 1);
 	else
 		name.format("Player_%d", s->getStartPos() + 1);
@@ -464,8 +471,35 @@ static Bool staysOnTheMap( const AsciiString &side )
 	return side.isEmpty() || side == "PlyrCivilian" || side == "PlyrCreeps";
 }
 
-/// (868610, E1; Uprising 0x876C70) of the map's sides only the neutral one, PlyrCivilian and PlyrCreeps stay, played by nobody; (868610) and
-/// the teams that are theirs. The others are the skirmish sides
+/// GGC_RA3_SIDE_TEAMS_OLD=1: a team stays by its owner's name, the first of two alike; no teamSkirmishHuman; a side that stays is a skirmish side
+/// too; a team a player takes in another's place has that one's place in the list
+static Bool sideTeamsAsOriginal()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SIDE_TEAMS_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (Uprising 876C70, 864D20, 852FF0, 858050, E1: the steps of 868610, 8562F0, 844A70 and 849AA0) as in Red Alert 3. GGC_RAU_SLOT_SIDES_OLD=1: a player
+/// has the teams and the scripts of the map's side of his name only
+static Bool uprisingSidesTheSame()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_SLOT_SIDES_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (863EE0, 863D60, 855240, E1) put last; of two with one owner and one name only the one put last is made
+static void addTeamLast( const Dict &team )
+{
+	Int there = -1;
+	if (TheSidesList->findTeamInfo(const_cast<Dict &>(team).getAsciiString(TheKey_teamName), &there) != nullptr)
+		TheSidesList->removeTeam(there);
+	TheSidesList->addTeam(&team);
+}
+
+/** (868610, E1; Uprising 0x876C70) of the map's sides only the neutral one, PlyrCivilian and PlyrCreeps stay, played by nobody; (868610) and
+	* the teams whose owner stayed, or that have none, in the map's order. The others are the skirmish sides, and with them always, last, an empty
+	* SkirmishHuman (a human's, FactionCivilian) and his teamSkirmishHuman: ours has the team only, giveSkirmishSides asks for him by his name.
+	* (Not here: the teams of a side's library maps, 868480 -> 867FA0; ours are the scripts', RA3Scripts) */
 void RA3GameLogic::onSidesPrepared()
 {
 	if (!TheGameLogic->isLoadingSave())
@@ -487,14 +521,30 @@ void RA3GameLogic::onSidesPrepared()
 	for (; before > 0; --before)
 		TheSidesList->removeSide(0);
 
-	if (RA3Scripts::uprisingRules())
+	if (RA3Scripts::uprisingRules() && !uprisingSidesTheSame())
 		return;		// (its teams: onSlotSidesMade)
+	if (!sideTeamsAsOriginal())
+	{
+		for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
+		{
+			Dict *team = TheSidesList->getSkirmishTeamInfo(i)->getDict();
+			if (staysOnTheMap(team->getAsciiString(TheKey_teamOwner)) && !TheSidesList->findTeamInfo(team->getAsciiString(TheKey_teamName)))
+				TheSidesList->addTeam(team);
+		}
+		return;
+	}
 	for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
 	{
-		Dict *team = TheSidesList->getSkirmishTeamInfo(i)->getDict();
-		if (staysOnTheMap(team->getAsciiString(TheKey_teamOwner)) && !TheSidesList->findTeamInfo(team->getAsciiString(TheKey_teamName)))
-			TheSidesList->addTeam(team);
+		const Dict team = *TheSidesList->getSkirmishTeamInfo(i)->getDict();
+		const AsciiString owner = team.getAsciiString(TheKey_teamOwner);
+		if (owner.isEmpty() || TheSidesList->findSideInfo(owner) != nullptr)
+			addTeamLast(team);
 	}
+	Dict human;
+	human.setAsciiString(TheKey_teamName, "teamSkirmishHuman");
+	human.setAsciiString(TheKey_teamOwner, "SkirmishHuman");
+	human.setBool(TheKey_teamIsSingleton, TRUE);
+	TheSidesList->addSkirmishTeam(&human);
 }
 
 /// (844A70, E1: the template's own two numbers) the first of the skirmish sides with that faction, -1: none
@@ -503,6 +553,9 @@ static Int skirmishSideOf( const AsciiString &faction )
 	const PlayerTemplate *wanted = ThePlayerTemplateStore->findPlayerTemplate(NAMEKEY(faction));
 	for (Int i = 0; wanted != nullptr && i < TheSidesList->getNumSkirmishSides(); ++i)
 	{
+		// (868610) one that stayed is none of them
+		if (sideTeamsAsOriginal() && staysOnTheMap(TheSidesList->getSkirmishSideInfo(i)->getDict()->getAsciiString(TheKey_playerName)))
+			continue;
 		const AsciiString his = TheSidesList->getSkirmishSideInfo(i)->getDict()->getAsciiString(TheKey_playerFaction);
 		if (ThePlayerTemplateStore->findPlayerTemplate(NAMEKEY(his)) == wanted)
 			return i;
@@ -534,13 +587,16 @@ static void takeTeams( const AsciiString &side, const AsciiString &player )
 		name.format(his == bare ? "team%s" : "%s/%s", player.str(), bare);
 		team.setAsciiString(TheKey_teamName, name);
 		team.setAsciiString(TheKey_teamOwner, player);
-		if (TeamsInfo *there = TheSidesList->findTeamInfo(name))
+		if (sideTeamsAsOriginal())
+			addTeamLast(team);
+		else if (TeamsInfo *there = TheSidesList->findTeamInfo(name))
 			there->init(&team);
 		else
 			TheSidesList->addTeam(&team);
 	}
 }
 
+/// (8562F0, E1) a computer player's own teams, before he gets those of his skirmish side
 static void dropTeamsOf( const AsciiString &player )
 {
 	for (Int i = TheSidesList->getNumTeams(); i-- > 0;)
@@ -548,7 +604,7 @@ static void dropTeamsOf( const AsciiString &player )
 			TheSidesList->removeTeam(i);
 }
 
-/** (868610, 8562F0, 849AA0, E1) whose scripts and teams each side has: one that stayed on the map its own; a computer those of the first skirmish
+/** (868610, 8562F0, 849AA0, E1; Uprising 876C70, 864D20, 858050) whose scripts and teams each side has: one that stayed on the map its own; a computer those of the first skirmish
 	* side of his faction, instead of the teams he had; a human who plays those of SkirmishHuman; then either also those of the map's side with
 	* his own name (Player_1), whose scripts stand for the others' of the same names. Several may have the same side's: each a copy */
 static void giveSkirmishSides()
@@ -573,7 +629,9 @@ static void giveSkirmishSides()
 		{
 			if (!human)
 				dropTeamsOf(name);
-			if (from >= 0)
+			if (human && sideTeamsAsOriginal())
+				takeTeams("SkirmishHuman", name);		// (there is always one: onSidesPrepared)
+			else if (from >= 0)
 				takeTeams(TheSidesList->getSkirmishSideInfo(from)->getDict()->getAsciiString(TheKey_playerName), name);
 			own = skirmishSideNamed(name);
 			if (own >= 0)
@@ -586,8 +644,6 @@ static void giveSkirmishSides()
 	RA3Scripts::copySideScripts(scriptsOf, ownScripts);
 }
 
-/// (Uprising 0x858050) a player gets the teams and the scripts of the map's side that has his name; those of the sides that
-/// stayed stay too
 /// (6229B0's end, 6227A0, E1) PlyrCreeps has no allies, and everybody who plays or looks on is his enemy, as he is theirs
 static void makeCreepsEnemies()
 {
@@ -632,11 +688,13 @@ void RA3GameLogic::onSlotSidesMade()
 	makeCreepsEnemies();
 	if (!sidesAsOriginal())
 		return;
-	if (!RA3Scripts::uprisingRules())
+	if (!RA3Scripts::uprisingRules() || uprisingSidesTheSame())
 	{
 		giveSkirmishSides();
 		return;
 	}
+	// (GGC_RAU_SLOT_SIDES_OLD=1: Uprising 0x858050 alone) a player gets the teams and the scripts of the map's side that has his name; those of the
+	// sides that stayed stay too
 	for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
 	{
 		Dict d = *TheSidesList->getSkirmishTeamInfo(i)->getDict();
@@ -667,13 +725,20 @@ void RA3GameLogic::onSlotSidesMade()
 	RA3Scripts::arrangeSideScripts(mapSides);
 }
 
-/// (Uprising 0x864D20: the default team of his faction's skirmish side is his own, and the maps' have no others; Red Alert 3: giveSkirmishSides)
+/// (8562F0; Uprising 864D20) his teams are given before there are players: giveSkirmishSides
 Bool RA3GameLogic::ownsSlotTeams() const
 {
 	return sidesAsOriginal();
 }
 
-/// (616390, E1; Uprising 0x621F40) what the map gives to a Player_N who does not play is not made, but for the KindOf NEVER_CULL_FOR_MP
+/// (616390, E1; Uprising 0x621F40) an object the map gives to a Player_N who does not play is not made, but for the KindOf NEVER_CULL_FOR_MP. A
+/// prop and an ambient sound are there whoever has them: neither way asks. GGC_RA3_MAP_PROP_OWNER_OLD=1: they are not
+static Bool propsHaveNoOwner()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_PROP_OWNER_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
 static Bool ownerIsMissing( const MapObject *mapObject, const ThingTemplate *tt )
 {
 	if (!RA3GameLogic::namesByStart() || !TheGameInfo)
@@ -709,12 +774,12 @@ void RA3GameLogic::onLoadedFromMap( Object *obj )
 	RA3SpawnBehavior::wakeLoadedFromMap(obj, TheGameLogic->getFrame());
 }
 
-/** (83B430, E1) by the game's mode: SpellBookMP in a skirmish and on a network (4D4590), else SpellBookSP; none when that one is empty.
-	* GGC_RA3_SPELL_BOOK_MODE_OLD=1, and Uprising (not read): by whether the map has scripts */
+/** (83B430, E1; Uprising 84A090 the same) by the game's mode: SpellBookMP in a skirmish and on a network (4D4590), else SpellBookSP; none when that one is empty.
+	* GGC_RA3_SPELL_BOOK_MODE_OLD=1: by whether the map has scripts */
 static AsciiString spellBookOf( const RA3PlayerTemplate *type )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SPELL_BOOK_MODE_OLD");
-	if ((old != nullptr && old[0] == '1') || RA3Scripts::uprisingRules() || Sage::tiberiumGame())
+	if ((old != nullptr && old[0] == '1') || Sage::tiberiumGame())
 		return type->getSpellBookForMode( RA3Scripts::hasRA3Scripts() );
 	const Bool many = !TheGameLogic->isInSinglePlayerGame() && !TheGameLogic->isInShellGame();
 	return many ? type->getSpellBookMP() : type->getSpellBookSP();
@@ -874,7 +939,7 @@ GameLogicExtension::MapObjectUse RA3GameLogic::useMapObject( MapObject *mapObjec
 {
 	if (isNotInMultiplayer(mapObject))
 		return MAP_OBJECT_SKIPPED;
-	if (ownerIsMissing(mapObject, tt))
+	if (!(mapStartRule() && propsHaveNoOwner()) && ownerIsMissing(mapObject, tt))
 		return MAP_OBJECT_SKIPPED;
 	if (!mapStartRule())
 		return MAP_OBJECT_BY_KIND;
@@ -892,6 +957,8 @@ GameLogicExtension::MapObjectUse RA3GameLogic::useMapObject( MapObject *mapObjec
 		++m_soundObjects;
 	}
 	const Bool isObject = !RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_OPTIMIZED_PROP);
+	if (isObject && propsHaveNoOwner() && ownerIsMissing(mapObject, tt))
+		return MAP_OBJECT_SKIPPED;
 	// (diagnosis: GGC_RA3_MAPOBJ_DIAG*, above soundOfItsOwn) the Generals branches for this one
 	if (isObject)
 	{
@@ -910,14 +977,47 @@ GameLogicExtension::MapObjectUse RA3GameLogic::useMapObject( MapObject *mapObjec
 	return isObject ? MAP_OBJECT_IS_OBJECT : MAP_OBJECT_IS_PROP;
 }
 
+/** (Uprising 621BF0: 870510, 86EA80, E1; Red Alert 3's 616390 has no such step) an object the map puts into one of its water areas stands on that
+	* water, the highest there above the ground, whatever height the map gives it; not an OPTIMIZED_PROP, a SIMPLE_OBJECT_PROP nor an INERT one.
+	* GGC_RAU_MAP_OBJECT_WATER_OLD=1: where the map says */
+static void putOnWater( Object *object )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_MAP_OBJECT_WATER_OLD");
+	if (!Sage::isUprisingData() || (old != nullptr && old[0] == '1'))
+		return;
+	const ThingTemplate *tt = object->getTemplate();
+	if (RA3GameObjectTemplate::isNamedKindOf(tt, "OPTIMIZED_PROP") || RA3GameObjectTemplate::isNamedKindOf(tt, "SIMPLE_OBJECT_PROP") ||
+		RA3GameObjectTemplate::isNamedKindOf(tt, "INERT"))
+		return;
+	Coord3D at = *object->getPosition();
+	const ICoord3D point = { REAL_TO_INT_FLOOR(at.x + 0.5f), REAL_TO_INT_FLOOR(at.y + 0.5f), 0 };
+	Real highest = 0.0f;
+	TheTerrainLogic->isUnderwater(at.x, at.y, nullptr, &highest);		// (the ground, as it is read there)
+	Bool found = FALSE;
+	for (PolygonTrigger *area = PolygonTrigger::getFirstPolygonTrigger(); area != nullptr; area = area->getNext())
+	{
+		if (!area->isWaterArea() || area->getNumPoints() < 1 || (Real)area->getPoint(0)->z <= highest)
+			continue;
+		ICoord3D asked = point;
+		if (!area->pointInTrigger(asked))
+			continue;
+		highest = (Real)area->getPoint(0)->z;
+		found = TRUE;
+	}
+	if (!found)
+		return;
+	at.z = highest;
+	object->setPosition(&at);
+}
+
+/// (616390, 85DFC0, E1) alignToTerrain: it leans with the ground
 void RA3GameLogic::onMapObjectPlaced( Object *object, const MapObject *mapObject )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_LEAN_OLD");
-	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
-		return;
 	Matrix3D leaning;
-	if (leansWithGround(*mapObject, *object->getPosition(), leaning))
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && leansWithGround(*mapObject, *object->getPosition(), leaning))
 		object->setTransformMatrix(&leaning);
+	putOnWater(object);
 }
 
 void RA3GameLogic::onMapPropMade( Bool insteadOfObject )
@@ -1012,15 +1112,18 @@ Bool RA3GameLogic::placeStart( Int slotNum, Int startPos, Player *player, const 
 	return TRUE;
 }
 
-/** (61B770, E1) the factions a random one is drawn from: those of Type PLAYABLE (839570), in the order of the store, which is that of the assets as
-	* they are loaded (853660, 853510: each is put last). That is the manifest's (global.12.manifest 11065 to 11073, E2): Allies, Civilian,
-	* Commentator, Japan, Neutral, Null, Observer, Random, Soviet; its replays count them so (E3: a commentator is 3). Our store has Soviet before
-	* Japan. count: how many the caller has, by their starting building; the same three. Not here: a map may name the factions of each
-	* start position (52C3E0), none does. The place in the caller's list; -1: it is another list */
+/** (61B770, E1) the factions a random one is drawn from: those of Type PLAYABLE (839570), in the order of the store. 853510 puts each last and then
+	* sorts them all again (853370 -> 8500B0, E1) by the asset's type and its instance id, the hash of its name (839720, E1 + E2); the one of Type
+	* NULL is always the first. The ids (global.12.manifest 11065 to 11073, E2) give Null 0, Observer 1, Japan 2, Commentator 3, Allies 4, Neutral 5,
+	* Civilian 6, Random 7, Soviet 8, and so its replays number them (E3: 2, 3, 4 and 8 in tools/ra3/ref). So Japan, Allies, Soviet. Uprising the
+	* same (626C20, 861AF0, 8484F0). count: how many the caller has, by their starting building; the same three. Not here: a map may name the
+	* factions of each start position (52C3E0), none does. The place in the caller's list; -1: it is another list.
+	* GGC_RA3_FACTION_ORDER_OLD=1: by their names, Allies, Japan, Soviet (Uprising: as our store has them) */
 static Int placeInOurList( Int drawn, Int count )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANDOM_SIDES_OLD");
-	if (Sage::currentGame() != Sage::Game::RedAlert3 || (old != nullptr && old[0] == '1'))
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANDOM_SIDES_OLD"), *byName = GGC_LOGIC_ENV("GGC_RA3_FACTION_ORDER_OLD");
+	const Bool byId = !(byName != nullptr && byName[0] == '1');
+	if (!Sage::isRedAlert3Family() || (!byId && Sage::currentGame() != Sage::Game::RedAlert3) || (old != nullptr && old[0] == '1'))
 		return -1;
 	std::vector<std::pair<AsciiString, Int>> sides;
 	for (Int i = 0; i < ThePlayerTemplateStore->getPlayerTemplateCount(); ++i)
@@ -1031,7 +1134,10 @@ static Int placeInOurList( Int drawn, Int count )
 	}
 	if ((Int)sides.size() != count)
 		return -1;
-	std::sort( sides.begin(), sides.end(), []( const auto &a, const auto &b ) { return a.first.compare( b.first ) < 0; } );
+	std::sort( sides.begin(), sides.end(), [byId]( const auto &a, const auto &b )
+	{
+		return byId ? Sage::instanceHash( a.first.str() ) < Sage::instanceHash( b.first.str() ) : a.first.compare( b.first ) < 0;
+	} );
 	return sides[drawn].second;
 }
 
@@ -1061,12 +1167,12 @@ Int RA3GameLogic::randomFactionIndex( Int slot, Int count ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// SPELL_BOOK_PLACE (83B430, E1): it is only made, so it is at the map's origin, and what its powers hurt is hurt from there (an armor's sides).
-/// GGC_RA3_SPELL_BOOK_PLACE_OLD=1, and Uprising (not read): where its player starts, or at 10, 10
+/// SPELL_BOOK_PLACE (83B430, E1; Uprising 84A090 the same): it is only made, so it is at the map's origin, and what its powers hurt is hurt from there (an armor's sides).
+/// GGC_RA3_SPELL_BOOK_PLACE_OLD=1: where its player starts, or at 10, 10
 static Coord3D spellBookPlace( const Coord3D &before )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SPELL_BOOK_PLACE_OLD");
-	if (!Sage::isRedAlert3Family() || RA3Scripts::uprisingRules() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+	if (!Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return before;
 	Coord3D origin;
 	origin.zero();
@@ -1364,6 +1470,14 @@ UpdateSleepTime RA3GameLogic::runUpdate( UpdateModulePtr u, UnsignedInt now, Int
 	return wanted < 1 ? UPDATE_SLEEP_NONE : wanted;
 }
 
+/// (7A3AD0, E1: the first function of SquishCollide's update table C30EE8, its phase 880710 = 2, E2; Uprising 7E9A30, C41CE0, AEC1A0) a kept crush
+/// kills in phase 2, where the victim's module is; ours for one without physics at the phase's beginning. GGC_RA3_KEPT_CRUSH_PHASE_OLD=1: before the objects' frame start
+static Bool crushesInPhase2()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_KEPT_CRUSH_PHASE_OLD");
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 /** (4F81F0's segments 3 to 6, E1 + E2) the four arrays one after the other, each to its end as it is then: what an update adds to it runs this
 	* frame too. After each the updates that sleep for good go to the forever list, from the back, the last one into the gap */
 void RA3GameLogic::runUpdates( UnsignedInt now, UpdateModulePtr &current )
@@ -1372,7 +1486,11 @@ void RA3GameLogic::runUpdates( UnsignedInt now, UpdateModulePtr &current )
 	{
 		m_phaseNow = phase;
 		if (phase == PHASE_NORMAL)
+		{
 			RA3BuildabilityGrid::settleCreated(now);	// (new buildings on the sea)
+			if (crushesInPhase2())
+				runKeptCrushes();
+		}
 		std::vector<UpdateModulePtr> &updates = m_phase[phase];
 		Bool split = phase != 0;	// (segment 3 has four fifths of phase 0's, segment 4 the rest)
 		for (size_t i = 0; i < updates.size(); ++i)
@@ -1725,6 +1843,20 @@ static Bool placedAsOriginal( const char *old )
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+/** (4F8245-4F8373, E2) time stands still for a camera's movement (CAMERA_MOD_FREEZE_TIME, till the movement is over: 5EACB0, 5B9840) or for the debug
+	* window's pause (5571F0: ours is asked after the scripts, whose update alone lets the window answer anew), and no message 1 (5AF510's, the game's end: MSG_CLEAR_GAME_DATA) waits: that one lets the debug window go on and the
+	* frame runs. Not a script's FREEZE_TIME: that (5A6E5F, +182E8) stops only what is seen, 4F81F0 does not read it (freezeClient).
+	* (OpenCNC: not in a network game, as GameEngine::isTimeFrozen; 4F81F0 does not ask) */
+static Bool standsStill()
+{
+	if (TheNetwork != nullptr || TheTacticalView == nullptr || !TheTacticalView->isTimeFrozen() || TheTacticalView->isCameraMovementFinished())
+		return FALSE;
+	if (!TheCommandList->containsMessageOfType( GameMessage::MSG_CLEAR_GAME_DATA ))
+		return TRUE;
+	TheScriptEngine->forceUnfreezeTime();
+	return FALSE;
+}
+
 /// Red Alert 3's frame. The original's (4F81F0) has six segments; what each does, and where this one still differs:
 /// claude_docs, 43
 Bool RA3GameLogic::runFrame( GameLogic &logic )
@@ -1741,11 +1873,22 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 	// after the segments: the destroyed objects are still there for the victory conditions and the levels
 	const Bool destroyLast = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_FRAME_DESTROY_OLD") );
 
+	// looked at before the scripts: they stand still too, and the frame whose script freezes the camera's time still runs to its end.
+	// GGC_RA3_FRAME_FREEZE_OLD=1: after them
+	const Bool freezeFirst = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_FRAME_FREEZE_OLD") );
+	if (freezeFirst)
+	{
+		TheFramePacer->setTimeFrozen(standsStill());
+		if (TheFramePacer->isTimeFrozen())
+			return TRUE;
+	}
 	{
 		PerfStats::Scope perf(PerfStats::SCRIPTS);
 		runScriptFrame();
 	}
-	TheFramePacer->setTimeFrozen(TheGameEngine->isTimeFrozen());	// (the scripts may have changed it)
+	// (ScriptEngine's own freeze, of the maps whose scripts are not Red Alert 3's: a script must be able to end it, so it is asked after them)
+	TheFramePacer->setTimeFrozen(freezeFirst ? TheNetwork == nullptr && (TheScriptEngine->isTimeFrozenScript() || TheScriptEngine->isTimeFrozenDebug()) :
+		TheGameEngine->isTimeFrozen());
 	if (TheFramePacer->isTimeFrozen())
 		return TRUE;
 	{
@@ -1773,7 +1916,8 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 		runFirstPaths();
 	if (!damageFirst)
 		runDamageOverTime();
-	runKeptCrushes();
+	if (!m_updateOrder || !crushesInPhase2())
+		runKeptCrushes();
 	RA3MeleeTouch::lookAll();		// (the end of segment 1, before the objects' frame start)
 	startObjectsFrame( now );
 	RA3MeleeTouch::forget();
@@ -1788,12 +1932,18 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 		runFirstPaths();
 
 	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
-	RA3AIUpdateInterface::ra3BeginNewborn();
+	// (77D260 in phase 2, E2) one made since the last updates has no stance till those of this frame are over, so its AI's first update still finds
+	// its root in 0; one made as the map is read has none till frame 1's (4EE040: the first any is due in).
+	// GGC_RA3_NEWBORN_PHASE_OLD=1: before the updates, a frame early
+	const Bool stancesInPhase2 = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_NEWBORN_PHASE_OLD") );
+	if (!stancesInPhase2)
+		RA3AIUpdateInterface::ra3BeginNewborn();
 	if (m_updateOrder)
 		runUpdates( now, logic.m_curUpdateModule );
 	else
 		runSleepyUpdates( logic, now );
-	RA3AIUpdateInterface::ra3BeginNewborn();
+	if (!stancesInPhase2 || now != 0)
+		RA3AIUpdateInterface::ra3BeginNewborn();
 	RA3WeaponSet::ra3RunHandedShots();
 	RA3ObjectExtension::lookAtWeapons( logic.m_objList );
 	RA3ObjectExtension::lookFromNewHeights( logic.m_objList );

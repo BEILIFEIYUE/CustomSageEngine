@@ -267,6 +267,9 @@ void RA3OreNodeBehavior::ra3LoadDone()
 	const Int left = empty ? 0 : m_boxesStored - 1;
 	if ( Object *miner = ra3MinerAtDock() )
 	{
+		// (81F75F, E1: ahead of the look at the time, 81F78B) it is the recent user in the last frame too. GGC_RA3_ORE_USER_LAST_OLD=1: not
+		if ( ra3OreRecentUserOn() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ORE_USER_LAST_OLD") ) )
+			ra3NoteRecentUser( miner->getID() );
 		AIUpdateInterface *ai = miner->getAIUpdateInterface();
 		SupplyTruckAIInterface *truck = ai != nullptr ? ai->getSupplyTruckAIInterface() : nullptr;
 		RA3OreMinerBehavior *load = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ORE_LAST_LOAD_OLD") ) ? RA3OreMinerBehavior::of( miner ) : nullptr;
@@ -462,13 +465,15 @@ void RA3OreNodeBehavior::advanceGatheredAndNotify( Bool wasEmpty )
 		if ( fromBoxes > m_gatheredValue )
 			m_gatheredValue = fromBoxes > maximum ? maximum : fromBoxes;
 	}
+	// (71CA13, 71CA91, E1) both are said with the node's place. GGC_RA3_ORE_SAID_AT_OLD=1 (sound only): with none, as before
+	const Coord3D *saidAt = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ORE_SAID_AT_OLD") ) ? getObject()->getPosition() : nullptr;
 	if ( m_notifyState == 0 )
 	{
 		const double rem = 1.0 - (double)(UnsignedInt)m_gatheredValue / (double)(UnsignedInt)maximum;
 		if ( (double)d->m_lowNotificationPercent >= rem )
 		{
 			if ( TheEva && d->m_lowNotificationEva.isNotEmpty() )
-				RA3Eva::get()->playRA3( d->m_lowNotificationEva );
+				RA3Eva::get()->playRA3( d->m_lowNotificationEva, saidAt );
 			m_notifyState = 1;
 		}
 	}
@@ -477,7 +482,7 @@ void RA3OreNodeBehavior::advanceGatheredAndNotify( Bool wasEmpty )
 		if ( (UnsignedInt)m_gatheredValue >= (UnsignedInt)maximum )
 		{
 			if ( TheEva && d->m_depletedNotificationEva.isNotEmpty() )
-				RA3Eva::get()->playRA3( d->m_depletedNotificationEva );
+				RA3Eva::get()->playRA3( d->m_depletedNotificationEva, saidAt );
 			if ( TheAudio && d->m_depletedAudio.isNotEmpty() )
 			{
 				AudioEventRTS ev( d->m_depletedAudio );

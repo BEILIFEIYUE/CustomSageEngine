@@ -218,7 +218,7 @@ void RA3Eva::updateLooksOld(UnsignedInt frame)
 			continue;
 		if (m_ra3Sighted.insert(o->getID()).second && !first)
 		{
-			if (RA3AudioSettings4::shouldAllowEnemySightedEva(o, m_localPlayer))
+			if (RA3AudioSettings4::shouldAllowEnemySightedEva(o, m_localPlayer) && !RA3Commander::say(o->getControllingPlayer(), RA3Commander::FIRST_SEEN))
 			{
 				AsciiString overrideEv;
 				if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))

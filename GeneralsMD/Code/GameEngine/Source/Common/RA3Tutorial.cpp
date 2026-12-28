@@ -547,6 +547,13 @@ void update()
 		g_state.militaryCaptionExpireFrame = 0;
 	}
 
+	if (g_state.radarMoviePlaying && !g_state.radarMovie.empty())
+	{
+		const bool headless = TheGlobalData && TheGlobalData->m_headless;
+		if (headless || !RA3Movie::shown() || RA3Movie::ended())
+			notifyMovieFinished(g_state.radarMovie.c_str());
+	}
+
 	if (!g_state.active)
 	{
 		if (g_pendingRestartLesson > 0 && TheGameLogic && !TheGameLogic->isInGame() && !TheGameLogic->isLoadingMap())
@@ -563,13 +570,6 @@ void update()
 	{
 		if (g_state.infoBoxes[i].expireFrame > 0 && frame >= g_state.infoBoxes[i].expireFrame)
 			g_state.infoBoxes.erase(g_state.infoBoxes.begin() + static_cast<ptrdiff_t>(i));
-	}
-
-	if (g_state.radarMoviePlaying && !g_state.radarMovie.empty())
-	{
-		const bool headless = TheGlobalData && TheGlobalData->m_headless;
-		if (headless || !RA3Movie::shown() || RA3Movie::ended())
-			notifyMovieFinished(g_state.radarMovie.c_str());
 	}
 
 	if (!g_victoryRecorded && g_state.lesson >= 1 && TheVictoryConditions && TheGameLogic && TheGameLogic->isInGame())
@@ -601,6 +601,9 @@ void onGameReset()
 	}
 	else
 	{
+		if (g_state.radarMoviePlaying)
+			RA3Movie::stop();
+		g_state.radarMoviePlaying = false;
 		g_state.hotSpots.clear();
 		g_state.objectives.clear();
 		g_state.popups.clear();
@@ -1706,6 +1709,8 @@ void playRadarMovie(const char *movieName)
 	{
 		g_state.radarMoviePlaying = false;
 		g_state.finishedVideos.insert(Sage::lowerCase(movieName));
+		// (ours: an installation without its films still has what is said in them)
+		queueMovieSubtitles(movieName);
 	}
 }
 

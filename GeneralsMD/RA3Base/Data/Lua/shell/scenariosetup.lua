@@ -9,7 +9,7 @@
 --   - Faction selector ("factionController"): "sovietFaction", "alliedFaction", "japanFaction"
 --   - "descriptionTextListBox" + "scrollBar": wrapped challenge briefing text ($SCENARIO:DESCRIPTION_XX)
 --   - Bottom buttons: "btnBack" ($BACK -> scenariomap), "btnUnlocks" ($UNLOCKS -> scenariounlocks),
---     "btnPlay" ($PLAY -> records challenge completion, shows EngagingContent load screen, transitions to post-game)
+--     "btnPlay" ($PLAY -> starts the challenge; main.lua shows its results once it is won)
 --
 -- For scripts (tests): scenariosetup.state(), scenariosetup.ui(), scenariosetup.selectFaction(side),
 -- scenariosetup.unlocks(), scenariosetup.play(), scenariosetup.back().
@@ -262,7 +262,7 @@ function scenariosetup.unlocks()
   })
 end
 
-function scenariosetup.play(simSeconds)
+function scenariosetup.play()
   if not s or not s.scenario then
     return false
   end
@@ -270,19 +270,13 @@ function scenariosetup.play(simSeconds)
   if shell.busy() then
     return false
   end
-  local sc = s.scenario
-  if game.completeScenario then
-    s.postResult = game.completeScenario(sc.uiName, tonumber(simSeconds) or 0, s.faction)
+  local ok, why = game.startChallenge(s.scenario.uiName, s.faction)
+  if not ok then
+    print("scenariosetup: " .. s.scenario.uiName .. " does not start: " .. tostring(why))
+    return false
   end
   s.launched = true
-  if shell.has("engagingload") then
-    return shell.go("engagingload", {
-      simulated = true,
-      mapName = sc.mapName or "",
-      returnTo = "scenariopostgame",
-    })
-  end
-  return shell.go("scenariopostgame")
+  return true
 end
 
 function scenariosetup.onShow(screen, args)
@@ -321,7 +315,6 @@ function scenariosetup.onShow(screen, args)
     playerIcons = {},
     buttons = {},
     launched = false,
-    postResult = nil,
   }
 
   -- Title bar shows selected challenge title
@@ -426,9 +419,7 @@ function scenariosetup.onShow(screen, args)
 
   s.buttons.back = button.make(screen:child("btnBack"), "$BACK", scenariosetup.back)
   s.buttons.unlocks = button.make(screen:child("btnUnlocks"), "$UNLOCKS", scenariosetup.unlocks)
-  s.buttons.play = button.make(screen:child("btnPlay"), "$PLAY", function()
-    scenariosetup.play(0)
-  end)
+  s.buttons.play = button.make(screen:child("btnPlay"), "$PLAY", scenariosetup.play)
 
   applyFaction(s.faction)
   game.music("ChallengeMapTrack")
@@ -443,7 +434,7 @@ function scenariosetup.onKey(screen, key, down, repeated)
     return true
   elseif key == "ENTER" or key == "NUMPADENTER" then
     if down and not repeated then
-      scenariosetup.play(0)
+      scenariosetup.play()
     end
     return true
   end

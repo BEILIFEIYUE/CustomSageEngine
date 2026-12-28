@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/MapObject.h"
@@ -137,6 +138,26 @@ void RA3PartitionManager::noteMapArea()
 	Region3D area;
 	TheTerrainLogic->getExtent( &area );
 	m_tree.setRegion( area );
+
+	// (992920, 991630, E1) a cell whose middle is not in that area is black to all, whoever looks (98FEF0, 9903B0: a cell's +50); then the local
+	// player's shroud anew (992120). GGC_RA3_BORDER_SHROUD_OLD=1: the cells know nothing of it
+	if( !Sage::isRedAlert3Family() || isSet( GGC_LOGIC_ENV("GGC_RA3_BORDER_SHROUD_OLD") ) )
+		return;
+	Bool changed = FALSE;
+	for( Int i = 0; i < m_totalCellCount; ++i )
+	{
+		PartitionCell &cell = m_cells[i];
+		const Real x = ((Real)cell.getCellX() + 0.5f) * m_cellSize + m_worldExtents.lo.x, y = ((Real)cell.getCellY() + 0.5f) * m_cellSize + m_worldExtents.lo.y;
+		const Bool outside = !(x > area.lo.x && x < area.hi.x && y > area.lo.y && y < area.hi.y);
+		if( outside == cell.isOutside() )
+			continue;
+		cell.setOutside( outside );
+		changed = TRUE;
+		for( Int player = 0; player < MAX_PLAYER_COUNT; ++player )
+			cell.invalidateShroudedStatusForAllCois( player );
+	}
+	if( changed && rts::getObservedOrLocalPlayer() != nullptr )
+		refreshShroudForLocalPlayer();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -191,6 +212,7 @@ void RA3PartitionManager::onRegistered( PartitionData *data )
 	Entry *entry = NEW Entry();
 	if( !obj->isKindOf( KINDOF_INERT ) && (!obj->isKindOf( KINDOF_PROJECTILE ) || obj->isKindOf( KINDOF_SMALL_MISSILE )) )
 		entry->node = m_tree.add( obj );
+	entry->player = obj->getControllingPlayer();
 	if( RA3ContactManager::takesPart( obj ) )
 		entry->body = m_contacts.add( obj );
 	data->friend_setIndexEntry( entry );
@@ -247,12 +269,26 @@ Bool RA3PartitionManager::touchesNothing( Object *obj )
 	return TRUE;
 }
 
-/// (779710) its owner's tree is another one
+/// (7AF1F0, E1) it is another player's: it is taken out and put in anew at once, so it is the first of all, whatever its tree is. The same player's whose
+/// tree is another one (its team has relations of its own now) goes over with an update (994E50) and keeps its place among all.
+/// GGC_RA3_TREE_OWNER_OLD=1: so does another player's
 void RA3PartitionManager::onOwnerMayChange( PartitionData *data )
 {
-	const Entry *entry = static_cast<const Entry *>( data->friend_getIndexEntry() );
-	if( entry != nullptr && entry->node && entry->node->tree != RA3PartitionTree::treeOf( entry->node->object ) )
-		m_tree.noteMoved( entry->node );
+	Entry *entry = static_cast<Entry *>( data->friend_getIndexEntry() );
+	if( entry == nullptr || entry->node == nullptr )
+		return;
+	Object *obj = entry->node->object;
+	const Player *player = obj->getControllingPlayer();
+	const Bool changed = player != entry->player;
+	entry->player = player;
+	if( !changed || !Sage::isRedAlert3Family() || isSet( GGC_LOGIC_ENV("GGC_RA3_TREE_OWNER_OLD") ) )
+	{
+		if( entry->node->tree != RA3PartitionTree::treeOf( obj ) )
+			m_tree.noteMoved( entry->node );
+		return;
+	}
+	m_tree.remove( entry->node );
+	entry->node = m_tree.add( obj );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -267,6 +303,7 @@ static RA3PartitionTree::Query queryOf( const Object *obj, const Coord3D *pos, R
 	query.radius = maxDist;
 	query.filters = filters;
 	query.except = obj;
+	query.box = nullptr;
 	query.props = oldProps();
 	for( PartitionFilter **filter = filters; filter != nullptr && *filter != nullptr && !query.props; ++filter )
 		query.props = (*filter)->takesProps();		// (76C230 no, 7A8B70 yes)
@@ -346,6 +383,25 @@ Object *RA3PartitionManager::findClosest( const Object *obj, const Coord3D *pos,
 	if( closestVec != nullptr )
 		*closestVec = vec;
 	return closest;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3PartitionManager::findInBox( const Region2D &box, PartitionFilter **filters, std::vector<Object *> &found ) const
+{
+	const Coord3D nowhere = { 0.0f, 0.0f, 0.0f };
+	RA3PartitionTree::Query query = queryOf( nullptr, &nowhere, 0.0f, FROM_CENTER_2D, filters );
+	query.box = &box;
+	std::vector<RA3PartitionTree::Found> those;
+	m_tree.findInBox( query, those );
+	for( const RA3PartitionTree::Found &one : those )
+		found.push_back( one.object );
+}
+
+Object *RA3PartitionManager::findClosestInBox( const Coord3D &at, const Region2D &box, Real radius, PartitionFilter **filters ) const
+{
+	RA3PartitionTree::Query query = queryOf( nullptr, &at, radius, FROM_BOUNDINGSPHERE_2D, filters );
+	query.box = &box;
+	return m_tree.findClosest( query );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -643,6 +699,12 @@ void RA3PartitionManager::lookAround( Real centerX, Real centerY, Real radius, P
 	}
 	Int atX, atY;
 	worldToCell( centerX, centerY, &atX, &atY );
+	// (993010, 992960, E1) toward 0: from less than a cell off the map's low edges it looks out of the first cell. GGC_RA3_LOOK_CELL_OLD=1: from the one before
+	if( Sage::isRedAlert3Family() && !isSet( GGC_LOGIC_ENV("GGC_RA3_LOOK_CELL_OLD") ) )
+	{
+		atX = (Int)((centerX - m_worldExtents.lo.x) * m_cellSizeInv);
+		atY = (Int)((centerY - m_worldExtents.lo.y) * m_cellSizeInv);
+	}
 	const Real ground = getCellAt( atX, atY ) != nullptr ? m_ground[atY * m_cellCountX + atX] : 0.0f;
 
 	eachRowOfCircle( cells, [&]( Int half, Int up )

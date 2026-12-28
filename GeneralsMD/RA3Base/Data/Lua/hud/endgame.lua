@@ -95,7 +95,7 @@ function endgame.update(ms, faction)
     end
     return
   end
-  if s then
+  if s or (game.endScreenWaits and game.endScreenWaits()) then
     return
   end
   s = { result = result, loops = 0, shown = false, closed = false }

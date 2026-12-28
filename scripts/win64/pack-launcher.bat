@@ -3,12 +3,12 @@ rem ---------------------------------------------------------------------------
 rem  pack-launcher.bat - builds the OpenCNC test launcher and stages a package
 rem  for testers:
 rem
-rem    build\launcher\OpenCNC-<version>-b<build>-<commit>\
+rem    build\launcher\OpenCNC-<version>-b<build>-<commit>-<packed>\
 rem        OpenCNC-Launcher.exe     the launcher (tools\launcher)
 rem        bin\                     generalszh.exe, its DLLs, the VC++ runtime
 rem        RA3Base\                 OpenCNC's base data, as committed at HEAD
 rem        VERSION.txt, README.txt  version and the testers' instructions
-rem    build\launcher\OpenCNC-<version>-b<build>-<commit>.zip
+rem    build\launcher\OpenCNC-<version>-b<build>-<commit>-<packed>.zip
 rem
 rem  No original game file goes into the package.
 rem
@@ -18,7 +18,8 @@ rem    -nozip   stage the folder only
 rem    -pdb     also copy generalszh.pdb (large; for testers who debug)
 rem
 rem  version = tools\launcher\VERSION (major.minor.patch) + build (the commit
-rem  count of HEAD) + the commit's short hash and date.
+rem  count of HEAD) + the commit's short hash and date; packed = the local time
+rem  of the packing, yyyymmdd-hhmm (VERSION.txt has it with the time zone).
 rem  Needs: Visual Studio 2022 or Build Tools (C++), git. This file is ASCII.
 rem ---------------------------------------------------------------------------
 setlocal EnableExtensions EnableDelayedExpansion
@@ -67,9 +68,19 @@ if not defined COMMIT (
     echo [pack] git did not answer - run this inside the repository, with git on PATH
     exit /b 1
 )
-set "NAME=OpenCNC-%VER%-b%BUILD%-%COMMIT%"
+rem (PowerShell's: %DATE% is written as the system's language has it)
+set "PACKED="
+for /f "tokens=1,2 delims=|" %%i in ('powershell -NoProfile -Command "$t = Get-Date; $t.ToString('yyyyMMdd-HHmm') + [char]124 + $t.ToString('yyyy-MM-dd HH:mm:ss zzz')"') do (
+    set "STAMP=%%i"
+    set "PACKED=%%j"
+)
+if not defined PACKED (
+    echo [pack] PowerShell did not give the time
+    exit /b 1
+)
+set "NAME=OpenCNC-%VER%-b%BUILD%-%COMMIT%-%STAMP%"
 set "STAGE=%OUT%\%NAME%"
-echo [pack] version %VER% build %BUILD% commit %COMMIT% (%CDATE%)
+echo [pack] version %VER% build %BUILD% commit %COMMIT% (%CDATE%), packed %PACKED%
 
 rem --- the compiler ----------------------------------------------------------
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -172,7 +183,7 @@ for %%f in ("%GAME%\generalszh.exe") do set "EXETIME=%%~tf"
     echo commit    %COMMIT%
     echo date      %CDATE%
     echo game exe  built %EXETIME%
-    echo packed    %DATE% %TIME:~0,8%
+    echo packed    %PACKED%
     echo.
     echo tracked files that differed from the commit when this was packed:
 )

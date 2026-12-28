@@ -38,6 +38,8 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RA3GlobalSettings1C.h"
@@ -49,6 +51,8 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 #include <cmath>
+
+#include <algorithm>
 
 //-------------------------------------------------------------------------------------------------
 RA3RedAlertManager::RA3RedAlertManager(Player *owner)
@@ -87,6 +91,7 @@ void RA3RedAlertManager::init(const RA3RedAlertTemplate *tmpl)
 	m_damageRaised = FALSE;
 	m_shownLevel = NONE_SHOWN;
 	m_alertShown = FALSE;
+	m_deposit = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -223,9 +228,9 @@ void RA3RedAlertManager::update()
 	}
 	m_level = m_threat < m_template->getOrangeAreaThreatThreshold() ? 0 : m_threat < m_template->getRedAreaThreatThreshold() ? 1 : 2;
 	showLevel();
-	if (m_redAlertStartFrame != 0 && !m_alertShown && versus())
+	if (m_redAlertStartFrame != 0 && !m_alertShown && versus() && !Sage::isUprisingData())
 		showAlert();		// (a file of before)
-	if (m_redAlertStartFrame == 0 || m_damageRaised || !versus())
+	if (m_redAlertStartFrame == 0 || m_damageRaised || !versus() || Sage::isUprisingData())	// (Uprising 85F120: no damage there)
 		return;
 	const UnsignedInt later = (UnsignedInt)( (Int)m_template->getBuildingDamageIncreaseTime() * LOGICFRAMES_PER_SECOND );
 	if (now <= m_redAlertStartFrame + later)
@@ -236,6 +241,42 @@ void RA3RedAlertManager::update()
 		wearAway(obj, m_template->getUpdatedBuildingDamagePerSecond());
 	}
 	m_damageRaised = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3RedAlertManager::startDeposit(UnsignedInt amount)
+{
+	if (!m_owner || !m_template || !TheGameLogic || amount == 0 || m_redAlertStartFrame != 0 || getThreatLevel() < 2)
+		return;
+	m_redAlertStartFrame = std::max(TheGameLogic->getFrame(), 1u);
+	m_deposit = amount;
+	// 0x84B260
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_owner || !o->isKindOf(KINDOF_CAN_ATTACK) || o->isKindOf(KINDOF_STRUCTURE) || o->isEffectivelyDead())
+			continue;
+		RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(o);
+		for (Int rank = -1; tracker && tracker->canGainExpForLevel(1) && tracker->getCurrentRank() != rank; )
+		{
+			rank = tracker->getCurrentRank();
+			tracker->setMinVeterancyLevel(static_cast<VeterancyLevel>(rank), TRUE);
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3RedAlertManager::updateDeposit()
+{
+	if (m_deposit == 0)
+		return;
+	const UnsignedInt chunk = std::min(m_deposit, std::max(getMaxDepositChunkSize(), 1u));
+	RA3Player::of(m_owner)->depositRA3Category(chunk, 20);
+	m_deposit -= chunk;
+	if (m_deposit == 0)
+	{
+		m_redAlertStartFrame = 0;
+		m_threat = 0.0f;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -341,7 +382,7 @@ void RA3RedAlertManager::wearAway(Object *obj, Real damage)
 /** (842660, E1) a structure put down in his red alert: RedAlertBuildingDamagePerSecond, also when the others take more by now (the original's own) */
 void RA3RedAlertManager::onStructureCreated(Object *structure)
 {
-	if (stepsOn() && m_template != nullptr && m_redAlertStartFrame != 0 && structure->isKindOf(KINDOF_STRUCTURE) &&
+	if (stepsOn() && !Sage::isUprisingData() && m_template != nullptr && m_redAlertStartFrame != 0 && structure->isKindOf(KINDOF_STRUCTURE) &&
 		!RA3Scripts::threatBonusDisabled(m_owner->getPlayerIndex()))
 		wearAway(structure, m_template->getBuildingDamagePerSecond());
 }
@@ -353,6 +394,9 @@ void RA3RedAlertManager::onStructureCreated(Object *structure)
 	* GGC_RA3_REDALERT_MISSION_OLD=1: there the announcement and the alert, as before */
 void RA3RedAlertManager::activateRedAlert()
 {
+	// Uprising 854F10: it has no other than a challenge's (startDeposit)
+	if (Sage::isUprisingData())
+		return;
 	if (!stepsOn())
 	{
 		activateRedAlertOld();

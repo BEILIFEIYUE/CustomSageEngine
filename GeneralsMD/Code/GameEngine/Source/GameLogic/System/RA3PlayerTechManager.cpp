@@ -713,6 +713,9 @@ void RA3PlayerTechManager::update()
 		m_playerTemplate->getTechRankPointsPerSecond() != 0;
 	const Bool gained = gains && gainRankPoints();
 
+	if (RA3RedAlertManager *alert = RA3Player::of(m_owner)->getRA3RedAlertManager())
+		alert->updateDeposit();
+
 	// Per-second threat decay, RedAlert building damage, and TechRank point accumulation
 	if (TheGameLogic->getFrame() == 0 || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)
 		return;

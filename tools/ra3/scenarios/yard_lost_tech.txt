@@ -1,0 +1,23 @@
+# yard_lost_tech (rules 4; GGC_RA3_YARD_LOST_OLD=1, the ifr4old lines: its entry goes with the building): a Soviet building going up and what it needs are
+# destroyed in one frame. 1.12 (E1): each frame 7BA770 finds the conditions gone and asks 7993D0 -> 7ABA60 with 1, which finds no building and leaves the
+# entry as it is (7ABC34); the conditions back, it is ready to be put down again (yard_lost.txt). The refinery needs a power plant.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: spawn pw me SovietPowerPlant near start 900 -500 facing 270
+0: money 5000
+4: cy build SovietRefinery
+8: cy place br SovietRefinery near start -250 300 facing 270
+30: expect br status UNDER_CONSTRUCTION
+40: br kill
+40: pw kill
+43: expect br gone
+50: ifr4new GGC_RA3_YARD_LOST_OLD expect cy construct SovietRefinery building
+50: ifr4old GGC_RA3_YARD_LOST_OLD expect cy construct SovietRefinery none
+60: spawn pw2 me SovietPowerPlant near start 900 -500 facing 270
+64: ifr4new GGC_RA3_YARD_LOST_OLD expect cy construct SovietRefinery ready
+64: ifr4old GGC_RA3_YARD_LOST_OLD expect cy construct SovietRefinery none
+70: quit

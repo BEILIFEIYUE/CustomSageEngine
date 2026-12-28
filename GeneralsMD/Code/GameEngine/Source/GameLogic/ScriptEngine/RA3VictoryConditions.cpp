@@ -33,6 +33,7 @@
 #include "Common/SageGame.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
+#include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Eva.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/ElimVictoryConditions.h"
@@ -317,7 +318,7 @@ static Bool isMission()
 	if (RA3Tutorial::isActive())
 		return true;
 	if (!asksScripts() || RA3Scripts::uprisingRules())
-		return RA3Scripts::hasRA3Scripts();
+		return RA3Scripts::decideVictoryAlone();
 	return RA3Game::isTestMission();
 }
 
@@ -527,6 +528,7 @@ Bool RA3VictoryConditions::takeOut(Int slot)
 {
 	Player *gone = m_players[slot];
 	m_isDefeated[slot] = true;
+	RA3Commander::notePlayerDefeated(gone);
 
 	ThePartitionManager->revealMapForPlayerPermanently(gone->getPlayerIndex());
 	TheGameClient->updateFakeDrawables();

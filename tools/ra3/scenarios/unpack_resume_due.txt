@@ -1,0 +1,56 @@
+# unpack_resume_due: a building resumed after a pause is finished when it would have been by the frames it had (6F7160, E2: 6F718A..6F71AE):
+# 1.12 works out [3C] + [38] - now first (its begin, moved on by the pause, + its frames), then 6F6F20 reckons its frames and its begin anew by
+# the player's power, and the wake up at the end is the first one's; 775270 finishes it in whatever call it is woken for.
+# How the numbers come about (SovietPowerPlant, UnpackTime 10 s: 150 frames; the lines count as in yard_soviet_resume: "place" at 6, begun at 7,
+# k steps at line 7 + k; an order is carried out the line after):
+# A, enough power: held at 56 after 49 steps, on again at 100: finished at 7 + 150 + (100 - 56) = 201. 6F6F20's begin is 100 - trunc(150 x
+#    float(49/150)) = 100 - 48: by that it would be 202 (GGC_RA3_UNPACK_RESUME_OLD=1). 49 is one of the few steps that lose a frame in floats too.
+# B: begun at 215, held at 325 after 110 steps; while it is held four Tesla coils (-75 each) take the power away; on again at 435: finished at
+#    215 + 150 + 110 = 475 all the same. By its new frames (225 at 0.5, 255 at 0.3) 60 or 68 are left: 495 or 503 (=1). It is not wholly
+#    paid for then (205 / 225 or 227 / 255 of the 800) and nobody asks for the rest (799390): the original's own oddity.
+# NOT RUN YET: whether a line sees its own frame's update is taken from yard_soviet_resume's money lines; A's 201 is the narrow one.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: money 1300
+every 10: report pp pq
+# A
+2: cy build SovietPowerPlant
+6: cy place pp SovietPowerPlant near start -250 300 facing 270
+6: cy place pp SovietPowerPlant near start -250 650 facing 270
+7: expect pp status UNDER_CONSTRUCTION
+55: cy hold SovietPowerPlant
+57: expect cy construct SovietPowerPlant held
+99: cy build SovietPowerPlant
+101: expect cy construct SovietPowerPlant building
+200: expect pp status UNDER_CONSTRUCTION
+201: ifr4new GGC_RA3_UNPACK_RESUME_OLD expect pp nostatus UNDER_CONSTRUCTION
+201: ifr4old GGC_RA3_UNPACK_RESUME_OLD expect pp status UNDER_CONSTRUCTION
+203: expect pp nostatus UNDER_CONSTRUCTION
+# B
+209: money 1300
+210: cy build SovietPowerPlant
+214: cy place pq SovietPowerPlant near start -250 650 facing 270
+214: cy place pq SovietPowerPlant near start 250 300 facing 270
+214: cy place pq SovietPowerPlant near start 0 -100 facing 270
+215: expect pq status UNDER_CONSTRUCTION
+324: cy hold SovietPowerPlant
+326: expect cy construct SovietPowerPlant held
+330: spawn td1 me SovietBaseDefenseAdvanced at 3100 1800 facing 0
+330: spawn td2 me SovietBaseDefenseAdvanced at 3180 1800 facing 0
+330: spawn td3 me SovietBaseDefenseAdvanced at 3260 1800 facing 0
+330: spawn td4 me SovietBaseDefenseAdvanced at 3340 1800 facing 0
+340: expect power low
+434: cy build SovietPowerPlant
+436: expect cy construct SovietPowerPlant building
+473: expect pq status UNDER_CONSTRUCTION
+477: ifr4new GGC_RA3_UNPACK_RESUME_OLD expect pq nostatus UNDER_CONSTRUCTION
+477: ifr4new GGC_RA3_UNPACK_RESUME_OLD expect cy construct SovietPowerPlant none
+477: ifr4new GGC_RA3_UNPACK_RESUME_OLD expect money > 510
+477: ifr4old GGC_RA3_UNPACK_RESUME_OLD expect pq status UNDER_CONSTRUCTION
+506: expect pq nostatus UNDER_CONSTRUCTION
+506: ifr4old GGC_RA3_UNPACK_RESUME_OLD expect money = 500
+510: quit

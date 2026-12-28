@@ -288,6 +288,7 @@ public:
 	void diedInside();
 	virtual void lookAgain() override;
 	virtual Bool bound(Drawable *draw) override;
+	Bool takesShroud() const;		///< 6FC830: the shroud counts for it
 	Bool isLooking() const;
 	Real howFar() const;
 	PlayerMaskType whoSees() const;

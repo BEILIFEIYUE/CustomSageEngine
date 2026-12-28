@@ -1,0 +1,18 @@
+# A building at work on an upgrade is selected (the user's crash of 2026-12-27: Zero Hour's control bar, still updated behind Red Alert 3's
+# interface, read the upgrade's picture from an entry that has none; b2839 went on, b2840 crashed). Run with a window: without one the
+# bar was never updated. GGC_RA3_CONTROL_BAR_OLD=1 crashes at frame 66. Data/Lua/tests/game/upgradeselected.lua.
+# Map: -ra3skirmish map_mp_2_feasel1, windowed (-win -xres 1024 -yres 768 -noFPSLimit).
+
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 90000
+0: lua tests.game.upgradeselected
+0: spawn u1 me AlliedConstructionYard near start 700 300 facing 270
+0: spawn ap me AlliedPowerPlant near start 700 50 facing 270
+0: spawn ap2 me AlliedPowerPlant near start 700 -150 facing 270
+1: spawn aref me AlliedRefinery near start 980 300 facing 270
+1: spawn u2 me JapanWarFactory near start 1250 50 facing 270
+1: spawn u3 me JapanBarracks near start 1250 350 facing 270
+1: spawn jr me JapanRefinery near start 1300 700 facing 270
+820: quit

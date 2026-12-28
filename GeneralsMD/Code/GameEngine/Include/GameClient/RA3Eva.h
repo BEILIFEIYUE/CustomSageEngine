@@ -99,6 +99,8 @@ class RA3Eva : public Eva
 		void playRA3Upgrade(const class RA3UpgradeTemplate *upgrade, const char *type, const Player *owner);
 		/// ... by what the local player is to the object's owner: himself, an ally, an enemy (a type each; nullptr: none)
 		void playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType);
+		/// one of "EnemyDefeated", "LocalPlayerVictorious"... waits to be said, or something is being said
+		Bool isTellingResult() const;
 		/// one of the player's at this machine is hurt: ownerType's, or what its weapon has to say (weaponsOwn)
 		void playRA3Hurt(const Object *obj, const char *ownerType, const AsciiString &weaponsOwn);
 		void dropWaiting()		///< nothing of what waits is said

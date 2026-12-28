@@ -14,6 +14,8 @@
 # Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the MCV's line as approach_spot_blocked's);
 # without graphics: -headless -noFPSLimit. GGC_RA3_ABILITY=1: the ability's steps.
 timebase: 15
+# (the sides named: a random one is an Ally's since GGC_RA3_FACTION_ORDER_OLD, whose own yard would count below)
+faction: Japan Japan
 messages: on
 0: money 10000
 0: spawn mc me AlliedMCV at 1370 2130 facing 90

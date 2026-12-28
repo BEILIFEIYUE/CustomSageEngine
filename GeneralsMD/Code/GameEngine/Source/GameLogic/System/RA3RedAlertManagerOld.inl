@@ -32,7 +32,7 @@ void RA3RedAlertManager::updateOneSecondOld()
 			m_threat = 0.0f;
 	}
 
-	if (m_redAlertStartFrame != 0 && m_template && TheGameLogic)
+	if (m_redAlertStartFrame != 0 && m_template && TheGameLogic && !Sage::isUprisingData())	// (Uprising 85F120: no damage there)
 	{
 		const UnsignedInt increaseFrames = (UnsignedInt)REAL_TO_INT_FLOOR(m_template->getBuildingDamageIncreaseTime() * LOGICFRAMES_PER_SECOND);
 		const Bool later = TheGameLogic->getFrame() - m_redAlertStartFrame >= increaseFrames;

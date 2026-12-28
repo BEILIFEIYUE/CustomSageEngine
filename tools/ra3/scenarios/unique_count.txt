@@ -1,0 +1,26 @@
+# unique_count (rules 4; GGC_RA3_UNIQUE_COUNT_OLD=1, the ifr4old lines: only buildings that work were counted, as before): one UNIQUE_UNIT is enough.
+# 1.12 (E1): each frame, before the unit is worked on, 7BA770 asks 8451F0: a UNIQUE_UNIT waits while its player has one that lives (844DF0 with 1 and 0:
+# units and buildings, finished or not; 83B280 leaves out a CLONED one). Natasha is being made as another joins the player: the work stops, nothing is
+# paid, the entry stays; the other dead, it goes on. BuildTime 30: 450 frames, 44 of them done at 50 (10%); 114 of them at 120 before (25%).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn br me SovietBarracks near start 300 650 facing 270
+0: spawn bl me SovietTechStructure near start -400 -200 facing 270
+0: spawn sr me SovietPowerPlantAdvanced near start 950 -550 facing 270
+4: expect power enough
+5: expect br canbuild SovietCommandoTech1
+5: br produce SovietCommandoTech1
+8: expect br queue = 1
+40: expect br making SovietCommandoTech1 > 5
+50: spawn na me SovietCommandoTech1 near start -900 -900 facing 0
+120: ifr4new GGC_RA3_UNIQUE_COUNT_OLD expect br making SovietCommandoTech1 < 12
+120: ifr4old GGC_RA3_UNIQUE_COUNT_OLD expect br making SovietCommandoTech1 > 22
+120: expect br queue = 1
+121: na kill
+200: ifr4new GGC_RA3_UNIQUE_COUNT_OLD expect br making SovietCommandoTech1 > 25
+200: ifr4new GGC_RA3_UNIQUE_COUNT_OLD expect br making SovietCommandoTech1 < 30
+560: expect objects SovietCommandoTech1 = 1
+560: expect br queue = 0
+570: quit

@@ -333,6 +333,7 @@ public:
 	// Locomotor sets & active state
 	void ra3WakeUpNow() { wakeAIUpNow(); }
 	Bool ra3LocomotorSetWorksHere(LocomotorSetType set) const;
+	Bool ra3SurfacesOfSet(LocomotorSetType set, LocomotorSurfaceTypeMask &surfaces, UnsignedInt &ra3Surfaces) const;	///< 796890: what that set goes on; FALSE: it has none
 	Real ra3LocomotorSetCirclingRadius(LocomotorSetType set) const;
 	Int ra3AimEnterSet();
 	void ra3AimExitSet( Int kept );

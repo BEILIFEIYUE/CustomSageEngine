@@ -20,6 +20,7 @@ local ui = require("ui")
 local cafe = require("cafe.button")
 local messagebox = require("shell.messagebox")
 local options = require("shell.options")
+local scenariopause = require("hud.scenariopause")
 
 local pausemenu = {}
 
@@ -479,21 +480,25 @@ function pausemenu.open()
   if s then
     return true
   end
+  if game.challenge().active then
+    return scenariopause.open()
+  end
   return ui.show(SCREEN, nil, controller) ~= nil
 end
 
 function pausemenu.close()
+  scenariopause.close()
   if s then
     ui.hide(SCREEN)
   end
 end
 
 function pausemenu.isOpen()
-  return s ~= nil
+  return s ~= nil or scenariopause.isOpen()
 end
 
 function pausemenu.button(name)
-  return s and s.buttons[name]
+  return s and s.buttons[name] or scenariopause.button(name)
 end
 
 function pausemenu.objectiveLines()

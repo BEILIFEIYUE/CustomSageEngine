@@ -798,6 +798,12 @@ void RA3Commands::postOrderMode(Int mode)
 		m->appendIntegerArgument(mode);
 }
 
+void RA3Commands::postRedAlert(UnsignedInt money)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_RED_ALERT))
+		m->appendIntegerArgument(static_cast<Int>(money));
+}
+
 void RA3Commands::postReverseMoveTo(const Coord3D &where)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_REVERSE_MOVE))

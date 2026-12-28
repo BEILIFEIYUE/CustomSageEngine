@@ -53,6 +53,7 @@ public:
 		PartitionFilter **filters;	///< nullptr ends them; nullptr: none
 		const Object *except;				///< not this one
 		Bool props;									///< the props' tree too
+		const Region2D *box;				///< (9970F0, 996020) only those whose place is in it; nullptr: wherever
 	};
 
 	struct Found
@@ -89,6 +90,7 @@ public:
 
 	static Int treesFor( const Query &query ) { return query.props ? TREES : TREES - 1; }		///< (the props' is the last)
 	void findInRange( const Query &query, std::vector<Found> &found ) const;		///< 9970F0, not sorted
+	void findInBox( const Query &query, std::vector<Found> &found ) const;			///< 9970F0 with a box and no place (997820): neither the place nor the radius counts
 	Object *findClosest( const Query &query ) const;														///< 996020
 	const Node *getFirst() const { return m_all; }		///< every object, the last one in first (996FC0)
 

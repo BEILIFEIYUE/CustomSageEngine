@@ -31,6 +31,7 @@
 #include "Common/SageSettings/SageSettingsSource.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/RA3Profile.h"
+#include "Common/RAUChallenge.h"
 #include "Common/RA3Tutorial.h"
 
 #include "Common/ActionManager.h"
@@ -173,6 +174,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/Module/RA3WallHubBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "Common/MapObject.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
@@ -184,6 +186,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3UI.h"
 #include "GameClient/RA3GameAPI.h"	// (base package 1: RA3PlacementAssist)
+#include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Plan.h"
 #include "lua.h"
@@ -4473,6 +4476,21 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const RA3ScriptAction act(w[2].c_str(), parms);
 			RA3Scripts::executeActionForTest(&act);
 		}
+		// campaign5 borders <x0> <y0> <x1> <y1> ...: the map's borders as MAP_SWITCH_BORDER counts them, in cells of the height map
+		else if (w[1] == "borders" && w.size() >= 6)
+		{
+			std::vector<IRegion2D> borders;
+			for (size_t i = 2; i + 3 < w.size(); i += 4)
+			{
+				IRegion2D one;
+				one.lo.x = atoi(w[i].c_str());
+				one.lo.y = atoi(w[i + 1].c_str());
+				one.hi.x = atoi(w[i + 2].c_str());
+				one.hi.y = atoi(w[i + 3].c_str());
+				borders.push_back(one);
+			}
+			RA3Scripts::setMapBorders(borders);
+		}
 		// campaign5 team <owner>/<name> me|enemy <Template> <count> ...   (up to three kinds: a team as a map has it, for CREATE_REINFORCEMENT_TEAM)
 		else if (w[1] == "team" && w.size() >= 6 && TheTeamFactory != nullptr && TheTeamFactory->findTeamPrototype(AsciiString(w[2].c_str())) == nullptr)
 		{
@@ -4760,6 +4778,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		char text[160];
 		snprintf(text, sizeof(text), "power%s %s %.0f %s %s", enemy ? " enemy" : "", what.c_str(), v, w[k + 1].c_str(), w[k + 2].c_str());
 		expectResult(c, compare(v, w[k + 1], (Real)atof(w[k + 2].c_str())), text);
+		return;
+	}
+	// expect earned <who> <cmp> <n>: what his score says he earned
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "earned")
+	{
+		Player *who = ownerNamed(w[2], scenarioPlayer());
+		if (who == nullptr)
+			who = ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(w[2].c_str()));
+		const Real earned = who ? (Real)who->getScoreKeeper()->getTotalMoneyEarned() : -1.0f;
+		char text[128];
+		snprintf(text, sizeof(text), "earned %s %.0f %s %s", w[2].c_str(), earned, w[3].c_str(), w[4].c_str());
+		expectResult(c, who && compare(earned, w[3], (Real)atof(w[4].c_str())), text);
 		return;
 	}
 	if (w[0] == "expect" && w.size() >= 5 && w[1] == "objects")
@@ -5177,6 +5207,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "shrouded" ? shrouded : !shrouded, text);
 			return;
 		}
+		// (a test aid, read only) the local player sees the object (Object::getShroudedStatus, as the scans and the drawing ask)
+		if (what == "shown" || what == "notshown")
+		{
+			const Player *me = scenarioPlayer();
+			const bool shown = me && o->getShroudedStatus(me->getPlayerIndex()) == OBJECTSHROUD_CLEAR;
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "shown" ? shown : !shown, text);
+			return;
+		}
 		if (what == "spied" || what == "notspied")
 		{
 			// (R6.9 (2)) the local player sees what it sees (a spy's vision: Object::setVisionSpied)
@@ -5477,6 +5516,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s turnedto %s (%s)", w[1].c_str(), w[3].c_str(),
 					 armor ? armor->getTemplate()->getName().str() : "none");
 			expectResult(c, armor == want && (want != nullptr || w[3] == "none"), text);
+			return;
+		}
+		// (a test aid, read only) expect <unit> takesin <area> <unit>|none [<a script's attack priorities>]: whom an attack of that area would take now
+		// (814480: state 31, which no armed object of the game's data has a root for)
+		if (what == "takesin" && w.size() >= 5)
+		{
+			const PolygonTrigger *area = nullptr;
+			for (PolygonTrigger *t = PolygonTrigger::getFirstPolygonTrigger(); t && !area; t = t->getNext())
+				if (t->getTriggerName() == w[3].c_str())
+					area = t;
+			const AttackPriorityInfo *worth = w.size() >= 6 ? TheScriptEngine->getAttackInfo(AsciiString(w[5].c_str())) : nullptr;
+			const Object *taken = area ? RA3TargetScan::findInArea(o, worth, area) : nullptr;
+			const Object *want = w[4] == "none" ? nullptr : unitByName(w[4]);
+			snprintf(text, sizeof(text), "%s takesin %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
+			         taken ? taken->getTemplate()->getName().str() : "none");
+			expectResult(c, area != nullptr && taken == want && (want != nullptr || w[4] == "none") && (w.size() < 6 || worth != nullptr), text);
 			return;
 		}
 		// (1.3.4) expect <unit> attacking <unit>: what its AI attacks now is that one
@@ -8312,6 +8367,43 @@ const char *RA3Game::activeChallenge()
 	return TheGameLogic && TheGameLogic->isInSkirmishGame() ? g_challenge.c_str() : "";
 }
 
+std::vector<Int> RA3Game::skirmishMoney(Int &byDefault)
+{
+	std::vector<Int> list;
+	byDefault = 0;
+	// +8 LoCash, +12 HiCash, +16 ChoiceStepAmount, +20 DefaultChoiceIndex (from 1)
+	const SageAssetManager *mgr = SageAssetManager::active();
+	const Sage::Asset *rules = mgr ? mgr->find("MpGameRules", "TheMpGameRules") : nullptr;
+	if (rules && rules->data && rules->size >= 24)
+	{
+		const Int lo = static_cast<Int>(rules->u32(8)), hi = static_cast<Int>(rules->u32(12));
+		const Int step = static_cast<Int>(rules->u32(16)), index = static_cast<Int>(rules->u32(20));
+		for (Int v = lo; step > 0 && v <= hi && list.size() < 64; v += step)
+			list.push_back(v);
+		if (index >= 1 && index <= static_cast<Int>(list.size()))
+			byDefault = list[index - 1];
+	}
+	if (TheMultiplayerSettings)
+	{
+		if (list.empty())
+			for (const Money &m : TheMultiplayerSettings->getStartingMoneyList())
+				list.push_back(m.countMoney());
+		if (byDefault == 0)
+			byDefault = TheMultiplayerSettings->getDefaultStartingMoney().countMoney();
+	}
+	return list;
+}
+
+const char *RA3Game::lastChallenge()
+{
+	return g_challenge.c_str();
+}
+
+void RA3Game::clearChallenge()
+{
+	g_challenge.clear();
+}
+
 static Bool g_testMission = FALSE;
 
 static Bool isMissionMap(const AsciiString &map)
@@ -9213,6 +9305,8 @@ void RA3Game::update()
 	{
 		RA3Tutorial::update();
 		RA3CampaignData5::update();
+		RAUChallenge::update();
+		RA3Commander::update();
 	}
 	// (R5.12) the weapons' firing loops that should stop
 	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame())
@@ -9394,6 +9488,8 @@ void RA3Game::reset()
 	RA3VisualSettings6::reset();
 	RA3AudioSettings4::reset();
 	RA3CampaignData5::onGameReset();
+	RAUChallenge::onGameReset();
+	RA3Commander::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)

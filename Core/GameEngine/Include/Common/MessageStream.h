@@ -627,6 +627,7 @@ public:
 		MSG_RA3_SIGNAL,															///< (object or INVALID_ID, location) a mark for one's allies, on the object or at the place (GameLogic/RA3AllySignals)
 		MSG_RA3_SIGNAL_REMOVE,											///< (Int number) one's own mark of that number goes
 		MSG_RA3_SIGNAL_TEXT,												///< (Int number, letter, letter, ...) what one's own mark of that number says
+		MSG_RA3_RED_ALERT,													///< (Int money) Uprising's red alert in a Commander's Challenge: the emergency fund's money (the original's message 575; Common/RAUChallenge.h)
 
 		MSG_BEGIN_DEBUG_NETWORK_MESSAGES = 1900,		///< network messages that exist only in debug/internal builds. all grouped separately.
 

@@ -56,6 +56,7 @@ public:
 	virtual void update() override;
 	virtual Bool allowedToBuild( const ThingTemplate *tmplate ) const override;
 	virtual Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const override;
+	Bool ownsAny( const ThingTemplate *what ) const;			///< 844DF0: one of it lives, units too, finished or not, a CLONED one left out
 	Bool hasAllOfType( const ThingTemplate *what ) const;		///< as many as its MaxSimultaneousOfType lets him have, what waits in his queues left out
 	Bool hasNothingLeft() const;								///< 570FF0: nothing that keeps him in the game (RA3VictoryConditions.cpp)
 	virtual Bool addSkillPointsForKill( const Object *killer, const Object *victim ) override;
@@ -230,6 +231,9 @@ public:
 	Real getRA3ThreatModifier(Int attribute) const;
 	void activateRA3RedAlert();
 	Bool isRA3RedAlert() const;
+	/// (85C840, 8662C0: the score's +320) what the enemy units he destroyed cost / what the units he made cost; not saved:
+	/// only a Commander's Challenge asks, and it cannot be saved (A90E60)
+	Real getRA3Efficiency() const;
 	void ra3StorePush(const AsciiString &name);
 	UnsignedInt ra3StoreCount() const;
 	AsciiString ra3StorePop();
@@ -370,5 +374,7 @@ private:
 	std::vector<UnsignedInt> m_ra3EnergyDisablers;	///< (SAVE, version 15) addEnergyDisabler
 	Real m_ra3Fraction = 0.0f;						///< (SAVE, version 15) OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 8493A0's +16) what ra3Whole kept back
 	UnsignedInt m_ra3ClosedAreas = 0;				///< (SAVE, version 21) openBuildAreas: the players whose areas are closed to him
+	Int m_ra3CostBuilt = 0;							///< getRA3Efficiency
+	Int m_ra3CostDestroyed = 0;
 	static Int s_ra3NoCheat;						///< (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) NoCheatScope's count
 };

@@ -2305,6 +2305,25 @@ void RA3AIUpdateInterface::ra3AimExitSet(Int kept)
 
 //-------------------------------------------------------------------------------------------------
 //=============================================================================
+/// 796890 (E1): all that set can go on now, the forbidden ones left out
+Bool RA3AIUpdateInterface::ra3SurfacesOfSet(LocomotorSetType set, LocomotorSurfaceTypeMask &surfaces, UnsignedInt &ra3Surfaces) const
+{
+	surfaces = NO_SURFACES;
+	ra3Surfaces = 0;
+	const RA3LocomotorSetTemplateVector *templates = getRA3AIUpdateModuleData()->findRA3LocomotorSetVector(set);
+	if (templates == nullptr)
+		return FALSE;
+	Bool any = FALSE;
+	for (const RA3LocomotorSetTemplateEntry &entry : *templates)
+		if (entry.m_template != nullptr && !(ra3LocoForbidOn() && ra3LocomotorForbidden( getObject(), entry.m_template )))
+		{
+			surfaces |= entry.m_template->getSurfaceMask();
+			ra3Surfaces |= entry.m_template->getRA3Surfaces();
+			any = TRUE;
+		}
+	return any;
+}
+
 /** 7A8350 (E1): could it move here with that set: 796890 makes it (no such set, or all of it forbidden now: no), 70CFF0 looks for one of it for
 	the ground under it. GGC_RA3_SET_WORKS_OLD=1: yes when there is no such set or it flies, and what is forbidden counts */
 /// (802610, E1: 7A9750 at once) the set for the way out of a factory (17) is taken wherever it is: with none fit the first that goes on the ground

@@ -2360,6 +2360,7 @@ const ScenarioCatalog &scenarioCatalog()
 		sc.mapPreview = buildMapPreviewSpec(sc.mapName);
 		sc.playerStartPosition = std::max(1, static_cast<int>(sv.integer("PlayerStartPosition", 1)));
 		sc.playerTeam = static_cast<int>(sv.integer("PlayerTeam", 1));
+		sc.playerColor = sv.id("PlayerColor");
 		sc.parTimeSeconds = std::max(1.0f, sv.real("ParTime", 300.0f));
 		sc.parTimeFormatted = formatTimeMmSs(static_cast<int>(std::floor(sc.parTimeSeconds + 0.5f)));
 		sc.parTimeScoreBonus = static_cast<int>(sv.integer("ParTimeScoreBonus", 0));
@@ -2472,6 +2473,30 @@ const ScenarioCatalog &scenarioCatalog()
 	return s_catalog;
 }
 
+/// for testers: all 50 challenges can be chosen, unless -raulockchallenges or RAU_ALL_CHALLENGES=0 asks for the original's unlocking
+/// (the interface's tests have that, unless they ask: -rauallchallenges, RAU_ALL_CHALLENGES=1). The profile is not told, and the units
+/// the challenges give stay locked
+static bool allChallengesOpen()
+{
+	static const bool open = []
+	{
+		const char *env = getenv("RAU_ALL_CHALLENGES");
+		if (env && (env[0] == '0' || env[0] == '1'))
+			return env[0] == '1';
+		for (int i = 1; i < __argc; ++i)
+		{
+			if (!__argv || !__argv[i])
+				continue;
+			if (_stricmp(__argv[i], "-raulockchallenges") == 0)
+				return false;
+			if (_stricmp(__argv[i], "-rauallchallenges") == 0)
+				return true;
+		}
+		return !(TheGlobalData && TheGlobalData->m_ra3UI.startsWithNoCase("tests"));
+	}();
+	return open;
+}
+
 ScenarioProgress scenarioState(bool testFile)
 {
 	const ScenarioCatalog &cat = scenarioCatalog();
@@ -2489,7 +2514,7 @@ ScenarioProgress scenarioState(bool testFile)
 	if (st.selectedUiName.empty())
 		st.selectedUiName = "Scenario_01";
 	st.preferredFaction = normalizeChallengeSide(prefs.getAsciiString(scenIniKey(tag, "faction"), "Soviet").str());
-	st.emergencyFund = std::max(0, std::min(cat.maxRedAlertDeposit, prefs.getInt(scenIniKey(tag, "fund"), 0)));
+	st.emergencyFund = std::max(0, prefs.getInt(scenIniKey(tag, "fund"), 0));
 	st.introSeen = prefs.getInt(scenIniKey(tag, "intro_seen"), 0) != 0;
 	st.mainlineCompleteSeen = prefs.getInt(scenIniKey(tag, "mainline_seen"), 0) != 0;
 	st.allCompleteSeen = prefs.getInt(scenIniKey(tag, "all_seen"), 0) != 0;
@@ -2538,6 +2563,8 @@ ScenarioProgress scenarioState(bool testFile)
 	}
 	for (size_t i = 0; i < cat.scenarios.size(); ++i)
 	{
+		if (allChallengesOpen() && !testFile)
+			st.records[i].unlocked = true;
 		if (st.records[i].unlocked || st.records[i].completed)
 		{
 			st.records[i].revealed = true;
@@ -2569,7 +2596,7 @@ ScenarioProgress scenarioState(bool testFile)
 		}
 	}
 	if (st.totalScenarios > 0)
-		st.completionPercent = (st.completedCount * 100) / st.totalScenarios;
+		st.completionPercent = (st.completedCount + st.underParCount) * 50 / st.totalScenarios;	// 0x4DDD10
 	st.totalBestTimeFormatted = formatTimeHms(st.totalBestSeconds);
 
 	for (const ScenarioUnlockUnit &u : cat.units)
@@ -2611,7 +2638,8 @@ bool selectScenario(const char *uiName, const char *preferredFaction, bool testF
 	return prefs.write() != FALSE;
 }
 
-ScenarioPostGameResult completeScenario(const char *uiName, int completionSeconds, const char *faction, bool testFile)
+ScenarioPostGameResult completeScenario(const char *uiName, int completionSeconds, const char *faction, bool testFile,
+                                        float killedForBuilt, bool fundTaken)
 {
 	ScenarioPostGameResult res;
 	if (!uiName || !*uiName)
@@ -2656,13 +2684,12 @@ ScenarioPostGameResult completeScenario(const char *uiName, int completionSecond
 	const bool newBest = (!wasCompletedBefore || prevBest <= 0 || runSecs < prevBest);
 	const int bestSecs = newBest ? runSecs : prevBest;
 
-	const int baseParBonus = target->parTimeScoreBonus > 0 ? target->parTimeScoreBonus : 500;
-	const int baseDiffBonus = target->difficultyScoreBonus > 0 ? target->difficultyScoreBonus : 500;
-	const int parBonus = underPar ? baseParBonus : 0;
-	const int diffBonus = baseDiffBonus;
-	const float efficiency = 1.0f;
-	const int totalBonus = static_cast<int>(std::floor((parBonus + diffBonus) * efficiency + 0.5f));
-	const int newFund = std::min(cat.maxRedAlertDeposit, before.emergencyFund + totalBonus);
+	// 0x4DD940: the par time's bonus grows with the time saved and shrinks with the time lost; both times the efficiency
+	const int parBonus = static_cast<int>(target->parTimeSeconds / static_cast<double>(runSecs) * target->parTimeScoreBonus);
+	const int diffBonus = target->difficultyScoreBonus;
+	const float efficiency = killedForBuilt < 0.0f ? 1.0f : killedForBuilt;
+	const int totalBonus = static_cast<int>(static_cast<double>(parBonus + diffBonus) * std::min(efficiency, target->maxEfficiencyMultiplier));
+	const int newFund = before.emergencyFund + (fundTaken ? 0 : totalBonus);
 
 	AsciiString prefName;
 	if (!profilePrefFile(testFile, prefName))
@@ -2739,6 +2766,22 @@ ScenarioPostGameResult completeScenario(const char *uiName, int completionSecond
 	g_lastScenarioPostGame[tag] = res;
 
 	return res;
+}
+
+int takeEmergencyFund(bool testFile)
+{
+	const int amount = std::min(scenarioState(testFile).emergencyFund, scenarioCatalog().maxRedAlertDeposit);
+	AsciiString prefName;
+	if (amount <= 0 || !profilePrefFile(testFile, prefName))
+		return 0;
+	UserPreferences prefs;
+	prefs.load(prefName);
+	std::vector<std::string> list;
+	std::string current;
+	readProfilesFromPrefs(prefs, list, current);
+	const std::string key = scenIniKey(profileTag(current.empty() ? DEFAULT_PROFILE : current), "fund").str();
+	prefs.setInt(key.c_str(), prefs.getInt(key.c_str(), 0) - amount);
+	return prefs.write() ? amount : 0;
 }
 
 bool markScenarioMilestoneSeen(const char *milestone, bool testFile)
