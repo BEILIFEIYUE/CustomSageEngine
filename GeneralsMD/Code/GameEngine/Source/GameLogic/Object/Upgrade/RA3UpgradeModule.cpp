@@ -23,6 +23,7 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/RA3UpgradeModule.h"
 
 #include "Common/LogicSwitch.h"
@@ -240,7 +241,7 @@ void RA3UpgradeModule::xferPlain(Xfer *xfer)
 /// (75D4B0, E1) a Permanent one is neither undone nor open again
 Bool RA3UpgradeModule::resetUpgrade(const RA3UpgradeMaskType &keyMask)
 {
-	return !(RA3UpgradeMuxData::ownSteps() && isPermanent()) && RA3UpgradeMux::resetUpgrade(keyMask);
+	return !((RA3UpgradeMuxData::ownSteps() || CC3KWBodyFilterExtensions::secondChanceGateOn()) && isPermanent()) && RA3UpgradeMux::resetUpgrade(keyMask);
 }
 
 //-------------------------------------------------------------------------------------------------

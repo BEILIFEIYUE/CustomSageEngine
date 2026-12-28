@@ -218,6 +218,7 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	// (Kane's Wrath: Command & Conquer 3's to 23, 677EE2 asks for 10, 19 and 20 alike; then USE_CASTER_RANGE, CAN_PATH_TO,
 	// RECHARGE_ALL_OBJECT_POWERS_ON_USE, SCALE_AOI_RADIUS, SPECIAL_TRAVEL_POWER, which Red Alert 3 has not, and
 	// USE_CHAINED_COMMAND_MONEY at 29, our 24)
+	m_kwRechargeAllObjectPowersOnUse = (ownFlags && Sage::currentGame() == Sage::Game::KanesWrath && (m_flags & (1u << 26)) != 0);
 	if (ownFlags && Sage::currentGame() == Sage::Game::KanesWrath)
 		m_flags = (m_flags & 0xFFFFFFu) | ((m_flags >> 5) & (1u << 24));
 	if (ownFlags)

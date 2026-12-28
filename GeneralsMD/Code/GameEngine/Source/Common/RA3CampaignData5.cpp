@@ -148,7 +148,9 @@ void ensureLoaded()
 
 Bool campaignData5On()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only)
+		return FALSE;
+	if (!Sage::tiberiumGame() && !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_DATA_P5_OLD");
 	if (old && old[0] == '1')
@@ -191,9 +193,11 @@ void loadFromDatabase()
 
 	// 1. IntelDB (0x1F9865CE, CnC3IntelDB: 110 IntelDBEntry records)
 	std::set<std::string> seenCats;
-	for (const Sage::Asset *a : db.all(Sage::hash("IntelDB")))
+	Sage::AssetDatabase &mutableDb = mgr->database();
+	for (const Sage::Asset *listed : db.all(Sage::hash("IntelDB")))
 	{
-		if (!a || !a->data || a->size == 0)
+		const Sage::Asset *a = mutableDb.find(listed->typeId, listed->instanceId);
+		if (!a || !mutableDb.ensureData(a) || !a->data || a->size == 0)
 			continue;
 		const Sage::XmlView v = Sage::XmlView::of(a, *layout);
 		if (!v.valid())
@@ -497,7 +501,15 @@ std::string normalizeCampaignSide(const char *s)
 		return "Japan";
 	if (low == "yuriko" || low == "factionyuriko")
 		return "Yuriko";
-	return s ? std::string(s) : std::string("Soviet");
+	if (low == "gdi" || low == "factiongdi")
+		return "GDI";
+	if (low == "nod" || low == "factionnod")
+		return "NOD";
+	if (low == "alien" || low == "aliens" || low == "scrin" || low == "factionalien")
+		return "Alien";
+	if (low == "tutorial" || low == "bootcamp")
+		return "Tutorial";
+	return s ? std::string(s) : (Sage::tiberiumGame() ? std::string("NOD") : std::string("Soviet"));
 }
 
 std::string normalizeCampaignDiff(const char *s, GameDifficulty &outEngineDiff)
@@ -622,6 +634,8 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 	g_activeMission.mapName = resolved;
 	g_activeMission.displayNameKey = cm.displayNameKey;
 	g_activeMission.displayName = cm.displayName;
+	g_activeMission.loadScreenImage = cm.loadScreenImage;
+	g_activeMission.loadScreenText = cm.loadScreenText;
 	if (!cm.commanders.empty())
 	{
 		size_t chosenIdx = 0;

@@ -349,6 +349,8 @@ void RA3SpecialPowerModule::triggerSpecialPowerOld( const Coord3D *location, Boo
 	}
 
 	onTriggerSpecialPower(location);
+	if (CC3SpawnHordeMemberSpecialPower::templateRechargesAllObjectPowers(md->m_specialPowerTemplate))
+		CC3SpawnHordeMemberSpecialPower::rechargeAllObjectPowers(getObject());
 
 	createViewObject(location);
 	if (recharge)

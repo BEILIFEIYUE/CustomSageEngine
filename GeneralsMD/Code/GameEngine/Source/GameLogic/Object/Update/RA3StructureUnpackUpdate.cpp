@@ -39,6 +39,7 @@
 #include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameClient/RA3Eva.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
@@ -48,6 +49,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
@@ -596,6 +598,8 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 	obj->setConstructionPercent(CONSTRUCTION_COMPLETE);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->evaluateVisualCondition();
+	if (CC3KWBodyFilterExtensions::prodDrawExtGateOn() && RA3DrawableExtension::s_constructionComplete)
+		RA3DrawableExtension::s_constructionComplete(obj->getDrawable());
 	if (Player *player = obj->getControllingPlayer())
 	{
 		if (obj->isKindOf(KINDOF_STRUCTURE))

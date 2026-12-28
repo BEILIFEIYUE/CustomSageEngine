@@ -103,6 +103,7 @@ public:
 	/// (GOA-1) JustBuiltTime in seconds; 0: none given. ProductionUpdate holds a new unit trunc(x 15) frames from its exit
 	/// (GGC_RA3_JUSTBUILT_HELD_OLD)
 	Real getJustBuiltTime() const { return m_justBuiltTime; }
+	Real getCaptureTime() const { return m_captureTime; }
 	/// ReinvisibilityDelay in seconds
 	Real getReinvisibilityDelay() const { return m_reinvisibilityDelay; }
 	/// HasFiredRecentlyTime in seconds (template +356, 7183F0)
@@ -244,6 +245,7 @@ private:
 	UnsignedByte m_transportSlotCount = 0;
 	Bool m_isTrainable = FALSE;
 	Real m_justBuiltTime = 0.0f;
+	Real m_captureTime = 0.0f;
 	Real m_reinvisibilityDelay = 0.5f;
 	Real m_firedRecentlyTime = 2.0f;
 	std::vector<AsciiString> m_weaponStatusSlots;

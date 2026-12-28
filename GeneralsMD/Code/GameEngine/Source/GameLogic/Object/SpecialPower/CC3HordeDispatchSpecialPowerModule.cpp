@@ -20,12 +20,25 @@
 
 #include "PreRTS.h"
 
+#include "Common/INI.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeDispatchSpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPowerModuleData::buildFieldParse( MultiIniFieldParse &p )
+{
+	RA3SpecialPowerModuleData::buildFieldParse( p );
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "MaxMembersToDispatchTo", INI::parseUnsignedInt, nullptr, offsetof( CC3HordeDispatchSpecialPowerModuleData, m_maxMembersToDispatchTo ) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add( dataFieldParse );
+}
 
 //-------------------------------------------------------------------------------------------------
 CC3HordeDispatchSpecialPowerModule::CC3HordeDispatchSpecialPowerModule( Thing *thing, const ModuleData *moduleData )
@@ -56,8 +69,9 @@ void CC3HordeDispatchSpecialPowerModule::doSpecialPower( UnsignedInt commandOpti
 	if (CC3HordeContain::of( getObject() ) == nullptr)
 		return;
 	RA3SpecialPowerModule::doSpecialPower( commandOptions );
-	for (const auto &m : members())
-		m.second->doSpecialPower( commandOptions );
+	CC3KWBodyFilterExtensions::dispatchPowerToHordeMembers(
+		getObject(), getSpecialPowerTemplate(),
+		getCC3HordeDispatchSpecialPowerModuleData()->m_maxMembersToDispatchTo, commandOptions );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -65,8 +79,9 @@ void CC3HordeDispatchSpecialPowerModule::doSpecialPowerAtObject( Object *obj, Un
 {
 	if (obj == nullptr || CC3HordeContain::of( getObject() ) == nullptr)
 		return;
-	for (const auto &m : members())
-		m.second->doSpecialPowerAtObject( obj, commandOptions );
+	CC3KWBodyFilterExtensions::dispatchPowerAtObjectToHordeMembers(
+		getObject(), getSpecialPowerTemplate(), obj,
+		getCC3HordeDispatchSpecialPowerModuleData()->m_maxMembersToDispatchTo, commandOptions );
 	RA3SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
 }
 
@@ -77,15 +92,9 @@ void CC3HordeDispatchSpecialPowerModule::doSpecialPowerAtLocation( const Coord3D
 		return;
 	const Coord3D at = *loc;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation( &at, angle, commandOptions );
-	const Coord3D from = *getObject()->getPosition();
-	for (const auto &m : members())
-	{
-		Coord3D own = *m.first->getPosition();
-		own.x += at.x - from.x;
-		own.y += at.y - from.y;
-		own.z += at.z - from.z;
-		m.second->doSpecialPowerAtLocation( &own, angle, commandOptions );
-	}
+	CC3KWBodyFilterExtensions::dispatchPowerAtLocationToHordeMembers(
+		getObject(), getSpecialPowerTemplate(), &at, angle,
+		getCC3HordeDispatchSpecialPowerModuleData()->m_maxMembersToDispatchTo, commandOptions );
 }
 
 //-------------------------------------------------------------------------------------------------

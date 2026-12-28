@@ -101,6 +101,7 @@ public:
   Bool          m_grantedBySpecialPower;
   Bool          m_grantKeptOnCommands;   ///< OpenCNC: a granted stealth stays on a player's command
 	Bool m_cc3Camouflage;	///< OpenCNC (multi-game): Command & Conquer 3 InvisibilityType CAMOUFLAGE
+	std::vector<AsciiString> m_kwRequiredUpgrades;
 
   StealthUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

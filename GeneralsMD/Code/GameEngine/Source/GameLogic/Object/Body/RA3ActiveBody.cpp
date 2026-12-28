@@ -190,6 +190,9 @@ void RA3ActiveBodyModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RemoveUpgradesOnDeath", INI::parseBool, nullptr, offsetof(RA3ActiveBodyModuleData, m_removeUpgradesOnDeath) },
 		{ "BurningDeathBehavior", INI::parseBool, nullptr, offsetof(RA3ActiveBodyModuleData, m_burningDeathBehavior) },
 		{ "BurningDeathFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_burningDeathFX) },
+		{ "SecondChanceUpgrade", INI::parseAsciiString, nullptr, offsetof(RA3ActiveBodyModuleData, m_secondChanceUpgrade) },
+		{ "SecondChanceHeal", INI::parseUnsignedInt, nullptr, offsetof(RA3ActiveBodyModuleData, m_secondChanceHeal) },
+		{ "KWDamageTrigger", CC3KWBodyFilterExtensions::parseDamageTriggerINI, nullptr, offsetof(RA3ActiveBodyModuleData, m_kwDamageTriggers) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -1000,7 +1003,10 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 		if (s_tellOfDeath != INVALID_ID)
 			m_ra3TellDeathTo = s_tellOfDeath;
 		m_ra3HitNow = damageInfo;
-		internalChangeHealth(-absorbDamage(damageInfo, amount));
+		Real postShield = absorbDamage(damageInfo, amount);
+		const RA3ActiveBodyModuleData *kwData = getRA3ActiveBodyModuleData();
+		CC3KWBodyFilterExtensions::trySecondChance(obj, kwData->m_secondChanceUpgrade, kwData->m_secondChanceHeal, m_currentHealth, postShield);
+		internalChangeHealth(-postShield);
 		m_ra3HitNow = nullptr;
 		damageInfo->out.m_actualDamageDealt = amount;
 		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
@@ -1187,6 +1193,8 @@ void RA3ActiveBody::internalChangeHealth(Real delta)
 	const Bool dead = m_currentHealth <= 0.0f;
 	const BodyDamageType oldState = m_curDamageState;
 	setCorrectDamageState();
+	CC3KWBodyFilterExtensions::evaluateDamageTriggers(
+		getObject(), m_prevHealth, m_currentHealth, m_maxHealth, getRA3ActiveBodyModuleData()->m_kwDamageTriggers);
 	if (m_curDamageState != oldState && (!getObject()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
 	    (dead && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_LOOK_OLD")))))
 		evaluateVisualCondition();

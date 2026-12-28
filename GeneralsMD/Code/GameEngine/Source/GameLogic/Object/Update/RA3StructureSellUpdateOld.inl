@@ -52,6 +52,7 @@ Bool RA3StructureSellUpdate::beginOld()
 		return FALSE;
 	const RA3StructureSellUpdateModuleData *d = getRA3StructureSellUpdateModuleData();
 	Object *obj = getObject();
+	CC3KWBodyFilterExtensions::onCaptureTargetInvalidated(obj);
 	const UnsignedInt sellTime = RA3StructureUnpackUpdate::truncTime(d->m_sellTime, d->m_sellTimeR4);	// (S-A3)
 	m_doneFrame = TheGameLogic->getFrame() + (sellTime > 0 ? sellTime : 1);
 	// (R6.9 (3)) the announcer: sold (its EvaEventArray)

@@ -109,6 +109,7 @@ private:
 	std::vector<AsciiString> m_ra3Status;
 	std::vector<AsciiString> m_ra3StatusExclude;
 	std::vector<Int> m_conditions;
+	std::vector<Int> m_acceptConditions;
 	std::vector<Int> m_conditionsExclude;
 	mutable std::vector<const ThingTemplate *> m_includeTemplates;
 	mutable std::vector<const ThingTemplate *> m_excludeTemplates;

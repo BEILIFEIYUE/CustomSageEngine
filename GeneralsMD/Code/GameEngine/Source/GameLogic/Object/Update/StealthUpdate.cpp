@@ -45,6 +45,7 @@
 #include "Common/Xfer.h"
 
 #include "GameClient/ControlBar.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
@@ -119,6 +120,7 @@ void StealthUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
     { "GrantedBySpecialPower",        INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantedBySpecialPower ) },
     { "GrantKeptOnCommands",          INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantKeptOnCommands ) },
 	{ "CC3Camouflage",                INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_cc3Camouflage ) },
+	{ "KWRequiresUpgrade",            INI::parseAsciiStringVectorAppend, nullptr, offsetof( StealthUpdateModuleData, m_kwRequiredUpgrades ) },
 
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -345,6 +347,9 @@ Bool StealthUpdate::allowedToStealth( Object *stealthOwner ) const
 
 	//If we have any forbidden statii, then fail
 	if( self->getStatusBits().testForAny( data->m_forbiddenStatus ) )
+		return FALSE;
+
+	if( m_framesGranted == 0 && !CC3KWBodyFilterExtensions::invisibilityRequiresUpgradesSatisfied( self, data->m_kwRequiredUpgrades ) )
 		return FALSE;
 
 	//Do a quick preliminary test to see if we are restricted by firing particular weapons and we fired a shot last frame or this frame.

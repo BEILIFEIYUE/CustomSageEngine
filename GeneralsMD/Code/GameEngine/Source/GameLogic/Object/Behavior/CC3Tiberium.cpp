@@ -39,6 +39,7 @@
 #include "GameLogic/LocomotorSet.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/CC3TiberiumFieldModBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Object.h"
@@ -188,6 +189,7 @@ Bool CC3TiberiumField::spawn( Cell &cell, Int boxes, Bool grows )
 	crystal->setPosition(&cell.pos);
 	crystal->setOrientation(GameLogicRandomValueReal(0.0f, 2.0f * PI));
 	crystal->setProducer(getObject());
+	CC3TiberiumFieldModBehavior::onCrystalSpawned(getObject(), crystal);
 	// its look: one of five (the games' RandomModelCondition), by its ID (not the logic's random numbers)
 	crystal->setModelConditionState((ModelConditionFlagType)(MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1 + crystal->getID() % 5));
 	if (SupplyWarehouseDockUpdate *w = warehouseOf(crystal))

@@ -50,6 +50,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3SalvagerInfo.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/ObjectDefectionHelper.h"
@@ -68,6 +69,7 @@
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
@@ -330,6 +332,8 @@ void RA3ObjectExtension::die(DamageInfo *damageInfo)
 	obj->m_hasDiedAlready = true;
 #endif
 	giveUpBuilding();
+	CC3KWBodyFilterExtensions::onCaptureTargetInvalidated( obj );
+	CC3KWBodyFilterExtensions::onCaptorInvalidated( obj );
 	dying( damageInfo );
 	runDieModules( damageInfo );
 	diedModules( damageInfo );
@@ -413,6 +417,7 @@ void RA3ObjectExtension::scoreOnce(const Object *victim)
 		killer->getScoreKeeper()->addObjectDestroyed( victim );
 		killer->addSkillPointsForKill( who, victim );
 	}
+	CC3SalvagerInfo::onObjectScoredKill( who, victim );
 	if (RA3ObjectExtension *of = get( who ))
 		of->gainExperience( victim );
 }
@@ -446,6 +451,7 @@ void RA3ObjectExtension::scoreTheKill(const Object *victim)
 		killer->getScoreKeeper()->addObjectDestroyed(victim);
 		killer->addSkillPointsForKill(m_object, victim);
 	}
+	CC3SalvagerInfo::onObjectScoredKill(m_object, victim);
 	if (squad || gainExperience(victim))
 		return;
 

@@ -44,6 +44,7 @@
 #include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
@@ -134,6 +135,8 @@ RA3ProductionUpdateModuleData::RA3ProductionUpdateModuleData()
 	m_doorOpeningTimeR4 = 0;
 	m_doorWaitOpenTimeR4 = 0;
 	m_doorClosingTimeR4 = 0;
+	m_doorOpeningTimeMetaUnit = 0;
+	m_doorOpeningTimeMetaUnitR4 = 0;
 	m_doorTimesR4 = FALSE;
 	m_giveNoXP = FALSE;
 	m_newObjectFadeInFrames = 0;
@@ -187,6 +190,8 @@ void RA3ProductionUpdateModuleData::buildFieldParse( MultiIniFieldParse &p )
 		{ "DoorOpeningTimeR4",            parseDoorTimeR4,               nullptr, offsetof( RA3ProductionUpdateModuleData, m_doorOpeningTimeR4 ) },
 		{ "DoorWaitOpenTimeR4",           parseDoorTimeR4,               nullptr, offsetof( RA3ProductionUpdateModuleData, m_doorWaitOpenTimeR4 ) },
 		{ "DoorCloseTimeR4",              parseDoorTimeR4,               nullptr, offsetof( RA3ProductionUpdateModuleData, m_doorClosingTimeR4 ) },
+		{ "DoorOpeningTimeMetaUnit",      INI::parseDurationUnsignedInt, nullptr, offsetof( RA3ProductionUpdateModuleData, m_doorOpeningTimeMetaUnit ) },
+		{ "DoorOpeningTimeMetaUnitR4",    parseDoorTimeR4,               nullptr, offsetof( RA3ProductionUpdateModuleData, m_doorOpeningTimeMetaUnitR4 ) },
 		{ "GiveNoXP",                     INI::parseBool,                nullptr, offsetof( RA3ProductionUpdateModuleData, m_giveNoXP ) },
 		{ "RA3GiveNoXP",                  INI::parseBool,                nullptr, offsetof( RA3ProductionUpdateModuleData, m_giveNoXP ) },
 		{ "NewObjectFadeInTime",          INI::parseDurationUnsignedInt, nullptr, offsetof( RA3ProductionUpdateModuleData, m_newObjectFadeInFrames ) },
@@ -788,7 +793,9 @@ void RA3ProductionUpdate::updateDoors()
 	const RA3ProductionUpdateModuleData *d = getRA3ProductionUpdateModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Bool cut = d->m_doorTimesR4 && ra3DoorTruncOn();		// (its seconds cut to frames)
-	const UnsignedInt opens = cut ? d->m_doorOpeningTimeR4 : d->m_doorOpeningTime;
+	const UnsignedInt normalOpens = cut ? d->m_doorOpeningTimeR4 : d->m_doorOpeningTime;
+	const UnsignedInt metaOpens = cut ? d->m_doorOpeningTimeMetaUnitR4 : d->m_doorOpeningTimeMetaUnit;
+	const UnsignedInt opens = CC3KWBodyFilterExtensions::selectDoorOpeningFrames( getObject(), normalOpens, metaOpens );
 	const UnsignedInt stands = cut ? d->m_doorWaitOpenTimeR4 : d->m_doorWaitOpenTime;
 	const UnsignedInt closes = cut ? d->m_doorClosingTimeR4 : d->m_doorClosingTime;
 
@@ -817,6 +824,7 @@ void RA3ProductionUpdate::updateDoors()
 		{
 			door.m_doorClosedFrame = 0;
 			swapDoorState( theClosingFlags[i], -1 );
+			CC3KWBodyFilterExtensions::syncMetaUnitDoorBuildModelCondition( getObject(), nullptr );
 		}
 	}
 }
@@ -1056,6 +1064,8 @@ UpdateSleepTime RA3ProductionUpdate::update()
 	const RA3ProductionUpdateModuleData *d = getRA3ProductionUpdateModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	RA3ProductionEntry *entry = currentEntry();
+	CC3KWBodyFilterExtensions::syncMetaUnitQueueModelCondition(
+		us, ( entry != nullptr && entry->m_type == PRODUCTION_UNIT ) ? entry->m_objectToProduce : nullptr );
 	if ( d->m_numDoorAnimations > 0 )
 		updateDoors();
 	if ( m_constructionCompleteFrame != 0 && now - m_constructionCompleteFrame > d->m_constructionCompleteDuration )
@@ -1120,6 +1130,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 		entry->m_exitDoor = exit->reserveDoorForExit( entry->m_objectToProduce, nullptr );
 	if ( entry->m_exitDoor == DOOR_NONE_AVAILABLE )
 		return UPDATE_SLEEP_NONE;
+	CC3KWBodyFilterExtensions::syncMetaUnitDoorBuildModelCondition( us, entry->m_objectToProduce );
 	const Bool open = doorStandsOpenFor( entry->m_exitDoor, now );
 	if ( m_constructionCompleteFrame == 0 )
 	{

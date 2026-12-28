@@ -268,7 +268,10 @@
 	X(BUILD_VARIATION_TWO) \
 	X(IMPENDING_DOOM) \
 	X(LANDING) \
-	X(LOCOMOTOR_TAXIING)
+	X(LOCOMOTOR_TAXIING) \
+	X(USER_18) /* Kane's Wrath bit 470: NODBunkerTruck ModelConditionsWhenNotEmpty */ \
+	X(BUILDING_A_METAUNIT) /* Kane's Wrath bit 364: Epic unit door exit */ \
+	X(CONSTRUCTING_A_METAUNIT) /* Kane's Wrath bit 365: Epic unit under construction */
 
 //-------------------------------------------------------------------------------------------------
 /** The rest of Red Alert 3's and Uprising's (XSD ModelConditionFlagType), in the data's order: a state, a filter or an effect of the

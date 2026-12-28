@@ -43,6 +43,7 @@ public:
 	Bool m_resetMoodCheckTimeOnExit;
 	Bool m_destroyRidersWhoAreNotFreeToExit;
 	Bool m_extendedExitChecks;		///< ExtendedExitContainerChecks
+	KWTransportUpgradeOverrideSpec m_kwTransportOverride;
 
 	RA3TransportContainModuleData();
 

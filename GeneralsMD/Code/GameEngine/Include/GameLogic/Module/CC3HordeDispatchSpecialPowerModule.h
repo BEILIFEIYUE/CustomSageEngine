@@ -25,13 +25,23 @@
 
 #pragma once
 
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
+
+//-------------------------------------------------------------------------------------------------
+class CC3HordeDispatchSpecialPowerModuleData : public RA3SpecialPowerModuleData
+{
+public:
+	UnsignedInt m_maxMembersToDispatchTo = CC3KWBodyFilterExtensions::kDefaultMaxMembersToDispatchTo;
+
+	static void buildFieldParse( MultiIniFieldParse &p );
+};
 
 //-------------------------------------------------------------------------------------------------
 class CC3HordeDispatchSpecialPowerModule : public RA3SpecialPowerModule
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3HordeDispatchSpecialPowerModule, "CC3HordeDispatchSpecialPowerModule" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3HordeDispatchSpecialPowerModule, RA3SpecialPowerModuleData )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3HordeDispatchSpecialPowerModule, CC3HordeDispatchSpecialPowerModuleData )
 
 public:
 	CC3HordeDispatchSpecialPowerModule( Thing *thing, const ModuleData *moduleData );

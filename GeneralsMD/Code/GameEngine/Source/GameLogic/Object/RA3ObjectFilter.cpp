@@ -38,6 +38,7 @@
 #include "Common/SageTokenized.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -140,6 +141,7 @@ void RA3ObjectFilter::clear()
 	m_ra3Status.clear();
 	m_ra3StatusExclude.clear();
 	m_conditions.clear();
+	m_acceptConditions.clear();
 	m_conditionsExclude.clear();
 	m_includeTemplates.clear();
 	m_excludeTemplates.clear();
@@ -242,6 +244,9 @@ void RA3ObjectFilter::initFromTokenObject(const Sage::TokenObject &tok, Sage::Ga
 	};
 	loadStatuses("StatusBitFlags", m_status, m_ra3Status);
 	loadStatuses("StatusBitFlagsExclude", m_statusExclude, m_ra3StatusExclude);
+	CC3KWBodyFilterExtensions::loadTokenRejectStatusesKw(tok, m_statusExclude, m_ra3StatusExclude);
+	CC3KWBodyFilterExtensions::loadTokenModelConditionsKw(tok, "AcceptModelCondition", m_acceptConditions);
+	CC3KWBodyFilterExtensions::loadTokenModelConditionsKw(tok, "RejectModelCondition", m_conditionsExclude);
 
 	for (uint32_t id : tok.ids("IncludeThing"))
 		if (id)
@@ -327,6 +332,8 @@ void RA3ObjectFilter::parseString(const char *text)
 				(minus ? m_excludeThings : m_includeThings).push_back(AsciiString(name + 6));
 			else if (strnicmp(name, "THINGHASH:", 10) == 0)
 				(minus ? m_excludeThingHashes : m_includeThingHashes).push_back((UnsignedInt)strtoul(name + 10, nullptr, 0));
+			else if (!minus && CC3KWBodyFilterExtensions::parseAcceptConditionTokenKw(name, m_acceptConditions))
+				;
 			else if (strnicmp(name, "CONDITION:", 10) == 0)
 			{
 				const Int bit = ModelConditionFlags::getSingleBitFromName(name + 10);
@@ -409,19 +416,8 @@ Bool RA3ObjectFilter::alignmentAllowsTemplate(const ThingTemplate *vt) const
 /** ours: CONDITION: in a text filter, for Command & Conquer 3's and our own; 1.12's ObjectFilter has no such field */
 Bool RA3ObjectFilter::conditionsAllow(const Object *victim) const
 {
-	if (m_conditions.empty() && m_conditionsExclude.empty())
-		return TRUE;
-	const Drawable *d = victim->getDrawable();
-	if (!d)
-		return m_conditions.empty();
-	const ModelConditionFlags &flags = d->getModelConditionFlags();
-	for (Int bit : m_conditions)
-		if (!flags.test(bit))
-			return FALSE;
-	for (Int bit : m_conditionsExclude)
-		if (flags.test(bit))
-			return FALSE;
-	return TRUE;
+	return CC3KWBodyFilterExtensions::modelConditionsAllowKw(
+		victim, m_conditions, m_acceptConditions, m_conditionsExclude);
 }
 
 //-------------------------------------------------------------------------------------------------

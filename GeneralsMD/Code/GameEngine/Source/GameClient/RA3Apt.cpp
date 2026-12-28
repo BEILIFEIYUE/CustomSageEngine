@@ -222,12 +222,16 @@ UnicodeString textOf(const Character &ch, const RA3AptObject *o, unsigned *style
 	}
 	else if (!initial.empty() && initial[0] == '$' && TheGameText)
 	{
-		// (a key without a category is one of the interface's: "$TabMap" is APT:TABMAP)
-		std::string key = initial.substr(1);
-		if (key.find(':') == std::string::npos)
-			key = "APT:" + key;
+		// (a key without a category is one of the interface's: "$TabMap" is APT:TABMAP; trim trailing CR/LF/whitespace)
+		std::string rawKey = initial.substr(1);
+		while (!rawKey.empty() && (rawKey.back() == '\r' || rawKey.back() == '\n' || rawKey.back() == ' ' || rawKey.back() == '\t'))
+			rawKey.pop_back();
+		const bool hasCategory = rawKey.find(':') != std::string::npos;
+		std::string key = hasCategory ? rawKey : ("APT:" + rawKey);
 		Bool exists = FALSE;
 		text = TheGameText->fetch(key.c_str(), &exists);
+		if (!exists && !hasCategory && Sage::tiberiumGame())
+			text = TheGameText->fetch(("GUI:" + rawKey).c_str(), &exists);
 		if (!exists)
 			text.translate(AsciiString(initial.c_str()));
 	}
@@ -2141,7 +2145,29 @@ void RA3AptPlayer::draw(RA3AptCanvas &canvas, unsigned width, unsigned height)
 		if (m_dumping)
 			dumpLine("screen %s frame %u (%s) scale %g", s.screen->name.c_str(), s.root.clip->frame(),
 			         s.root.clip->playing() ? "playing" : "stopped", static_cast<double>(stage.m00));
+		// Clip 4:3 Tiberium shell stages in widescreen windows so parked off-stage clips do not bleed into pillarboxes
+		const bool clipStage = Sage::tiberiumGame() && (stage.tx > 0.5f || stage.ty > 0.5f);
+		std::vector<RA3AptCanvas::Vertex> stageMask;
+		if (clipStage)
+		{
+			float stageW = 1024.0f, stageH = 768.0f;
+			stageSize(s.file, s.screen, stageW, stageH);
+			const float sx0 = stage.tx, sy0 = stage.ty;
+			const float sx1 = stage.tx + stageW * stage.m00, sy1 = stage.ty + stageH * stage.m11;
+			const RA3AptCanvas::Vertex quad[6] = {
+				{sx0, sy0, 0, 0, 0xffffffffu, 1}, {sx1, sy0, 0, 0, 0xffffffffu, 1}, {sx1, sy1, 0, 0, 0xffffffffu, 1},
+				{sx0, sy0, 0, 0, 0xffffffffu, 1}, {sx1, sy1, 0, 0, 0xffffffffu, 1}, {sx0, sy1, 0, 0, 0xffffffffu, 1},
+			};
+			stageMask.assign(quad, quad + 6);
+			canvas.mask(stageMask.data(), stageMask.size(), true);
+			pushTextClip(canvas, stageMask);
+		}
 		drawClip(canvas, *s.root.clip, compose(stage, s.root.matrix), s.root.color);
+		if (clipStage)
+		{
+			popTextClip(canvas);
+			canvas.mask(stageMask.data(), stageMask.size(), false);
+		}
 	}
 }
 
@@ -2231,6 +2257,38 @@ void RA3AptPlayer::popTextClip(RA3AptCanvas &canvas)
 		canvas.textClip(true, m_textClips.back().x0, m_textClips.back().y0, m_textClips.back().x1, m_textClips.back().y1);
 }
 
+namespace
+{
+/// Flash authoring placeholder shapes for custom-render components (GameWindowGadgets::View3D, GameMovie,
+/// TickerCustomRender, or construct _type RenderImage / View3D / GameMovie): only define imageBox bounds and must not
+/// draw their solid teal/white authoring rectangle when neither o.image nor o.surface is bound.
+bool isUnboundCustomRenderGadget(const RA3AptObject &o)
+{
+	if (o.params)
+	{
+		for (const auto &kv : *o.params)
+		{
+			if (kv.first == "_type" &&
+			    (sameNoCase(kv.second, "View3D") || sameNoCase(kv.second, "GameMovie") ||
+			     sameNoCase(kv.second, "RenderImage") || sameNoCase(kv.second, "RenderImageDisabled") ||
+			     sameNoCase(kv.second, "TickerCustomRender")))
+				return true;
+		}
+	}
+	if (o.screen)
+	{
+		static const char *const kGadgetExports[] = {"View3D", "GameMovie", "TickerCustomRender"};
+		for (const char *exp : kGadgetExports)
+		{
+			const int32_t id = o.screen->movie.exported(exp);
+			if (id >= 0 && static_cast<uint32_t>(id) == o.character)
+				return true;
+		}
+	}
+	return false;
+}
+} // namespace
+
 //-------------------------------------------------------------------------------------------------
 void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Matrix &m, uint32_t color)
 {
@@ -2313,7 +2371,7 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 						}
 		}
 	}
-	else
+	else if (!isUnboundCustomRenderGadget(o))
 		drawCharacter(canvas, o.screen, o.character, o.clip.get(), &o, m, color);
 	if (!o.lines.empty())
 		drawLines(canvas, o, m, color);
@@ -2513,7 +2571,7 @@ void RA3AptPlayer::drawShape(RA3AptCanvas *canvas, const Screen *screen, const C
 		if (part.kind == GeometryPart::LINE)
 			canvas->lines(v.data(), v.size(), part.width * scaleOf(m));
 		else
-			canvas->triangles(v.data(), v.size(), texture);
+			canvas->triangles(v.data(), v.size(), texture, part.wrap);
 	}
 }
 

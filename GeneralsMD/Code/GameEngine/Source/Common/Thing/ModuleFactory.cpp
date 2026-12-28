@@ -358,6 +358,13 @@
 #include "GameLogic/Module/RA3SupplyCenterCreate.h"
 #include "GameLogic/Module/CC3SupplyCenterCreate.h"
 #include "GameLogic/Module/RA3HordeContainers.h"
+#include "GameLogic/Module/RA3TemporarilyDefectUpdate.h"
+#include "GameLogic/Module/CC3TemporarilyDefectUpdate.h"
+#include "GameLogic/Module/CC3DominateEnemySpecialPower.h"
+#include "GameLogic/Module/CC3SpawnHordeMemberSpecialPower.h"
+#include "GameLogic/Module/CC3SalvagerInfo.h"
+#include "GameLogic/Module/CC3TiberiumFieldModBehavior.h"
+#include "GameLogic/Module/CC3FloodUpdate.h"
 #include "GameLogic/Module/RA3MinefieldBehavior.h"
 #include "GameLogic/Module/CC3MinefieldBehavior.h"
 #include "GameLogic/Module/CC3Tiberium.h"
@@ -1120,6 +1127,13 @@ void ModuleFactory::init()
 	addModule( RA3HordeTransportContain );
 	addModule( RA3HordeGarrisonContain );
 	addModule( RA3TunnelContain );
+	addModule( RA3TemporarilyDefectUpdate );
+	addModule( CC3TemporarilyDefectUpdate );
+	addModule( CC3DominateEnemySpecialPower );
+	addModule( CC3SpawnHordeMemberSpecialPower );
+	addModule( CC3SalvagerInfo );
+	addModule( CC3TiberiumFieldModBehavior );
+	addModule( CC3FloodUpdate );
 
 }
 

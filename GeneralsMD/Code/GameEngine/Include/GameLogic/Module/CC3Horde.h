@@ -73,6 +73,8 @@
 #pragma once
 
 #include "GameLogic/AI.h"
+#include "GameLogic/Module/CC3KWContainExtensions.h"
+#include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
@@ -101,15 +103,25 @@ public:
 	std::vector<Int> m_releaseRanks;
 	Bool m_slowHordeMovement = FALSE;
 	Real m_leashDistance = 60.0f;		///< MeleeAttackLeashDistance
+	Int m_maxSlots = 0;					///< Slots (+212, KW Mechapede = 8)
+	AsciiString m_bannerThing;			///< BannerCarrierPosition.UnitType / BannerCarriersAllowed[0]
+	Coord2D m_bannerPlace = {0.0f, 0.0f};	///< BannerCarrierPosition.Pos (+620)
+	Bool m_destroyHordeOnBannerDeath = FALSE;	///< DestroyHordeOnBannerDeath (+667)
+	Bool m_exitBannerCarrierWithHorde = FALSE;	///< ExitBannerCarrierWithHorde (+668)
+	Bool m_bannerCarrierByUpgradeOnly = FALSE;	///< BannerCarrierByUpgradeOnly (+624)
+	Bool m_followTheLeader = FALSE;		///< FollowTheLeader (+669)
+	std::vector<KWHordeOnDeathBehaviorSpec> m_onDeathBehaviors;	///< OnDeathBehavior (+644)
+	KWHordeWiggleSpec m_wiggleSpec;		///< WiggleBehavior (+660)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseMember(INI *ini, void *instance, void *store, const void *userData);
 	static void parseRank(INI *ini, void *instance, void *store, const void *userData);
 	static void parseInts(INI *ini, void *instance, void *store, const void *userData);
+	static void parseBannerCarrierPos(INI *ini, void *instance, void *store, const void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------
-class CC3HordeContain : public UpdateModule
+class CC3HordeContain : public UpdateModule, public CreateModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3HordeContain, "CC3HordeContain" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3HordeContain, CC3HordeContainModuleData )
@@ -117,6 +129,12 @@ class CC3HordeContain : public UpdateModule
 public:
 	CC3HordeContain( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
+
+	virtual CreateModuleInterface *getCreate() override { return this; }
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_CREATE); }
+	virtual void onCreate() override {}
+	virtual void onBuildComplete() override;
+	virtual Bool shouldDoOnBuildComplete() const override { return TRUE; }
 
 	/// OpenCNC (rules 4, round 25 C (a), E1: 25.5.1) Red Alert 3's HordeContain record runs in phase 1
 	virtual Int getUpdatePhaseSlot() const override { return 1; }
@@ -218,6 +236,12 @@ private:
 	Coord3D m_goal;
 	UnsignedInt m_lastIn;	///< the frame its last member got in, while others are on their way (0: none yet)
 	UnsignedInt m_outUntil;	///< (1.3.9) its members are on their way out of a container (as through its door) until then
+	ObjectID m_bannerCarrierID = INVALID_ID;	///< (+0x2AC) BannerCarrier head
+	Bool m_allowBackwardsReform = TRUE;			///< (+0x2E9) AllowBackwardsReformMovement
+	Real m_wigglePhase = 0.0f;					///< (+0x348) WiggleBehavior sinusoidal phase
+
+	friend class CC3SpawnHordeMemberSpecialPower;
+	friend class CC3KWContainExtensions;
 };
 
 //-------------------------------------------------------------------------------------------------

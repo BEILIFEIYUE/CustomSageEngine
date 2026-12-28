@@ -63,6 +63,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
@@ -455,8 +456,10 @@ struct DrawStates
 	std::vector<TreadScrollEntry> treadScrollMaps;
 	std::vector<TerrainParticleEntry> terrainParticles;
 	float terrainParticleAccelMult = 1.0f;
+	bool setAnimsToLastFrameOnConstructionComplete = true; // KW 1.02 +0x12B (0x007D3BBE, 0x007A89D8)
 	// W3DSpotlightDraw
 	bool isSpotlight = false;
+	bool spotlightAlwaysOn = false; // KW 1.02 +0x134 (0x007D427D, 0x007D240A)
 	float spotlightRefreshSec = 1.0f;
 	float spotlightSweepSec = 1.0f;
 	// W3DDynamicsDraw
@@ -1247,10 +1250,12 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			}
 			readTreadsAndTerrainParticles(d);
 		}
+		ds->setAnimsToLastFrameOnConstructionComplete = d.getBool("SetAnimsToLastFrameOnConstructionComplete", true);
 		// W3DSpotlightDraw (0x00494CE0, 0x008F8500, 0x008F81D0)
 		if (d.isType("W3DSpotlightDraw") || d.isType("SpotlightDraw"))
 		{
 			ds->isSpotlight = true;
+			ds->spotlightAlwaysOn = d.getBool("AlwaysOn", false);
 			ds->spotlightRefreshSec = std::max(0.05f, d.getFloat("RefreshTime", 1.0f));
 			ds->spotlightSweepSec = std::max(0.05f, d.getFloat("SweepTime", 1.0f));
 		}
@@ -4982,14 +4987,16 @@ void RA3ModelDraw::poseNow()
 					if (!candidates.empty())
 						r.spotlightTarget = candidates[(size_t)(r.rand01() * candidates.size()) % candidates.size()];
 				}
-				r.spotlightActive = (r.spotlightTarget != INVALID_ID);
+				const bool kwAlwaysOn = r.states->spotlightAlwaysOn && CC3KWBodyFilterExtensions::prodDrawExtGateOn();
+				r.spotlightActive = (r.spotlightTarget != INVALID_ID) || kwAlwaysOn;
 			}
 			if (r.spotlightActive && TheGameLogic)
 			{
-				const Object *tgt = TheGameLogic->findObjectByID(r.spotlightTarget);
+				const Object *tgt = r.spotlightTarget != INVALID_ID ? TheGameLogic->findObjectByID(r.spotlightTarget) : nullptr;
 				if (!tgt || tgt->isEffectivelyDead())
 				{
-					r.spotlightActive = false;
+					if (!(r.states->spotlightAlwaysOn && CC3KWBodyFilterExtensions::prodDrawExtGateOn()))
+						r.spotlightActive = false;
 					r.spotlightTarget = INVALID_ID;
 				}
 				else
@@ -8126,6 +8133,15 @@ void showSubObjectRA3(Drawable *draw, const AsciiString &name, Bool show)
 			static_cast<RA3ModelDraw *>(wi)->showPart(name.str(), show);
 }
 
+void onConstructionCompleteRA3(Drawable *draw)
+{
+	if (!draw)
+		return;
+	for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+		if (WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
+			static_cast<RA3ModelDraw *>(wi)->onConstructionComplete();
+}
+
 /// (E153 12-05, package 9B Lua: LUA-3) the first RA3 model's answer (1 shown, 0 hidden, -1 never set)
 Int subObjectShownRA3(const Drawable *draw, const AsciiString &name)
 {
@@ -8222,6 +8238,7 @@ struct InstallSubObjectShower
 		RA3DrawableExtension::s_destructionVisual = &destructionVisualRA3;
 		RA3DrawableExtension::s_destructionBoneQuery = &destructionBoneQueryRA3;
 		RA3DrawableExtension::s_dynamicsQuery = &dynamicsQueryRA3;
+		RA3DrawableExtension::s_constructionComplete = &onConstructionCompleteRA3;
 	}
 } s_installSubObjectShower;
 } // namespace
@@ -8293,6 +8310,37 @@ Bool RA3ModelDraw::hasSubObject(const char *name) const
 				return TRUE;
 	}
 	return FALSE;
+}
+
+void RA3ModelDraw::onConstructionComplete()
+{
+	if (!CC3KWBodyFilterExtensions::prodDrawExtGateOn())
+		return;
+	if (!m_runtime)
+		m_runtime = new Runtime;
+	Runtime &r = *static_cast<Runtime *>(m_runtime);
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	if (!d)
+		return;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
+	const Drawable *draw = getDrawable();
+	if (!r.resolved && d->m_gameObject.isNotEmpty() && d->m_drawModule >= 0)
+	{
+		r.resolved = true;
+		r.states = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	}
+	if (!r.states)
+		return;
+	updateStates(r, draw, d, drawStateConditions(RA3DrawableExtension::getDrawConditions(draw)));
+	if (!r.states->setAnimsToLastFrameOnConstructionComplete)
+		return;
+	const AnimState *as = currentAnimState(r);
+	const AnimEntry *e = (as && r.anim >= 0 && r.anim < (int)as->anims.size()) ? &as->anims[r.anim] : nullptr;
+	if (e && e->anim && e->anim->frameCount > 1)
+	{
+		r.startFrame = (float)(e->anim->frameCount - 1);
+		r.animTime = 0.0f;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

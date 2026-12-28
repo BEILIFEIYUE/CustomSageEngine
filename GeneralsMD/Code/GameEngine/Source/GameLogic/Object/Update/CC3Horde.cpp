@@ -43,6 +43,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3SpawnHordeMemberSpecialPower.h"
 #include "GameLogic/Module/RA3HordeContainers.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
@@ -148,6 +149,15 @@ void CC3HordeContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ReleaseRanks", CC3HordeContainModuleData::parseInts, nullptr, offsetof(CC3HordeContainModuleData, m_releaseRanks) },
 		{ "MeleeAttackLeashDistance", INI::parseReal, nullptr, offsetof(CC3HordeContainModuleData, m_leashDistance) },
 		{ "SlowHordeMovement", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_slowHordeMovement) },
+		{ "Slots", INI::parseInt, nullptr, offsetof(CC3HordeContainModuleData, m_maxSlots) },
+		{ "BannerCarrier", INI::parseAsciiString, nullptr, offsetof(CC3HordeContainModuleData, m_bannerThing) },
+		{ "BannerCarrierPos", CC3HordeContainModuleData::parseBannerCarrierPos, nullptr, offsetof(CC3HordeContainModuleData, m_bannerPlace) },
+		{ "DestroyHordeOnBannerDeath", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_destroyHordeOnBannerDeath) },
+		{ "ExitBannerCarrierWithHorde", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_exitBannerCarrierWithHorde) },
+		{ "BannerCarrierByUpgradeOnly", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_bannerCarrierByUpgradeOnly) },
+		{ "FollowTheLeader", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_followTheLeader) },
+		{ "OnDeathBehavior", CC3KWContainExtensions::parseHordeOnDeathBehavior, nullptr, offsetof(CC3HordeContainModuleData, m_onDeathBehaviors) },
+		{ "WiggleBehavior", CC3KWContainExtensions::parseHordeWiggleBehavior, nullptr, offsetof(CC3HordeContainModuleData, m_wiggleSpec) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -189,6 +199,14 @@ void CC3HordeContainModuleData::parseInts(INI *ini, void * /*instance*/, void *s
 }
 
 //-------------------------------------------------------------------------------------------------
+void CC3HordeContainModuleData::parseBannerCarrierPos(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	Coord2D *p = static_cast<Coord2D *>(store);
+	p->x = INI::scanReal(ini->getNextToken());
+	p->y = INI::scanReal(ini->getNextToken());
+}
+
+//-------------------------------------------------------------------------------------------------
 CC3HordeContain::CC3HordeContain( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_made(FALSE), m_goalSent(FALSE), m_lastIn(0), m_outUntil(0)
 {
@@ -221,11 +239,21 @@ std::vector<ObjectID> CC3HordeContain::getMemberIDs() const
 }
 
 //-------------------------------------------------------------------------------------------------
+void CC3HordeContain::onBuildComplete()
+{
+	CC3KWContainExtensions::onHordeBuildCompleteExitBanner(
+		this, getCC3HordeContainModuleData()->m_exitBannerCarrierWithHorde );
+}
+
+//-------------------------------------------------------------------------------------------------
 void CC3HordeContain::makeMembers()
 {
 	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
 	Object *squad = getObject();
 	m_made = TRUE;
+	if (CC3KWContainExtensions::shouldSpawnInitialBannerCarrier(
+			squad, d->m_bannerCarrierByUpgradeOnly, d->m_exitBannerCarrierWithHorde ))
+		CC3SpawnHordeMemberSpecialPower::makeBannerCarrier(this);
 	// the places of the ranks not yet taken
 	std::vector<std::vector<Bool> > taken(d->m_ranks.size());
 	for (size_t r = 0; r < d->m_ranks.size(); ++r)
@@ -409,6 +437,10 @@ void CC3HordeContain::driveMember( Object *member, const Coord3D &place, Real an
 void CC3HordeContain::placeMembers()
 {
 	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	if (CC3KWContainExtensions::placeFollowTheLeaderWithWiggle(this, d->m_wiggleSpec, m_wigglePhase))
+		return;
+	if (CC3SpawnHordeMemberSpecialPower::placeFollowTheLeader(this))
+		return;
 	Object *squad = getObject();
 	AIUpdateInterface *ai = squad->getAI();
 	if (ai == nullptr)
@@ -1113,6 +1145,8 @@ void CC3HordeContain::membersUsePower(const SpecialPowerTemplate *power, Object 
 //-------------------------------------------------------------------------------------------------
 void CC3HordeContain::onMemberDeath( ObjectID member, const DamageInfo *damageInfo )
 {
+	const Object *deadObj = TheGameLogic ? TheGameLogic->findObjectByID(member) : nullptr;
+	CC3SpawnHordeMemberSpecialPower::onBannerOrMemberDeath(this, member);
 	for (size_t i = 0; i < m_members.size(); ++i)
 		if (m_members[i].id == member)
 		{
@@ -1130,6 +1164,8 @@ void CC3HordeContain::onMemberDeath( ObjectID member, const DamageInfo *damageIn
 	Object *killer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
 	if (killer != nullptr)
 		killer->scoreTheKill(squad);
+	CC3KWContainExtensions::triggerHordeOnDeathBehaviors(
+		squad, deadObj, getCC3HordeContainModuleData()->m_onDeathBehaviors);
 	TheGameLogic->destroyObject(squad);
 }
 
@@ -1180,6 +1216,7 @@ UpdateSleepTime CC3HordeContain::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_outUntil)
 		return UPDATE_SLEEP(m_outUntil - now);
+	CC3KWContainExtensions::advanceHordeWigglePhase(getCC3HordeContainModuleData()->m_wiggleSpec, m_wigglePhase);
 	const Bool moves = formUp();
 	return hordeFormOn() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP(moves ? MOVING_FRAMES : SQUAD_FRAMES);
 }
@@ -1208,6 +1245,10 @@ void CC3HordeContain::crc( Xfer *xfer )
 void CC3HordeContain::xfer( Xfer *xfer )
 {
 	XferVersion currentVersion = 5;
+	if (xfer->getXferMode() == XFER_LOAD || m_wigglePhase != 0.0f)
+		currentVersion = 7;
+	else if (m_bannerCarrierID != INVALID_ID)
+		currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -1249,6 +1290,13 @@ void CC3HordeContain::xfer( Xfer *xfer )
 			xfer->xferBool( &slot.away );
 		xfer->xferUnsignedInt( &m_lastIn );
 	}
+	if (version >= 6)
+	{
+		xfer->xferObjectID( &m_bannerCarrierID );
+		xfer->xferBool( &m_allowBackwardsReform );
+	}
+	if (version >= 7)
+		xfer->xferReal( &m_wigglePhase );
 }
 
 //-------------------------------------------------------------------------------------------------

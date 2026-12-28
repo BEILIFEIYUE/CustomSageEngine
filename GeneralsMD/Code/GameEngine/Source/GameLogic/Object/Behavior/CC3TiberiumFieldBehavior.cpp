@@ -32,6 +32,7 @@
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
+#include "GameLogic/Module/CC3TiberiumFieldModBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
@@ -271,6 +272,7 @@ void CC3TiberiumFieldBehavior::spawn( Bool fullGrown )
 	crystal->setPosition(&pos);
 	crystal->setOrientation(angle);
 	crystal->setProducer(getObject());
+	CC3TiberiumFieldModBehavior::onCrystalSpawned(getObject(), crystal);
 	// (its look, one of five, by its ID: not the logic's random numbers)
 	crystal->setModelConditionState((ModelConditionFlagType)(MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1 + crystal->getID() % 5));
 	if (CC3TiberiumCrystalBehavior *c = CC3TiberiumCrystalBehavior::of(crystal))

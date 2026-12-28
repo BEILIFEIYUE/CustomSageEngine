@@ -1118,16 +1118,19 @@ Int WaterRenderObjClass::init(Real waterLevel, Real dx, Real dy, SceneClass *par
 		MeshClass *mesh=(MeshClass*) m_skyBox;
 		MaterialInfoClass	*material = mesh->Get_Material_Info();
 
-		for (Int i=0; i<material->Texture_Count(); i++)
+		if (material)
 		{
-			if (material->Peek_Texture(i))
+			for (Int i=0; i<material->Texture_Count(); i++)
 			{
-				material->Peek_Texture(i)->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
-				material->Peek_Texture(i)->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
+				if (material->Peek_Texture(i))
+				{
+					material->Peek_Texture(i)->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
+					material->Peek_Texture(i)->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
+				}
 			}
-		}
 
-		REF_PTR_RELEASE(material);
+			REF_PTR_RELEASE(material);
+		}
 	}
 
 	m_riverTexture=WW3DAssetManager::Get_Instance()->Get_Texture(TheWaterTransparency->m_standingWaterTexture.str());
