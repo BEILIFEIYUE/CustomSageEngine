@@ -6425,26 +6425,50 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 			res.skipped.push_back("Behaviors/TiberiumField (no crystal to grow)");
 			return true;
 		}
-		behaviors += "  Behavior = CC3TiberiumFieldBehavior ModuleTag_CC3TiberiumField\n";
+		behaviors += "  Behavior = RA3TiberiumFieldBehavior ModuleTag_CC3TiberiumField\n";
 		behaviors += "    ThingToSpawn = " + createdObject(*crystal) + "\n";
 		for (const char *k : {"Radius", "SpawnOffset"})
 			real(k, 0.0f);
-		for (const char *k : {"ClusterScaleFactor", "ClusterPowerFactor"})
+		for (const char *k : {"ClusterScaleFactor", "ClusterPowerFactor", "DamageUpdateFrequencySeconds", "HealUpdateFrequencySeconds"})
 			real(k, 1.0f);
+		for (const char *k : {"DamageRadiusAdd", "HealRadiusAdd"})
+			real(k, 30.0f);
 		whole("FieldResolution", 40);
 		for (const char *k : {"MaxFieldMoney", "StartingFieldMoney", "CrystalGrowthRate", "LifetimeFieldMoney"})
 			whole(k, 0);
 		yes("KillWhenEmptyAndFinishedSpawning");
 		yes("AllowStartingFieldCrystalsToGrow");
+		const TokenObject dmgF = m.object("DamageFilter");
+		if (dmgF.valid())
+		{
+			const std::string fs = objectFilter(dmgF);
+			if (!fs.empty())
+				behaviors += "    DamageFilter = " + fs + "\n";
+		}
+		const TokenObject healF = m.object("HealFilter");
+		if (healF.valid())
+		{
+			const std::string fs = objectFilter(healF);
+			if (!fs.empty())
+				behaviors += "    HealFilter = " + fs + "\n";
+		}
 	}
 	else if (m.isType("TiberiumCrystal"))
 	{
-		behaviors += "  Behavior = CC3TiberiumCrystalBehavior ModuleTag_CC3TiberiumCrystal\n";
+		behaviors += "  Behavior = RA3TiberiumCrystalBehavior ModuleTag_CC3TiberiumCrystal\n";
 		whole("NumBoxes", 0);
 		whole("ValuePerBox", 0);
 		whole("GrowthStages", 1);
 		real("TimeBetweenGrowthStages", 5.0f);
 		real("GrowthTimePerStage", 3.0f);
+		const TokenObject rc = m.object("RadarColor");
+		if (rc.valid())
+		{
+			behaviors += "    RadarColor = R:" + std::to_string(rc.getInt("R", 0)) +
+				" G:" + std::to_string(rc.getInt("G", 0)) +
+				" B:" + std::to_string(rc.getInt("B", 0)) +
+				" A:" + std::to_string(rc.getInt("A", 255)) + "\n";
+		}
 	}
 	else
 	{
@@ -13503,14 +13527,14 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		else if (m.isType("TemporaryOwnerSpecialPower") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.17b) Command & Conquer 3, Kane's Wrath: mind control (switched on by an
-			// ActivateModuleSpecialPower): CC3TemporaryOwnerSpecialPower, its Filter the activating power's targets
+			// ActivateModuleSpecialPower): CC3TemporaryOwnerSpecialPowerModule, its Filter the activating power's targets
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			const uint32_t by = activatingPower(t, m);
 			if (!spId || !by)
 				res.skipped.push_back("Behaviors/TemporaryOwnerSpecialPower (no template, or nothing switches it on)");
 			else
 			{
-				behaviors += "  Behavior = CC3TemporaryOwnerSpecialPower ModuleTag_CC3TemporaryOwner" + std::to_string(++temporaryOwners) + "\n";
+				behaviors += "  Behavior = CC3TemporaryOwnerSpecialPowerModule ModuleTag_CC3TemporaryOwner" + std::to_string(++temporaryOwners) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				const std::string filter = powerFilter(by);
 				if (!filter.empty())
@@ -13924,52 +13948,15 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("TiberiumField") && cc3Economy())
-		{
-			// (multi-game 1.4.1) a Tiberium field: CC3TiberiumField (its crystals, ThingToSpawn, laid out over Radius in
-			// FieldResolution steps, StartingFieldMoney's worth, growing back by CrystalGrowthRate a second up to MaxFieldMoney);
-			// with the crystal's worth and growth (its TiberiumCrystal: NumBoxes, ValuePerBox, GrowthStages,
-			// TimeBetweenGrowthStages)
-			const Asset *crystal = ref(m, "ThingToSpawn", "GameObject");
-			if (!crystal && opt.find)
-				crystal = opt.find("GameObject", m.getId("ThingToSpawn"));
-			TokenObject grows;
-			if (crystal && crystal->data)
-				for (const TokenObject &n : TokenObject::root(*crystal).list("Behaviors"))
-					if (n.isType("TiberiumCrystal"))
-						grows = n;
-			if (!grows.valid())
-				res.skipped.push_back("Behaviors/TiberiumField (no crystal to grow)");
-			else
-			{
-				behaviors += "  Behavior = CC3TiberiumField ModuleTag_CC3TiberiumField\n";
-				behaviors += "    Crystal = " + createdObject(*crystal) + "\n";
-				behaviors += "    CrystalBoxes = " + std::to_string(grows.getU32("NumBoxes", 1)) + "\n";
-				behaviors += "    CrystalBoxValue = " + std::to_string(grows.getU32("ValuePerBox", 0)) + "\n";
-				behaviors += "    CrystalStages = " + std::to_string(std::max<uint32_t>(grows.getU32("GrowthStages", 1), 1)) + "\n";
-				behaviors += "    StageTime = " + num(roundf(grows.getFloat("TimeBetweenGrowthStages", 5) * 1000)) + "\n";
-				behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
-				behaviors += "    FieldResolution = " + std::to_string(m.getInt("FieldResolution", 40)) + "\n";
-				behaviors += "    SpawnOffset = " + num(m.getFloat("SpawnOffset")) + "\n";
-				behaviors += "    StartingFieldMoney = " + std::to_string(m.getInt("StartingFieldMoney")) + "\n";
-				behaviors += "    MaxFieldMoney = " + std::to_string(m.getInt("MaxFieldMoney")) + "\n";
-				behaviors += "    CrystalGrowthRate = " + std::to_string(m.getInt("CrystalGrowthRate")) + "\n";
-				if (m.getBool("KillWhenEmptyAndFinishedSpawning"))
-					behaviors += "    KillWhenEmptyAndFinishedSpawning = Yes\n";
-				if (m.getBool("AllowStartingFieldCrystalsToGrow"))
-					behaviors += "    AllowStartingFieldCrystalsToGrow = Yes\n";
-				behaviors += "  End\n";
-			}
-		}
 		else if (m.isType("SupplyCenterCreate") && cc3Economy())
 		{
 			// (multi-game 1.4.1) a refinery the player's harvesters know of
 			behaviors += "  Behavior = RA3SupplyCenterCreate ModuleTag_CC3DockCreate\n  End\n";
 		}
-		else if (m.isType("DistributedMoney") && cc3Economy())
+		else if (m.isType("DistributedMoney") && (cc3Economy() || (isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_TIBERIUM_ECONOMY_OLD") && GGC_LOGIC_ENV("GGC_RA3_TIBERIUM_ECONOMY_OLD")[0] == '1'))))
 		{
-			// (multi-game 1.4.1) a storage building (the refineries, the silos): CC3DistributedMoney
-			behaviors += "  Behavior = CC3DistributedMoney ModuleTag_CC3DistributedMoney\n";
+			// (multi-game 1.4.1) a storage building (the refineries, the silos): RA3DistributedMoney -> CC3DistributedMoney
+			behaviors += "  Behavior = RA3DistributedMoney ModuleTag_CC3DistributedMoney\n";
 			behaviors += "    Capacity = " + std::to_string(m.getU32("Capacity", 1)) + "\n";
 			behaviors += "    OnDieSpawnPercentage = " + num(m.getFloat("OnDieSpawnPercentage", 1) * 100) + "%\n";
 			if (const char *death = enumName(DeathTypeNames, m.getInt("RedistributeMoneyOnDeathType", -1)))
@@ -14527,11 +14514,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    RequiredStatus = " + required + "\n";
 			behaviors += "  End\n";
 		}
-		else if (m.isType("CaptureBehavior") && structuredGame(currentGame()))
+		else if (m.isType("CaptureBehavior") && (structuredGame(currentGame()) || (isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_CAPTURE_BEHAVIOR_OLD") && GGC_LOGIC_ENV("GGC_RA3_CAPTURE_BEHAVIOR_OLD")[0] == '1'))))
 		{
-			// (multi-game 1.3.13) what a building does for the player who takes it: CC3CaptureBehavior (money: the Tiberium
-			// silo's; the objects that go with it: the subway hub's stations)
-			behaviors += "  Behavior = CC3CaptureBehavior ModuleTag_CC3Capture\n";
+			behaviors += "  Behavior = RA3CaptureBehavior ModuleTag_CC3Capture\n";
 			behaviors += "    GrantMoney = " + std::to_string(m.getU32("GrantMoney", 0)) + "\n";
 			behaviors += std::string("    GrantMoneyOneTime = ") + (m.getBool("GrantMoneyOneTime") ? "Yes" : "No") + "\n";
 			if (const Asset *slaved = ref(m, "SlavedCaptureObject", "GameObject"))
@@ -14575,15 +14560,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("ShieldBodyUpdate") && structuredGame(currentGame()))
+		else if (m.isType("ShieldBodyUpdate") && (structuredGame(currentGame()) || (isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_SHIELD_BODY_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHIELD_BODY_OLD")[0] == '1'))))
 		{
-			// (multi-game 1.3.15) the force field's status and recharge (CC3ShieldBody.h)
-			behaviors += "  Behavior = CC3ShieldBodyUpdate ModuleTag_CC3ShieldUpdate\n  End\n";
+			behaviors += "  Behavior = RA3ShieldBodyUpdate ModuleTag_CC3ShieldUpdate\n  End\n";
 		}
 		else if (m.isType("SuppressionUpdate") && structuredGame(currentGame()))
 		{
-			// (multi-game 1.3.14) infantry pinned down by fire (the weapons' Suppression effects): CC3SuppressionUpdate; its
-			// IgnoreSuppressionObjectStatus: the statuses the engine has of those names
 			auto ms = [&](float s) { return num(roundf(std::max(s, 0.034f) * 1000)); };
 			auto modifier = [&](const char *field) -> std::string
 			{
@@ -14598,16 +14580,20 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			behaviors += "    SuppressionDuration = " + ms(m.getFloat("SuppressionDuration", 3)) + "\n";
 			behaviors += "    RA3UpdateDelayR4 = " + std::to_string((unsigned)(int)(m.getFloat("UpdateDelay", 1.0f) * 15.0f)) + "\n";
 			behaviors += "    RA3SuppressionDurationR4 = " + std::to_string((unsigned)(int)(m.getFloat("SuppressionDuration", 3.0f) * 15.0f)) + "\n";
-			if (const Asset *am = m.getRef("AttributeModifierSuppressed"))
-				behaviors += "    RA3SuppressedModifier = " + modifierName(am->instanceName()) + "\n";
 			const std::string suppressed = modifier("AttributeModifierSuppressed"), forceMove = modifier("AttributeModifierForceMove");
 			if (!suppressed.empty())
+			{
+				behaviors += "    RA3SuppressedModifier = " + modifierName(suppressed) + "\n";
 				behaviors += "    AttributeModifierSuppressed = " + suppressed + "\n";
+			}
 			if (!forceMove.empty())
 				behaviors += "    AttributeModifierForceMove = " + forceMove + "\n";
+			const std::string rawIgnore = flagNames(m.getFlags("IgnoreSuppressionObjectStatus", ObjectStatusWords), ObjectStatusNames);
+			if (!rawIgnore.empty())
+				behaviors += "    IgnoreSuppressionStatusNames = " + rawIgnore + "\n";
 			static const char *const KNOWN_STATUS[] = {"AIRBORNE_TARGET", "STEALTHED", "DETECTED", "UNDER_CONSTRUCTION", "SOLD",
 				"IS_FIRING_WEAPON", "IS_ATTACKING", "IS_AIMING_WEAPON", "USING_ABILITY", "PARACHUTING", "DISGUISED", "DEPLOYED"};
-			const std::string ignore = " " + flagNames(m.getFlags("IgnoreSuppressionObjectStatus", ObjectStatusWords), ObjectStatusNames) + " ";
+			const std::string ignore = " " + rawIgnore + " ";
 			std::string known;
 			for (const char *k : KNOWN_STATUS)
 				if (ignore.find(std::string(" ") + k + " ") != std::string::npos)
@@ -14616,15 +14602,14 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    IgnoreSuppressionObjectStatus = " + known + "\n";
 			behaviors += "  End\n";
 		}
-		else if (m.isType("FindCoverBehavior") && structuredGame(currentGame()))
+		else if (m.isType("FindCoverBehavior") && (structuredGame(currentGame()) || (isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_FIND_COVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FIND_COVER_OLD")[0] == '1'))))
 		{
-			// (multi-game 1.3.14) infantry in cover (by what is marked COVER): CC3FindCoverBehavior
 			std::string modifier;
 			if (const Asset *am = ref(m, "AttributeModifierInCover", "AttributeModifier"))
 				modifier = am->instanceName();
 			else if (const uint32_t h = refId(m, "AttributeModifierInCover", "AttributeModifier"))
 				modifier = hex(h);
-			behaviors += "  Behavior = CC3FindCoverBehavior ModuleTag_CC3FindCover\n";
+			behaviors += "  Behavior = RA3FindCoverBehavior ModuleTag_CC3FindCover\n";
 			behaviors += "    CoverScanRange = " + num(m.getFloat("CoverScanRange", 0)) + "\n";
 			if (!modifier.empty())
 				behaviors += "    AttributeModifierInCover = " + modifier + "\n";
@@ -16649,8 +16634,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			engineBody = "RA3ActiveBody";
 		else if (b.isType("PropBody"))
 			engineBody = "RA3PropBody";
-		else if (b.isType("ShieldBody") && structuredGame(currentGame()))
-			engineBody = "CC3ShieldBody";
+		else if (b.isType("ShieldBody") && (structuredGame(currentGame()) || (isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_SHIELD_BODY_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHIELD_BODY_OLD")[0] == '1'))))
+			engineBody = "RA3ShieldBody";
 		else if (b.isType("HighlanderBody"))
 			engineBody = "RA3HighlanderBody";
 		else if (b.isType("ImmortalBody"))
@@ -16679,7 +16664,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					s += "    DamageRangeModifier = " + num(r.getFloat("Min", 0)) + " " + num(r.getFloat("Max", 0)) + " " +
 					     Sage::modifierName(am->instanceName()) + "\n";
 		}
-		if (!strcmp(engineBody, "CC3ShieldBody"))
+		if (!strcmp(engineBody, "RA3ShieldBody") || !strcmp(engineBody, "CC3ShieldBody"))
 		{
 			// (multi-game 1.3.15) the shield: its amount, armor, recharge, model condition and effects (CC3ShieldBody.h)
 			s += "    ShieldAmount = " + num(b.getFloat("ShieldAmount")) + "\n";
@@ -16760,8 +16745,6 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		ra3EmitChooserLines(s, jet, turretScan, turretReacquire, turretStartup);
 		s += "  End\n";
 		ra3EmitFirstAIModuleBlock(s, t, aiModule, turret, turretScan, turretReacquire, turretStartup, curved(t), weaponSetUpdates);
-		if (transportHelicopterAI(jet) && jet.getBool("FlyOffMapOnUnload"))
-			s += "  Behavior = CC3FlyOffAfterUnloadUpdate ModuleTag_CC3FlyOff\n  End\n";
 	}
 	else if (ra3EmitAnimalAI(s, t, turret, ai))
 	{
@@ -18369,8 +18352,8 @@ void Importer::collectBodyModule(const TokenObject &t, bool spellBook, BinaryObj
 			engineBody = "RA3ActiveBody";
 		else if (b.isType("PropBody"))
 			engineBody = "RA3PropBody";
-		else if (b.isType("ShieldBody") && structuredGame(currentGame()))
-			engineBody = "CC3ShieldBody";
+		else if (b.isType("ShieldBody") && (structuredGame(currentGame()) || (isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_SHIELD_BODY_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHIELD_BODY_OLD")[0] == '1'))))
+			engineBody = "RA3ShieldBody";
 		else if (b.isType("HighlanderBody"))
 			engineBody = "RA3HighlanderBody";
 		else if (b.isType("ImmortalBody"))
@@ -18446,7 +18429,7 @@ void Importer::collectBodyModule(const TokenObject &t, bool spellBook, BinaryObj
 			if (const Asset *fx = ref(b, "BurningDeathFX", "FXList"))
 				bm.body.burningDeathFX = fxList(*fx);
 		}
-		if (!strcmp(engineBody, "CC3ShieldBody"))
+		if (!strcmp(engineBody, "RA3ShieldBody") || !strcmp(engineBody, "CC3ShieldBody"))
 		{
 			bm.body.isCC3Shield = true;
 			bm.body.shieldAmount = b.getFloat("ShieldAmount");
@@ -21133,16 +21116,17 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 {
 	BinaryCC3ModuleSpec::SubKind subKind;
 	bool isSPBase = false;
-	if (ms.className == "CC3CaptureBehavior") subKind = BinaryCC3ModuleSpec::CC3_CAPTURE;
+	if (ms.className == "RA3CaptureBehavior" || ms.className == "CC3CaptureBehavior") subKind = BinaryCC3ModuleSpec::CC3_CAPTURE;
 	else if (ms.className == "CC3CreateAndEnterObjectSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_CREATE_AND_ENTER; isSPBase = true; }
 	else if (ms.className == "CC3MoveToPositionAndEvacuateSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_MOVE_AND_EVACUATE; isSPBase = true; }
 	else if (ms.className == "CC3DispatchSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_DISPATCH; isSPBase = true; }
 	else if (ms.className == "CC3HordeDispatchSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_HORDE_DISPATCH; isSPBase = true; }
-	else if (ms.className == "CC3TiberiumField") subKind = BinaryCC3ModuleSpec::CC3_TIBERIUM_FIELD;
-	else if (ms.className == "CC3DistributedMoney") subKind = BinaryCC3ModuleSpec::CC3_DISTRIBUTED_MONEY;
-	else if (ms.className == "CC3FindCoverBehavior") subKind = BinaryCC3ModuleSpec::CC3_FIND_COVER;
+	else if (ms.className == "RA3TiberiumFieldBehavior" || ms.className == "CC3TiberiumFieldBehavior") subKind = BinaryCC3ModuleSpec::CC3_TIBERIUM_FIELD_BEHAVIOR;
+	else if (ms.className == "RA3TiberiumCrystalBehavior" || ms.className == "CC3TiberiumCrystalBehavior") subKind = BinaryCC3ModuleSpec::CC3_TIBERIUM_CRYSTAL_BEHAVIOR;
+	else if (ms.className == "RA3DistributedMoney" || ms.className == "CC3DistributedMoney") subKind = BinaryCC3ModuleSpec::CC3_DISTRIBUTED_MONEY;
+	else if (ms.className == "RA3FindCoverBehavior" || ms.className == "CC3FindCoverBehavior") subKind = BinaryCC3ModuleSpec::CC3_FIND_COVER;
 	else if (ms.className == "CC3SuppressionUpdate" || ms.className == "RA3SuppressionUpdate") subKind = BinaryCC3ModuleSpec::CC3_SUPPRESSION;
-	else if (ms.className == "CC3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
+	else if (ms.className == "CC3TemporaryOwnerSpecialPowerModule") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
 	else if (ms.className == "RA3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
 	else if (ms.className == "RA3InvisibilityUpdate" || ms.className == "CC3InvisibilityUpdate") subKind = BinaryCC3ModuleSpec::CC3_INVISIBILITY_UPDATE;
 	else if (ms.className == "CC3StructureCollapseUpdate") subKind = BinaryCC3ModuleSpec::CC3_STRUCTURE_COLLAPSE;
@@ -21254,6 +21238,12 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 			sp->ignoreSuppressionStatus.clear();
 			for (size_t i = 2; i < toks.size(); ++i)
 				sp->ignoreSuppressionStatus.push_back(toks[i]);
+		}
+		else if (k == "IgnoreSuppressionStatusNames")
+		{
+			sp->ignoreSuppressionStatusNames.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				sp->ignoreSuppressionStatusNames.push_back(toks[i]);
 		}
 		else if (k == "RA3UpdateDelayR4") sp->ra3UpdateDelayR4 = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3SuppressionDurationR4") sp->ra3SuppressionDurationR4 = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
@@ -21464,6 +21454,37 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 						sp->lgaKeys.push_back((uint32_t)strtoul(tk[0] == '#' ? tk.c_str() + 1 : tk.c_str(), nullptr, 16));
 					else if (!tk.empty())
 						sp->lgaKeys.push_back((uint32_t)Sage::instanceHash(tk.c_str()));
+				}
+			}
+			else if (k == "ThingToSpawn") sp->tfbThingToSpawn = toks[2];
+			else if (k == "ClusterScaleFactor") sp->tfbClusterScaleFactor = (float)atof(toks[2].c_str());
+			else if (k == "ClusterPowerFactor") sp->tfbClusterPowerFactor = (float)atof(toks[2].c_str());
+			else if (k == "LifetimeFieldMoney") sp->tfbLifetimeFieldMoney = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "DamageUpdateFrequencySeconds") sp->tfbDamageUpdateFreqSec = (float)atof(toks[2].c_str());
+			else if (k == "HealUpdateFrequencySeconds") sp->tfbHealUpdateFreqSec = (float)atof(toks[2].c_str());
+			else if (k == "DamageRadiusAdd") sp->tfbDamageRadiusAdd = (float)atof(toks[2].c_str());
+			else if (k == "HealRadiusAdd") sp->tfbHealRadiusAdd = (float)atof(toks[2].c_str());
+			else if (k == "DamageFilter") sp->tfbDamageFilter = joinRestTokens(toks, 2);
+			else if (k == "HealFilter") sp->tfbHealFilter = joinRestTokens(toks, 2);
+			else if (k == "NumBoxes") sp->tcbNumBoxes = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "ValuePerBox") sp->tcbValuePerBox = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "GrowthStages") sp->tcbGrowthStages = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "TimeBetweenGrowthStages") sp->tcbTimeBetweenStages = (float)atof(toks[2].c_str());
+			else if (k == "GrowthTimePerStage") sp->tcbGrowthTimePerStage = (float)atof(toks[2].c_str());
+			else if (k == "RadarColor")
+			{
+				sp->tcbHasRadarColor = true;
+				for (size_t i = 2; i < toks.size(); ++i)
+				{
+					const std::string &tk = toks[i];
+					if (tk.size() > 2 && tk[1] == ':')
+					{
+						const int val = atoi(tk.c_str() + 2);
+						if (tk[0] == 'R' || tk[0] == 'r') sp->tcbRadarR = val;
+						else if (tk[0] == 'G' || tk[0] == 'g') sp->tcbRadarG = val;
+						else if (tk[0] == 'B' || tk[0] == 'b') sp->tcbRadarB = val;
+						else if (tk[0] == 'A' || tk[0] == 'a') sp->tcbRadarA = val;
+					}
 				}
 			}
 			else matched5 = false;

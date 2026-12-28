@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 1209, "named pool table changed size");	// 1209: +37 Package 6 RA3/CC3 gameplay, upgrade, crate, and draw modules
+static_assert(kPoolSizeCount == 1213, "named pool table changed size");	// 1213: -3 retired legacy CC3 modules + 7 RA3 base modules (Step 5)
 
 static const DmaRow kDmaRows[] =
 {

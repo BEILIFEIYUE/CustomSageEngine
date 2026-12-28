@@ -54,7 +54,7 @@
 #include "GameLogic/Module/ActiveBody.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3SuppressionUpdate.h"
+#include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -1381,13 +1381,24 @@ public:
 	// Amount for Duration to the CC3SuppressionUpdate of each one it reaches (those without one: nothing)
 	virtual void apply(const WeaponHit &hit) const override
 	{
+		if (RA3Suppression::on())
+		{
+			const Object *victim = hit.victimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+			const Coord3D *at = hit.pos != nullptr ? hit.pos : (victim != nullptr ? victim->getPosition() : nullptr);
+			if (at != nullptr)
+			{
+				const Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+				RA3Suppression::addEntry(source, *at, m_radius, m_amount, m_duration);
+			}
+			return;
+		}
 		if (m_amount <= 0.0f || m_duration <= 0.0f)
 			return;
 		const Int f = (Int)ceilf(m_duration * LOGICFRAMES_PER_SECOND - 0.001f);
 		const UnsignedInt frames = f > 0 ? (UnsignedInt)f : 1u;
 		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
 		{
-			if (CC3SuppressionUpdate *s = CC3SuppressionUpdate::of(victim))
+			if (RA3SuppressionUpdate *s = RA3SuppressionUpdate::of(victim))
 				s->suppress(m_amount, frames);
 		});
 	}

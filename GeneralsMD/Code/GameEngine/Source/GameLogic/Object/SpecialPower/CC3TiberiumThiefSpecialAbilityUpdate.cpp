@@ -28,8 +28,8 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/CC3Tiberium.h"
-#include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
+#include "GameLogic/Module/RA3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/CC3TiberiumThiefSpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -91,7 +91,7 @@ Bool CC3TiberiumThiefSpecialAbilityUpdate::validCrystalTarget(ObjectID id) const
 	Object *target = TheGameLogic->findObjectByID(id);
 	if (target == nullptr || target->isEffectivelyDead())
 		return FALSE;
-	CC3TiberiumCrystalBehavior *crystal = CC3TiberiumCrystalBehavior::of(target);
+	RA3TiberiumCrystalBehavior *crystal = RA3TiberiumCrystalBehavior::of(target);
 	if (crystal == nullptr || crystal->getBoxes() == 0)
 		return FALSE;
 	if (crystal->isHeld() && crystal->getHeldBy() != getObject()->getID())
@@ -100,7 +100,7 @@ Bool CC3TiberiumThiefSpecialAbilityUpdate::validCrystalTarget(ObjectID id) const
 }
 
 //-------------------------------------------------------------------------------------------------
-// CC3 1.9 0x5FD755: money storage target exists, has CC3DistributedMoney, and currently holds stored Tiberium > 0.
+// CC3 1.9 0x5FD755: money storage target exists, has RA3DistributedMoney, and currently holds stored Tiberium > 0.
 Bool CC3TiberiumThiefSpecialAbilityUpdate::validStorageTarget(ObjectID id) const
 {
 	if (id == INVALID_ID)
@@ -108,7 +108,7 @@ Bool CC3TiberiumThiefSpecialAbilityUpdate::validStorageTarget(ObjectID id) const
 	Object *target = TheGameLogic->findObjectByID(id);
 	if (target == nullptr || target->isEffectivelyDead())
 		return FALSE;
-	CC3DistributedMoney *storage = CC3DistributedMoney::of(target);
+	RA3DistributedMoney *storage = RA3DistributedMoney::of(target);
 	return storage != nullptr && storage->getStored() > 0;
 }
 
@@ -119,7 +119,7 @@ void CC3TiberiumThiefSpecialAbilityUpdate::releaseHeldCrystal()
 		return;
 	if (Object *target = TheGameLogic->findObjectByID(m_stealTargetID))
 	{
-		if (CC3TiberiumCrystalBehavior *crystal = CC3TiberiumCrystalBehavior::of(target))
+		if (RA3TiberiumCrystalBehavior *crystal = RA3TiberiumCrystalBehavior::of(target))
 		{
 			if (crystal->getHeldBy() == getObject()->getID())
 				crystal->letGo();
@@ -233,14 +233,14 @@ void CC3TiberiumThiefSpecialAbilityUpdate::onTriggered(Object *target, const Coo
 		return;
 
 	const ObjectID tid = target->getID();
-	if (RA3GameObjectTemplate::isNamedKindOf(target->getTemplate(), "TIBERIUM") || CC3TiberiumCrystalBehavior::of(target) != nullptr)
+	if (RA3GameObjectTemplate::isNamedKindOf(target->getTemplate(), "TIBERIUM") || RA3TiberiumCrystalBehavior::of(target) != nullptr)
 	{
 		if (!validCrystalTarget(tid))
 		{
 			stopStealing(TRUE);
 			return;
 		}
-		if (CC3TiberiumCrystalBehavior *crystal = CC3TiberiumCrystalBehavior::of(target))
+		if (RA3TiberiumCrystalBehavior *crystal = RA3TiberiumCrystalBehavior::of(target))
 			crystal->hold(me->getID());
 		setThiefState(THIEF_STEALING_CRYSTAL);
 	}
@@ -299,7 +299,7 @@ UpdateSleepTime CC3TiberiumThiefSpecialAbilityUpdate::stealFromCrystal()
 	{
 		if (Object *target = TheGameLogic->findObjectByID(m_stealTargetID))
 		{
-			if (CC3TiberiumCrystalBehavior *crystal = CC3TiberiumCrystalBehavior::of(target))
+			if (RA3TiberiumCrystalBehavior *crystal = RA3TiberiumCrystalBehavior::of(target))
 			{
 				// CC3 1.9 0x660CE3 -> 0x65C64C(1) / 0x5F83C8(0): consume crystal completely (or boxes) and release.
 				crystal->letGo();
@@ -330,7 +330,7 @@ UpdateSleepTime CC3TiberiumThiefSpecialAbilityUpdate::stealFromStorage()
 	const UnsignedInt room = cap > m_stolenAmount ? (cap - m_stolenAmount) : 0;
 	const UnsignedInt want = std::min(perTick, room);
 
-	const UnsignedInt got = CC3DistributedMoney::stealFrom(target, want);
+	const UnsignedInt got = RA3DistributedMoney::stealFrom(target, want);
 	m_stolenAmount += got;
 
 	if (got == 0 || m_stolenAmount >= cap || !validStorageTarget(m_stealTargetID))

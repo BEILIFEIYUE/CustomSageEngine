@@ -169,6 +169,16 @@ void RA3FireWeaponUpdate::aimAt( Object *obj, ObjectID target )
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3FireWeaponUpdate::setFieldActive( Object *obj, Bool active )
+{
+	if (obj == nullptr)
+		return;
+	static const NameKeyType key = NAMEKEY("RA3FireWeaponUpdate");
+	if (RA3FireWeaponUpdate *fires = static_cast<RA3FireWeaponUpdate *>(obj->findUpdateModule(key)))
+		fires->m_fieldActive = active;
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3FireWeaponUpdate::update()
 {
 	const RA3FireWeaponUpdateModuleData *d = getRA3FireWeaponUpdateModuleData();
@@ -176,8 +186,10 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 	const Bool oneClock = ra3FireOneClockOn();
 	if (m_nextFireFrames.empty() || (!oneClock && obj->isEffectivelyDead()))
 		return UPDATE_SLEEP_FOREVER;
-	const auto on = [obj](const AsciiString &status) { return RA3WeaponStatuses::isOn(obj, status.str()); };
 	const UnsignedInt tick = !d->m_nuggets.empty() ? d->m_nuggets.front().interval : d->m_interval;	// (one FireInterval for all of them)
+	if (!m_fieldActive)
+		return UPDATE_SLEEP(tick > 1 ? tick : 1);
+	const auto on = [obj](const AsciiString &status) { return RA3WeaponStatuses::isOn(obj, status.str()); };
 	if (oneClock)
 	{
 		// (6EA2A0) none of the forbidden, any one of the required when there are some; if not, till the next tick

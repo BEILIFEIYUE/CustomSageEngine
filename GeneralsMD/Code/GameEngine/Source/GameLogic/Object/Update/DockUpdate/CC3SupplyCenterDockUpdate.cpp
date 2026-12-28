@@ -25,7 +25,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
-#include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
 #include "GameLogic/Object.h"
 
 #include <algorithm>
@@ -73,7 +73,7 @@ CC3SupplyCenterDockUpdate *CC3SupplyCenterDockUpdate::of( const Object *obj )
 Bool CC3SupplyCenterDockUpdate::hasRoomFor( UnsignedInt money ) const
 {
 	UnsignedInt stored = 0, capacity = 0;
-	CC3DistributedMoney::totals(getObject()->getControllingPlayer(), &stored, &capacity);
+	RA3DistributedMoney::totals(getObject()->getControllingPlayer(), &stored, &capacity);
 	return ( capacity > stored ? capacity - stored : 0 ) >= money;
 }
 
@@ -119,7 +119,7 @@ Bool CC3SupplyCenterDockUpdate::action( Object *docker, Object * )
 	{
 		if (!hasRoomFor(money))
 			return TRUE;
-		CC3DistributedMoney::store(getObject(), money);
+		RA3DistributedMoney::store(getObject(), money);
 	}
 	player->getMoney()->deposit(money);
 	player->getScoreKeeper()->addMoneyEarned((Int)money);

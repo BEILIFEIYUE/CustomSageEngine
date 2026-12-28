@@ -61,7 +61,7 @@
 #include "GameLogic/Module/SpecialPowerCompletionDie.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
-#include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
@@ -1297,7 +1297,7 @@ protected:
 			}
 
 			if (m_cc3ScaleTiberiumField)
-				CC3TiberiumField::takeMoneyFrom( debris, sourceObj );
+				RA3TiberiumFieldBehavior::takeMoneyFrom( debris, sourceObj );
 
 			if (m_fadeIn)
 			{

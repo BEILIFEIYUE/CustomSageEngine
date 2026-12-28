@@ -323,12 +323,17 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
+#include "GameLogic/Module/RA3CaptureBehavior.h"
 #include "GameLogic/Module/CC3CaptureBehavior.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
+#include "GameLogic/Module/RA3ShieldBody.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
+#include "GameLogic/Module/RA3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
@@ -355,9 +360,7 @@
 #include "GameLogic/Module/CC3SquishCollide.h"
 #include "GameLogic/Module/CC3AIUpdateInterface.h"
 #include "GameLogic/Module/CC3JetAIUpdate.h"
-#include "GameLogic/Module/CC3TransportPowers.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
-#include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPowerModule.h"
 #include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/CC3OCLSpecialPower.h"
@@ -382,7 +385,8 @@
 #include "GameLogic/Module/RA3HordeContainers.h"
 #include "GameLogic/Module/RA3MinefieldBehavior.h"
 #include "GameLogic/Module/CC3MinefieldBehavior.h"
-#include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
+#include "GameLogic/Module/CC3DistributedMoney.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
@@ -1028,9 +1032,9 @@ void ModuleFactory::init()
 	addModule( CC3AIUpdateInterface );
 	addModule( CC3JetAIUpdate );
 	addModule( CC3ShieldBodyUpdate );
-	addModule( CC3FlyOffAfterUnloadUpdate );
+	(void)makeDecoratedNameKey( "CC3FlyOffAfterUnloadUpdate", MODULETYPE_BEHAVIOR );
 	addModule( CC3TunnelContain );
-	addModule( CC3TemporaryOwnerSpecialPower );
+	(void)makeDecoratedNameKey( "CC3TemporaryOwnerSpecialPower", MODULETYPE_BEHAVIOR );
 	addModule( CC3TemporaryOwnerSpecialPowerModule );
 	addModule( CC3StoreObjectsSpecialPower );
 	addModule( CC3OCLSpecialPower );
@@ -1068,7 +1072,7 @@ void ModuleFactory::init()
 	addModule( CC3CombineSpecialPowerModule );
 	addModule( CC3UncombineSpecialPowerModule );
 	addModule( RA3TemporaryOwnerSpecialPower );
-	addModule( CC3TiberiumField );
+	(void)makeDecoratedNameKey( "CC3TiberiumField", MODULETYPE_BEHAVIOR );
 	addModule( CC3DistributedMoney );
 	// OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate (the Japanese miners' ore dump:
 	// SupplyTruckAIUpdate.h); last, so that the others' name keys stay
@@ -1240,6 +1244,13 @@ void ModuleFactory::init()
 	addModule( CC3SalvageCrateCollide );
 	addModule( CC3AttributeCrateCollide );
 	addModule( CC3RandomCrateCollide );
+	addModule( RA3CaptureBehavior );
+	addModule( RA3FindCoverBehavior );
+	addModule( RA3ShieldBody );
+	addModule( RA3ShieldBodyUpdate );
+	addModule( RA3DistributedMoney );
+	addModule( RA3TiberiumCrystalBehavior );
+	addModule( RA3TiberiumFieldBehavior );
 
 }
 

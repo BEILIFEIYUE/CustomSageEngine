@@ -28,8 +28,7 @@
 #include <cstring>
 
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/CC3Tiberium.h"
-#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/CC3TiberiumGrowthModBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -71,16 +70,10 @@ void CC3TiberiumGrowthModBehavior::attachToNearestField()
 
 		Real fieldRadius = 0.0f;
 		Bool isBlue = FALSE;
-		if (const CC3TiberiumFieldBehavior *tfb = CC3TiberiumFieldBehavior::of(o))
+		if (const RA3TiberiumFieldBehavior *tfb = RA3TiberiumFieldBehavior::of(o))
 		{
 			fieldRadius = tfb->getRadius();
 			if (strstr(tfb->getCrystalTemplateName().str(), "Blue") != nullptr)
-				isBlue = TRUE;
-		}
-		else if (const CC3TiberiumField *tf = CC3TiberiumField::of(o))
-		{
-			fieldRadius = tf->getRadius();
-			if (strstr(tf->getCrystalTemplateName().str(), "Blue") != nullptr)
 				isBlue = TRUE;
 		}
 		else
@@ -113,10 +106,8 @@ void CC3TiberiumGrowthModBehavior::attachToNearestField()
 	const Real mult = fabsf(rawMult);
 
 	m_fieldID = bestField->getID();
-	if (CC3TiberiumFieldBehavior *tfb = CC3TiberiumFieldBehavior::of(bestField))
+	if (RA3TiberiumFieldBehavior *tfb = RA3TiberiumFieldBehavior::of(bestField))
 		tfb->setGrowthMod(mult);
-	if (CC3TiberiumField *tf = CC3TiberiumField::of(bestField))
-		tf->setGrowthMod(mult);
 	RA3WeaponStatuses::setByData(bestField, "HAS_TIBERIUM_GROWTH_MOD", TRUE);
 }
 
@@ -128,10 +119,8 @@ void CC3TiberiumGrowthModBehavior::detachFromField()
 		return;
 	if (Object *fieldObj = TheGameLogic ? TheGameLogic->findObjectByID(m_fieldID) : nullptr)
 	{
-		if (CC3TiberiumFieldBehavior *tfb = CC3TiberiumFieldBehavior::of(fieldObj))
+		if (RA3TiberiumFieldBehavior *tfb = RA3TiberiumFieldBehavior::of(fieldObj))
 			tfb->setGrowthMod(0.0f);
-		if (CC3TiberiumField *tf = CC3TiberiumField::of(fieldObj))
-			tf->setGrowthMod(0.0f);
 		RA3WeaponStatuses::setByData(fieldObj, "HAS_TIBERIUM_GROWTH_MOD", FALSE);
 	}
 	m_fieldID = INVALID_ID;

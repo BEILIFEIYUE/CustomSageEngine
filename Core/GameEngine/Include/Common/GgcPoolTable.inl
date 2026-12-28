@@ -579,11 +579,8 @@
 { "CC3SupplyCenterDockUpdate", 32, 16 }, // Command & Conquer 3 (CC3SupplyCenterDockUpdate.h)
 { "CC3ShieldBody", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Scrin's force field (CC3ShieldBody.h)
 { "CC3ShieldBodyUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath the force field's status and recharge (CC3ShieldBody.h)
-{ "CC3FlyOffAfterUnloadUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath a called transport leaving (CC3TransportPowers.h)
 { "CC3TunnelContain", 32, 16 }, // Command & Conquer 3, Kane's Wrath a subway station (CC3TunnelContain.h)
-{ "CC3TemporaryOwnerSpecialPower", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Mastermind's mind control (CC3TemporaryOwnerSpecialPower.h)
-{ "CC3TiberiumField", 64, 32 }, // Command & Conquer 3, Kane's Wrath a Tiberium field growing its crystals (CC3Tiberium.h)
-{ "CC3DistributedMoney", 64, 32 }, // Command & Conquer 3, Kane's Wrath a refinery's, a silo's storage (CC3Tiberium.h)
+{ "CC3DistributedMoney", 64, 32 }, // Command & Conquer 3, Kane's Wrath a refinery's, a silo's storage (CC3DistributedMoney.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },
@@ -1193,3 +1190,10 @@
 { "RA3SpotlightDraw", 64, 32 },
 { "CC3SpotlightDraw", 64, 32 },
 { "CC3StreakDraw", 128, 32 },
+{ "RA3CaptureBehavior", 16, 16 },
+{ "RA3FindCoverBehavior", 256, 64 },
+{ "RA3ShieldBody", 16, 16 },
+{ "RA3ShieldBodyUpdate", 16, 16 },
+{ "RA3DistributedMoney", 64, 32 },
+{ "RA3TiberiumCrystalBehavior", 4096, 512 },
+{ "RA3TiberiumFieldBehavior", 32, 16 },

@@ -3139,7 +3139,9 @@ struct BinaryCC3ModuleSpec
 		CC3_AREA_RESTRICT_POWER,
 		CC3_RESTRICT_POWER,
 		CC3_BEAM_TARGET,
-		CC3_LARGE_GROUP_AUDIO
+		CC3_LARGE_GROUP_AUDIO,
+		CC3_TIBERIUM_FIELD_BEHAVIOR,
+		CC3_TIBERIUM_CRYSTAL_BEHAVIOR
 	};
 	SubKind subKind = CC3_CAPTURE;
 
@@ -3208,6 +3210,7 @@ struct BinaryCC3ModuleSpec
 	std::string suppressedModifier;
 	std::string forceMoveModifier;
 	std::vector<std::string> ignoreSuppressionStatus;
+	std::vector<std::string> ignoreSuppressionStatusNames;
 	uint32_t ra3UpdateDelayR4 = 15;
 	uint32_t ra3SuppressionDurationR4 = 45;
 	std::string ra3SuppressedModifier;
@@ -3422,6 +3425,35 @@ struct BinaryCC3ModuleSpec
 	int lgaFramesVar = 2;
 	int lgaUnitWeight = 1;
 	std::vector<uint32_t> lgaKeys;
+
+	// RA3TiberiumFieldBehavior & CC3TiberiumFieldBehavior
+	std::string tfbThingToSpawn;
+	float tfbRadius = 0.0f;
+	int tfbFieldResolution = 40;
+	int tfbMaxFieldMoney = 0;
+	int tfbStartingFieldMoney = 0;
+	float tfbSpawnOffset = 0.0f;
+	float tfbClusterScaleFactor = 1.0f;
+	float tfbClusterPowerFactor = 1.0f;
+	int tfbCrystalGrowthRate = 0;
+	uint32_t tfbLifetimeFieldMoney = 0;
+	bool tfbKillWhenEmpty = false;
+	bool tfbAllowStartingGrow = false;
+	float tfbDamageUpdateFreqSec = 1.0f;
+	float tfbHealUpdateFreqSec = 1.0f;
+	float tfbDamageRadiusAdd = 30.0f;
+	float tfbHealRadiusAdd = 30.0f;
+	std::string tfbDamageFilter;
+	std::string tfbHealFilter;
+
+	// RA3TiberiumCrystalBehavior & CC3TiberiumCrystalBehavior
+	uint32_t tcbNumBoxes = 0;
+	uint32_t tcbValuePerBox = 0;
+	uint32_t tcbGrowthStages = 1;
+	float tcbTimeBetweenStages = 5.0f;
+	float tcbGrowthTimePerStage = 3.0f;
+	bool tcbHasRadarColor = false;
+	int tcbRadarR = 0, tcbRadarG = 0, tcbRadarB = 0, tcbRadarA = 255;
 };
 
 struct BinaryModuleSpec

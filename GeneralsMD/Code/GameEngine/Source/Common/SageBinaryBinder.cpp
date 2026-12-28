@@ -86,23 +86,27 @@
 #include "GameLogic/Module/ArmorUpgrade.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
+#include "GameLogic/Module/RA3CaptureBehavior.h"
 #include "GameLogic/Module/CC3CaptureBehavior.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
 #include "GameLogic/Module/CC3SpecialPowerDispatchSpecialPower.h"
 #include "GameLogic/Module/CC3UnpauseSpecialPowerUpgrade.h"
+#include "GameLogic/Module/RA3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
+#include "GameLogic/Module/RA3ShieldBody.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
-#include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportToCasterSpecialPower.h"
 #include "GameLogic/Module/CC3TeleportToCasterSpecialPower.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
-#include "GameLogic/Module/CC3Tiberium.h"
-#include "GameLogic/Module/CC3TransportPowers.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
+#include "GameLogic/Module/CC3DistributedMoney.h"
+#include "GameLogic/Module/RA3TiberiumCrystalBehavior.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CC3StructureCollapseUpdate.h"
 #include "GameLogic/Module/CC3GettingBuiltBehavior.h"
@@ -4090,7 +4094,7 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 	{
 	case Sage::BinaryCC3ModuleSpec::CC3_CAPTURE:
 	{
-		CC3CaptureBehaviorModuleData *d = static_cast<CC3CaptureBehaviorModuleData *>(md);
+		RA3CaptureBehaviorModuleData *d = static_cast<RA3CaptureBehaviorModuleData *>(md);
 		d->m_grantMoney = src.grantMoney;
 		d->m_grantMoneyOneTime = src.grantMoneyOneTime ? TRUE : FALSE;
 		if (!src.slavedCaptureObject.empty()) d->m_slaved = src.slavedCaptureObject.c_str();
@@ -4129,26 +4133,10 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 		break;
 	}
 	case Sage::BinaryCC3ModuleSpec::CC3_TIBERIUM_FIELD:
-	{
-		CC3TiberiumFieldModuleData *d = static_cast<CC3TiberiumFieldModuleData *>(md);
-		if (!src.crystal.empty()) d->m_crystal = src.crystal.c_str();
-		d->m_crystalBoxes = src.crystalBoxes;
-		d->m_crystalBoxValue = src.crystalBoxValue;
-		d->m_crystalStages = src.crystalStages;
-		if (src.hasStageTime) d->m_stageTime = SageBinaryBinder::msToFramesDuration(src.stageTimeMs);
-		d->m_radius = SageBinaryBinder::iniQuantizeNum(src.radius);
-		d->m_resolution = SageBinaryBinder::iniQuantizeNum(src.fieldResolution);
-		d->m_spawnOffset = SageBinaryBinder::iniQuantizeNum(src.spawnOffset);
-		d->m_startingMoney = src.startingFieldMoney;
-		d->m_maxMoney = src.maxFieldMoney;
-		d->m_growthRate = src.crystalGrowthRate;
-		d->m_killWhenEmpty = src.killWhenEmpty ? TRUE : FALSE;
-		d->m_startingGrow = src.allowStartingGrow ? TRUE : FALSE;
 		break;
-	}
 	case Sage::BinaryCC3ModuleSpec::CC3_DISTRIBUTED_MONEY:
 	{
-		CC3DistributedMoneyModuleData *d = static_cast<CC3DistributedMoneyModuleData *>(md);
+		RA3DistributedMoneyModuleData *d = static_cast<RA3DistributedMoneyModuleData *>(md);
 		d->m_capacity = src.capacity;
 		if (src.hasOnDieSpawnPct) d->m_spill = SageBinaryBinder::iniQuantizeNum(src.onDieSpawnPct) / 100.0f;
 		if (!src.redistributeOnDeathType.empty())
@@ -4160,47 +4148,29 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 	}
 	case Sage::BinaryCC3ModuleSpec::CC3_FIND_COVER:
 	{
-		CC3FindCoverBehaviorModuleData *d = static_cast<CC3FindCoverBehaviorModuleData *>(md);
+		RA3FindCoverBehaviorModuleData *d = static_cast<RA3FindCoverBehaviorModuleData *>(md);
 		d->m_range = SageBinaryBinder::iniQuantizeNum(src.coverScanRange);
 		if (!src.coverModifier.empty()) d->m_modifier = src.coverModifier.c_str();
 		break;
 	}
 	case Sage::BinaryCC3ModuleSpec::CC3_SUPPRESSION:
 	{
-		if (className == "RA3SuppressionUpdate")
-		{
-			RA3SuppressionUpdateModuleData *d = static_cast<RA3SuppressionUpdateModuleData *>(md);
-			d->m_suppressability = SageBinaryBinder::iniQuantizeNum(src.suppressability);
-			if (src.hasUpdateDelay) d->m_updateDelay = SageBinaryBinder::msToFramesDuration(src.updateDelayMs);
-			if (src.hasSuppressionDuration) d->m_suppressionDuration = SageBinaryBinder::msToFramesDuration(src.suppressionDurationMs);
-			if (!src.suppressedModifier.empty()) d->m_suppressedModifier = src.suppressedModifier.c_str();
-			if (!src.forceMoveModifier.empty()) d->m_forceMoveModifier = src.forceMoveModifier.c_str();
-			if (!src.ignoreSuppressionStatus.empty())
-				bindBitFlagsTokens(src.ignoreSuppressionStatus, d->m_ignoreStatus);
-			d->m_ra3UpdateDelayR4 = src.ra3UpdateDelayR4;
-			d->m_ra3SuppressionDurationR4 = src.ra3SuppressionDurationR4;
-			if (!src.ra3SuppressedModifier.empty()) d->m_ra3SuppressedModifier = src.ra3SuppressedModifier.c_str();
-		}
-		else
-		{
-			CC3SuppressionUpdateModuleData *d = static_cast<CC3SuppressionUpdateModuleData *>(md);
-			d->m_suppressability = SageBinaryBinder::iniQuantizeNum(src.suppressability);
-			if (src.hasUpdateDelay) d->m_updateDelay = SageBinaryBinder::msToFramesDuration(src.updateDelayMs);
-			if (src.hasSuppressionDuration) d->m_suppressionDuration = SageBinaryBinder::msToFramesDuration(src.suppressionDurationMs);
-			if (!src.suppressedModifier.empty()) d->m_suppressedModifier = src.suppressedModifier.c_str();
-			if (!src.forceMoveModifier.empty()) d->m_forceMoveModifier = src.forceMoveModifier.c_str();
-			if (!src.ignoreSuppressionStatus.empty())
-				bindBitFlagsTokens(src.ignoreSuppressionStatus, d->m_ignoreStatus);
-		}
+		RA3SuppressionUpdateModuleData *d = static_cast<RA3SuppressionUpdateModuleData *>(md);
+		d->m_suppressability = SageBinaryBinder::iniQuantizeNum(src.suppressability);
+		if (src.hasUpdateDelay) d->m_updateDelay = SageBinaryBinder::msToFramesDuration(src.updateDelayMs);
+		if (src.hasSuppressionDuration) d->m_suppressionDuration = SageBinaryBinder::msToFramesDuration(src.suppressionDurationMs);
+		if (!src.suppressedModifier.empty()) d->m_suppressedModifier = src.suppressedModifier.c_str();
+		if (!src.forceMoveModifier.empty()) d->m_forceMoveModifier = src.forceMoveModifier.c_str();
+		if (!src.ignoreSuppressionStatus.empty())
+			bindBitFlagsTokens(src.ignoreSuppressionStatus, d->m_ignoreStatus);
+		assignAsciiVec(src.ignoreSuppressionStatusNames, d->m_ignoreStatusNames);
+		d->m_ra3UpdateDelayR4 = src.ra3UpdateDelayR4;
+		d->m_ra3SuppressionDurationR4 = src.ra3SuppressionDurationR4;
+		if (!src.ra3SuppressedModifier.empty()) d->m_ra3SuppressedModifier = src.ra3SuppressedModifier.c_str();
 		break;
 	}
 	case Sage::BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER:
-	{
-		CC3TemporaryOwnerSpecialPowerModuleData *d = static_cast<CC3TemporaryOwnerSpecialPowerModuleData *>(md);
-		bindZHSpecialPowerBaseData(src.spBase, d);
-		if (!src.filter.empty()) d->m_filter.parseString(src.filter.c_str());
 		break;
-	}
 	case Sage::BinaryCC3ModuleSpec::CC3_INVISIBILITY_UPDATE:
 	{
 		RA3InvisibilityUpdateModuleData *base = static_cast<RA3InvisibilityUpdateModuleData *>(md);
@@ -4631,6 +4601,56 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &
 		d->m_unitWeight = src.lgaUnitWeight;
 		for (uint32_t k : src.lgaKeys)
 			d->m_largeGroupKeys.push_back(k);
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_TIBERIUM_FIELD_BEHAVIOR:
+	{
+		RA3TiberiumFieldBehaviorModuleData *d = static_cast<RA3TiberiumFieldBehaviorModuleData *>(md);
+		if (!src.tfbThingToSpawn.empty())
+			d->m_thingToSpawn = src.tfbThingToSpawn.c_str();
+		d->m_radius = SageBinaryBinder::iniQuantizeNum(src.radius);
+		d->m_fieldResolution = (Int)src.fieldResolution;
+		d->m_maxFieldMoney = src.maxFieldMoney;
+		d->m_startingFieldMoney = src.startingFieldMoney;
+		d->m_spawnOffset = SageBinaryBinder::iniQuantizeNum(src.spawnOffset);
+		d->m_clusterScaleFactor = SageBinaryBinder::iniQuantizeNum(src.tfbClusterScaleFactor);
+		d->m_clusterPowerFactor = SageBinaryBinder::iniQuantizeNum(src.tfbClusterPowerFactor);
+		d->m_crystalGrowthRate = src.crystalGrowthRate;
+		d->m_lifetimeFieldMoney = src.tfbLifetimeFieldMoney;
+		d->m_killWhenEmpty = src.killWhenEmpty ? TRUE : FALSE;
+		d->m_allowStartingGrow = src.allowStartingGrow ? TRUE : FALSE;
+		d->m_damageUpdateFrequencySeconds = SageBinaryBinder::iniQuantizeNum(src.tfbDamageUpdateFreqSec);
+		d->m_healUpdateFrequencySeconds = SageBinaryBinder::iniQuantizeNum(src.tfbHealUpdateFreqSec);
+		d->m_damageRadiusAdd = SageBinaryBinder::iniQuantizeNum(src.tfbDamageRadiusAdd);
+		d->m_healRadiusAdd = SageBinaryBinder::iniQuantizeNum(src.tfbHealRadiusAdd);
+		if (!src.tfbDamageFilter.empty())
+		{
+			d->m_damageFilter.parseString(src.tfbDamageFilter.c_str());
+			d->m_damageFilter.setGameKindsAlways();
+		}
+		if (!src.tfbHealFilter.empty())
+		{
+			d->m_healFilter.parseString(src.tfbHealFilter.c_str());
+			d->m_healFilter.setGameKindsAlways();
+		}
+		break;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_TIBERIUM_CRYSTAL_BEHAVIOR:
+	{
+		RA3TiberiumCrystalBehaviorModuleData *d = static_cast<RA3TiberiumCrystalBehaviorModuleData *>(md);
+		d->m_numBoxes = src.tcbNumBoxes;
+		d->m_valuePerBox = src.tcbValuePerBox;
+		d->m_growthStages = src.tcbGrowthStages;
+		d->m_timeBetweenGrowthStages = SageBinaryBinder::iniQuantizeNum(src.tcbTimeBetweenStages);
+		d->m_growthTimePerStage = SageBinaryBinder::iniQuantizeNum(src.tcbGrowthTimePerStage);
+		if (src.tcbHasRadarColor)
+		{
+			d->m_hasRadarColor = TRUE;
+			d->m_radarColor.red = src.tcbRadarR;
+			d->m_radarColor.green = src.tcbRadarG;
+			d->m_radarColor.blue = src.tcbRadarB;
+			d->m_radarColor.alpha = src.tcbRadarA;
+		}
 		break;
 	}
 	default:
@@ -5283,7 +5303,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					if (ms.body.isCC3Shield)
 					{
 						{
-							CC3ShieldBodyModuleData *sb = static_cast<CC3ShieldBodyModuleData *>(md);
+							RA3ShieldBodyModuleData *sb = static_cast<RA3ShieldBodyModuleData *>(md);
 							sb->m_shieldAmount = iniQuantizeNum(ms.body.shieldAmount);
 							if (!ms.body.shieldArmor.empty())
 								sb->m_shieldArmor = ms.body.shieldArmor.c_str();

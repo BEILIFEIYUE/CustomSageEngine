@@ -46,6 +46,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3ShieldBody.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
@@ -603,6 +604,8 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 		RA3ObjectExtension::setWeaponSetFlag(obj, (WeaponSetType)(WEAPONSET_STATUS_1 + slot), on);
 	else
 		RA3ObjectExtension::refreshNativeWeaponSet(obj);
+	if (status != nullptr && (stricmp(status, "SHIELDBODY_ENABLED") == 0 || stricmp(status, "CLONED") == 0))
+		RA3ShieldBody::notifyShieldStatusChanged(obj);
 	return index >= 0 || slot >= 0;
 }
 

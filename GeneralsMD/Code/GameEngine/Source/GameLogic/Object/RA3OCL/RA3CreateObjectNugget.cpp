@@ -52,7 +52,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
 #include "GameLogic/LogicRandomValue.h"
-#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -911,7 +911,7 @@ Object *RA3CreateObjectNugget::reallyCreate(
 			firstObject = created;
 		madeHere(created);
 		if (m_scaleTiberiumField)
-			CC3TiberiumFieldBehavior::takeMoneyFrom( created, sourceObj );
+			RA3TiberiumFieldBehavior::takeMoneyFrom( created, sourceObj );
 
 		if (!(m_noProducer && ra3OclProducerOn()))
 			created->setProducer(sourceObj);

@@ -34,10 +34,9 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3AISpecialPowerUpdate.h"
-#include "GameLogic/Module/CC3CaptureBehavior.h"
+#include "GameLogic/Module/RA3CaptureBehavior.h"
 #include "GameLogic/Module/CC3Horde.h"
-#include "GameLogic/Module/CC3Tiberium.h"
-#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
@@ -379,18 +378,7 @@ Bool CC3AISpecialPowerUpdate::evaluateHeuristic(Object *&outTargetObj, Coord3D &
 		{
 			if (!cand->isKindOf(KINDOF_STRUCTURE) || me->getRelationship(cand) == ALLIES)
 				continue;
-			Bool capturable = cand->isKindOf(KINDOF_CAPTURABLE);
-			if (!capturable)
-			{
-				for (BehaviorModule **bm = cand->getBehaviorModules(); bm != nullptr && *bm != nullptr; ++bm)
-				{
-					if (dynamic_cast<const CC3CaptureBehavior *>(*bm) != nullptr)
-					{
-						capturable = TRUE;
-						break;
-					}
-				}
-			}
+			Bool capturable = cand->isKindOf(KINDOF_CAPTURABLE) || RA3CaptureBehavior::of(cand) != nullptr;
 			if (!capturable)
 				continue;
 			outTargetObj = cand;
@@ -701,21 +689,10 @@ Bool CC3AISpecialPowerUpdate::evaluateHeuristic(Object *&outTargetObj, Coord3D &
 		{
 			if (fieldObj->isEffectivelyDead())
 				continue;
-			if (const CC3TiberiumFieldBehavior *tf = CC3TiberiumFieldBehavior::of(fieldObj))
+			if (const RA3TiberiumFieldBehavior *tf = RA3TiberiumFieldBehavior::of(fieldObj))
 			{
 				const Int maxVal = tf->getMaxFieldMoney();
 				if (maxVal > 0 && (Real)tf->getCrystalMoney() < (Real)maxVal * 0.5f)
-				{
-					outTargetObj = fieldObj;
-					outTargetPos = *fieldObj->getPosition();
-					outUsePos = m_primaryCommand != nullptr && m_primaryCommand->needsTargetPos() && !m_primaryCommand->needsTargetObject();
-					return TRUE;
-				}
-			}
-			else if (const CC3TiberiumField *legacyTf = CC3TiberiumField::of(fieldObj))
-			{
-				const Int maxVal = legacyTf->getMaxFieldMoney();
-				if (maxVal > 0 && (Real)legacyTf->getCrystalMoney() < (Real)maxVal * 0.5f)
 				{
 					outTargetObj = fieldObj;
 					outTargetPos = *fieldObj->getPosition();

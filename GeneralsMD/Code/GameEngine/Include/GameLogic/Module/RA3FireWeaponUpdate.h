@@ -72,9 +72,12 @@ public:
 
 	/// (7CFCF7, E2) that object's first one shoots at that target from now on, its delays from now too; not when it has one already
 	static void aimAt( Object *obj, ObjectID target );
+	/// (5F8424, CC3 E2) TiberiumFieldBehavior toggles its crystals' FireWeaponUpdate off while no DamageFilter target is near
+	static void setFieldActive( Object *obj, Bool active );
 
 private:
 	ObjectID m_target = INVALID_ID;		///< +64 (73C780, 7AA700): while it is there the shots go at it, not at the object's own place
+	Bool m_fieldActive = TRUE;
 	std::vector<UnsignedInt> m_nextFireFrames;
 	std::vector<Bool> m_fired;
 };

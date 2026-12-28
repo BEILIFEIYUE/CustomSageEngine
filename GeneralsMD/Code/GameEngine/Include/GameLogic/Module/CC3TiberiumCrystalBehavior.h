@@ -16,62 +16,25 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CC3TiberiumCrystalBehavior.h -- Command & Conquer 3: a crystal of a Tiberium field (TiberiumCrystalBehavior; 1.9: made
-// 6716A7, grows 5E3E84, started by its field 5F8336, boxes taken 65C64C, held by one harvester 5F83C8).
+// ---------------------------------------------------------------------------
+// CC3TiberiumCrystalBehavior.h -- Command & Conquer 3 1.9 TiberiumCrystalBehavior
+// (0x6716A7, 0x5E3E84, 0x5F8336, 0x65C64C, 0x5F83C8), derived from RA3TiberiumCrystalBehavior.
+// ---------------------------------------------------------------------------
 
 #pragma once
 
-#include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Module/RA3TiberiumCrystalBehavior.h"
+
+using CC3TiberiumCrystalBehaviorModuleData = RA3TiberiumCrystalBehaviorModuleData;
 
 //-------------------------------------------------------------------------------------------------
-class CC3TiberiumCrystalBehaviorModuleData : public UpdateModuleData
+class CC3TiberiumCrystalBehavior : public RA3TiberiumCrystalBehavior
 {
-public:
-	UnsignedInt m_numBoxes = 0;
-	UnsignedInt m_valuePerBox = 0;
-	UnsignedInt m_growthStages = 1;
-	Real m_timeBetweenGrowthStages = 5.0f;	///< seconds
-	Real m_growthTimePerStage = 3.0f;		///< seconds
-
-	static void buildFieldParse(MultiIniFieldParse &p);
-};
-
-//-------------------------------------------------------------------------------------------------
-class CC3TiberiumCrystalBehavior : public UpdateModule
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3TiberiumCrystalBehavior, "CC3TiberiumCrystalBehavior" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3TiberiumCrystalBehavior, CC3TiberiumCrystalBehaviorModuleData )
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(CC3TiberiumCrystalBehavior, "CC3TiberiumCrystalBehavior")
+	MAKE_CC3_MODULE_MACRO(CC3TiberiumCrystalBehavior)
 
 public:
-	CC3TiberiumCrystalBehavior( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
+	CC3TiberiumCrystalBehavior(Thing *thing, const ModuleData *moduleData);
 
-	/// the object's, if it has one
-	static CC3TiberiumCrystalBehavior *of( const Object *obj );
-
-	/// its field made it: full grown, or from its first stage
-	void start( Bool fullGrown );
-	/// that many boxes are gone; the last one: so is the crystal
-	void takeBoxes( UnsignedInt boxes );
-	void hold( ObjectID harvester );
-	void letGo();
-	Bool isHeld() const { return m_heldBy != INVALID_ID; }
-	ObjectID getHeldBy() const { return m_heldBy; }
-
-	UnsignedInt getBoxes() const { return m_boxes; }
-	UnsignedInt getValuePerBox() const { return getCC3TiberiumCrystalBehaviorModuleData()->m_valuePerBox; }
-
-	virtual void onObjectCreated() override;
-	virtual UpdateSleepTime update() override;
-
-private:
-	void showBoxes() const;
-
-	UnsignedInt m_boxes;
-	UnsignedInt m_maxBoxes;
-	ObjectID m_heldBy;
-	UnsignedInt m_stageFrame;	///< when its last stage began or ended
-	UnsignedInt m_stage;
-	Bool m_growing;
-	Bool m_stageDone;			///< grown this stage: it waits for the next
+	static CC3TiberiumCrystalBehavior *of(const Object *obj);
 };

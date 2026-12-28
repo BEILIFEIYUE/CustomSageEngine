@@ -133,9 +133,9 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/CC3Horde.h"
-#include "GameLogic/Module/CC3ShieldBody.h"
-#include "GameLogic/Module/CC3Tiberium.h"
-#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
+#include "GameLogic/Module/RA3ShieldBody.h"
+#include "GameLogic/Module/RA3DistributedMoney.h"
+#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -1689,12 +1689,9 @@ void reportUnit(const std::string &name, UnsignedInt t)
 		disabled += b2;
 	}
 	// (multi-game 1.4.1) a Tiberium field's crystals, what a storage building keeps, a harvester's load
-	if (const CC3TiberiumFieldBehavior *field = CC3TiberiumFieldBehavior::of(o))
+	if (const RA3TiberiumFieldBehavior *field = RA3TiberiumFieldBehavior::of(o))
 		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) + " crystals";
-	if (const CC3TiberiumField *field = CC3TiberiumField::of(o))
-		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) +
-		            " crystals, " + std::to_string(field->getBudget()) + " to grow";
-	if (const CC3DistributedMoney *storage = CC3DistributedMoney::of(o))
+	if (const RA3DistributedMoney *storage = RA3DistributedMoney::of(o))
 		disabled += " STORED " + std::to_string(storage->getStored());
 	if (const AIUpdateInterface *tai = o->getAI())
 		if (const SupplyTruckAIInterface *truck = tai->getSupplyTruckAIInterface())
@@ -1730,7 +1727,7 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			disabled += b2;
 		}
 	// (multi-game 1.3.15) a force field
-	if (const CC3ShieldBody *sb = CC3ShieldBody::of(o))
+	if (const RA3ShieldBody *sb = RA3ShieldBody::of(o))
 		if (sb->isShieldEnabled())
 		{
 			char b2[64];
@@ -5745,8 +5742,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "shield" && w.size() >= 5)
 		{
-			// (multi-game 1.3.15) what its force field has now (CC3ShieldBody; -1: it has none)
-			const CC3ShieldBody *sb = CC3ShieldBody::of(o);
+			const RA3ShieldBody *sb = RA3ShieldBody::of(o);
 			const Real v = sb ? sb->getShield() : -1.0f;
 			snprintf(text, sizeof(text), "%s shield %.1f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
@@ -5754,19 +5750,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if ((what == "tiberium" || what == "crystals" || what == "stored" || what == "cargo") && w.size() >= 5)
 		{
-			// (multi-game 1.4.1) a Tiberium field's crystals (what they are worth, how many: CC3TiberiumField), what a storage
-			// building keeps (CC3DistributedMoney), what a harvester's load is worth (-1: none of these)
 			Real v = -1.0f;
 			if (what == "tiberium" || what == "crystals")
 			{
-				if (const CC3TiberiumFieldBehavior *f = CC3TiberiumFieldBehavior::of(o))
-					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
-				if (const CC3TiberiumField *f = CC3TiberiumField::of(o))
+				if (const RA3TiberiumFieldBehavior *f = RA3TiberiumFieldBehavior::of(o))
 					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
 			}
 			else if (what == "stored")
 			{
-				if (const CC3DistributedMoney *s = CC3DistributedMoney::of(o))
+				if (const RA3DistributedMoney *s = RA3DistributedMoney::of(o))
 					v = (Real)s->getStored();
 			}
 			else if (const AIUpdateInterface *ai = o->getAI())
