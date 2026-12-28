@@ -673,6 +673,15 @@ void RA3InGameUI::rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Its command bar is its own (hud/commandbar.lua). Zero Hour's fills windows that are not there, and read the UpgradeTemplate of a queue
+/// entry that has a RA3UpgradeTemplate: a crash when a building at work on an upgrade was selected. GGC_RA3_CONTROL_BAR_OLD=1: updated as before
+Bool RA3InGameUI::runsControlBar() const
+{
+	static const char *old = getenv( "GGC_RA3_CONTROL_BAR_OLD" );
+	return old && old[0] == '1';
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (R6.3) the imported objects' command sets again
 void RA3InGameUI::onControlBarMade()
 {
