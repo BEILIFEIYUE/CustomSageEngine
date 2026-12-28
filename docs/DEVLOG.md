@@ -29,6 +29,29 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-28：接入 CC3 与凯恩之怒局内 TacticalHUD、修复全屏占位层吞点击并打通 ESC 暂停菜单
+
+- **现象**：打开 CC3 或凯恩之怒遭遇战进入对局后，画面中央叠着一层 4:3 半透明灰色方块、底部叠着一条半透明灰色横条，只有右上角裸雷达外框和 `100000` 占位数字；建造栏、选中面板、左下方常用指令栏、雷达小地图、电力条和支援技能栏全部缺失；鼠标左键无法点击 3D 战场中的建筑与单位；按 `ESC` 键也无法打开暂停菜单或退回主界面。
+- **原因**：
+  1. `cnc3/main.lua` 进入对局时直接复用了红警 3 的 `hud.tactical`，后者按红警 3 的 `1365×768` 路径（`upperSidebarLayer.upperSidebar.*`、`main.lowerSidebar.*`）查找子面板；而 CC3 与凯恩之怒的 `tacticalhud`（`1024×768` 舞台，靠 `SetDisplayResolution` 向宽屏左右贴边）把所有子舞台直接挂在 `main.*` 下，导致所有局内子面板均未加载。
+  2. CC3 / 凯恩之怒 `tacticalhud` 在第 0 帧默认放置了 `1024×768` 的 `floatingTextSurface`、`selectionFeedbackSurface` 以及底部 `subtitlePanelSurface`（`libHUD:SimpleRenderingSurface` 灰色占位形状）。未隐藏时，`RA3AptPlayer::hitObject` 会把它们判为 `hit.content = true`，既在画面上画出两块半透明灰框，又把落在 3D 战场上的鼠标点击 100% 吞掉；此外 `RA3AptPlayer::draw` 的 4:3 舞台裁剪框也会把向宽屏左右贴边的局内面板裁掉。
+  3. `RA3UI.cpp`（`ra3EscTaken`）在 `tacticalhud` 显示时接管了 `ESC` 键，而红警 3 的 `hud/pausemenu.lua` 尝试打开不存在的 `"igm_pausemenu"`，未对接 CC3 / 凯恩之怒原版的 `"tacticalpausedialog"`（其第 42 帧在按钮层 `depth 5..73` 之上还盖着一层给子弹窗用的 `backdrop` `depth 83/86`，必须隐藏才能点到按钮）。
+  4. CC3 / 凯恩之怒（SAGE 2.0）的 `GameObject` 把 `ButtonImage` 与 `SelectPortrait` 存成 `AssetId` 字符串（红警 3 为 `ImageWeakRef` 哈希），`UpgradeTemplate` 的图标存为 `IconImage` 字符串，且 CC3 的技能与支援按钮定义收在 `UnitAbilityButtonTemplateStore` 与 `PlayerPowerButtonTemplateStore` 的 `Templates` 列表内，导致建造图标、选中头像、技能与支援图标此前均为空。
+- **修改**（全部放在开关 `GGC_CC3_TACTICAL_HUD_OLD` 后面，`=1` 与修改前完全一致）：
+  - **Apt 阵营换肤、宽屏局内裁剪放行与光标同步（`RA3Apt.cpp`、`RA3UI.cpp`）**：在 `cc3TacticalHudOn()` 下让 `ra3SkinsItself` 识别 CC3 / 凯恩之怒的 `"GDI"`、`"NOD"`、`"Alien"` 标签（含第 0 帧为空、标签打在第 1 帧的组件）；对 `"tactical*"` 局内屏幕关闭 4:3 舞台裁剪（前端 4:3 菜单保持不变）；在 `syncCutsceneCursorVisibility()` 中把 `tacticalpausedialog`、`tacticalobjectivesdialog`、`tacticalplayerstatusdialog`、`options`、`saveload`、`yesnodialog` 识别为局内弹窗以保持鼠标可见。
+  - **CC3 / 凯恩之怒图标与按钮库读取（`RA3UIData.h`、`RA3UIData.cpp`、`RA3GameAPI.cpp`）**：在 `RA3UIData` 中读取 `GameObject` 的字符串 `ButtonImage` / `SelectPortrait`、`UpgradeTemplate` 的 `IconImage`，以及 `UnitAbilityButtonTemplateStore` 与 `PlayerPowerButtonTemplateStore` 中的 `Templates` / `ButtonState`（含 `OnDemandTextureImage` 回退），并在 `RA3GameAPI` 中为单位/建筑头像、建造图标、升级图标及基地车 `Unpack` 展开建筑放置提供回退，无需改动公共导入器文件。
+  - **原生 CC3 / 凯恩之怒局内 HUD 与暂停菜单套件（`cnc3/main.lua`、`cnc3/tactical.lua`、`cnc3/commandbar.lua`、`cnc3/selection.lua`、`cnc3/pausemenu.lua`、`cnc3/helpbox.lua`）**：
+    - `cnc3/tactical.lua`：隐藏全部 19 个未用占位渲染层与输入遮罩，按 `SetDisplayResolution` 将左右面板贴齐宽屏边缘，按阵营与凯恩之怒子阵营映射 `GDI` / `NOD` / `Alien` 皮肤，接入资金数字、`TacticalHUDRadar` 小地图与点击/拖拽跳转、`TacticalHUDEnergyMeter` 198 像素纵向电力条、`TacticalHUDCommandModeBar`（变卖、维修、玩家状态；断电按钮在无对应逻辑前保持禁用态展示，不写替身逻辑）、左侧蜂窝交错 `TacticalHUDPlayerPowersBar` 支援技能栏、`TacticalHUDSpecialPowerTimers` 倒计时及胜负结算提示。
+    - `cnc3/commandbar.lua`：对接 `TacticalHUDMainCommandBar` 的 6 个分类标签（`0..5` + `TabButtonGlow`，同步停止每个标签内的全部 3 层 `flashClip`）、`3×4` 格 `64×64` `StandardCommandButton` 建造网格（隐藏 `OnLoadOverlay` 与空滚动条占位）、31 像素多工厂子标签页、建筑生产/暂停/取消/虚影放置/围墙拖拽、单位与升级队列（支持 Shift×5）及标签 `0` 编队细分。
+    - `cnc3/selection.lua`：对接 `TacticalHUDSelectionDetails`（单选/同种多选/混编多选状态、头像、名称、数量、血条、星级、升级槽与 6 个技能槽）和左下方 10 键 `TacticalHUDCommonCommandBar`（强制攻击、攻击移动、强制移动、倒车、路径点、计划模式与 4 种姿态按钮及快捷键）。
+    - `cnc3/helpbox.lua` 与 `cnc3/pausemenu.lua`：实现 `HelpBox` 九宫格换肤悬停提示框（标题、热键、造价/耗时/耗电或前置条件清单、类型与说明、电力条数值）；实现 `ESC` 取消链路与 `TacticalPauseDialog` 暂停菜单（单人/遭遇战自动暂停逻辑帧，支持局内「设定」叠加页、「退出」二次确认返回主菜单、「返回游戏」与再次按 `ESC` 恢复）以及右上角 `TacticalPlayerStatusDialog` 玩家状态面板（使用 `cnc3.csf` 原生 `GUI:TacticalPauseDialog*` / `GUI:TacticalPlayerStatusDialog*` 词条）。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 `xmake` 编译 0 错误，所有修改的 C++ 文件纯 ASCII、全部 C++ / Lua / 文档文件保留 CRLF 行尾；
+  - CC3（`GDI vs NOD`，`map_mp_2_black8`）与凯恩之怒（`SteelTalons vs BlackHand`，`map_mp_2_black8`）窗口化端到端实测各 28 项检查全过（`SUMMARY: ALL PASS`）：灰色遮罩完全消除、宽屏左右贴边准确、Win32 真实鼠标左键点击 3D 世界选中建造场、头像与全部建造/技能图标正常显示、悬停弹出 `HelpBox`、点击电厂开始建造、右上角打开/ESC 关闭玩家状态、按 `ESC` 打开暂停菜单且逻辑帧静止、局内打开/ESC 关闭设定页、返回游戏恢复逻辑帧、退出任务确认后干净回到前端主菜单；
+  - `GGC_CC3_TACTICAL_HUD_OLD=1`（o 档）与修改前行为完全一致；红警 3 `-ra3luatest`（`66 passed, 0 failed`）与窗口化遭遇战 HUD 零回归；
+  - 将军 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）0 差（`0 bad`）。
+
 ## 2026-12-28：修复 CC3 / 凯恩之怒含水面遭遇战地图全屏惨白过曝并按 CC3 1.9 IDA 接入 WaterShader 水面渲染
 
 - **现象**：打开含 `StandingWaterAreas` 的 CC3 遭遇战地图（如 `map_mp_2_black8`，地面高度约 `150`、水面高度 `37`）时，全屏约 87.5% 的区域惨白过曝（纯 `#FFFFFF`），水面本身也未画出（`0 drawn`）。

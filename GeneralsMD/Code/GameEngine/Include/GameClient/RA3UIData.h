@@ -157,6 +157,7 @@ std::vector<Command> commandSetByName(const char *commandSetName, const char *fa
 struct ObjectHelp
 {
 	std::string displayName, typeDescription, description;
+	std::string buttonImage, selectPortrait;
 	std::string displayNameTransformed, typeDescriptionTransformed, descriptionTransformed;
 	std::string buttonImageTransformed, selectPortraitTransformed, unitTypeIcon, unitTypeIconImage;
 	const Sage::Asset *unitTypeIconAsset = nullptr;
@@ -179,6 +180,7 @@ bool objectHelp(const char *gameObject, ObjectHelp &out);
 struct UpgradeHelp
 {
 	std::string displayName, description, typeDescription, acquireHint;
+	std::string iconImage;
 	std::string evaStarted, evaOnHold, evaCancelled;
 };
 bool upgradeHelp(const char *upgrade, UpgradeHelp &out);
