@@ -173,6 +173,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "Common/MapObject.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
@@ -4463,6 +4464,21 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const RA3ScriptAction act(w[2].c_str(), parms);
 			RA3Scripts::executeActionForTest(&act);
 		}
+		// campaign5 borders <x0> <y0> <x1> <y1> ...: the map's borders as MAP_SWITCH_BORDER counts them, in cells of the height map
+		else if (w[1] == "borders" && w.size() >= 6)
+		{
+			std::vector<IRegion2D> borders;
+			for (size_t i = 2; i + 3 < w.size(); i += 4)
+			{
+				IRegion2D one;
+				one.lo.x = atoi(w[i].c_str());
+				one.lo.y = atoi(w[i + 1].c_str());
+				one.hi.x = atoi(w[i + 2].c_str());
+				one.hi.y = atoi(w[i + 3].c_str());
+				borders.push_back(one);
+			}
+			RA3Scripts::setMapBorders(borders);
+		}
 		// campaign5 team <owner>/<name> me|enemy <Template> <count> ...   (up to three kinds: a team as a map has it, for CREATE_REINFORCEMENT_TEAM)
 		else if (w[1] == "team" && w.size() >= 6 && TheTeamFactory != nullptr && TheTeamFactory->findTeamPrototype(AsciiString(w[2].c_str())) == nullptr)
 		{
@@ -5156,6 +5172,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "seen" ? seen : !seen, text);
 			return;
 		}
+		// (a test aid, read only) the local player sees the object (Object::getShroudedStatus, as the scans and the drawing ask)
+		if (what == "shown" || what == "notshown")
+		{
+			const Player *me = scenarioPlayer();
+			const bool shown = me && o->getShroudedStatus(me->getPlayerIndex()) == OBJECTSHROUD_CLEAR;
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "shown" ? shown : !shown, text);
+			return;
+		}
 		if (what == "spied" || what == "notspied")
 		{
 			// (R6.9 (2)) the local player sees what it sees (a spy's vision: Object::setVisionSpied)
@@ -5456,6 +5481,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s turnedto %s (%s)", w[1].c_str(), w[3].c_str(),
 					 armor ? armor->getTemplate()->getName().str() : "none");
 			expectResult(c, armor == want && (want != nullptr || w[3] == "none"), text);
+			return;
+		}
+		// (a test aid, read only) expect <unit> takesin <area> <unit>|none [<a script's attack priorities>]: whom an attack of that area would take now
+		// (814480: state 31, which no armed object of the game's data has a root for)
+		if (what == "takesin" && w.size() >= 5)
+		{
+			const PolygonTrigger *area = nullptr;
+			for (PolygonTrigger *t = PolygonTrigger::getFirstPolygonTrigger(); t && !area; t = t->getNext())
+				if (t->getTriggerName() == w[3].c_str())
+					area = t;
+			const AttackPriorityInfo *worth = w.size() >= 6 ? TheScriptEngine->getAttackInfo(AsciiString(w[5].c_str())) : nullptr;
+			const Object *taken = area ? RA3TargetScan::findInArea(o, worth, area) : nullptr;
+			const Object *want = w[4] == "none" ? nullptr : unitByName(w[4]);
+			snprintf(text, sizeof(text), "%s takesin %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
+			         taken ? taken->getTemplate()->getName().str() : "none");
+			expectResult(c, area != nullptr && taken == want && (want != nullptr || w[4] == "none") && (w.size() < 6 || worth != nullptr), text);
 			return;
 		}
 		// (1.3.4) expect <unit> attacking <unit>: what its AI attacks now is that one

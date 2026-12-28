@@ -30,6 +30,7 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -67,6 +68,17 @@ Bool looksHarmless(const Object *obj, const Player *player)
 		return FALSE;
 	const Player *looks = ThePlayerList->getNthPlayer(obj->getDisguisedPlayerIndex());
 	return looks != nullptr && player->getRelationship(RA3Player::givenTeam(looks)) != ENEMIES;
+}
+
+/// 6FB880 (E1): one with the KindOf 275 ATTACH_ATTACK (the Terror Drone) that sits on it. GGC_RA3_ATTACH_SEES_OLD=1: not asked
+Bool sitsOn(const Object *source, const Object *victim)
+{
+	static const Int attachAttack = RA3GameObjectTemplate::kindOfBit("ATTACH_ATTACK");
+	if (attachAttack < 0 || !RA3GameObjectTemplate::of(source->getTemplate()).hasKindOfBit(attachAttack) || Sage::tiberiumGame() ||
+		!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_SEES_OLD")))
+		return FALSE;
+	const RA3AttachUpdate *its = RA3AttachUpdate::of(source);
+	return its != nullptr && its->getParentID() == victim->getID();
 }
 
 } // namespace
@@ -169,9 +181,11 @@ Bool RA3Visibility::hiddenInScan(const Object *target, const Object *viewer)
 Bool RA3Visibility::preventsAttack(const Object *source, const Object *victim, Bool forced)
 {
 	const Player *player = source->getControllingPlayer();
-	// 7AC770 (E1): an enemy that looks harmless, unless forced; then what is hidden, forced or not
+	// 7AC770 (E1): an enemy that looks harmless, unless forced; then what is hidden, forced or not; neither to one that sits on it (7AC88D)
 	if (player != nullptr && testsOn())
 	{
+		if (sitsOn(source, victim))
+			return FALSE;
 		if (!forced && source->getRelationship(victim) == ENEMIES && looksHarmless(victim, player))
 			return TRUE;
 		if (ignoresStealth(source) || (forced && player == victim->getControllingPlayer()))

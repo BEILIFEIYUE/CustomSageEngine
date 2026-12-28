@@ -73,6 +73,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3TargetRecord.h"
+#include "GameLogic/RA3TargetScan.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
@@ -163,8 +164,7 @@ public:
 	virtual Bool allow( Object *other ) override
 	{
 		// (C51EDC, 7F75F0)
-		if( other->isEffectivelyDead() || other->isOffMap() || flungAbout( other ) || other->isKindOf( KINDOF_UNATTACKABLE ) ||
-				RA3GameObjectTemplate::isNamedKindOf( other->getTemplate(), "HORDE" ) || m_obj->getRelationship( other ) != ENEMIES )
+		if( !RA3TargetScan::isFoe( m_obj, other ) )
 			return FALSE;
 		// (C202E4, 719810; C20738, 6FE2E0)
 		if( RA3Visibility::hiddenInScan( other, m_obj ) ||
@@ -181,13 +181,6 @@ public:
 #endif
 
 private:
-	/// 6F4620: it lies stunned or falls
-	static Bool flungAbout( const Object *other )
-	{
-		const Drawable *draw = other->getPhysics() != nullptr ? other->getDrawable() : nullptr;
-		return draw != nullptr && ( draw->getModelConditionFlags().test( MODELCONDITION_STUNNED_FLAILING ) ||
-			draw->getModelConditionFlags().test( MODELCONDITION_FREEFALL ) );
-	}
 	/// 719890: a building that is armed or thinks, or one a garrison is in (Contain +24, +268); one that holds nothing and nobody could enter too
 	static Bool isAThreat( const Object *building )
 	{

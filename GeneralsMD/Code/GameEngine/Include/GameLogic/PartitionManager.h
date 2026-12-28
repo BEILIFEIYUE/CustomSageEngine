@@ -304,6 +304,7 @@ private:
 	Real													m_hiTerrainZ;			///< highest terrain-pt in this cell
 #endif
 	static CellShroudStatus			s_neverSeen;				///< see setNeverSeenStatus
+	Bool													m_isOutside;				///< see setOutside
 	Int														m_threatValue[MAX_PLAYER_COUNT];
 	Int														m_cashValue[MAX_PLAYER_COUNT];
 	Short													m_coiCount;					///< number of COIs in this cell.
@@ -337,6 +338,9 @@ public:
 	CellShroudStatus getShroudStatusForPlayer( Int playerIndex ) const;
 	/// what a cell counts as for a player who has never looked at it: SHROUDED unless a game's manager says otherwise
 	static void setNeverSeenStatus( CellShroudStatus status ) { s_neverSeen = status; }
+	/// it is out of the map's area that is on: SHROUDED to all, whoever looks (Red Alert 3's; nothing sets it in Generals)
+	void setOutside( Bool outside ) { m_isOutside = outside; }
+	Bool isOutside() const { return m_isOutside; }
 
 	// @todo: All of these are inline candidates
 	UnsignedInt getThreatValue( Int playerIndex );

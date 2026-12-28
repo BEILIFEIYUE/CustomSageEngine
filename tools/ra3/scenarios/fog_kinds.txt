@@ -1,0 +1,21 @@
+# fog_kinds: the shroud has no place for a PROJECTILE, nor for an INERT object but an INERT_SHROUD_REVEALER (6FC830, E1); what has none is seen by
+# everyone (6FBA60, 6FBA90: 1). Far from all that look: a missile and a falling wreck are seen; a tank is not, nor is an INERT_SHROUD_REVEALER.
+# GGC_RA3_FOG_KINDS_OLD=1: the fog lies on them too.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn tk enemy SovietAntiVehicleVehicleTech1 at 3400 2400 facing 0
+0: spawn wreck enemy SovietFighterAircraft_Dying at 3500 2400 facing 0
+0: spawn missile enemy AlliedAntiAirMissileProjectile at 3600 2400 facing 0
+0: spawn eye enemy AlliedSatelliteSweepShroudRevealer at 3700 2400
+1: expect tk unseen
+1: expect wreck unseen
+1: expect tk notshown
+1: ifr4new GGC_RA3_FOG_KINDS_OLD expect missile shown
+1: ifr4old GGC_RA3_FOG_KINDS_OLD expect missile notshown
+1: expect eye notshown
+1: ifr4new GGC_RA3_FOG_KINDS_OLD expect wreck shown
+1: ifr4old GGC_RA3_FOG_KINDS_OLD expect wreck notshown
+3: quit

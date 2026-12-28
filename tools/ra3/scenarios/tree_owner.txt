@@ -1,0 +1,23 @@
+# tree_owner: one that changes hands is taken out of the queries' trees and put in anew at once (7AF1F0: 994F50, 994EF0, E1), so the very same frame's
+# queries find it among its new owner's, whose trees come in the order of the players (9970F0). high lies across the middle of a square (1700 of the
+# map's 6800: 850 to 2550 is not halved there, 0 to 3400 is), so in its tree it comes before low, which is in a smaller one.
+# Asked as area_pick does, with two alike: the first found is taken. GGC_RA3_TREE_OWNER_OLD=1: low is still in my tree, which comes first.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: area Both 1440 1840 1760 2160
+0: spawn t me AlliedAntiVehicleVehicleTech1 at 1560 2050 facing 0
+0: spawn low me SovietAntiVehicleVehicleTech3 at 1500 1900 facing 0
+0: spawn high enemy SovietAntiVehicleVehicleTech3 at 1700 2100 facing 0
+0: everyone stance HOLD_FIRE
+2: campaign5 scripts_on
+2: campaign5 name_unit low Unit_Low
+4: campaign5 act SET_DEFAULT_ATTACK_PRIORITY Alike 10
+9: expect t takesin Both high Alike
+10: campaign5 act NAMED_TRANSFER_OWNERSHIP_PLAYER Unit_Low @enemy
+10: ifr4new GGC_RA3_TREE_OWNER_OLD expect t takesin Both high Alike
+10: ifr4old GGC_RA3_TREE_OWNER_OLD expect t takesin Both low Alike
+12: expect t takesin Both high Alike
+13: quit

@@ -29,6 +29,28 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-27：空间分区和寻找目标照 1.12 核完（红警 3 和将军脱开）
+
+- **内容**：这个模块的 219 个函数（`RA3PartitionManager`、`RA3PartitionTree`、`RA3ObjectFilter*`、`RA3TargetRecord`、`RA3TargetScan`、`RA3Visibility`、`RA3VisionInfo`）。一致 130，有差已改 15，有差没改 6，自有代码 59，只有老开关走 7，初对 2。每个由两个人读，只有 `RA3TargetScan::find`（老开关才走）没有逐步对。改过的代码又由没写过的人复核一遍，查出的四处也改了。
+- **改了的**（开关设 1 = 以前）：
+  - 地图脚本换边界（`MAP_SWITCH_BORDER`）以后，中心不在新边界里的迷雾格对谁都是全黑，有人看着也一样（991630、98FEF0、9903B0），`GGC_RA3_BORDER_SHROUD_OLD`。官方战役有二十多张图不止一个边界。
+  - 弹体和没有 `INERT_SHROUD_REVEALER` 的 `INERT` 物体（坠落的残骸）没有迷雾状态，谁都看得见（6FC830、6FBA60、6FBA90），`GGC_RA3_FOG_KINDS_OLD`。
+  - 自己找目标时，对方的玩家要是我方玩家的敌人；只靠脚本改队伍关系成了敌人的，不会自己去打，命令它打还是可以（7FE750、6DE920），`GGC_RA3_PICK_PLAYER_OLD`。
+  - 奉命攻击一支队伍时，按 `CompleteTargetingCompareList`（数据里只有距离）取最近的，不用单位自己的单子（837270），`GGC_RA3_SQUAD_PICK_OLD`。
+  - 附在目标上的恐怖机器人，目标隐形了也还能打（7AC88D、6FB880），`GGC_RA3_ATTACH_SEES_OLD`。
+  - 没有 `StancesBehavior` 的物体就是没有姿态，不算 GUARD（80E700、7FE5D0），`GGC_RA3_NO_STANCE_OLD`。
+  - 换了玩家的物体当场从查询树里拿出来重放，排到最前（7AF1F0），`GGC_RA3_TREE_OWNER_OLD`。
+  - 攻击一片区域（814480，状态 31）：不看脚本优先级，只取最近的（81BDFE）；真人的单位不打没有武装的建筑，电脑的都打（746E80）；不要正被抛起或坠落的，`GGC_RA3_AREA_PICK_OLD`。官方数据里没有带武器的物体会进这个状态。
+  - 只影响先后或差一格的：排序深度用完时，剩下的不管多短都再堆排序一遍（995AE8；`GGC_RA3_SORT_DEEP_OLD` 那次改反了），`GGC_RA3_SORT_SHORT_OLD`；x87 按单精度算（985060），`GGC_RA3_PART_X87_OLD`；看的人站在图外不到一格时算第一格，`GGC_RA3_LOOK_CELL_OLD`；`IN_TURRET_ARC` 把转角外的排在前面（7FE1E4，原版的毛病），`GGC_RA3_ARC_ORDER_OLD`。这四个没有场景。
+- **场景**：新的 `border_shroud`、`fog_kinds`、`pick_player`、`pick_squad`、`pick_attached`、`pick_stanceless`、`tree_owner`、`area_pick`。场景命令多了 `expect X takesin <区域> <单位>|none [优先级表]`、`expect X shown|notshown`、`campaign5 borders`。
+- **验证**：编译 0 错误。
+  - 789 个场景和改动前逐条比：767 个逐帧相同，22 个校验和不同，新红 0。12 个新开关全设 1：789 个全部逐帧相同。7 个很长的寻路和大战场景放宽时限单独跑，没有检查项，都跑完了；`battle5k` 和 `pf_survey2` 的校验和变了。
+  - 将军回放 6v6m2、6v6 和录像 0 差，test1 终值仍是 66226C94。
+  - 窗口测试 99 项全过：50 关挑战、指挥官、电脑、混战、菜单、起义时刻战役 13 关和红警 3 战役 27 关开局；教程第 1、2、4、5、6 课（两款）全过。
+  - 没跑：CC3、凯恩之怒、CC4（本机没有数据）、存读档、和原版录像逐帧对照；边界外变黑没有用眼睛看过画面。
+- **没改的**（官方数据走不到，或只差一样近时取谁）：找最近的时候没有按过滤器的玩家掩码跳过整棵树（996020）；视线少了屋顶和墙头那几层（690BB0、692290）；`matchesTemplate` 的 `SAME_PLAYER`、`Alignment`；迷雾格从边界最小的左下角起；找空位时没有 AI 的物体不问能不能到。
+- 这台机器只有 16 GB 内存，测试同时最多跑 4 个。
+
 ## 2026-12-27：对局主循环照 1.12 核完（红警 3 和将军脱开）
 
 - **内容**：这个模块还没核完的 104 个函数（`RA3GameLogic`、`RA3GameLogicRules`、`RA3LogicCommand`、`RA3LogicCommandSet`），每个由一个人读 1.12，再由没写过的人读第二遍。一致 38，有差已改 13，有差没改 1，原版没有 9，自有代码 40，只有老开关走 2，初对 1（`onPaused`）。第二读里有一部分是先看过我们的源码才读的，表里注明“弱一档”。

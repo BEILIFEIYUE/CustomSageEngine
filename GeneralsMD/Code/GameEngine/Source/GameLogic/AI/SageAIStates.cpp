@@ -7842,7 +7842,7 @@ StateReturnType SageAIAttackAreaState::update()
 
 		// do NOT do line of sight check - we want to find everything
 		Object *victim = RA3TargetScan::on()
-			? RA3TargetScan::findInArea( owner, info != TheScriptEngine->getDefaultAttackInfo() ? info : nullptr, &polyFilter )
+			? RA3TargetScan::findForAreaAttack( owner, info != TheScriptEngine->getDefaultAttackInfo() ? info : nullptr, ai->getAreaToGuard() )
 			: huntLook( owner, info, &polyFilter );
 		m_attackMachine->setGoalObject( victim );
 

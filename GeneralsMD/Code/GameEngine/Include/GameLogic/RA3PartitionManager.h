@@ -94,6 +94,10 @@ public:
 	/// (998670) from now on it touches nothing (its place among the contacts, +116, is given up). FALSE: GGC_RA3_TOUCH_NOTHING_OLD=1
 	Bool touchesNothing( Object *obj );
 	static Bool findsNewborn();
+	/// 997820: whose place is in the box and whom the filters take, in the trees' order
+	void findInBox( const Region2D &box, PartitionFilter **filters, std::vector<Object *> &found ) const;
+	/// 996990: of those the one nearest to a place, by its circle
+	Object *findClosestInBox( const Coord3D &at, const Region2D &box, Real radius, PartitionFilter **filters ) const;
 	/// D074A4: what nobody has looked at counts as W3DDeviceSettings says. FALSE (GGC_RA3_SHROUD_UNSEEN_OLD=1): as black
 	static Bool hasNeverSeenStatus();
 
@@ -138,6 +142,7 @@ private:
 	{
 		RA3PartitionTree::Node *node;
 		RA3ContactManager::Body *body;
+		const Player *player;									///< whose it was when it was put into m_tree
 	};
 
 	/// 9917E0: a circle of cells of which each player in the mask has one looker more, or less
