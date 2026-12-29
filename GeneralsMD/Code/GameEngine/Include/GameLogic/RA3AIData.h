@@ -280,6 +280,7 @@ struct TargetDef
 	Bool vitalExpander = FALSE;				///< ... an expander (a Sputnik)
 	Bool impossible = FALSE;				///< a vital kind the engine has not: nothing is one
 	Bool primaryEnemiesOnly = TRUE;			///< HighestPriorityEnemyPlayersOnly
+	Bool hasThreatRange = FALSE;			///< (486670, 8A8620) ThreatFinderRange explicitly set on heuristic
 	Real threatRange = 400.0f;				///< ThreatFinderRange (the threat sorts)
 	Real searchRange = 1500.0f;
 	Int location = LOCATION_WATER | LOCATION_LAND;
@@ -742,6 +743,7 @@ struct Personality
 	Bool canBuildInAlliedBuildRadii = FALSE;///< CanBuildInAlliedBuildRadii (+511)
 	Bool handleNoPower = FALSE;				///< EmergencyManagerHandleNoPowerAtDifficulty (+108)
 	Real secondsTillTargetsExpire = 14.0f;	///< SecondsTillTargetsExpire (+20)
+	Real defaultThreatFindRadius = 500.0f;	///< DefaultThreatFindRadius (+32; 486670, 8A8620)
 	Real buildTechEfficiencyThreshold = 0.0f;
 	Real buildTechMinPowerAdvantage = 0.0f;
 	Real buildExtraFactoryMinTime = 0.0f;

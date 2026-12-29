@@ -29,6 +29,31 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-28：SAGE 2.0 遭遇战 AI 与将军脱钩，并照 1.12 核完 528 个函数（分支 jing）
+
+- **现象**：
+  1. 引擎层 `AIPlayer` 基类仍挂着将军绝命时刻的 22 个推土机建造表、工单链与队伍队列成员；CC3 与凯恩之怒的引擎层 AI 仍走旧壳 `RA3EngineAIPlayerOld` 落回将军 `AIPlayer` / `AISkirmishPlayer`；`SkirmishAI.cpp`、`RA3EngineAIPlayer.cpp`、`Player.cpp`、`RA3Player.cpp`、`RA3AIPlayer.cpp`、`RA3AIPowers.cpp`、`RA3AIStrategy.cpp`、`CC3AISpecialPowerUpdate.cpp` 仍直接引用将军的 `GameLogic/AI.h` 或 `AISkirmishPlayer.h` 并读取 `TheAI->getAiData()`。
+  2. 遭遇战 AI 与引擎 AI 模块剩余 528 个待核函数尚未按双人盲读标准对照红警 3 1.12 IDA 核完，存在 34 处走得到的行为偏差（含未按原版 1:1 复刻的原版自身毛病，以及误跑了 1.12 已从 `SkirmishAI` 砍掉的 `AIRedAlertManager` 废案）。
+- **原因**：早期红警 3 引擎 AI 直接继承在将军 `AIPlayer` 数据布局上，CC3/凯恩之怒尚未切入独立 SAGE 2.0 引擎 AI；遭遇战 AI 若干子模块在移植时掺入了夹取、2D/3D 混算或未追查一层被调函数的细节差异。
+- **修改**：
+  - **第一步：SAGE 2.0 遭遇战 AI 与将军本体脱钩（`GGC_CC3_ENGINE_AI_OLD`）**：
+    - 将 `AIPlayer` 瘦身为只保留 `m_player` 与 `m_difficulty` 的多游戏中性基类；把将军专属的 22 个成员、`WorkOrder`、`TeamInQueue`、`clearTeamsInQueue`、`aiPreTeamDestroy`、`xfer`、`getPlayerStructureBounds` 完整迁入 `ZHAIPlayer`（内存池名与 `NameKeyType` 顺序零改动）。
+    - 将 `RA3EngineAI`（`RA3EngineAIPlayer` / `RA3EngineSkirmishPlayer`）补齐为自包含的 SAGE 2.0 引擎 AI（自带 `Order`、`QueuedTeam`、基地中心与 `0x807120` 建筑包围盒、v1 兼容存档流，统一改读 `SageAIDataSettings::get()` 并在 `RA3Game::importAIData` 中通过 `SageAIDataSettings::syncFromEngine()` 同步 CC3/凯恩之怒的 `AIData.ini`），`SkirmishAI::createEngineAI` 对全部 SAGE 2.0 游戏统一路由到 `RA3Engine*`（`GGC_CC3_ENGINE_AI_OLD=1` 回退旧壳），彻底移除上述 SAGE 2.0 AI 文件对将军 `AI.h` / `AISkirmishPlayer.h` 的头文件依赖。
+  - **第二步：528 个待核函数双人独立盲读 1.12 与 34 处差异修复（开关设 1 = 以前）**：
+    - 528 个待核函数分 A–H 八组双人盲读 1.12（一致 230、有差已改 39、有差没改 64、自有代码 146、只有老开关走 48、原版没有 1、初对 0；另顺一层被调修到名单外已核函数 9 个），全部改动经未参与写码的独立复核人二次盲审 34/34 通过（首轮查出 4 处细节偏差均按 1.12 修齐）。
+    - 引擎队建造：建队超时移交成员后不销毁 `m_team`，交 `~QueuedTeam` 调 `setActive`（`828560`、`83DC70`、`7EFE80`，`GGC_RA3_TEAM_TIMEOUT_DISBAND_OLD`）；工单记槽位下标 `m_slotIndex` 发等级与升级（`8280A0`、`82E310`，`GGC_RA3_TEAM_ORDER_SLOT_OLD`）。
+    - 数据与性格：`ObjectFilter::matches` 同玩家置 `8|1`、空玩家按中立 `4`、状态位用 `anyOn`（`4E39C0`、`4D9310`、`4D9280`，`GGC_RA3_AI_FILTER_MATCH_OLD`）；`ThreatFinderRange` 未设回退性格 `DefaultThreatFindRadius`（`486670`、`49AC50`、`8A8620`，`GGC_RA3_AI_THREAT_RADIUS_OLD`）；`CreateUnits.MaxUnits` 缺省固定为 1 不按 `MinUnits` 夹取（`428940`、`889F90`，`GGC_RA3_AI_TEAM_MAX_UNITS_OLD`）；跨阵营遭遇战性格按 `88B9F0 -> 8860E0` 校验 `Side` 并对本阵营全池抽签（`GGC_RA3_AI_PERSONALITY_SIDE_OLD`）。
+    - 战役、基地与建造选单：暂停时忽略单位出厂回调（`84D460`、`890BF0`，`GGC_RA3_AI_UNIT_PRODUCED_OLD`）；重建槽回填不受 `m_paused` 拦截，增量扫描保留已毁槽、滤脱图建筑并统一按三维距离平方 `< 0.5f` 匹配（`890C20`、`88BBD0`、`8B1D20`，`GGC_RA3_AI_REBUILD_SCAN_OLD`）；主建筑排除脱图对象（`844B20`，`GGC_RA3_AI_MAIN_BLDG_OFFMAP_OLD`）；基地编号从 1 起计，消除 0 号主基地被防御战术误判消失（`893320`、`8C7EF0`，`GGC_RA3_AI_BASE_NUMBER_OLD`）；战役重建按原槽坐标朝向放置并对核心传 `PLACE_ANYWHERE`（`8B5A90`、`89FCA0`、`894020`、`8D7820`，`GGC_RA3_AI_REBUILD_PLACE_OLD`）；升级打分不限建造场主队列且 `m_worth` 缓存先于无收入与可排检查（`8B6DD0`、`8ADA60`、`8B5D50`，`GGC_RA3_AI_UPGRADE_CACHE_OLD`）；`hitWithin` 排除 `0xFFFFFFFF` 未受击哨兵防开局前 45/60 帧无符号回绕（`7188A0`，`GGC_RA3_AI_HIT_WITHIN_OLD`）。
+    - 战术与微操：边缘距离算威胁并排除乘客/脱图（`88FBA0`、`9946B0`，`GGC_RA3_AI_THREAT_EDGE_OLD`）；`sendTeam` 清 `assigned` 留 `still` 并按 `84F0C0` 过滤后人数抽编队宽度（`88F730`、`8BA820`，`GGC_RA3_AI_SEND_TEAM_OLD`）；`SimpleExpansion` 展开无条件刷新 `m_lastExpansionFrame`（`8C8790`，`GGC_RA3_AI_EXPANDER_FRAME_OLD`）；无微操队保留 30 秒超时与停机坪判定（`87FA70`、`8ACB40`，`GGC_RA3_AI_HAS_TIME_NOMICRO_OLD`）；长锁定武器非 `READY` 不倒车打断照射（`8B7DD0`、`87FC30`，`GGC_RA3_AI_KEEPDIST_LOCK_OLD`）；高台可达传目标 ID 忽略自身占格并按移动器 `AIR` 判飞行（`8826E0`、`8886D0`、`6DDA90`，`GGC_RA3_AI_CAN_GO_FOR_OLD`）；副伤害占比除原始模板最大血量（`6DAD00`、`6D5BF0`，`GGC_RA3_AI_SECONDARY_RAW_MAX_OLD`）；射程可达校验武器目标合法性（`888850`、`813A40`、`6F7E20`，`GGC_RA3_AI_REACH_LEGAL_OLD`）；`sendAt` 仅把 `given(TRUE)` 当作已下令（`8C5850`、`8266D0`，`GGC_RA3_AI_SEND_AT_GIVEN_OLD`；`ai_rush_gate` 按该单开关拆行）；停滞位移改二维 `flat2`（`8ACB40`、`8B77F0`，`GGC_RA3_AI_STILL_FLAT_OLD`）。
+    - 切换、技能与协议：撤退态 `TH_DEFENSE_PROTECT_OTHERS` 切入返 2 开启、已开返 0 保持（`899740`、`899880`，`GGC_RA3_AI_PROTECT_RETREAT_OLD`）；范围友伤排除乘客、脱图与 `HUSK` 残骸（`88EBD0`、`6FE340`，`GGC_RA3_AI_AREA_FRIENDS_OLD`）；盲射鱼雷按 `seenBy` 与二维圆相交过滤迷雾隐身潜艇（`88EE60`、`719810`、`9946B0`，`GGC_RA3_AI_DUMBFIRE_VIS_OLD`）；间谍收买返 `SAYS_ONCE(1)` 防同拍双花钱（`8892C0`，`GGC_RA3_AI_DOMINATE_ONCE_OLD`）；斩杀估算乘攻击者 `DAMAGE_MULT`（`897C70`、`75B330`，`GGC_RA3_AI_HIT_BONUS_OLD`）；协议选点保留目标原始 Z 高防跨水/跨崖桥面丢单（`8970C0`、`8A5670`，`GGC_RA3_AI_POWER_Z_OLD`）；脚本暂停电脑技能期间不推进 `m_nextPowers`（`8C34E0`，`GGC_RA3_AI_POWERS_PAUSE_OLD`）。
+    - **原版自身毛病按红线 1:1 复刻**：① `stopBoarding` 照 `8C98F6 cmp edi,edi; jz 8C9A4E` 迭代器笔误跳过停步清表死代码，仅清空 `boarding`（`GGC_RA3_AI_STOP_BOARDING_OLD`）；② 微操与冲锋射程统一调 `getReachOfOwner`（`719C60`：射程修正倍率乘两次，`GGC_RA3_AI_OWNER_REACH_OLD`）；③ `isBaseBuilding` 照 `887BF0 -> 4D6300` 的 `testForAll(GARRISON, CIVILIAN_BUILDING)` 只排除同时带两位的平民驻军楼（`GGC_RA3_AI_BASE_BLDG_KIND_OLD`）；④ 停掉 1.12 `SkirmishAI` 未构造也未调用的 `AIRedAlertManager` 废代码，消除电脑自焚建筑（`8D5650`、`8CC130`、`895D70`，`GGC_RA3_AI_CUT_RED_ALERT_OLD`）。
+- **提交**：本条所在的提交
+- **验证**：
+  - 全量编译 `xmake build z_generals` 0 错误；全部修改的 C++ 文件保持纯 ASCII 与原有 `CRLF` 行尾。
+  - 将军绝命时刻回放（`test1` 100 点、`6v6` 180 点、`6v6m2` 181 点）对官方基线 0 CRC 差。
+  - 四款 SAGE 2.0 游戏在 `GGC_SAGE_ASSERT_NO_SNIPPET=1` 下全部 0 `[SNIPPET_FALLBACK]` 通过：红警 3 1.12、起义时刻 1.0（`rau_desolator`、`rau_futuretank`、`rau_grinder`）、CC3（`cc3_airlift`、`cc3_capture`，默认与 `GGC_CC3_ENGINE_AI_OLD=1` 校验和完全一致）、凯恩之怒（`kw_harvester`，默认与 `GGC_CC3_ENGINE_AI_OLD=1` 校验和完全一致）。
+  - 新建 3 个正反例过程验收场景（`skai_campaign_rebuild_1228`、`skai_powers_pause_redalert_1228`、`skai_filter_dominate_1228`）在 `d1` / `d2`（两次逻辑 CRC 完全一致）与 `o` 档（35 个新开关全设 1）双档全过；64 个无头 AI 与核心机制回归场景 `d` / `o` 双档无新增失败（`ai_rush_gate` 按 `GGC_RA3_AI_SEND_AT_GIVEN_OLD` 单开关拆行并记入 `代批期望清单.md`）。
+
 ## 2026-12-28：五款游戏统一 SAGE 2.0 路径、多炮台与桥体/空列表导入修复、KindOf/模型状态补齐、全量旧 CC3 模块 IDA 重写与 100% 二进制直绑（分支 skirmishai-split）
 
 - **现象**：

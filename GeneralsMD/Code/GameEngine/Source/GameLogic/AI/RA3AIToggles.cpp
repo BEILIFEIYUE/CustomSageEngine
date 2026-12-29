@@ -701,10 +701,13 @@ Bool RA3AIPlayer::strikesEnough( const TeamMicro &ms, const Object *unit, const 
 	if (!state.affectsFriendlies && state.affectsSelf && struck(unit))
 		value -= worth(unit);
 	if (state.affectsFriendlies)
+	{
+		const Bool friends112 = switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_AREA_FRIENDS_OLD"));
 		for (const Seen &s : m_seen)
 			if ((s.relation == 8 || s.relation == 1) && (s.obj != unit || state.affectsSelf) && !RA3GameObjectTemplate::of(s.obj->getTemplate()).hasKindOfBit(husk) &&
-			    struck(s.obj))
+			    (!friends112 || (!s.obj->isOffMap() && RA3AI::isAbout(s.obj))) && struck(s.obj))
 				value -= worth(s.obj);
+	}
 	return value > static_cast<Real>(state.totalValue);
 }
 
@@ -820,6 +823,8 @@ Int RA3AIPlayer::toggleSays( Team &team, Object *unit, const RA3AI::AbilityDef &
 		case RA3AI::TH_ONE_PER_TARGET:
 			return target != nullptr && !others(RA3AI::TH_ONE_PER_TARGET) && fighting() >= other.otherAttackers ? 1 : 0;
 		case RA3AI::TH_DEFENSE_PROTECT_OTHERS:
+			if (ms.state == 1 && switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_PROTECT_RETREAT_OLD")))
+				return 2;	// (899740, E2: 899755 mov eax, 2 while retreating)
 			return protects() ? 1 : 0;
 		case RA3AI::TH_DEFENSE_SELF_ONLY:
 			return defendsItself(ms, unit, other, hostiles) ? 2 : 0;
@@ -858,6 +863,8 @@ Int RA3AIPlayer::toggleSays( Team &team, Object *unit, const RA3AI::AbilityDef &
 		case RA3AI::TH_ONE_PER_TARGET:
 			return target == nullptr ? 2 : others(RA3AI::TH_ONE_PER_TARGET) ? 1 : fighting() >= now.otherAttackers ? 0 : 2;
 		case RA3AI::TH_DEFENSE_PROTECT_OTHERS:
+			if (ms.state == 1 && switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_PROTECT_RETREAT_OLD")))
+				return 0;	// (899880, E2: 899895 xor eax, eax stays on while retreating)
 			return protects() ? 0 : 1;
 		case RA3AI::TH_DEFENSE_SELF_ONLY:
 			return defendsItself(ms, unit, now, hostiles) ? 0 : 2;

@@ -7640,8 +7640,13 @@ void RA3Game::importGameData()
 
 void RA3Game::importAIData()
 {
-	if (!TheAI || !TheGlobalData->m_ra3Only || !SageAIDataSettings::get().isLoaded())
+	if (!TheAI || !TheGlobalData->m_ra3Only)
 		return;
+	if (!SageAIDataSettings::get().isLoaded())
+	{
+		SageAIDataSettings::get().syncFromEngine();
+		return;
+	}
 	SageAIDataSettings::get().applyToEngine();
 	say("AI data from %s (guard chase %u frames, retaliation %.0f)", Sage::gameName(Sage::currentGame()),
 	    TheAI->getAiData()->m_guardChaseUnitFrames, TheAI->getAiData()->m_maxRetaliateDistance);

@@ -17,9 +17,9 @@
 */
 
 // RA3EngineAIPlayer.h ////////////////////////////////////////////////////////////////////////////
-// OpenCNC: the engine's computer players as Red Alert 3 1.12 has them (AIPlayer: 815790, vtable C5A048; AISkirmishPlayer: 815F30, vtable
-// C5A0C0), on the neutral AIPlayer. Every computer player has one of them, also beside Red Alert 3's own skirmish AI (RA3AIPlayer), which
-// is another object (SkirmishAI.h).
+// OpenCNC: the engine's computer players as SAGE 2.0 / Red Alert 3 1.12 has them (AIPlayer: 815790, vtable C5A048; AISkirmishPlayer:
+// 815F30, vtable C5A0C0), on the neutral AIPlayer. Every computer player has one of them, also beside the game's own skirmish AI
+// (RA3AIPlayer), which is another object (SkirmishAI.h).
 //
 //   update          82FAF0  the teams ready, queued and to build. Not here: the base (82F960, 82E5C0) and the bridge repair (82EE30), which
 //                           only a map with a build list or a script would use, and no official map has either; no upgrades and skills
@@ -30,11 +30,13 @@
 //   the map's teams 834530 choice, 807360 whether, 7F8470 / 7F8300 with what, 8280A0 queued, 82F5A0 manned, 8229F0 trained,
 //                   82E310 a unit comes, 828560 complete or given up, 822B90 started
 //
-// GGC_RA3_ENGINE_AI_OLD=1 or GGC_RA3_TEAM_BUILD_OLD=1: the classes of RA3EngineAIPlayerOld.h instead (SkirmishAI::createEngineAI)
+// GGC_RA3_ENGINE_AI_OLD=1 or GGC_RA3_TEAM_BUILD_OLD=1 (or GGC_CC3_ENGINE_AI_OLD=1 on non-RA3 SAGE 2.0 games):
+// the classes of RA3EngineAIPlayerOld.h instead (SkirmishAI::createEngineAI)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <list>
 #include <map>
 #include <set>
 #include "Common/Team.h"	// (AIPlayer.h names TeamPrototype)
@@ -46,6 +48,41 @@ class RA3EngineAI : public AIPlayer
 	MEMORY_POOL_GLUE_ABC( RA3EngineAI )
 
 public:
+	struct Order : public Snapshot
+	{
+		const ThingTemplate *m_thing = nullptr;
+		ObjectID m_factoryID = INVALID_ID;
+		Order *m_next = nullptr;
+		Int m_numCompleted = 0;
+		Int m_numRequired = 1;
+		Bool m_required = FALSE;
+		Bool m_isResourceGatherer = FALSE;
+		Int m_slotIndex = -1;	///< (8280A0, 82E310) CreateUnits slot index; -1: scan by template name
+
+		void validateFactory( Player *thisPlayer );
+		virtual void crc( Xfer *xfer ) override {}
+		virtual void xfer( Xfer *xfer ) override;
+		virtual void loadPostProcess() override {}
+	};
+
+	struct QueuedTeam : public Snapshot
+	{
+		Order *m_workOrders = nullptr;
+		Bool m_priorityBuild = FALSE;
+		Team *m_team = nullptr;
+		Int m_frameStarted = 0;
+		Bool m_sentToStartLocation = FALSE;
+		Bool m_stopQueueing = FALSE;
+		Bool m_reinforcement = FALSE;
+		ObjectID m_reinforcementID = INVALID_ID;
+
+		~QueuedTeam();
+		void disband( Team *newTeam );
+		virtual void crc( Xfer *xfer ) override {}
+		virtual void xfer( Xfer *xfer ) override;
+		virtual void loadPostProcess() override {}
+	};
+
 	virtual void update() override;
 	virtual void onUnitProduced( Object *factory, Object *unit ) override;
 	virtual void onStructureProduced( Object *factory, Object *structure ) override;
@@ -55,20 +92,39 @@ public:
 	/// (75D6A0, 790A90) a unit made for a team has its upgrades and its rank as the team begins. GGC_RA3_TEAM_GIFTS_OLD=1: none
 	virtual void giveOrdered( Object *unit ) override;
 	virtual void xferOrdered( Xfer *xfer, XferVersion version ) override;
+	virtual Bool getBaseCenter( Coord3D *pos ) const override { *pos = m_baseCenter; return m_baseCenterSet; }
+	virtual void aiPreTeamDestroy( const Team *team ) override;
+	virtual void setTeamDelaySeconds( Int delay ) override { m_teamSeconds = delay; }
 
 protected:
 	RA3EngineAI( Player *p, Bool skirmish );
 
+	virtual void xfer( Xfer *xfer ) override;
+
 	const Bool m_skirmish;
+	std::list<QueuedTeam *> m_buildQueue;
+	std::list<QueuedTeam *> m_readyQueue;
+	Bool m_readyToBuildTeam = FALSE;
+	Bool m_readyToBuildStructure = FALSE;
+	Int m_teamTimer = 2;
+	Int m_structureTimer = 2;
+	Int m_teamSeconds = 0;
+	Int m_buildDelay = 0;
+	Int m_teamDelay = 0;
+	Int m_frameLastBuildingBuilt = 0;
+	Coord3D m_baseCenter;
+	Bool m_baseCenterSet = FALSE;
+
 	std::set<TeamID> m_made;		///< the teams it has put in its queue and that have not begun (saved: xferOrdered, version 2)
 	std::map<ObjectID, Int> m_ordered;		///< the units made for a team that has not begun, and their entries in it (saved: xferOrdered)
 
+	void clearQueues();
 	void doTeamBuilding();
 	void checkQueuedTeams();
 	void checkReadyTeams();
 	Bool selectTeamToBuild();
 	Bool isAGoodIdeaToBuildTeam( TeamPrototype *proto );
-	Bool startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName );
+	Bool startTraining( Order *order, Bool busyOK, AsciiString teamName );
 	Bool selectTeamToReinforce( Int minPriority );
 
 	/// what keeps a team from being made
@@ -81,11 +137,11 @@ protected:
 	Object *factoryFor( const ThingTemplate *thing, Bool busyOK ) const;	///< any of the player's, an idle one first
 	void manTeams();									///< recruits and trains for all that are queued
 	const ThingTemplate *lackingIn( Team *team ) const;	///< (82E870)
-	void recruitFor( Team *team, WorkOrder *order );	///< (82F5A0)
-	Bool timeIsUp( TeamInQueue *team );				///< (828560) TRUE: it has left the queue
-	Bool isComplete( TeamInQueue *team );			///< (828560) ... the same
-	Bool starts( TeamInQueue *team );				///< (822B90) ... the same, of those that gather
-	void toReady( TeamInQueue *team );
+	void recruitFor( Team *team, Order *order );	///< (82F5A0)
+	Bool timeIsUp( QueuedTeam *team );				///< (828560) TRUE: it has left the queue
+	Bool isComplete( QueuedTeam *team );			///< (828560) ... the same
+	Bool starts( QueuedTeam *team );				///< (822B90) ... the same, of those that gather
+	void toReady( QueuedTeam *team );
 	/// the map gives it something to do: a team with a production condition or that is kept filled, or one being made.
 	/// GGC_RA3_ENGINE_AI_IDLE_OLD=1: always
 	Bool hasWork() const;
@@ -118,7 +174,7 @@ private:
 
 	Player *m_enemy = nullptr;
 	UnsignedInt m_nextEnemyLook = 0;
-	// of the save's layout only: how many base defenses Generals' has built, and their angles
+	// of the save's layout only: how many base defenses the engine AI has built, and their angles (828E10)
 	Int m_baseDefenses[2];
 	Real m_baseDefenseAngles[6];
 };

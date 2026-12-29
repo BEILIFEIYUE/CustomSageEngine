@@ -55,7 +55,7 @@
 #include "GameClient/Eva.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
-#include "GameLogic/AI.h"
+#include "Common/SageSettings/SageAIDataSettings.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
@@ -229,7 +229,7 @@ void RA3Player::update()
 //=============================================================================
 AIPlayer *RA3Player::createAI( Bool skirmish )
 {
-	return SkirmishAI::createEngineAI( this, skirmish );
+	return SkirmishAI::createEngineAI( this, skirmish || SageAIDataSettings::get().m_forceSkirmishAI );
 }
 
 //=============================================================================

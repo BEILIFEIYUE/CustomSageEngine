@@ -23,9 +23,9 @@
 #include "PreRTS.h"
 
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/Team.h"
-#include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3EngineAIPlayer.h"
 #include "GameLogic/RA3EngineAIPlayerOld.h"
@@ -37,25 +37,17 @@ SkirmishAI::~SkirmishAI()
 }
 
 //-------------------------------------------------------------------------------------------------
-// (844850) a skirmish player, or every one with AIData's ForceSkirmishAI: the skirmish class
+// (844850 / KW 1.02 49C718) a skirmish player, or every one with AIData's ForceSkirmishAI: the skirmish class
 AIPlayer *SkirmishAI::createEngineAI( Player *p, Bool skirmish )
 {
-	const Bool ra3 = TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
-	if (ra3 && RA3EngineAIPlayerOld::wanted())
-	{
-		if (skirmish)
-			return newInstance(RA3EngineSkirmishPlayerOld)( p );
-		return newInstance(RA3EngineAIPlayerOld)( p );
-	}
+	const char *cc3Old = GGC_LOGIC_ENV("GGC_CC3_ENGINE_AI_OLD");
+	const Bool sage2 = TheGlobalData->m_ra3Only &&
+		(Sage::isRedAlert3Family() || (Sage::sage2PathsOn() && !(cc3Old != nullptr && cc3Old[0] == '1')));
+	if (!sage2 || RA3EngineAIPlayerOld::wanted())
+		return RA3EngineAIPlayerOld::createLegacy( p, skirmish );
 	if (skirmish)
-	{
-		if (ra3)
-			return newInstance(RA3EngineSkirmishPlayer)( p );
-		return newInstance(AISkirmishPlayer)( p );
-	}
-	if (ra3)
-		return newInstance(RA3EngineAIPlayer)( p );
-	return newInstance(ZHAIPlayer)( p );
+		return newInstance(RA3EngineSkirmishPlayer)( p );
+	return newInstance(RA3EngineAIPlayer)( p );
 }
 
 //-------------------------------------------------------------------------------------------------

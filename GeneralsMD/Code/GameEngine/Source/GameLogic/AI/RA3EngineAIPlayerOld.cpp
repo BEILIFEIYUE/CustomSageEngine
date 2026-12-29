@@ -23,6 +23,8 @@
 #include "PreRTS.h"
 
 #include "Common/LogicSwitch.h"
+#include "Common/GlobalData.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -258,6 +260,19 @@ RA3EngineAIPlayerOld::~RA3EngineAIPlayerOld()
 Bool RA3EngineAIPlayerOld::wanted()
 {
 	return old() || isSet(GGC_LOGIC_ENV("GGC_RA3_TEAM_BUILD_OLD"));
+}
+
+AIPlayer *RA3EngineAIPlayerOld::createLegacy( Player *p, Bool skirmish )
+{
+	if (TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() && wanted())
+	{
+		if (skirmish)
+			return newInstance(RA3EngineSkirmishPlayerOld)( p );
+		return newInstance(RA3EngineAIPlayerOld)( p );
+	}
+	if (skirmish)
+		return newInstance(AISkirmishPlayer)( p );
+	return newInstance(ZHAIPlayer)( p );
 }
 
 // (806EB0) the build list as it is: its initial buildings are put up, the others have one rebuild more. (Zero Hour's also

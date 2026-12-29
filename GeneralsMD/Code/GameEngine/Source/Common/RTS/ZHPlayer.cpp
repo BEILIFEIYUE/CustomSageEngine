@@ -398,7 +398,7 @@ void ZHPlayer::update()
 //=============================================================================
 AIPlayer *ZHPlayer::createAI(Bool skirmish)
 {
-	if (skirmish)
+	if (skirmish || TheAI->getAiData()->m_forceSkirmishAI)
 		return newInstance(AISkirmishPlayer)( this );
 	return newInstance(ZHAIPlayer)( this );
 }

@@ -75,7 +75,6 @@
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3LocomotorTemplate.h"

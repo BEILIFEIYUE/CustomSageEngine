@@ -72,6 +72,8 @@ public:
 
 	/// one of the two switches is set
 	static Bool wanted();
+	/// legacy engine AI fallback when *_OLD switches are enabled
+	static AIPlayer *createLegacy( Player *p, Bool skirmish );
 };
 
 class RA3EngineSkirmishPlayerOld : public RA3EngineAIOld<AISkirmishPlayer>

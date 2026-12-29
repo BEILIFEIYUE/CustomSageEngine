@@ -45,7 +45,6 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
@@ -311,7 +310,10 @@ Bool hiddenFromUs(const Object *target, const Player *us)
 void sendPlayerPowerR4(Object *source, RA3SpecialPowerModule *spm, const RA3AI::AbilityDef &a, Coord3D at, Object *target,
 					   const Coord3D *second = nullptr)
 {
-	at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+	const char *zOld = GGC_LOGIC_ENV("GGC_RA3_AI_POWER_Z_OLD");
+	const Bool snapGround = !Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (zOld != nullptr && zOld[0] == '1');
+	if (snapGround)
+		at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 	switch (a.targetType)
 	{
 		case 0:
@@ -321,7 +323,8 @@ void sendPlayerPowerR4(Object *source, RA3SpecialPowerModule *spm, const RA3AI::
 			if (second != nullptr && a.numTargets > 1 && RA3Orders::aiSweepTwoPointOn())
 			{
 				Coord3D pts[2] = {at, *second};
-				pts[1].z = TheTerrainLogic->getGroundHeight(pts[1].x, pts[1].y);
+				if (snapGround)
+					pts[1].z = TheTerrainLogic->getGroundHeight(pts[1].x, pts[1].y);
 				RA3Orders::aiPlayerPowerAtLocations(source, spm, pts, 2, 0);
 				break;
 			}
@@ -446,14 +449,21 @@ void RA3AIPlayer::updatePowers()
 		m_nextProtocols = now + PROTOCOL_FRAMES;
 		buyProtocols();
 	}
-	if (now >= m_nextPowers)
+	const char *pauseOld = GGC_LOGIC_ENV("GGC_RA3_AI_POWERS_PAUSE_OLD");
+	const Bool pauseHoldsTimer = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(pauseOld != nullptr && pauseOld[0] == '1');
+	if (now >= m_nextPowers && (!pauseHoldsTimer || !RA3Scripts::computerPowersPaused()))
 	{
-		m_nextPowers = now + (playerPowerSpotNew() ? PLAYER_POWER_FRAMES_R4 : POWER_FRAMES);    // (E132 12-01)
+		m_nextPowers = now + (playerPowerSpotNew() ? PLAYER_POWER_FRAMES_R4 : POWER_FRAMES);    // (8C34E0, E1)
 		if (m_personality->usePlayerPowers && !RA3Scripts::computerPowersPaused())
 			usePlayerPowers();
 		if (!playerPowersAsOriginal())
 			steerBeamsOld();		// (the new way: in usePlayerPowers)
 	}
+	// (8D5650, 8CC130, E1/E2) SkirmishAI never constructs or calls AIRedAlertManager (895D70 is dead code in 1.12).
+	// GGC_RA3_AI_CUT_RED_ALERT_OLD=1: ticks updateRedAlert()
+	const char *cutRedOld = GGC_LOGIC_ENV("GGC_RA3_AI_CUT_RED_ALERT_OLD");
+	if (Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(cutRedOld != nullptr && cutRedOld[0] == '1'))
+		return;
 	if (m_nextRedAlert == 0 && redAlertClock112())
 		m_nextRedAlert = m_startFrame + m_player->getPlayerIndex();
 	if (now >= m_nextRedAlert)
