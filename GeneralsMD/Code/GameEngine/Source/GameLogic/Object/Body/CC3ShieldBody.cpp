@@ -22,7 +22,11 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/Module/CC3ActiveBody.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
+#include "Common/SageAssetManager.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/Object.h"
 
 //-------------------------------------------------------------------------------------------------
 CC3ShieldBody::CC3ShieldBody(Thing *thing, const ModuleData *moduleData)
@@ -39,6 +43,19 @@ CC3ShieldBody::~CC3ShieldBody()
 CC3ShieldBody *CC3ShieldBody::of(const Object *obj)
 {
 	return dynamic_cast<CC3ShieldBody *>(RA3ShieldBody::of(obj));
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3ShieldBody::doDamageFX(const DamageInfo *damageInfo)
+{
+	SageAssetManager *mgr = (TheSageAssetManager && getObject())
+		? SageAssetManager::forEngineName(getObject()->getTemplate()->getName().str()) : TheSageAssetManager;
+	if (!CC3ActiveBody::cc3DamageFXOn(mgr))
+	{
+		RA3ShieldBody::doDamageFX(damageInfo);
+		return;
+	}
+	CC3ActiveBody::doCC3DamageFX(getObject(), damageInfo, getCurDamageFXId(), nextDamageFXFrame(), lastDamageFXType());
 }
 
 //-------------------------------------------------------------------------------------------------

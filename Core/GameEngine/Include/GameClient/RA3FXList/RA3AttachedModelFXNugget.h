@@ -35,7 +35,7 @@ public:
 	void initFromAsset(const Sage::Asset &a, uint32_t offset, const Sage::TokenObject *tok);
 	void doFX(const RA3FXPlayContext &ctx) const override;
 
-private:
+protected:
 	uint32_t m_modelId = 0;
 	float m_expireSec = 8.0f;
 	bool m_randomlyRotate = false;

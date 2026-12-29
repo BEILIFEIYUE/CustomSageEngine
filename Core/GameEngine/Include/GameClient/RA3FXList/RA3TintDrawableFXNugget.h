@@ -36,7 +36,7 @@ public:
 	void initFromAsset(const Sage::Asset &a, uint32_t offset, const Sage::TokenObject *tok);
 	void doFX(const RA3FXPlayContext &ctx) const override;
 
-private:
+protected:
 	float m_preColorTimeSec = 2.0f;
 	float m_postColorTimeSec = 2.0f;
 	float m_sustainedColorTimeSec = 1.0f;

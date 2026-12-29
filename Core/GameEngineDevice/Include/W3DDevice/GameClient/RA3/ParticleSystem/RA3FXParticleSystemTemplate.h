@@ -78,7 +78,7 @@ public:
 	RA3FXParticleSystemTemplate();
 	virtual ~RA3FXParticleSystemTemplate() = default;
 
-	void initFromAsset(const Sage::Asset &a);
+	virtual void initFromAsset(const Sage::Asset &a);
 
 	// Asset identity
 	const Sage::Asset *asset = nullptr;

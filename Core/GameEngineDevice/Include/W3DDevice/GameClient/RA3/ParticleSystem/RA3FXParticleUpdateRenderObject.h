@@ -34,7 +34,7 @@ public:
 	uint32_t getTypeId() const override { return kTypeId; }
 	bool isRenderObjectUpdate() const override { return true; }
 
-	void initFromAsset(const Sage::Asset &a, uint32_t offset);
+	virtual void initFromAsset(const Sage::Asset &a, uint32_t offset);
 
 	const RA3FXParticleRandomValue *getAngle3() const { return m_angle3; }
 	const RA3FXParticleRandomValue *getAngularRate3() const { return m_angularRate3; }
@@ -43,7 +43,7 @@ public:
 	const RA3FXParticleRandomValue *getSizeRate3() const { return m_sizeRate3; }
 	const RA3FXParticleRandomValue *getSizeDamping3() const { return m_sizeDamping3; }
 
-private:
+protected:
 	RA3FXParticleRandomValue m_angle3[3];
 	RA3FXParticleRandomValue m_angularRate3[3];
 	RA3FXParticleRandomValue m_angularDamping;

@@ -16,6 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "GameClient/RA3FXList/CC3FXList.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameClient/RA3FXList/RA3AttachedModelFXNugget.h"
@@ -353,7 +354,7 @@ const SageFXList *SageFXListStore::getOrBuildFromAsset(const Sage::Asset &a)
 	if (it != m_byAsset.end())
 		return it->second.get();
 
-	std::unique_ptr<SageFXList> fx(new SageFXList());
+	std::unique_ptr<SageFXList> fx(CC3FXList::isCC3Asset(a) ? new CC3FXList() : new SageFXList());
 	fx->initFromAsset(a);
 	const SageFXList *ptr = fx.get();
 	m_byAsset[&a] = std::move(fx);

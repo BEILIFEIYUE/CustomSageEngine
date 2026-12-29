@@ -29,11 +29,18 @@ class CC3DrawableExtension : public RA3DrawableExtension
 {
 public:
 
-	/// True when the primary loaded game is CC3 / Kane's Wrath and GGC_CC3_SELECTION_FEEDBACK_OLD != '1'.
+	/// True when the primary loaded game is CC3 / Kane's Wrath.
+	static Bool isActive();
+
+	/// True when isActive() and GGC_CC3_SELECTION_FEEDBACK_OLD != '1'.
 	static Bool selectionFeedbackOn();
+
+	/// True when isActive() and GGC_CC3_MODEL_ANIM_OLD != '1'.
+	static Bool modelAnimOn();
 
 	explicit CC3DrawableExtension(Drawable *draw) : RA3DrawableExtension(draw) {}
 
 	virtual Bool computeOwnHealthRegion(IRegion2D &region) const override;
 	virtual Bool drawOwnIconUI() override;
+	virtual Bool turnConditionsEnabled() const override;
 };

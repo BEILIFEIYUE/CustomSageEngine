@@ -1219,3 +1219,7 @@
 { "CC3EngineAIPlayer", 16, 16 },
 { "CC3EngineSkirmishPlayer", 16, 16 },
 { "CC3StealthUpdateOld", 256, 64 },
+{ "CC3ModelDraw", 256, 64 },
+{ "CC3ScriptedModelDraw", 256, 64 },
+{ "CC3TankDraw", 128, 32 },
+{ "CC3TruckDraw", 128, 32 },

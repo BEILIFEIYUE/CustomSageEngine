@@ -23,6 +23,8 @@
 
 #include "GameLogic/Module/RA3ActiveBody.h"
 
+class SageAssetManager;
+
 //-------------------------------------------------------------------------------------------------
 class CC3ActiveBody : public RA3ActiveBody
 {
@@ -31,4 +33,14 @@ class CC3ActiveBody : public RA3ActiveBody
 
 public:
 	CC3ActiveBody( Thing *thing, const ModuleData *moduleData );
+
+	static Bool cc3DamageFXOn( const SageAssetManager *mgr );
+	static void doCC3DamageFX( const Object *victim, const DamageInfo *damageInfo,
+		UnsignedInt damageFXId, UnsignedInt &nextFrame, Int &lastType );
+	static void playCC3ObjectDamageFX( UnsignedInt damageFX, Int fxType, Real amount, const Object *source,
+		const Object *victim, UnsignedInt &nextFrame, Int &lastType, const Coord3D *fallbackHitPos = nullptr );
+	static Bool tryPlayGroundDamageFX( Int fxType, Real amount, const Object *source, const Coord3D &pos );
+
+protected:
+	virtual void doDamageFX( const DamageInfo *damageInfo ) override;
 };

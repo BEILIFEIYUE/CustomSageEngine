@@ -37,7 +37,7 @@ public:
 	void initFromAsset(const Sage::Asset &a, uint32_t offset, const Sage::TokenObject *tok);
 	void doFX(const RA3FXPlayContext &ctx) const override;
 
-private:
+protected:
 	std::string m_texture;
 	bool m_additive = false;
 	bool m_orientToObject = true;

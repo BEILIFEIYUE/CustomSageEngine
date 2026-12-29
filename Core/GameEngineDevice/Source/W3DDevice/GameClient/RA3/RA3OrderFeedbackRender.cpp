@@ -26,6 +26,7 @@
 
 #include <windows.h>
 
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/RA3/RA3OrderFeedbackRender.h"
 
 #include "Common/Player.h"
@@ -280,9 +281,10 @@ void renderOrderLinesAndDecals(const RA3Render::View &view)
 		if (const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr)
 		{
 			const unsigned house = static_cast<unsigned>(me->getPlayerColor()) & 0xFFFFFFu;
-			linR = powf(((house >> 16) & 0xFFu) / 255.0f, 2.2f);
-			linG = powf(((house >> 8) & 0xFFu) / 255.0f, 2.2f);
-			linB = powf((house & 0xFFu) / 255.0f, 2.2f);
+			const W3DWorldExtension &world = W3DWorldExtension::get();
+			linR = world.decalChannelToScene(((house >> 16) & 0xFFu) / 255.0f);
+			linG = world.decalChannelToScene(((house >> 8) & 0xFFu) / 255.0f);
+			linB = world.decalChannelToScene((house & 0xFFu) / 255.0f);
 		}
 		renderNodeDecalList(view, oms, fadDecals, linR, linG, linB);
 		renderNodeDecalList(view, oms, actDecals, linR, linG, linB);

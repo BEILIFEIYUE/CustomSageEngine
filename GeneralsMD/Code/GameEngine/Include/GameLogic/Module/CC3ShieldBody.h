@@ -38,6 +38,9 @@ public:
 	CC3ShieldBody(Thing *thing, const ModuleData *moduleData);
 
 	static CC3ShieldBody *of(const Object *obj);
+
+protected:
+	virtual void doDamageFX(const DamageInfo *damageInfo) override;
 };
 
 //-------------------------------------------------------------------------------------------------

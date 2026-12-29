@@ -33,6 +33,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ExperienceLevelTemplate.h"
@@ -41,8 +42,10 @@
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/CC3World.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
+#include "W3DDevice/GameClient/RA3/RA3EffectData.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
+#include "W3DDevice/GameClient/W3DShadow.h"
 #include "WW3D2/camera.h"
 #include "gfxprogram.h"
 
@@ -59,6 +62,199 @@ Bool cc3WaterRenderOn()
 {
 	static const bool old = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
 	return !old;
+}
+
+bool s_isRenderingOverbright = false;
+float s_noCloudMultiplier[3] = {1.0f, 1.0f, 1.0f};
+
+/// CC3 1.9 IDA 0x00748400..0x007489CB (E1 + E2): GlobalLighting chunk (versions 1..9):
+/// timeOfDay, 4 ToDs x (terrain 3 lights, object 3 lights, v>=4 infantry 3 lights),
+/// v>=5 IsRenderingOverbright (byte_BBFAC8 = overbright > 1.0f), v6..v8 legacy fields,
+/// shadowColor, v>=8 NoCloudMultiplier (3 floats at +2404..+2412).
+Bool ParseCC3GlobalLightingChunk(DataChunkInput &file, DataChunkInfo *info, void * /*userData*/)
+{
+	Int timeOfDay = file.readInt();
+	if (timeOfDay < TIME_OF_DAY_FIRST || timeOfDay >= TIME_OF_DAY_COUNT)
+		timeOfDay = TIME_OF_DAY_AFTERNOON;
+	TheWritableGlobalData->m_timeOfDay = static_cast<TimeOfDay>(timeOfDay);
+
+	const GlobalData::TerrainLighting initLightValues = {{0, 0, 0}, {0, 0, 0}, {0, 0, -1.0f}};
+	for (Int i = 0; i < 4; ++i)
+	{
+		for (Int j = 0; j < MAX_GLOBAL_LIGHTS; ++j)
+		{
+			TheWritableGlobalData->m_terrainObjectsLighting[i + TIME_OF_DAY_FIRST][j] = initLightValues;
+			TheWritableGlobalData->m_terrainLighting[i + TIME_OF_DAY_FIRST][j] = initLightValues;
+		}
+	}
+
+	auto readLight = [&file](GlobalData::TerrainLighting &dst) {
+		dst.ambient.red = file.readReal();
+		dst.ambient.green = file.readReal();
+		dst.ambient.blue = file.readReal();
+		dst.diffuse.red = file.readReal();
+		dst.diffuse.green = file.readReal();
+		dst.diffuse.blue = file.readReal();
+		dst.lightPos.x = file.readReal();
+		dst.lightPos.y = file.readReal();
+		dst.lightPos.z = file.readReal();
+	};
+
+	for (Int i = 0; i < 4; ++i)
+	{
+		const Int tod = i + TIME_OF_DAY_FIRST;
+		readLight(TheWritableGlobalData->m_terrainLighting[tod][0]);
+		readLight(TheWritableGlobalData->m_terrainObjectsLighting[tod][0]);
+		if (info->version >= 2)
+		{
+			for (Int j = 1; j < 3; ++j)
+				readLight(TheWritableGlobalData->m_terrainObjectsLighting[tod][j]);
+		}
+		if (info->version >= 3)
+		{
+			for (Int j = 1; j < 3; ++j)
+				readLight(TheWritableGlobalData->m_terrainLighting[tod][j]);
+		}
+		if (info->version >= 4)
+		{
+			GlobalData::TerrainLighting infantryDummy;
+			for (Int j = 0; j < 3; ++j)
+				readLight(infantryDummy);
+		}
+	}
+
+	if (info->version >= 5)
+	{
+		const Real overbright = file.readReal();
+		s_isRenderingOverbright = (overbright > 1.0f);
+	}
+	else
+	{
+		s_isRenderingOverbright = false;
+	}
+
+	if (info->version >= 6 && info->version < 9)
+	{
+		file.readInt();
+		file.readReal();
+		file.readReal();
+		file.readReal();
+	}
+	if (info->version >= 7 && info->version < 9)
+	{
+		for (Int k = 0; k < 6; ++k)
+			file.readReal();
+	}
+
+	if (!file.atEndOfChunk())
+	{
+		const UnsignedInt shadowColor = static_cast<UnsignedInt>(file.readInt());
+		if (TheW3DShadowManager)
+			TheW3DShadowManager->setShadowColor(shadowColor);
+	}
+
+	if (info->version >= 8 && !file.atEndOfChunk())
+	{
+		s_noCloudMultiplier[0] = file.readReal();
+		s_noCloudMultiplier[1] = file.readReal();
+		s_noCloudMultiplier[2] = file.readReal();
+	}
+	else
+	{
+		s_noCloudMultiplier[0] = 1.0f;
+		s_noCloudMultiplier[1] = 1.0f;
+		s_noCloudMultiplier[2] = 1.0f;
+	}
+	return true;
+}
+
+/// CC3 1.9 IDA 0x00778438..0x007787F1 & 0x0077318C (E1 + E2): PostEffectsChunk (v1 & v>=2):
+/// effect names "LookupTablePostEffect" / "LookupTable" (BlendFactor, LookupTexture) and
+/// "BloomPostEffect" / "Bloom" (BloomIntensity / Intensity).
+Bool ParseCC3PostEffectsChunk(DataChunkInput &file, DataChunkInfo *info, void * /*userData*/)
+{
+	RA3Terrain::MapPostEffects fx;
+	if (info->version == 1)
+	{
+		if (file.readByte() != 0)
+		{
+			const AsciiString effect = file.readAsciiString();
+			const bool isLut = effect.compareNoCase("LookupTable") == 0 ||
+			                   effect.compareNoCase("LookupTablePostEffect") == 0;
+			if (isLut && !file.atEndOfChunk())
+			{
+				fx.lookupTable = true;
+				fx.lookupBlend = file.readReal();
+				fx.lookupTexture = file.readAsciiString().str();
+				fx.valid = true;
+			}
+		}
+		RA3Terrain::mapPostEffects() = fx;
+		return true;
+	}
+	if (info->version < 2)
+		return true;
+
+	const Int effects = file.readInt();
+	for (Int e = 0; e < effects && e < 64 && !file.atEndOfChunk(); ++e)
+	{
+		const AsciiString effect = file.readAsciiString();
+		const Int params = file.readInt();
+		const bool isLut = effect.compareNoCase("LookupTable") == 0 ||
+		                   effect.compareNoCase("LookupTablePostEffect") == 0;
+		const bool isBloom = effect.compareNoCase("Bloom") == 0 ||
+		                     effect.compareNoCase("BloomPostEffect") == 0;
+		if (isLut)
+		{
+			fx.lookupTable = true;
+			fx.lookupBlend = 1.0f;
+			fx.lookupTexture = "LUGrayscale_Vol";
+		}
+		else if (isBloom)
+		{
+			fx.bloom = true;
+		}
+		for (Int i = 0; i < params && i < 64 && !file.atEndOfChunk(); ++i)
+		{
+			const AsciiString name = file.readAsciiString();
+			const AsciiString type = file.readAsciiString();
+			Real values[4] = {0, 0, 0, 0};
+			AsciiString text;
+			if (type.compareNoCase("Float") == 0 || type.compareNoCase("Float2") == 0 ||
+			    type.compareNoCase("Float3") == 0 || type.compareNoCase("Float4") == 0)
+			{
+				const Int n = type.getLength() > 5 ? type.getCharAt(5) - '0' : 1;
+				for (Int k = 0; k < n && k < 4; ++k)
+					values[k] = file.readReal();
+			}
+			else if (type.compareNoCase("Int") == 0)
+			{
+				values[0] = static_cast<Real>(file.readInt());
+			}
+			else if (type.compareNoCase("Bool") == 0)
+			{
+				values[0] = file.readByte() ? 1.0f : 0.0f;
+			}
+			else if (type.compareNoCase("Texture") == 0)
+			{
+				text = file.readAsciiString();
+			}
+			else
+			{
+				RA3Terrain::mapPostEffects() = fx;
+				return true;
+			}
+			if (isLut && name.compareNoCase("BlendFactor") == 0)
+				fx.lookupBlend = values[0];
+			else if (isLut && name.compareNoCase("LookupTexture") == 0)
+				fx.lookupTexture = text.str();
+			else if (isBloom && (name.compareNoCase("BloomIntensity") == 0 || name.compareNoCase("Intensity") == 0))
+				fx.bloomIntensity = values[0];
+		}
+	}
+	fx.valid = true;
+	RA3Terrain::mapPostEffects() = fx;
+	return true;
 }
 
 /// CC3 1.9 0x75EDDB -> 0x7489CB: GlobalWaterSettings (version 1): Int reflectionOn (0x47003D), Real reflectionHeight (0x47004E).
@@ -192,11 +388,15 @@ void renderCC3SelectionDecals(CameraClass *camera)
 		const float dc = cosf(angle), ds = sinf(angle);
 		const float half = size * 0.5f;
 
-		// 0x00785155 -> 0x005EE476: house color tint
+		// 0x00785155 -> 0x005EE476: house color tint (gamma-space in CC3 render parity; linear in legacy mode)
 		const unsigned house = ((unsigned)obj->getIndicatorColor() & 0xFFFFFFu);
-		const float linR = powf(((house >> 16) & 0xFFu) / 255.0f, 2.2f);
-		const float linG = powf(((house >> 8) & 0xFFu) / 255.0f, 2.2f);
-		const float linB = powf((house & 0xFFu) / 255.0f, 2.2f);
+		const bool gammaDecal = CC3World::renderParityOn();
+		const float r01 = ((house >> 16) & 0xFFu) / 255.0f;
+		const float g01 = ((house >> 8) & 0xFFu) / 255.0f;
+		const float b01 = (house & 0xFFu) / 255.0f;
+		const float linR = gammaDecal ? r01 : powf(r01, 2.2f);
+		const float linG = gammaDecal ? g01 : powf(g01, 2.2f);
+		const float linB = gammaDecal ? b01 : powf(b01, 2.2f);
 		const bool isAdd = (dec.styleEnum == 4 || dec.styleEnum == 6 ||
 		                    strcmp(dec.style.str(), "ADDITIVE_DECAL") == 0 ||
 		                    strcmp(dec.style.str(), "ADDITIVE_DECAL_DYNAMIC") == 0);
@@ -339,6 +539,22 @@ Bool CC3World::isActive()
 	       TheSageAssetManager != nullptr && Sage::structuredGame(TheSageAssetManager->game());
 }
 
+Bool CC3World::renderParityOn()
+{
+	static const bool old = getenv("GGC_CC3_RENDER_PARITY_OLD") && getenv("GGC_CC3_RENDER_PARITY_OLD")[0] == '1';
+	return !old;
+}
+
+Bool CC3World::isRenderingOverbright()
+{
+	return s_isRenderingOverbright ? TRUE : FALSE;
+}
+
+const float *CC3World::noCloudMultiplier()
+{
+	return s_noCloudMultiplier;
+}
+
 CC3World &CC3World::instance()
 {
 	static CC3World s_cc3;
@@ -350,6 +566,21 @@ void CC3World::beginLoad(DataChunkInput &file) const
 	RA3World::beginLoad(file);
 	if (cc3WaterRenderOn())
 		file.registerParser("GlobalWaterSettings", AsciiString::TheEmptyString, ParseCC3GlobalWaterSettingsChunk);
+	if (renderParityOn())
+	{
+		s_isRenderingOverbright = false;
+		s_noCloudMultiplier[0] = s_noCloudMultiplier[1] = s_noCloudMultiplier[2] = 1.0f;
+		file.registerParser("GlobalLighting", AsciiString::TheEmptyString, ParseCC3GlobalLightingChunk);
+		file.registerParser("PostEffectsChunk", AsciiString::TheEmptyString, ParseCC3PostEffectsChunk);
+	}
+}
+
+Bool CC3World::usesFloatScene() const
+{
+	// CC3 1.9 IDA 0x0077318C (D3DFMT_A8R8G8B8 = 21): CC3 renders into an 8-bit [0,1] clamped gamma framebuffer.
+	if (renderParityOn())
+		return FALSE;
+	return RA3World::usesFloatScene();
 }
 
 void CC3World::drawBlended(CameraClass &camera, Bool wholeScene) const
@@ -378,4 +609,177 @@ void CC3World::styleDragBox(Real &width, UnsignedInt &color) const
 		return;
 	}
 	RA3World::styleDragBox(width, color);
+}
+
+void CC3World::buildEnvironmentLights(void *outEnv) const
+{
+	if (!renderParityOn())
+	{
+		RA3World::buildEnvironmentLights(outEnv);
+		return;
+	}
+	if (!outEnv)
+		return;
+	RA3Render::Environment &env = *static_cast<RA3Render::Environment *>(outEnv);
+	env.objects.count = env.terrain.count = env.terrainGamma.count = 0;
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only ||
+	    TheGlobalData->m_timeOfDay < TIME_OF_DAY_FIRST || TheGlobalData->m_timeOfDay >= TIME_OF_DAY_COUNT)
+		return;
+	// CC3 1.9 IDA 0x007488B1, 0x0081FD4D, 0x0081FE25 (E1 + E2): IsRenderingOverbright doubles light color in gamma space.
+	const float overbright = isRenderingOverbright() ? 2.0f : 1.0f;
+	auto lights = [overbright](const GlobalData::TerrainLighting *l, RA3Render::Lights &out, bool isTerrainLinear)
+	{
+		auto xform = [overbright, isTerrainLinear](Real c) -> float {
+			if (c <= 0.0f)
+				return 0.0f;
+			const float scaled = c * overbright;
+			return isTerrainLinear ? powf(scaled, 2.2f) : scaled;
+		};
+		out.ambient[0] = xform(l[0].ambient.red);
+		out.ambient[1] = xform(l[0].ambient.green);
+		out.ambient[2] = xform(l[0].ambient.blue);
+		for (int i = 0; i < 3 && i < MAX_GLOBAL_LIGHTS; ++i)
+		{
+			out.color[i][0] = xform(l[i].diffuse.red);
+			out.color[i][1] = xform(l[i].diffuse.green);
+			out.color[i][2] = xform(l[i].diffuse.blue);
+			const Real x = -l[i].lightPos.x, y = -l[i].lightPos.y, z = -l[i].lightPos.z;
+			const Real len = sqrtf(x * x + y * y + z * z);
+			out.direction[i][0] = len > 0 ? x / len : 0;
+			out.direction[i][1] = len > 0 ? y / len : 0;
+			out.direction[i][2] = len > 0 ? z / len : 1;
+		}
+		out.count = 3;
+	};
+	lights(TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay], env.objects, false);
+	lights(TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay], env.terrain, true);
+	lights(TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay], env.terrainGamma, false);
+	if (RA3VisualSettings6::visualSettingsOn())
+	{
+		auto isZeroRig = [](const RA3Render::Lights &l) -> bool
+		{
+			float s = l.ambient[0] + l.ambient[1] + l.ambient[2];
+			for (int i = 0; i < 3; ++i)
+				s += l.color[i][0] + l.color[i][1] + l.color[i][2];
+			return s <= 1e-5f;
+		};
+		auto applyRig = [overbright](const RA3VisualSettings6::LightingTimeGroupSpec &grp, RA3Render::Lights &out, bool isTerrainLinear)
+		{
+			if (grp.lights.empty())
+				return;
+			auto xform = [overbright, isTerrainLinear](float c) -> float {
+				if (c <= 0.0f)
+					return 0.0f;
+				const float scaled = c * overbright;
+				return isTerrainLinear ? powf(scaled, 2.2f) : scaled;
+			};
+			out.ambient[0] = xform(grp.lights[0].ambient[0]);
+			out.ambient[1] = xform(grp.lights[0].ambient[1]);
+			out.ambient[2] = xform(grp.lights[0].ambient[2]);
+			for (int i = 0; i < 3; ++i)
+			{
+				if (i < (int)grp.lights.size())
+				{
+					const auto &src = grp.lights[i];
+					out.color[i][0] = xform(src.diffuse[0]);
+					out.color[i][1] = xform(src.diffuse[1]);
+					out.color[i][2] = xform(src.diffuse[2]);
+					const float x = -src.lightPos[0], y = -src.lightPos[1], z = -src.lightPos[2];
+					const float len = sqrtf(x * x + y * y + z * z);
+					out.direction[i][0] = len > 0.0f ? x / len : 0.0f;
+					out.direction[i][1] = len > 0.0f ? y / len : 0.0f;
+					out.direction[i][2] = len > 0.0f ? z / len : 1.0f;
+				}
+				else
+				{
+					out.color[i][0] = out.color[i][1] = out.color[i][2] = 0.0f;
+					out.direction[i][0] = out.direction[i][1] = 0.0f;
+					out.direction[i][2] = 1.0f;
+				}
+			}
+			out.count = 3;
+		};
+		const RA3VisualSettings6::LightingSettingsSpec &ls = RA3VisualSettings6::lightingSettings();
+		if (ls.valid)
+		{
+			if (isZeroRig(env.objects))
+				applyRig(ls.currentObjectLighting, env.objects, false);
+			if (isZeroRig(env.terrain) && !ls.terrainLightingGroups.empty())
+				applyRig(ls.terrainLightingGroups[0], env.terrain, true);
+		}
+	}
+}
+
+void CC3World::applyPostEffectsGrade(const void *lookupAsset, const void *mapPostFx, UnsignedInt defaultCurve, Real exposure) const
+{
+	if (!renderParityOn())
+	{
+		RA3World::applyPostEffectsGrade(lookupAsset, mapPostFx, defaultCurve, exposure);
+		return;
+	}
+	if (!mapPostFx)
+		return;
+	const RA3Terrain::MapPostEffects &fx = *static_cast<const RA3Terrain::MapPostEffects *>(mapPostFx);
+	const Sage::Asset *lookup = static_cast<const Sage::Asset *>(lookupAsset);
+	const UnsignedInt useCurve = getenv("GGC_RA3_CURVE") ? defaultCurve : RA3Render::CURVE_GAMMA;
+	const float rawBloom = fx.valid && fx.bloom ? fx.bloomIntensity : 0.0f;
+	// CC3 1.9 PostFX_Bloom.fx multiplies by BloomIntensity in both BlurU and BlurV (BloomIntensity^2) on a single
+	// 256x256 A8R8G8B8 buffer (vs OpenCNC's 3 summed mip octaves H1 + M1 + L1).
+	const float useBloom = (rawBloom * rawBloom) / 3.0f;
+	RA3Render::setSceneGrade(lookup, fx.valid && fx.lookupTable ? fx.lookupBlend : 0.0f,
+	                         useBloom, useCurve, exposure);
+}
+
+Real CC3World::decalChannelToScene(Real srgb01) const
+{
+	return renderParityOn() ? srgb01 : RA3World::decalChannelToScene(srgb01);
+}
+
+Bool CC3World::usesObjectLightsForTrackMarks() const
+{
+	return renderParityOn();
+}
+
+Bool CC3World::usesTerrainGammaLightsForEffect(const void *effect) const
+{
+	if (!renderParityOn() || !effect)
+		return FALSE;
+	const RA3FX::Effect *e = static_cast<const RA3FX::Effect *>(effect);
+	for (unsigned i = 0; i < RA3FX::effectCountCC3; ++i)
+		if (RA3FX::effectsCC3[i] == e)
+			return TRUE;
+	for (unsigned i = 0; i < RA3FX::effectCountKW; ++i)
+		if (RA3FX::effectsKW[i] == e)
+			return TRUE;
+	return FALSE;
+}
+
+Bool CC3World::overridesPassGammaOutput(const void *effect, Bool gammaOut, Bool &outConvertToGamma) const
+{
+	if (!renderParityOn())
+		return FALSE;
+	bool nativeGamma = usesTerrainGammaLightsForEffect(effect) != FALSE;
+	if (!nativeGamma && effect)
+	{
+		const RA3FX::Effect *e = static_cast<const RA3FX::Effect *>(effect);
+		if (e->name)
+		{
+			for (const char *n : {"Decal", "GPUParticleNormalMap", "GpuParticlePerpendicularBottom",
+			                      "GpuParticlePerpendicularCenter", "Trail", "SwarmParticle"})
+			{
+				if (_stricmp(e->name, n) == 0)
+				{
+					nativeGamma = true;
+					break;
+				}
+			}
+		}
+	}
+	outConvertToGamma = (gammaOut && !nativeGamma) ? TRUE : FALSE;
+	return TRUE;
+}
+
+const float *CC3World::getTerrainNoCloudMultiplier() const
+{
+	return renderParityOn() ? noCloudMultiplier() : nullptr;
 }

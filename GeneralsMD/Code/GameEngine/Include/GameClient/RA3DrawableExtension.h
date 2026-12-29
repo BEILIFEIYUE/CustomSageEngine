@@ -181,6 +181,7 @@ public:
 	virtual void adjustHealthBarOutline(Color &color) const override;
 	virtual Bool showsNothingOver() const override;
 	virtual Bool hidesConstructPercent() const override;
+	virtual Bool turnConditionsEnabled() const;
 
 protected:
 

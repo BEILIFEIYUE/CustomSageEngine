@@ -58,6 +58,10 @@
 #include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
 #include "W3DDevice/GameClient/Module/RA3DynamicsDraw.h"
 #include "W3DDevice/GameClient/Module/RA3SpotlightDraw.h"
+#include "W3DDevice/GameClient/Module/CC3ModelDraw.h"
+#include "W3DDevice/GameClient/Module/CC3ScriptedModelDraw.h"
+#include "W3DDevice/GameClient/Module/CC3TankDraw.h"
+#include "W3DDevice/GameClient/Module/CC3TruckDraw.h"
 #include "W3DDevice/GameClient/Module/CC3SpotlightDraw.h"
 #include "W3DDevice/GameClient/Module/CC3StreakDraw.h"
 
@@ -104,6 +108,10 @@ void W3DModuleFactory::init()
 	addModule( RA3StreamDraw );
 	addModule( RA3DynamicsDraw );
 	addModule( RA3SpotlightDraw );
+	addModule( CC3ModelDraw );
+	addModule( CC3ScriptedModelDraw );
+	addModule( CC3TankDraw );
+	addModule( CC3TruckDraw );
 	addModule( CC3SpotlightDraw );
 	addModule( CC3StreakDraw );
 

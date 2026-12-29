@@ -61,12 +61,17 @@
 #include "Common/DrawModule.h"
 #include "Common/GameType.h"
 #include "GameLogic/GhostObject.h"
+#include <cstdint>
+#include <string>
+#include <utility>
 #include <vector>
 #include "WWMath/matrix3d.h"
 
 class CameraClass;
 class Drawable;
+class Object;
 class Vector3;
+namespace RA3Particles { struct Template; }
 
 class RA3ModelDrawModuleData : public ModuleData
 {
@@ -207,6 +212,27 @@ public:
 	/// object has in its slots (a weapon set for an upgrade: the IFV's by who is inside, whose slots are not in
 	/// WeaponSlots); -1 none
 	static Int engineSlotNow(const RA3ModelDrawModuleData *d, const Object *obj, Int slotId, Int ordering);
+
+	struct ExtraTreadSpec
+	{
+		std::string leftTrack;
+		std::string rightTrack;
+		float speedMult = 0.0f;
+		float pivotSpeedFrac = 0.6f;
+		float driveSpeedFrac = 0.3f;
+	};
+	struct ExtraDrawConfig
+	{
+		const RA3Particles::Template *leftDebrisSys = nullptr;
+		const RA3Particles::Template *rightDebrisSys = nullptr;
+		std::vector<ExtraTreadSpec> treads;
+		std::vector<std::pair<std::string, std::string> > extraArticulationBones;
+	};
+
+	virtual Real queryObjectSpeedPerFrame(const Object *obj, const Drawable *draw) const;
+	virtual Bool queryObjectMovingBackwards(const Object *obj) const;
+	virtual Bool leavesCorneringTrackMarks(const Drawable *draw, const Object *obj, Real maxSpeed) const;
+	virtual const ExtraDrawConfig *getExtraDrawConfig() const { return nullptr; }
 
 private:
 	friend class RA3GhostSnapshot;

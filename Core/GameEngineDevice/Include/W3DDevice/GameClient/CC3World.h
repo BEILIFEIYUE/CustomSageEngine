@@ -26,10 +26,21 @@ class CC3World : public RA3World
 {
 public:
 	static Bool isActive();
+	static Bool renderParityOn();
+	static Bool isRenderingOverbright();
+	static const float *noCloudMultiplier();
 	static CC3World &instance();
 
 	virtual void beginLoad(DataChunkInput &file) const override;
+	virtual Bool usesFloatScene() const override;
 	virtual void drawBlended(CameraClass &camera, Bool wholeScene) const override;
 	virtual void drawOutlines(CameraClass &camera) const override;
 	virtual void styleDragBox(Real &width, UnsignedInt &color) const override;
+	virtual void buildEnvironmentLights(void *outEnv) const override;
+	virtual void applyPostEffectsGrade(const void *lookupAsset, const void *mapPostFx, UnsignedInt defaultCurve, Real exposure) const override;
+	virtual Real decalChannelToScene(Real srgb01) const override;
+	virtual Bool usesObjectLightsForTrackMarks() const override;
+	virtual Bool usesTerrainGammaLightsForEffect(const void *effect) const override;
+	virtual Bool overridesPassGammaOutput(const void *effect, Bool gammaOut, Bool &outConvertToGamma) const override;
+	virtual const float *getTerrainNoCloudMultiplier() const override;
 };

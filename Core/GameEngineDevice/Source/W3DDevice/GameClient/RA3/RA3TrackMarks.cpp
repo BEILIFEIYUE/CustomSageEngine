@@ -7,6 +7,7 @@
 #include "Common/SageGame.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/TerrainLogic.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 
 #include "gfxprogram.h"
@@ -175,7 +176,9 @@ void draw(const RA3Render::View &view)
 	if (s_strips.empty() || !on())
 		return;
 	const float now = seconds();
-	const RA3Render::Lights &light = RA3Render::environment().terrain;
+	const RA3Render::Lights &light = W3DWorldExtension::get().usesObjectLightsForTrackMarks()
+		? RA3Render::environment().objects
+		: RA3Render::environment().terrain;
 	float color[3];
 	for (int k = 0; k < 3; ++k)
 		color[k] = std::min(1.0f, light.count ? light.ambient[k] + light.color[0][k] * 0.5f : 1.0f);

@@ -28,6 +28,9 @@
 #include "GameClient/RA3OrderFeedback.h"
 #include "GameClient/RA3Plan.h"
 #include "GameClient/RA3TacticalUIData.h"
+#include "GameClient/RA3VisualSettings6.h"
+#include <cmath>
+#include <cstring>
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
@@ -369,6 +372,102 @@ Int RA3World::getShroudDumpFrame() const
 Bool RA3World::drawsDashedRallyLines() const
 {
 	return TRUE;
+}
+
+void RA3World::buildEnvironmentLights(void *outEnv) const
+{
+	if (!outEnv)
+		return;
+	RA3Render::Environment &env = *static_cast<RA3Render::Environment *>(outEnv);
+	env.objects.count = env.terrain.count = env.terrainGamma.count = 0;
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only ||
+	    TheGlobalData->m_timeOfDay < TIME_OF_DAY_FIRST || TheGlobalData->m_timeOfDay >= TIME_OF_DAY_COUNT)
+		return;
+	auto lights = [](const GlobalData::TerrainLighting *l, RA3Render::Lights &out)
+	{
+		auto linear = [](Real c) { return c > 0 ? powf(c, 2.2f) : 0.0f; };
+		out.ambient[0] = linear(l[0].ambient.red);
+		out.ambient[1] = linear(l[0].ambient.green);
+		out.ambient[2] = linear(l[0].ambient.blue);
+		for (int i = 0; i < 3 && i < MAX_GLOBAL_LIGHTS; ++i)
+		{
+			out.color[i][0] = linear(l[i].diffuse.red);
+			out.color[i][1] = linear(l[i].diffuse.green);
+			out.color[i][2] = linear(l[i].diffuse.blue);
+			const Real x = -l[i].lightPos.x, y = -l[i].lightPos.y, z = -l[i].lightPos.z;
+			const Real len = sqrtf(x * x + y * y + z * z);
+			out.direction[i][0] = len > 0 ? x / len : 0;
+			out.direction[i][1] = len > 0 ? y / len : 0;
+			out.direction[i][2] = len > 0 ? z / len : 1;
+		}
+		out.count = 3;
+	};
+	lights(TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay], env.objects);
+	lights(TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay], env.terrain);
+	if (RA3VisualSettings6::visualSettingsOn())
+	{
+		auto isZeroRig = [](const RA3Render::Lights &l) -> bool
+		{
+			float s = l.ambient[0] + l.ambient[1] + l.ambient[2];
+			for (int i = 0; i < 3; ++i)
+				s += l.color[i][0] + l.color[i][1] + l.color[i][2];
+			return s <= 1e-5f;
+		};
+		auto applyRig = [](const RA3VisualSettings6::LightingTimeGroupSpec &grp, RA3Render::Lights &out)
+		{
+			if (grp.lights.empty())
+				return;
+			auto linear = [](float c) { return c > 0.0f ? powf(c, 2.2f) : 0.0f; };
+			out.ambient[0] = linear(grp.lights[0].ambient[0]);
+			out.ambient[1] = linear(grp.lights[0].ambient[1]);
+			out.ambient[2] = linear(grp.lights[0].ambient[2]);
+			for (int i = 0; i < 3; ++i)
+			{
+				if (i < (int)grp.lights.size())
+				{
+					const auto &src = grp.lights[i];
+					out.color[i][0] = linear(src.diffuse[0]);
+					out.color[i][1] = linear(src.diffuse[1]);
+					out.color[i][2] = linear(src.diffuse[2]);
+					const float x = -src.lightPos[0], y = -src.lightPos[1], z = -src.lightPos[2];
+					const float len = sqrtf(x * x + y * y + z * z);
+					out.direction[i][0] = len > 0.0f ? x / len : 0.0f;
+					out.direction[i][1] = len > 0.0f ? y / len : 0.0f;
+					out.direction[i][2] = len > 0.0f ? z / len : 1.0f;
+				}
+				else
+				{
+					out.color[i][0] = out.color[i][1] = out.color[i][2] = 0.0f;
+					out.direction[i][0] = out.direction[i][1] = 0.0f;
+					out.direction[i][2] = 1.0f;
+				}
+			}
+			out.count = 3;
+		};
+		const RA3VisualSettings6::LightingSettingsSpec &ls = RA3VisualSettings6::lightingSettings();
+		if (ls.valid)
+		{
+			if (isZeroRig(env.objects))
+				applyRig(ls.currentObjectLighting, env.objects);
+			if (isZeroRig(env.terrain) && !ls.terrainLightingGroups.empty())
+				applyRig(ls.terrainLightingGroups[0], env.terrain);
+		}
+	}
+}
+
+void RA3World::applyPostEffectsGrade(const void *lookupAsset, const void *mapPostFx, UnsignedInt defaultCurve, Real exposure) const
+{
+	if (!mapPostFx)
+		return;
+	const RA3Terrain::MapPostEffects &fx = *static_cast<const RA3Terrain::MapPostEffects *>(mapPostFx);
+	const Sage::Asset *lookup = static_cast<const Sage::Asset *>(lookupAsset);
+	RA3Render::setSceneGrade(lookup, fx.valid && fx.lookupTable ? fx.lookupBlend : 0.0f,
+	                         fx.valid && fx.bloom ? fx.bloomIntensity : 0.0f, defaultCurve, exposure);
+}
+
+Real RA3World::decalChannelToScene(Real srgb01) const
+{
+	return srgb01 > 0.0f ? powf(srgb01, 2.2f) : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------

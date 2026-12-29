@@ -43,6 +43,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/RA3VisualSettings6.h"
+#include "GameLogic/Module/CC3ActiveBody.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/RA3Commander.h"
 #include "GameLogic/RA3DOTManager.h"
@@ -523,6 +524,8 @@ void RA3ActiveBody::playHurtFX(UnsignedInt damageFX, Real dealt, const Object *a
 	* throttle. GGC_RA3_HURT_FX_OLD=1: by the nugget's Damage, turned back to the shooter, throttled */
 void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *source, const Coord3D &pos)
 {
+	if (CC3ActiveBody::tryPlayGroundDamageFX(fxType, amount, source, pos))
+		return;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_GROUND_DAMAGE_FX_OLD");
 	if (old != nullptr && old[0] == '1')
 		return;

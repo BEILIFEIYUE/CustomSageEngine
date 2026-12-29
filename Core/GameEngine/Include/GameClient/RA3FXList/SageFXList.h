@@ -58,9 +58,9 @@ public:
 	static constexpr uint32_t kTypeId = 0x86682E78u;
 
 	SageFXList() = default;
-	~SageFXList() = default;
+	virtual ~SageFXList() = default;
 
-	void initFromAsset(const Sage::Asset &a);
+	virtual void initFromAsset(const Sage::Asset &a);
 
 	const Sage::Asset *getAsset() const { return m_asset; }
 	uint32_t getInstanceId() const { return m_instanceId; }
@@ -94,7 +94,7 @@ public:
 			fx->doFXObjInstance(primary, secondary);
 	}
 
-private:
+protected:
 	const Sage::Asset *m_asset = nullptr;
 	uint32_t m_instanceId = 0;
 	std::string m_name;

@@ -273,6 +273,7 @@ struct Environment
 {
 	Lights objects;
 	Lights terrain;
+	Lights terrainGamma;                        ///< gamma-space terrain lights for native CC3/KW terrain/water shaders
 	const Sage::Asset *environmentMap = nullptr; ///< cube map (Objects.LightSpaceEnvironmentMap)
 	const Sage::Asset *cloudTexture = nullptr;   ///< Terrain.Cloud.Texture (shadows of clouds, light 0)
 	const Sage::Asset *macroTexture = nullptr;   ///< Terrain.MacroTexture
