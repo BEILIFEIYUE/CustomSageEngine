@@ -85,7 +85,7 @@ static Bool ra3UnpackFramesOn()
 }
 
 /// (S-A3; Red Alert 3, rules 4) a building's unpack and sale times as the original's frames, truncated (UnpackTimeR4 /
-/// SellTimeR4, the import's; IDA R34-06, E2: 1.5 s 22 frames, before 23; G, the game speed factor, STAND-IN 1), unless
+/// SellTimeR4, the import's; IDA R34-06, E2: 1.5 s 22 frames, before 23; G, GameLogic +0x1BC, is 1: see 6D9C10 in RA3AttributeModifierAuraUpdate.cpp), unless
 /// GGC_RA3_TIME_TRUNC_OLD=1; not given (~0u): as before
 static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 {
@@ -120,7 +120,7 @@ static Bool ra3UnpackFullHpOn()
 
 /// OpenCNC (rules 4, E147 12-04, RP11 12; the coordinator 12-04) the others likewise: a BuildTime > 0 building put down (the
 /// Allies': their placement is the Soviets' 7CE3C0), what a ReplaceSelf becomes (7D8FA0 writes no health of the new object, E1);
-/// no InitialHealth in the data (E2). Not the wall pieces nor the bunker (E0). GGC_RA3_UNPACK_FULLHP_ALL_OLD=1: as before
+/// no InitialHealth in the data (E2). The bunker and the wall pieces: the next two. GGC_RA3_UNPACK_FULLHP_ALL_OLD=1: as before
 static Bool ra3UnpackFullHpAllOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
@@ -238,9 +238,9 @@ DisabledMaskType RA3StructureUnpackUpdate::getDisabledTypesToProcess() const
 /// (rules 4, S-A3c; 741020 / 7410F0, E1; 6F70A0 / 6F7160, E2) a disable's start / end, by type: while it unpacks, any
 /// type but UNDERPOWERED (TEMPORARILY_BUSY: no bit of ours) pauses it (paused, the frame; asleep) or resumes it (not
 /// paused; if 0 < the pause's frame < now, the begin moves on by the frames between, the frame 0; woken: finished at the
-/// begin + the time). As the original: a second start moves the pause's frame on, any end resumes it. STAND-IN: the
-/// producer's exception (717A60, its vt+152 / vt+144: not known, r36 10 (c)) not mapped (always); 6F6F20 not read;
-/// told only as the type comes on / goes off (r36 12 (a))
+/// begin + the time). As the original: a second start moves the pause's frame on, any end resumes it. The list it
+/// came from is asked first (717A60, its vt+152 / vt+144 = 757C30 / 757C10: RA3ConstructionQueue::takesHalt); told only as the type comes on /
+/// goes off (r36 12 (a))
 void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
 {
 	RA3ConstructionQueue::noteDisabled(obj, type, on);
@@ -253,25 +253,59 @@ void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, 
 		return;
 	if (!u->isUnitUnpack() && ownStepsOn() && RA3ConstructionQueue::takesHalt(obj, on))
 		return;
-	const UnsignedInt now = TheGameLogic->getFrame();
 	if (on)
 	{
-		u->m_paused = TRUE;
-		u->m_pauseFrame = now;
+		u->hold();
 		if (u->isUnitUnpack())
 			if (AIUpdateInterface *ai = obj->getAI())
 				RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(FOREVER);
 		return;
 	}
-	u->m_paused = FALSE;
-	if (u->m_pauseFrame > 0 && u->m_pauseFrame < now)
+	u->goOn();
+}
+
+/// GGC_RA3_UNPACK_RESUME_OLD=1: one that goes on does so at the pace his power gives him now, and 6F6F20's sums are in double precision
+static Bool resumeAsOriginal()
+{
+	return Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_UNPACK_RESUME_OLD"));
+}
+
+/// Uprising's own way with one that is held (703AB0, 708CA0, 708D40, E2). GGC_RAU_UNPACK_HOLD_OLD=1: as Red Alert 3's
+static Bool holdsAsUprising()
+{
+	return Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_UNPACK_HOLD_OLD"));
+}
+
+/// 6F70A0 (E2): the frame of the last hold alone counts, what it stood before that is as if built. Uprising's 703AB0 (E2) leaves that out as well
+void RA3StructureUnpackUpdate::hold()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_paused && m_startFrame != ~0u && holdsAsUprising())
+		m_startFrame += now - m_pauseFrame;
+	m_paused = TRUE;
+	m_pauseFrame = now;
+}
+
+UnsignedInt RA3StructureUnpackUpdate::framesInAll() const
+{
+	const RA3StructureUnpackUpdateModuleData *d = getRA3StructureUnpackUpdateModuleData();
+	return m_frames > 0 ? m_frames : ra3TruncTime(d->m_unpackTime, d->m_unpackTimeR4);
+}
+
+/// 6F7160 (E2): what it has done is reckoned anew by his power, but it is finished after the frames it had left before that (till his power
+/// changes again, or it is held again). Uprising's 708D40 (E2) wakes it by 6F6F20's sum, which comes last there: at the pace he has now
+void RA3StructureUnpackUpdate::goOn()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_paused = FALSE;
+	if (m_pauseFrame > 0 && m_pauseFrame < now)
 	{
-		if (u->m_startFrame != ~0u)
-			u->m_startFrame += now - u->m_pauseFrame;
-		u->m_pauseFrame = 0;
+		if (m_startFrame != ~0u)
+			m_startFrame += now - m_pauseFrame;
+		m_pauseFrame = 0;
 	}
-	u->ra3Resumed();
-	u->setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	ra3Resumed();
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 RA3StructureUnpackUpdate::~RA3StructureUnpackUpdate()
@@ -535,36 +569,26 @@ void RA3StructureUnpackUpdate::ra3YardPause()
 {
 	if (TheEva && ownStepsOn())
 		RA3Eva::get()->playRA3Of(getObject()->getTemplate(), "buildOnHold", getObject()->getControllingPlayer(), getObject()->getPosition());
-	m_paused = TRUE;
-	m_pauseFrame = TheGameLogic->getFrame();
+	hold();
 }
 
 /// (rules 4, E134; 7467A0 -> 6F7160, E1) as a disable's end (ra3NoteDisabled): not paused; the begin moved on by the pause's
 /// frames; woken (finished at the begin + its time)
 void RA3StructureUnpackUpdate::ra3YardResume()
 {
-	const UnsignedInt now = TheGameLogic->getFrame();
-	m_paused = FALSE;
-	if (m_pauseFrame > 0 && m_pauseFrame < now)
-	{
-		if (m_startFrame != ~0u)
-			m_startFrame += now - m_pauseFrame;
-		m_pauseFrame = 0;
-	}
-	ra3Resumed();
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	goOn();
 }
 
-/// 6F7160 (E2), its last steps
+/// 6F7160 (E2), its last steps; Uprising's 708D40 (E2) wakes by 6F6F20's sum last
 void RA3StructureUnpackUpdate::ra3Resumed()
 {
-	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
-	const UnsignedInt frames = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
-	const UnsignedInt due = m_active && m_startFrame != ~0u && !isUnitUnpack() && ra3ResumeDueOn() ? m_startFrame + frames : 0;
+	const UnsignedInt frames = framesInAll();
+	const UnsignedInt due = m_active && m_startFrame != ~0u && !isUnitUnpack() && ra3ResumeDueOn() && !holdsAsUprising() ? m_startFrame + frames : 0;
 	ra3RecomputeForPower();
 	m_ra3DueFrame = due;
 }
 
+/// 6F6F20 (E2): his power's rate makes the whole longer; what it has done of it stays the same part; single precision, whole frames cut
 void RA3StructureUnpackUpdate::ra3RecomputeForPower()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");

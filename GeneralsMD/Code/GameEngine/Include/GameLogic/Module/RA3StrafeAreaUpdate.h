@@ -119,6 +119,7 @@ private:
 	/// 1.12's: +132, 1 to 5 (INTO_IT); NOT_OWN: not sent yet, or moved by updateOld; GONE: nothing more to do; HITS_IT: its order 60
 	enum Flight { NOT_OWN, COMING, OVER_IT, CLIMBING, LEAVING, GONE, INTO_IT, HITS_IT };
 	static Bool ownFlight();
+	static Bool waitsAwake();
 	RA3Weapon *ownWeapon();
 	void comes();
 	void strafes();

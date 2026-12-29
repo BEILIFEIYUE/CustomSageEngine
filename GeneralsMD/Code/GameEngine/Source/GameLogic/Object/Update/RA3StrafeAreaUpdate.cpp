@@ -140,7 +140,14 @@ RA3StrafeAreaUpdate::RA3StrafeAreaUpdate( Thing *thing, const ModuleData *module
 	m_ra3Fired = FALSE;
 	m_ra3FirePending = FALSE;	// (rules 4, E247 12-13)
 	m_shotAt.zero();
-	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	setWakeFrame(getObject(), waitsAwake() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER);
+}
+
+/// (724BB4: from the next frame on; 6F6757: with nothing to do it looks again in the next, E2) so its place among the updates is its module's, which says
+/// which of two planes asks first in the same frame. GGC_RA3_FIRST_WAKE_OLD=1: it sleeps till it is sent, then comes last
+Bool RA3StrafeAreaUpdate::waitsAwake()
+{
+	return ownFlight() && RA3ObjectExtension::looksWhenMade();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -378,7 +385,8 @@ RA3Weapon *RA3StrafeAreaUpdate::ownWeapon()
 UpdateSleepTime RA3StrafeAreaUpdate::update()
 {
 	Object *obj = getObject();
-	if( m_flight == NOT_OWN )
+	const Bool waits = m_flight == NOT_OWN && m_phase == IDLE && waitsAwake();
+	if( m_flight == NOT_OWN && !waits )
 		return updateOld();
 	if( obj->isEffectivelyDead() || obj->getAI() == nullptr || m_flight == GONE )
 		return UPDATE_SLEEP_FOREVER;

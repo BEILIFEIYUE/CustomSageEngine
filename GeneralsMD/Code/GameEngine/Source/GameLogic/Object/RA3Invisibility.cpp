@@ -683,7 +683,10 @@ Bool RA3InvisibilityManager::detect(Object *obj, const Object *by, UnsignedInt f
 	if (change(obj, r, w, frames, byFriend))
 		return TRUE;
 	r.seenUntil = max(r.seenUntil, until);
-	setSeen(obj, r, byFriend ? SEEN_BY_FRIEND : SEEN_BY_ENEMY);
+	// (4F9BBE-4F9BD0, E1) Red Alert 3: one that shows already gets the time only, not the statuses 99 / 100 (4D8AF0 sets them, called from 4DC260 as it
+	// comes out). Command & Conquer 3 (4EFC3C): the statuses too
+	if (cc3On())
+		setSeen(obj, r, byFriend ? SEEN_BY_FRIEND : SEEN_BY_ENEMY);
 	return FALSE;
 }
 

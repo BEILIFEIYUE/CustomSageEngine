@@ -27,5 +27,6 @@
 520: expect objects AlliedAttackDrone = 5
 # the carrier gone: its drones fall
 521: cv kill
-530: expect objects AlliedAttackDrone = 0
-531: quit
+# (12-27: 530 -> 538: each looks for its maker every 0.5 s, 7 frames: 7AA5F0, E1)
+538: expect objects AlliedAttackDrone = 0
+539: quit

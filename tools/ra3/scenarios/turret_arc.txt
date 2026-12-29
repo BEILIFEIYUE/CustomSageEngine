@@ -52,11 +52,13 @@ every 3: report rw rc rs at a1 a3 sh pp
 # A: the torpedo has no turret in ours: the hull aims it, both ways
 41: expect rw facing = 66
 43: expect rw facing = 18
-73: expect rw facing = 18
+# (191, 12-27: 7F4780, E1) hull aim turns onto the target's bearing (0 and 80.1), not stopping at AcceptableAimDelta
+73: expect rw facing = 0
 140: expect rw shots > 0
 140: expect a1 health < 1250
-# B: inside the arc: no turn either way
-140: expect rc facing = 90
+# B: inside the arc: hull turns 10 degrees onto a3 (80.1)
+140: expect rc facing > 80
+140: expect rc facing < 80.5
 140: expect rc shots > 0
 # C: the Athena's body turns till the plant is inside 120
 40: expect at facing = 180

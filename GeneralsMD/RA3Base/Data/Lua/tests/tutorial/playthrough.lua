@@ -643,7 +643,7 @@ local function driveLesson3(tut, objs)
       game.select(tanya.id)
       local best, bestD = nil, 1e30
       for _, o in ipairs(listEnemies(objs)) do
-        if not o.structure and not hasSub(o.scriptName or "", "SpyCscript")
+        if not o.structure and o.selectable ~= false and not hasSub(o.scriptName or "", "SpyCscript")
            and ((o.y or 0) > -20 or hasSub(o.scriptName or "", "TanyaCscript"))
            and dist2D(1853.8, 165.5, o.x, o.y) < 700 then
           local d = dist2D(tanya.x, tanya.y, o.x, o.y)

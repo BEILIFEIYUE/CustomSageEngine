@@ -368,10 +368,29 @@ std::string engineDamageNames(const std::string &names)
 	return out;
 }
 
-/// Red Alert 3's deaths the engine has by the same name (Damage.h: R5.11 added Red Alert 3's own, but MAULED and
-/// SLAUGHTERED, which nothing uses)
+/// Red Alert 3's and Uprising's data, and the behaviour's switch (its value) not 1
+static bool ra3ImportNew(const char *old)
+{
+	return (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && !(old != nullptr && old[0] == '1');
+}
+
+/// a projectile that flies by a ProjectileUpdate: projectile() reads it, object() leaves that out (a veteran's: nobody else asks for it by projectile()).
+/// GGC_RA3_VET_FLIGHT_OLD=1: a veteran's own is made as any object, and does not fly
+static bool vetFliesByUpdate(const Asset &go)
+{
+	if (ra3ImportNew(GGC_LOGIC_ENV("GGC_RA3_VET_FLIGHT_OLD")))
+		for (const TokenObject &m : TokenObject::root(go).list("Behaviors"))
+			if (m.isType("ProjectileUpdate"))
+				return true;
+	return false;
+}
+
+/// Red Alert 3's deaths the engine has by the same name (Damage.h: R5.11 added Red Alert 3's own, but MAULED, which nothing uses). SLAUGHTERED
+/// (Uprising: Yuriko's psionic crush and blast; DestroyDie and FXListBehavior of the infantry) is EXTRA_3, which nothing else has
 const char *engineDeath(const char *ra3)
 {
+	if (ra3 && strcmp(ra3, "SLAUGHTERED") == 0 && ra3ImportNew(GGC_LOGIC_ENV("GGC_RA3_SLAUGHTERED_OLD")))
+		return "EXTRA_3";
 	static const char *const SAME[] = {"NORMAL", "CRUSHED", "BURNED", "EXPLODED", "POISONED", "TOPPLED", "FLOODED",
 	                                   "SUICIDED", "LASERED", "DETONATED", "SPLATTED", "POISONED_BETA", "ELECTROCUTED",
 	                                   "STABBED", "IRRADIATED", "BITTEN", "CATALYST", "SHATTERED", "FADED",
@@ -611,6 +630,15 @@ static bool combineOn()
 {
 	const char *old = structuredGame(currentGame()) ? GGC_LOGIC_ENV("GGC_CC3_COMBINE_OLD") : GGC_LOGIC_ENV("GGC_RA3_COMBINE_OLD");
 	return !(old != nullptr && old[0] == '1');
+}
+
+/// infantry pinned down by fire (SuppressionUpdate; Red Alert 3's by RA3Suppression, 7112B0). GGC_RA3_SUPPRESS_IMPORT_OLD=1, or without it at all
+/// GGC_RA3_SUPPRESSION_OLD=1: Red Alert 3's and Uprising's not read, as before
+static bool suppressionRead()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESS_IMPORT_OLD"), *none = GGC_LOGIC_ENV("GGC_RA3_SUPPRESSION_OLD");
+	return structuredGame(currentGame()) || ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) &&
+		!(old != nullptr && old[0] == '1') && !(none != nullptr && none[0] == '1'));
 }
 
 /// (upgradeModule) Command & Conquer 3's and Red Alert 3's; GGC_CC3_UPGRADEMODULES_OLD=1, GGC_RA3_UPGRADEMODULES_OLD=1: not
@@ -2466,7 +2494,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 							BinaryWeaponItem::VetProjectileEntry vpe;
 							vpe.index = projectileCount - 1;
 							vpe.level = vp.getInt("VeterancyLevel");
-							vpe.name = objectName(vpr->instanceName());
+							vpe.name = vetFliesByUpdate(*vpr) ? projectile(*vpr) : objectName(vpr->instanceName());
 							allVetProjectiles.push_back(std::move(vpe));
 						}
 				for (const TokenObject &m : TokenObject::root(*pr).list("Behaviors"))
@@ -3819,7 +3847,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 					for (const TokenObject &vp : n.list("VeterancyProjectiles"))
 						if (const Asset *vpr = ref(vp, "ProjectileTemplate", "GameObject"))
 							ra3VetLines += "  RA3VetProjectile = " + std::to_string(projectileCount - 1) + " " + std::to_string(vp.getInt("VeterancyLevel")) +
-										   " " + objectName(vpr->instanceName()) + "\n";
+										   " " + (vetFliesByUpdate(*vpr) ? projectile(*vpr) : objectName(vpr->instanceName())) + "\n";
 				for (const TokenObject &m : TokenObject::root(*pr).list("Behaviors"))
 					if (m.isType("FireWeaponCollide"))
 						projectilesCollideThemselves = true;
@@ -4095,8 +4123,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
 			effects += "    Amount = " + num(n.getFloat("Suppression")) + "\n";
 			effects += "    Duration = " + num(n.getFloat("DurationSeconds")) + "\n";
-			// (1.3.14) who it reaches: Command & Conquer 3's and Kane's Wrath's (CC3SuppressionUpdate; Red Alert 3's
-			// and Uprising's reach no one)
+			// (1.3.14) who it reaches: Command & Conquer 3's and Kane's Wrath's; Red Alert 3's and Uprising's nobody at once: it is laid
+			// down where it hits (6F9D90, RA3Suppression::addEntry), and the infantry's SuppressionUpdate looks for it
 			if (structuredGame(currentGame()))
 				effects += filterLine;
 			effects += "  End\n";
@@ -8815,10 +8843,20 @@ void Importer::audioArrays(const TokenObject &t, std::string *fields, std::vecto
 		const TokenObject a = t.object(arr.array);
 		if (!a.valid())
 			continue;
-		for (const TokenObject &e : a.list("AudioEntry"))
+		// (5B47A0, 5B4A00, E1) of several of one type the last counts; in an override one without a sound is silence (877D90)
+		const bool lastCounts = ra3ImportNew(GGC_LOGIC_ENV("GGC_RA3_SOUND_LAST_OLD"));
+		const std::vector<TokenObject> entries = a.list("AudioEntry");
+		for (size_t at = 0; at < entries.size(); ++at)
 		{
+			const TokenObject &e = entries[at];
 			const Asset *ev = e.getRef("Sound");
 			int type = e.getInt("AudioType", -1);
+			bool later = false;
+			for (size_t k = at + 1; lastCounts && k < entries.size(); ++k)
+				later |= entries[k].getInt("AudioType", -1) == type;
+			if (later)
+				continue;
+			const bool silence = lastCounts && fields == nullptr && ev == nullptr && !e.getId("Sound");
 			// (the sound slots above are in Red Alert 3's numbering of ThingTemplateSoundType; Uprising inserts
 			// soundRotateStart and soundRotateStartDamaged at 4)
 			if (arr.fields == soundTypes)
@@ -8835,6 +8873,11 @@ void Importer::audioArrays(const TokenObject &t, std::string *fields, std::vecto
 			for (const Field *f = arr.fields; f->name; ++f)
 				if (f->type == type)
 					field = f;
+			if (silence && field && (field->where & NAMED) && written.insert(field->name).second)
+			{
+				named.push_back(std::make_pair(std::string(field->name), std::string("NoSound")));
+				continue;
+			}
 			if (!ev || !field || !written.insert(field->name).second)
 			{
 				if (ev && !field)
@@ -10479,6 +10522,99 @@ static TokenObject ra3FirstPlainAIModule(const TokenObject &t)
 		if (a.isType("AIUpdate"))
 			return a;
 	return TokenObject();
+}
+
+/// the asset's entry that a module of ours is made of (without its RA3), where it is called otherwise
+const char *const ENTRY_NAMES[][2] = {
+	{"SageAttributeModifierPool", "AttributeModifierPoolUpdate"}, {"SpecialPowerModule", "SpecialPower"}, {"BezierProjectileUpdate", "BezierProjectileBehavior"},
+	{"ToggleAbilityUpdate", "ToggleStatusSpecialAbilityUpdate"}, {"LaserStateModule", "LaserState"}, {"ConvergingLaserStateModule", "ConvergingLaserState"},
+	{"SweepingLaserStateModule", "SweepingLaserState"}, {"StreamStateModule", "StreamState"}, {"PassiveAreaEffect", "PassiveAreaEffectBehavior"},
+	{"WallPiece", "WallBuilderBehavior"}, {"OreMinerBehavior", "OreMiner"}, {"OreNodeBehavior", "OreNode"}, {"QueueDockBehavior", "QueueDock"},
+	{"AssignSlavesPower", "AssignSlavesTargetObjectSpecialPower"}, {"StrafeChooser", "StrafeAreaTargetChooser"},
+	{"EjectPassengersUpdate", "EjectPassengersSpecialAbilityUpdate"}, {"DieOnProducerDeath", "DieOnProducerDeathUpdate"},
+	{"InvisibilityBehaviorModule", "InvisibilityBehavior"}, {"SlaveWatcher", "SlaveWatcherBehavior"}, {"EncloseUpdate", "EncloseBehavior"},
+	{"ActivatePowerOnCreate", "ActivateSpecialPowerOnCreate"}, {"FlingStoredSpecialPower", "FlingStoredObjectsSpecialPower"},
+	{"AddToLiftSpecialPower", "AddObjectsToLiftUpdateSpecialPower"}, {"AddToLureSpecialPower", "AddObjectsToLureUpdateSpecialPower"},
+};
+
+/** (7EC920 -> 7E4B10 -> 7E4890, E1) a template's modules (its +424, which 7C1C90 makes an object's of, one after the other): its Body (the
+	* asset's +480), its AI (+472, by value), its Behaviors (+468) in the asset's order. The updates' list, the deaths, the upgrades and all else that goes through an object's modules follow it. One of ours that the asset has no entry for
+	* comes after the AI (madeOf: which entry one is made of, by its tag; else the first of its name left); the client's are the drawable's. GGC_RA3_MODULE_ORDER_OLD=1: as they were written here, the weapon set last. Not inlined
+	* (Importer::object's frame) */
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void orderModules(const TokenObject &t, BinaryObjectItem &item, const std::map<std::string, size_t> *madeOf = nullptr)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MODULE_ORDER_OLD");
+	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || (old && old[0] == '1'))
+		return;
+	const std::vector<TokenObject> entries = t.list("Behaviors");
+	std::vector<bool> taken(entries.size(), false);
+	const size_t ai = 1, alone = 2, first = 3, client = first + entries.size();		// (0: the body; alone: ours alone)
+	const auto endsIn = [](const std::string &s, const char *end) { return s.size() >= strlen(end) && s.compare(s.size() - strlen(end), std::string::npos, end) == 0; };
+	std::vector<std::pair<size_t, size_t>> places;		// where, and where it was
+	for (size_t i = 0; i < item.modules.size(); ++i)
+	{
+		const BinaryModuleSpec &ms = item.modules[i];
+		std::string name = ms.className.compare(0, 3, "RA3") == 0 ? ms.className.substr(3) : ms.className;
+		size_t place = ms.moduleType != 0 ? client : ms.kind == BinaryModuleSpec::MOD_BODY ? 0 :
+			endsIn(name, "AIUpdate") || endsIn(name, "AIUpdateInterface") ? ai : alone;
+		const auto known = place == alone && madeOf != nullptr ? madeOf->find(ms.moduleTag) : std::map<std::string, size_t>::const_iterator();
+		if (place == alone && madeOf != nullptr && known != madeOf->end())
+		{
+			place = first + known->second;
+			taken[known->second] = true;
+		}
+		else if (place == alone)
+		{
+			for (const auto &row : ENTRY_NAMES)
+				if (name == row[0])
+				{
+					name = row[1];
+					break;
+				}
+			for (size_t e = 0; e < entries.size(); ++e)
+				if (!taken[e] && entries[e].isType(name.c_str()))
+				{
+					taken[e] = true;
+					place = first + e;
+					break;
+				}
+		}
+		places.push_back(std::make_pair(place, i));
+	}
+	std::sort(places.begin(), places.end());
+	std::vector<BinaryModuleSpec> ordered;
+	ordered.reserve(places.size());
+	int afterAI = 0;
+	for (const std::pair<size_t, size_t> &p : places)
+	{
+		ordered.push_back(std::move(item.modules[p.second]));
+		if (p.first == ai)
+			afterAI = (int)ordered.size();
+	}
+	item.modules.swap(ordered);
+	if (item.bindLocomotorsAfterModuleIndex > 0 && afterAI > 0)
+		item.bindLocomotorsAfterModuleIndex = afterAI;
+}
+
+/// the modules written since `from` are made of that entry of the asset's Behaviors
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void noteEntry(const std::string &behaviors, size_t &from, size_t entry, std::map<std::string, size_t> &madeOf)
+{
+	const std::string head = "  Behavior = ";
+	for (size_t at = from; (at = behaviors.find(head, at)) != std::string::npos; )
+	{
+		const size_t end = std::min(behaviors.find('\n', at), behaviors.size());
+		const size_t tag = behaviors.find(' ', at + head.size());
+		if (tag < end)
+			madeOf.emplace(behaviors.substr(tag + 1, end - tag - 1), entry);
+		at = end;
+	}
+	from = behaviors.size();
 }
 
 /// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) such an object's AIUpdate (the original's first AI module: UnitAIStateMachine, its own
@@ -12780,8 +12916,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		                  (m.isType("TunnelContain") && structuredGame(currentGame())) ||
 		                  (m.isType("HealContain") && healContainModulesOn()) ||
 		                  (m.isType("TunnelTeleportContain") && tunnelTeleportModulesOn());
+	std::map<std::string, size_t> madeOf;		// (orderModules)
+	size_t entry = 0, entryFrom = behaviors.size();
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
+		if (entry++ > 0)
+			noteEntry(behaviors, entryFrom, entry - 2, madeOf);
 		bool unhandled = false;	// (bridges) for the second chain below
 		if (m.isType("WeaponSetUpdate"))
 			weaponSetUpdates.push_back(m);
@@ -13977,14 +14117,15 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 			if (!spId && activators == 1)
 				spId = onlyOne;
-			if (!spId)
+			if (!spId && !(isUprisingData() && m.getBool("InitiallyActive")))		// (0x754C40: that one is up by itself)
 				res.skipped.push_back("Behaviors/ShieldSphereUpdate (nothing switches it on)");
 			else
 			{
 				++shieldSpheres;
 				const char *shieldCls = m.isType("YurikoShieldSphereUpdate") ? "RA3YurikoShieldSphereUpdate" : "RA3ShieldSphereUpdate";
 				behaviors += std::string("  Behavior = ") + shieldCls + " ModuleTag_RA3ShieldSphere" + (shieldSpheres > 1 ? std::to_string(shieldSpheres) : std::string()) + "\n";
-				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				if (spId)
+					behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    RadiusMin = " + num(m.getFloat("RadiusMin", 10)) + "\n";
 				behaviors += "    RadiusMax = " + num(m.getFloat("RadiusMax", 40)) + "\n";
 				behaviors += "    Duration = " + num(roundf(m.getFloat("Duration", 10) * 1000)) + "\n";
@@ -14166,7 +14307,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				if (!prefix.empty())
 					debris.push_back(std::make_pair(prefix, std::make_pair(co, it.getFloat("FlingVelocity", 1.0f))));
 			}
-			if (!mux.empty() && !items.empty())
+			if (!mux.empty() && (!items.empty() || (!debris.empty() && ra3ImportNew(GGC_LOGIC_ENV("GGC_RA3_DESTRUCTION_ALL_OLD")))))
 			{
 				std::string pieces;
 				for (const auto &d : debris)
@@ -14638,7 +14779,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		{
 			behaviors += "  Behavior = RA3ShieldBodyUpdate ModuleTag_CC3ShieldUpdate\n  End\n";
 		}
-		else if (m.isType("SuppressionUpdate") && structuredGame(currentGame()))
+		else if (m.isType("SuppressionUpdate") && suppressionRead())
 		{
 			auto ms = [&](float s) { return num(roundf(std::max(s, 0.034f) * 1000)); };
 			auto modifier = [&](const char *field) -> std::string
@@ -16183,6 +16324,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
+	if (entry > 0)
+		noteEntry(behaviors, entryFrom, entry - 1, madeOf);
 	// OpenCNC (rules 4, E146 12-04, R46A-7) the rifts' beacon OCLs defined now (RA3TeleportOCL: by name, the engine finds it when used)
 	// (an object one makes that is not imported yet stays named only: laterObjects, so nothing is imported here)
 	for (const Asset *bo : riftBeacons)
@@ -16943,6 +17086,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				    !m.isType("RandomSoundSelectorClientBehavior") &&
 				    !m.isType("ModelConditionEvaEventSelectorClientBehavior"))
 					res.skipped.push_back(std::string(list) + "/" + moduleName(m.type()));
+		orderModules(t, *binOut, &madeOf);
 		return std::string();
 	}
 	// (R5.10) a Mirage tank's field (RA3InvisibilityBroadcastUpdate) stealths the infantry and vehicles around it: every
@@ -17421,7 +17565,7 @@ std::string Importer::projectileBinary(const Asset &go)
 	BinaryDumbProjectileSpec flightSpec;
 	BinaryRA3ProjectileUpdateSpec ra3ProjSpec;
 	auto bezierSpec = std::make_shared<BinaryRA3BezierProjectileSpec>();
-	int collides = 0, fxDies = 0, deathWeapons = 0, projFireWeapons = 0;
+	int collides = 0, fxDies = 0, deathWeapons = 0, createDies = 0, projFireWeapons = 0;
 	std::string projExtraBehaviors;
 	bool runsIntoThings = false;
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -17497,9 +17641,25 @@ std::string Importer::projectileBinary(const Asset &go)
 				ra3ProjSpec.splineGravity = move.getFloat("Gravity", 1.0f);
 			}
 		}
-		else if (m.isType("LifetimeUpdate") && (runsIntoThings || cc3SharedSubmodulesOn()))
+		else if (m.isType("CreateObjectDie") && ra3ImportNew(GGC_LOGIC_ENV("GGC_RA3_PROJ_LIFETIME_OLD")))
 		{
+			// (the V4's MIRV: what is left of its case)
+			const Asset *list = ref(m, "CreationList", "ObjectCreationList");
+			const std::string mux = dieMux(m.object("DieMuxData"));
+			bool atTarget = false;
+			const std::string made = list ? ocl(*list, atTarget) : std::string();
+			if (made.empty() || mux.empty())
+				res.skipped.push_back(name + ": Behaviors/CreateObjectDie");
+			else
+				appendModulesFromBlockText(*item, "  Behavior = RA3CreateObjectDie ModuleTag_RA3CreateDie" + std::to_string(++createDies) + "\n" + mux +
+				                                      "    CreationList = " + made + "\n  End\n", 0);
+		}
+		else if (m.isType("LifetimeUpdate") && (runsIntoThings || cc3SharedSubmodulesOn() ||
+		         (m.getBool("IgnoreProjectileState", false) && ra3ImportNew(GGC_LOGIC_ENV("GGC_RA3_PROJ_LIFETIME_OLD")))))
+		{
+			// (7AAFB0, E1: THROWN_PROJECTILE holds the end off, so one that does not ignore it, the V4's rocket, never ends by it in the air)
 			BinaryModuleSpec lm;
+			lm.lifetime.ra3IgnoreProjectileState = !runsIntoThings;
 			lm.kind = BinaryModuleSpec::MOD_LIFETIME;
 			lm.moduleType = 0;
 			lm.className = "RA3LifetimeUpdate";
@@ -17725,6 +17885,7 @@ std::string Importer::projectileBinary(const Asset &go)
 	const char *runnerOld = GGC_LOGIC_ENV("GGC_RA3_RUNNER_SHAPE_OLD");
 	if ((currentGame() == Game::RedAlert3 || sage2PathsOn()) && !(runnerOld != nullptr && runnerOld[0] == '1'))
 		collectGeometry(t, name, *item);
+	orderModules(t, *item);
 
 	res.binaryProjectiles.push_back(std::move(*item));
 	return name;
@@ -24238,7 +24399,9 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 		m.isType("UnitCrateCollide") || m.isType("SalvageCrateCollide") || m.isType("AttributeCrateCollide") ||
 		m.isType("RandomCrateCollide") || m.isType("CrateCollide") || m.isType("SpawnCrateUpdate") ||
 		m.isType("DistributeEnergyToAlliesBehavior") || m.isType("EnergyDisablingBehavior") ||
-		m.isType("UnitVisionBehavior") || m.isType("GateOpenAndCloseBehavior"));
+		m.isType("UnitVisionBehavior") || m.isType("GateOpenAndCloseBehavior") ||
+		((m.isType("SelectiveVisibilityBehavior") || m.isType("ActivateSpecialPowerOnCreate") || m.isType("AudioLoopUpgrade")) &&
+			ra3ImportNew(GGC_LOGIC_ENV("GGC_RA3_BOOT_MODULES_OLD"))));		// (what is imported as the program starts, before the rules are set)
 	const bool cc3SharedPart5 = cc3SharedSubmodulesOn() && (
 		m.isType("ArmorUpgrade") || m.isType("AudioLoopUpgrade") || m.isType("ToppleUpdate") ||
 		m.isType("SpawnCrateUpdate") || m.isType("HealCrateCollide") || m.isType("MoneyCrateCollide") ||
@@ -24934,8 +25097,12 @@ bool Importer::ra3EmitBehaviorStageD1Module(std::string &behaviors, const TokenO
 			e += "    ContactTag = " + std::to_string(m.getInt("ContactTag")) + "\n";
 		if (m.has("DrawPriority"))
 			e += "    DrawPriority = " + std::to_string(m.getInt("DrawPriority")) + "\n";
-		if (m.object("Volume").valid())
+		const TokenObject volume = m.object("Volume");
+		if (volume.valid())
+		{
 			e += "    HasVolume = Yes\n";
+			e += "    LinearDrag = " + num(volume.getFloat("LinearDrag", 0.1f)) + "\n";
+		}
 		behaviors += e + "  End\n";
 		return true;
 	}

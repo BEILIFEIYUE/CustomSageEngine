@@ -51,6 +51,7 @@ public:
 
 private:
 	void hitWith(const RA3DamageDynamicsCollideModuleData &nugget, Object *other);
+	void hurts(const RA3DamageDynamicsCollideModuleData &nugget, Object *other);
 
 	UnsignedInt m_lastImpactFrame = 0;
 };

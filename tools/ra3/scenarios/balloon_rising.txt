@@ -23,12 +23,13 @@ timebase: 15
 64: expect objects JapanRisingBalloon = 1
 64: find rb JapanRisingBalloon near start -250 -170
 every 5: report rb
-64: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height > 254.3
-64: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height < 254.5
+# (12-27) from the place where the bomb died (462.5, 252.5 over the ground) up 1 a frame: 254.5 and 270.5 (it was made 0.1 lower before)
+64: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height > 254.4
+64: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height < 254.6
 64: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height > 314.3
 64: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height < 314.5
-80: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height > 270.3
-80: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height < 270.5
+80: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height > 270.4
+80: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height < 270.6
 80: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height > 304.8
 80: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height < 305.0
 104: expect rb alive

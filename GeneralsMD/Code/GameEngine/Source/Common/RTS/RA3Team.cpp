@@ -36,6 +36,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/WellKnownKeys.h"
 #include "GameClient/RA3ObjectScripts.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -515,9 +516,13 @@ void RA3Team::step( Team *team )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 7185B0
+/// 7185B0 (E1): the statuses and how it shows (6FDA40), so a spy in disguise is not hidden: the engine's STEALTHED is on him all the same.
+/// GGC_RA3_TEAM_TARGET_HIDDEN_OLD=1: the statuses alone, the team gave him up
 static Bool isHiddenFrom( const Object *target, const Player *player )
 {
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TEAM_TARGET_HIDDEN_OLD" );
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+		return RA3Visibility::hiddenFrom( target, player );
 	if (player && player->seesStealthed(target))
 		return FALSE;
 	for (const char *seen : { "INVISIBLE_DETECTED", "INVISIBLE_DETECTED_BY_FRIEND", "DETECTED" })

@@ -5771,6 +5771,15 @@ void TintEnvelope::update( Real stepMult )
 
 			if (attackRate.Length() > delta.Length() || delta.Length() <= FADE_RATE_EPSILON)
 			{
+				// OpenCNC (529450, 529500, E1) Red Alert 3's steps are 30 a second whatever the picture rate, so the last one ends on the peak.
+				// Ours are as long as the picture: one that would go past it did not get there, and a selection's flash was weak or not there at
+				// all. GGC_RA3_TINT_PEAK_OLD=1 (and Generals, whose steps are single): as before
+				static const Bool peakOld = getenv("GGC_RA3_TINT_PEAK_OLD") != nullptr && getenv("GGC_RA3_TINT_PEAK_OLD")[0] == '1';
+				if (stepMult != 1.0f && !peakOld)
+				{
+					m_currentColor = m_peakColor;
+					m_affect = TRUE;
+				}
 				// We are at the peak
 				if ( m_sustainCounter )
 				{

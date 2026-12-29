@@ -33,7 +33,9 @@ faction: Soviet Allies
 # 5. SLAVE_WATCHER_RA3: Hammer hm_sw leech drone lifecycle
 0: spawn hm_sw me SovietAntiVehicleVehicleTech1 near start 400 -200 facing 0
 # 7. NOTIFY_FILTER_EXACT: Tesla Coil c1 + Tesla Trooper tr (included) + Conscript cn (excluded negative control)
-0: spawn c1 me SovietBaseDefenseAdvanced near start -350 600 facing 0
+# (12-27, 200) the place alone, none of the numbers: at -350 600 the Tesla Trooper stood on a cliff's cell (z 175, the coil 210), from where there is no way
+# (696FC0, E1), so it let the coil be at once. And the Guardian is kept alive: the coil is done with it at 66, and with the coil's attack its help is over (E1)
+0: spawn c1 me SovietBaseDefenseAdvanced near start -220 -380 facing 0
 0: spawn tr me SovietHeavyAntiVehicleInfantry near c1 -110 0 facing 0
 0: spawn cn me SovietAntiInfantryInfantry near c1 -110 -60 facing 0
 0: everyone stance HOLD_FIRE
@@ -63,8 +65,9 @@ faction: Soviet Allies
 21: find sr AlliedSatelliteSweepShroudRevealer near start 5000 0
 21: expect sr distance near start 0 0 > 3000
 # Trigger Coil c1 attack at frame 20 so tr assists while cn does not
-20: spawn ev_c1 enemy AlliedAntiVehicleVehicleTech1 near c1 240 0 facing 180
+20: spawn ev_c1 enemy SovietAntiVehicleVehicleTech3 near c1 240 0 facing 180
 20: ev_c1 stance HOLD_FIRE
+every 2: within 22 200 ev_c1 heal
 21: c1 attack ev_c1
 # After ae finishes 1s unpack and mcv_p finishes 2s unpack: flow statuses & UNPACKING condition cleared
 45: expect ae status GENERIC_TOGGLE_STATE

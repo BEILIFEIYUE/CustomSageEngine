@@ -217,7 +217,8 @@ local steps = {
   { "two right clicks on the ground: two waypoints", function()
       local p = unit("pk")
       if not memo.wp then
-        memo.wp = { { x = p.x - 120, y = p.y - 60 }, { x = p.x - 120, y = p.y - 200 }, z = p.z }
+        -- (12-27: the second one north of the first; 200 south of him is a building of the map, where no one can go)
+        memo.wp = { { x = p.x - 120, y = p.y - 60 }, { x = p.x - 20, y = p.y + 60 }, z = p.z }
       end
       if not worldClick("wp1", memo.wp[1].x, memo.wp[1].y, memo.wp.z, true) then
         return false

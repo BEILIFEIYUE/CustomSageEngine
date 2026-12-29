@@ -19,21 +19,23 @@ faction: Allies Soviet
 # A
 2: ay build AlliedPowerPlant
 3: expect ay construct AlliedPowerPlant building
-3: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 5000
+# (191, 12-27) the first step is paid in the frame the order is carried out in (723F50 and 70F440/7BA770, E1; t44y f27, E3, as yard_cancel and commands)
+3: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4994
 3: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 4200
-4: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4994
-5: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4989
-6: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4984
-7: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4978
-8: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4973
-9: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4968
-10: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4962
-11: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4957
-12: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4952
+4: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4989
+5: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4984
+6: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4978
+7: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4973
+8: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4968
+9: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4962
+10: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4957
+11: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4952
+12: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4946
 12: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 4200
-# (step 150 at 153: 800 paid; ready at 154, the 151st)
-153: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4200
-153: ifr4new GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant building
+# (step 150 at 152: 800 paid; ready at 153, the 151st)
+152: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4200
+152: ifr4new GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant building
+153: ifr4new GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant ready
 154: expect ay construct AlliedPowerPlant ready
 154: expect money = 4200
 160: ay place ap AlliedPowerPlant at 1665 1934 facing 0

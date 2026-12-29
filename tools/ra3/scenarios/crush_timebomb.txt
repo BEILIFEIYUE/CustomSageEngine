@@ -18,6 +18,8 @@ timebase: 15
 5: h3 move near p 60 0
 every 2: within 5 60 report h1 tb h2 op h3 p
 60: ifr4new GGC_RA3_SQUISH_NEEDED_OLD expect tb alive
-60: ifr4new GGC_RA3_SQUISH_NEEDED_OLD expect op alive
+# (199, 12-27) the ore lives a second (its LifetimeUpdate, 15 frames) and sinks then by itself; the tank is over it from 8 on
+14: ifr4new GGC_RA3_SQUISH_NEEDED_OLD expect h2 distance op < 20
+14: ifr4new GGC_RA3_SQUISH_NEEDED_OLD expect op alive
 60: expect p dead
 65: quit

@@ -115,7 +115,7 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 	RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::ofLink(caster, d->m_liftLinkId);
 	const Int flingable = RA3GameObjectTemplate::kindOfBit("FLINGABLE_PROP");
 	auto isProp = [flingable](const Object *o) { return flingable >= 0 && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(flingable); };
-	// 0xCC6A44 (-160) x 1.5
+	// 0xCC6A44 (-160) x 1.5 (0x7F434D, 0x7F4360): the speed's alone, what it falls by is 160 (RA3DynamicsUpdate::stepOn)
 	const Real gravity = 240.0f;
 	const Real reach = (power->getRA3MaxCastRange() * 2.0f) * 0.75f;
 	Coord2D aside = { 0.0f, 0.0f };
@@ -199,7 +199,7 @@ void RA3FlingStoredSpecialPower::dropAll()
 		{
 			Coord3D still;
 			still.zero();
-			body->launch(still, 240.0f, getObject()->getID());		// (the gravity flingAllTo has: 0xCC6A44 x 1.5)
+			body->launch(still, 240.0f, getObject()->getID());
 		}
 	}
 }

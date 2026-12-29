@@ -89,7 +89,8 @@ void RA3MagneticEffectUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3MagneticEffectUpdate::RA3MagneticEffectUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	if (!RA3ObjectExtension::looksWhenMade())		// (73D3A0, E2: no frame)
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------

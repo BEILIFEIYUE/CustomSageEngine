@@ -7,13 +7,15 @@
 # not a recording's.
 # Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
 timebase: 15
+# (12-27, 200) all on the flat grass, y 1680: 960 1980 lies on a cliff (z 188), and a unit whose own cell is one finds no way out of it (696FC0, E1:
+# 23_search.md, 23b), so the Apocalypse never set off
 0: anchor at 1520 1980
-0: spawn ap me SovietAntiVehicleVehicleTech3 near start -560 0 facing 0
-0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near start -420 0 facing 90
-0: spawn s1 enemy SovietAntiInfantryVehicle near start -300 0 facing 90
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -400 -300 facing 0
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near start -260 -300 facing 90
+0: spawn s1 enemy SovietAntiInfantryVehicle near start -140 -300 facing 90
 0: everyone stance HOLD_FIRE
 2: all stop
-5: ap move near start -150 0
+5: ap move near start 60 -300
 every 2: report ap h1 s1
 # (the first run, 2026-11-08: the Apocalypse touches the Hammer at about 38 and the Sickle at about 74, drives on through
 # both; the Hammer goes at about 61, the Sickle at about 97 (23 frames; with the truncated 22 one frame earlier: the

@@ -86,8 +86,10 @@ every 15: within 10 260 report j1 f1 v1 j2 f2
 250: expect v1 shots > 0
 250: expect j2 shots > 0
 250: expect f2 shots > 0
-250: expect j1 shots = 28   # (e201ca2: alike in d, o and each switch alone)
+# (12-27, 200) j1 too, at an aircraft: the same FiringDuration and reload (AlliedAntiVehicleInfantryMissileLauncher_Aircraft inherits them). It was = 28
 # (172, 12-26) a draw a shot (FiringDuration 0.4-0.6 s, a reload of 0.1 s: 8..11 frames a shot over 140 frames)
+250: expect j1 shots > 11
+250: expect j1 shots < 19
 250: expect j2 shots > 11
 250: expect j2 shots < 19
 251: quit

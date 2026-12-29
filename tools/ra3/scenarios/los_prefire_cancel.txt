@@ -91,9 +91,9 @@ every 1: within 207 278 expect t3 nocondition MOVING   # (it stays: the unpackin
 # (e221fk3, d = o: shots at 205 / 244 / 279 through the unpacking pieces; the pieces up ~281: the view blocked from 281; t3 had just fired,
 # no PreFire under way to end; it stepped 3 aside and fired again at 318 / 353 after new PreFires; A covers the PreFire ended)
 290: expect w6 nostatus UNDER_CONSTRUCTION
-330: expect t3 shots >= 3
+# (199, 12-27) it walks round to a place from where it sees it (120 away, 38 frames), as the original's (R50T-22: 95 frames of walking, a stop, a new PreFire), not 3 aside
 330: expect t3 displacement > 1
-420: expect t3 shots >= 2
+420: expect t3 shots >= 3
 420: expect t1 shots > 0
 420: expect t2 shots > 1
 421: quit

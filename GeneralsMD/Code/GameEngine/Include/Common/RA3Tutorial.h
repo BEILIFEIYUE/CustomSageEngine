@@ -85,6 +85,7 @@ struct MissionLink
 	ObjectID objectId = INVALID_ID;
 	bool hasPos = false;
 	Coord3D pos = {0.0f, 0.0f, 0.0f};
+	std::string category;		///< (0x4EA670, 0x4EA720: optional per-link category override)
 
 	bool operator==(const MissionLink &other) const
 	{

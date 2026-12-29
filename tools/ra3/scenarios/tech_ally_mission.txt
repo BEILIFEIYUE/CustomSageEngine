@@ -1,0 +1,23 @@
+# tech_ally_mission (rules 4; GGC_RA3_TECH_ALLY_OLD): the mission's side of tech_ally.txt. 1.12 (78B1D1, 79B52F, E1): in the modes 5 to 8 the filter
+# "the same player" (6DE540) is not added, only the data's ObjectFilter asks, Relationship ALLIES: an ally's yard gives my barracks its clearances
+# (79B450: it finds it itself), an enemy's gets nothing. Before: only the same player's.
+# "mission" is a test verb: only the mode changes. Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: relation me p2 allies
+0: relation p2 me allies
+0: anchor at 1520 1980
+0: money 20000
+1: mission
+2: spawn ay p2 AlliedConstructionYard near start -150 450 facing 270
+3: ay upgrade RA3_Upgrade_AlliedTech2
+4: ay upgrade RA3_Upgrade_AlliedTech3
+10: spawn mine me AlliedBarracks near start 300 650 facing 270
+11: spawn his p2 AlliedBarracks near start -450 650 facing 270
+15: ifr4new GGC_RA3_TECH_ALLY_OLD expect mine upgraded RA3_Upgrade_AlliedTech3
+15: ifr4old GGC_RA3_TECH_ALLY_OLD expect mine notupgraded RA3_Upgrade_AlliedTech3
+15: expect his upgraded RA3_Upgrade_AlliedTech3
+20: relation me p2 enemies
+20: relation p2 me enemies
+22: spawn foe me AlliedBarracks near start 300 250 facing 270
+27: expect foe notupgraded RA3_Upgrade_AlliedTech3
+30: quit

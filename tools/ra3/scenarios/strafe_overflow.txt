@@ -31,7 +31,7 @@ every 30: report t
 250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect t gone
 250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_STRAFE_CHOOSER_OLD expect t gone
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
-370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect t gone
+# (199, 12-27) t was crushed by a plane that came down on it, out of the hand of 12-18; none does now: each on a cell of its own beside it (the lines below)
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect t health > 369.90
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect t health < 370.10
 # (12-26) where each comes down says which one it was given: on the point 20 k + 1 nearest its aim where it may stand (776C30, E2; 690F20, E1; t51e, E3: up to 33 off, 20 to 26

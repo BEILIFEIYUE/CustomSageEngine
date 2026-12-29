@@ -22,10 +22,11 @@ every 10: report ad gd v4
 12: expect ad status GENERIC_TOGGLE_STATE
 14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
 20: v4 attack gd
-162: ad disable HELD 20
+# (191, 12-27) the V4 rocket reaches 5 pulls at 150 (and would hit at 156): HELD from 150 freezes pulls at 5 through 169
+150: ad disable HELD 20
 # (cal: the probes, each frame: disabled, the pulls so far)
-every 1: within 162 181 expect ad disabled HELD
-every 1: within 163 181 ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 5  # (cal e190ca1: the count at 162, standing still to 182; 6 at 183)
+every 1: within 150 169 expect ad disabled HELD
+every 1: within 151 169 ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 5
 every 1: within 150 220 ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 0
 220: expect gd healthpct = 100
 220: expect ad healthpct < 100

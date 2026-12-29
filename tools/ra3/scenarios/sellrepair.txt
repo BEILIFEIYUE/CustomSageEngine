@@ -21,7 +21,10 @@
 302: expect pp health < 605
 # (the barracks' bit too)
 302: expect money >= 9957
-302: expect money <= 9960
+# (12-27, 200) its price goes down with what it has: (1 - 0.5) x 50 % x 800 = 200 for all, and a tenth of it healed so far: 20 (6F52E0, 772480, E1). It was 9960
+302: ifr4old GGC_RA3_REPAIR_STEPS_OLD expect money <= 9960
+302: ifr4new GGC_RA3_REPAIR_STEPS_OLD expect money >= 9979
+302: ifr4new GGC_RA3_REPAIR_STEPS_OLD expect money <= 9981
 # switched off: no more
 303: pp repair
 304: expect pp nostatus UNDERGOING_REPAIR
@@ -36,7 +39,10 @@
 521: pp repair
 # the barracks, nearly whole: repaired full, it stops by itself; not damaged, no repair
 2: bk repair
-120: expect bk nostatus UNDERGOING_REPAIR
+# (12-27, 200: not any more) nothing is healed till a whole dollar is owed, or the next step would make it whole (772480, E1). It lacks a hundredth: 2 for all of it,
+# a dollar after 50 s: it is still at it, and sold as it is, for 99 % of 250
+120: ifr4old GGC_RA3_REPAIR_STEPS_OLD expect bk nostatus UNDERGOING_REPAIR
+120: ifr4new GGC_RA3_REPAIR_STEPS_OLD expect bk status UNDERGOING_REPAIR
 120: cy repair
 121: expect cy nostatus UNDERGOING_REPAIR
 # sold: SOLD for 2 s, then gone and half of its 500 back
@@ -46,7 +52,8 @@
 602: expect bk condition SOLD
 660: expect bk here
 663: expect bk dead
-663: expect money = 250
+663: ifr4old GGC_RA3_REPAIR_STEPS_OLD expect money = 250
+663: ifr4new GGC_RA3_REPAIR_STEPS_OLD expect money = 247
 # (sold: a death of its own, SUICIDED; out comes a conscript)
 663: expect objects SovietAntiInfantryInfantry = 1
 # a yard sold: what it was building back whole, then half of the yard's cost

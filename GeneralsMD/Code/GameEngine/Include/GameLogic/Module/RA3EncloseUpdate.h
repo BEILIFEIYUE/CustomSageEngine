@@ -51,12 +51,8 @@ public:
 	static Bool blocks(const Object *victim, const DamageInfo *damage);
 	/// (R11.1 (2)) whether the object is inside a dome that takes it (Red Alert 3's IN_NANOHIVE)
 	static Bool encloses(const Object *obj);
-	/// OpenCNC (rules 4, E114 11-30, SPT-2 / R43A-3) the dome a place is in: of the domes up, the nearest whose radius takes it in
-	/// in 2D (the radius blocks() uses); none: null. STAND-IN: the original's is its pathfinding cell's flag 0x20000 and its
-	/// registry 52's dome sorted by the point (690500 / 7C3880), their writers E0
-	/// (rules 4, E133 12-01, SPT-2 / R44A-20: r44_result_A-cont 6-(a); 6A8EB0 -> 687C50 E1 + E2; GGC_RA3_SP_DOME_RING_OLD) the
-	/// original's flag: the place's 20-unit cell's centre within a dome's RING inner radius (m_ra3RingInnerRadius); =1: by the
-	/// radius (E114's STAND-IN)
+	/// (690500, 7C3880, E1; the flag 0x20000 by 6A8EB0 -> 687C50, E1 + E2) the dome a place is in: the nearest, when the middle of the place's 20-unit
+	/// cell is within a dome's RING inner radius (m_ra3RingInnerRadius); none: null. GGC_RA3_SP_DOME_RING_OLD=1: the nearest whose radius takes it in in 2D
 	static const Object *domeAt(const Coord3D &p);
 	/// (7D8EA0, 7D8C40, 7A0900 E1 + E2) the dome an object was in at that dome's last look, every frame; INVALID_ID: none.
 	/// GGC_RA3_ENCLOSE_ZONE_OLD=1: no looks, always none

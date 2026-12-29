@@ -3,7 +3,7 @@
 # fire) marks a Hammer tank (AttributeMod_TargetPainted: ARMOR 150% for 1.1 s): its cannon then does half as much
 # again to it as to another one. The mark is gone after 1.1 s. The Terror Drone's paralyze weapon stops a tank
 # (AttributeMod_SovietScoutParalyzeWeapon: SPEED 0 for 1.2 s): ordered to move, it stays while another one goes
-# (and gives the order up, as the engine's units do when they cannot move); afterwards it goes.
+# (it gives the order up); afterwards it goes.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
 
@@ -40,7 +40,9 @@
 30: expect t1 health = 460
 50: report t1
 50: expect t1 unmodified AttributeMod_TargetPainted
-60: mv move near td 400 0
+# (199, 12-27) HELD as the first order came: it is run (HELD is of the AI's own disabled types: 6EFEA0, E1), goes nowhere (717410, E1: disabled) and is remembered (6EFC50), so the same
+# one within 5 seconds is dropped (787500, E1): the original's too. One to another place it takes
+60: mv move near td 400 -150
 100: report mv ref
 100: expect mv moving
 105: quit

@@ -694,7 +694,7 @@ void RA3ExperienceTracker::setExperienceAndLevel(Int experienceIn, Bool provideF
 
 //-------------------------------------------------------------------------------------------------
 /// (743A10, E1) a script's: the points of whoever receives them become these; up the ranks they reach, never down
-void RA3ExperienceTracker::setExperienceAndRaiseLevel(Int experience)
+void RA3ExperienceTracker::setExperienceAndRaiseLevel(Int experience, Bool provideFeedback)
 {
 	if (!risesByRanks())
 	{
@@ -706,7 +706,30 @@ void RA3ExperienceTracker::setExperienceAndRaiseLevel(Int experience)
 		return;
 	who->m_currentExperience = experience;
 	who->m_currentExperienceFloat = (Real)experience;
-	who->rise(TRUE);		// (+64, set by 7C1C90; only 7BF320 turns it off, for what an object that is made copies from its maker)
+	who->rise(provideFeedback);		// (0x5914E0 passes 1; 0x57D110 -> 0x4D5260 passes 0)
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (0x5924E0 -> 0x7437E0, E1) UNIT_GAIN_LEVEL advances this tracker directly to the next ExperienceLevelTemplate
+/// without routing through m_experienceSink or checking m_isTrainable / m_maxRank.
+void RA3ExperienceTracker::gainOneRankDirect(Bool provideFeedback)
+{
+	if (m_parent == nullptr || m_parent->getTemplate() == nullptr || TheRA3ExperienceLevelStore == nullptr)
+		return;
+	const Bool singlePlayer = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
+	const RA3ExperienceLevelTemplate *next = TheRA3ExperienceLevelStore->findNextLevel(m_parent->getTemplate(), m_currentRank, singlePlayer);
+	if (next == nullptr)
+		return;
+	const Int cap = computeVetLevelCap();
+	const Int level = next->getRank() - 1;
+	if (cap >= 0 && level > cap)
+		return;
+	const VeterancyLevel before = m_currentLevel;
+	m_currentRank = next->getRank();
+	m_currentLevel = clampToEngineLevel(level);
+	m_currentExperience = next->getRequiredExperience();
+	m_currentExperienceFloat = (Real)m_currentExperience;
+	m_parent->onVeterancyLevelChanged(before, m_currentLevel, provideFeedback);
 }
 
 //-------------------------------------------------------------------------------------------------

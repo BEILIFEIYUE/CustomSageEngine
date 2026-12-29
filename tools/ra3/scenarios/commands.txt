@@ -17,7 +17,7 @@ messages: on
 # an Allied power plant (800; 10 s in the yard): held, going on again
 1: ay build AlliedPowerPlant
 3: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 9200
-3: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 10000   # (E134 12-01, yard: queued unpaid, its steps later; T42-5 t42u E3)
+3: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 9994   # (12-27, 200: the first step in the frame of the order itself, as in construction: 723F50 wakes nobody, 7BA770 runs each frame, E1. It was 10000) (E134 12-01, yard: queued unpaid, its steps later; T42-5 t42u E3)
 3: expect ay construct AlliedPowerPlant building
 60: ay hold AlliedPowerPlant
 62: expect ay construct AlliedPowerPlant held

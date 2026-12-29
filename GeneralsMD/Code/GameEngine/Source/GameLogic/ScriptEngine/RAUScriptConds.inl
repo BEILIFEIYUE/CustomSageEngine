@@ -33,11 +33,15 @@ Bool condTypeInAreaWithModelCondition(const RA3ScriptCondition *c)
 	Int n = 0;
 	forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
 	{
-		if (unitHasRA3ModelCondition(obj, paramStr(c, 5)) && isExactlyOfType(obj, paramStr(c, 3)) && !obj->isKindOf(KINDOF_INERT)
+		const Bool hasCond = rauParityOn() ? hasOwnModelCondition(obj, paramStr(c, 5)) : unitHasRA3ModelCondition(obj, paramStr(c, 5));
+		if (hasCond && isExactlyOfType(obj, paramStr(c, 3)) && !obj->isKindOf(KINDOF_INERT)
 			&& obj->isInside(area) && !obj->isEffectivelyDead())
 			++n;
 	});
-	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+	const Int cmp = paramInt(c, 1, RA3ScriptParameter::EQUAL);
+	if (rauParityOn() && (cmp < 0 || cmp > RA3ScriptParameter::NOT_EQUAL))
+		return FALSE;
+	return compareInts(n, cmp, paramInt(c, 2, 0));
 }
 
 /// Whether the condition is one of these; its answer then.

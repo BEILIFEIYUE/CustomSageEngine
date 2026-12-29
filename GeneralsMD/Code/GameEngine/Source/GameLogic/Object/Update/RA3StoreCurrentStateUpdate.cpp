@@ -27,6 +27,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -54,7 +55,8 @@ void RA3StoreCurrentStateUpdateModuleData::buildFieldParse(MultiIniFieldParse &p
 RA3StoreCurrentStateUpdate::RA3StoreCurrentStateUpdate( Thing *thing, const ModuleData *moduleData )
 	: UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	if (!RA3ObjectExtension::looksWhenMade())		// (710C80, E2: no frame)
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 RA3StoreCurrentStateUpdate::~RA3StoreCurrentStateUpdate() {}

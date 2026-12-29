@@ -5,7 +5,8 @@
 
 faction: Allies Soviet
 0: find hs YU_Bungalow01 near start 0 0
-0: spawn p1 me AlliedAntiInfantryInfantry near hs -150 0 facing 0
+# (191, 12-27) -150 0 is on a blocked cell where p1 cannot move at all; -130 0 is clear ground beside the house
+0: spawn p1 me AlliedAntiInfantryInfantry near hs -130 0 facing 0
 0: everyone stance HOLD_FIRE
 5: all stop
 9: expect p1 canenter hs
