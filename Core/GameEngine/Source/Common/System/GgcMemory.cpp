@@ -41,6 +41,7 @@
 #include "ggc_memory.h"
 
 static const size_t kBlobAlign = 16;
+static const size_t kMaxBlobBytes = (size_t)1 << 30; // 1 GiB cap per pool blob: avoids 64 GiB swap commit on INT_MAX INI counts
 static const size_t kDmaHeaderBytes = 16;
 static const uint32_t kDmaMagic = 0x47474344u; // "GGCD"
 static const uint32_t kDmaRawClass = 0xffffffffu;
@@ -349,7 +350,7 @@ static void loadIni(SizeRec *sizes, int count)
 
 static bool poolAddBlob(GgcPool *pool, size_t blocks)
 {
-	if (blocks == 0 || pool->stride == 0 || blocks > SIZE_MAX / pool->stride)
+	if (blocks == 0 || pool->stride == 0 || blocks > kMaxBlobBytes / pool->stride)
 		return false;
 	if (pool->blobCount == pool->blobCap)
 	{

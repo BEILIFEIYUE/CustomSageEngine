@@ -6,7 +6,35 @@
 
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/SageSettings/SageSettingsSource.h"
+#include "GameLogic/RA3Pathfinder.h"
+
+namespace RA3CameraEngine
+{
+Bool shouldUseDecoupledCamera()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || Sage::tiberiumGame())
+		return FALSE;
+	if (!RA3Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMERA_ENGINE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+}
+
+namespace CC3CameraEngine
+{
+Bool shouldUseDecoupledCamera()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::tiberiumGame())
+		return FALSE;
+	if (!Sage::cc3Sage2())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_CAMERA_ENGINE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+}
 
 SageCameraSettings &SageCameraSettings::get()
 {
@@ -30,7 +58,10 @@ void SageCameraSettings::load(SageAssetManager *mgr)
 	const Real pitch = s.real("DefaultPitchAngle", 0.0f);
 	m_pitchAngle = old != nullptr && old[0] == '1' ? 90.0f - pitch : pitch;
 	m_yawAngle = s.real("DefaultYawAngle", 0.0f);
+	m_scrollSpeedScalar = s.real("DefaultScrollSpeedScalar", 1.0f);
+	m_heightMapSmoothnessScalar = s.real("DefaultHeightMapSmoothnessScalar", 1.0f);
 	m_scrollAmountCutoff = s.real("ScrollAmountCutoff", 0.0f);
+	m_scrollPitchMultiplier = s.real("ScrollPitchMultiplier", 0.2f);
 	m_adjustSpeed = s.real("CameraAdjustSpeed", 0.0f);
 	static const char *const SHAKES[6] = { "ShakeSubtleIntensity", "ShakeNormalIntensity", "ShakeStrongIntensity",
 		"ShakeSevereIntensity", "ShakeCineExtremeIntensity", "ShakeCineInsaneIntensity" };
@@ -39,6 +70,7 @@ void SageCameraSettings::load(SageAssetManager *mgr)
 	m_maxShakeIntensity = s.real("MaxShakeIntensity", 0.0f);
 	m_maxShakeRange = s.real("MaxShakeRange", 0.0f);
 	m_lockHeightDelta = s.real("CameraLockHeightDelta", -1.0f);
+	m_terrainSampleRadiusForHeight = s.real("CameraTerrainSampleRadiusForHeight", 1.0f);
 	m_easeFactor = s.real("CameraEaseFactor", -1.0f);
 }
 
@@ -50,7 +82,8 @@ void SageCameraSettings::setFromGameDataIni(const Sage::GameDataIni::Camera &cam
 	m_loaded = TRUE;
 	m_minHeight = camera.minHeight;
 	m_maxHeight = camera.maxHeight;
-	m_pitchAngle = camera.pitch;
+	const Bool cc3Decoupled = CC3CameraEngine::shouldUseDecoupledCamera();
+	m_pitchAngle = cc3Decoupled ? camera.rawPitch : camera.pitch;
 	m_yawAngle = camera.yaw;
 	m_scrollAmountCutoff = camera.scrollAmountCutoff;
 	m_adjustSpeed = camera.adjustSpeed;
@@ -58,6 +91,21 @@ void SageCameraSettings::setFromGameDataIni(const Sage::GameDataIni::Camera &cam
 		m_shake[i] = camera.shake[i];
 	m_maxShakeIntensity = camera.maxShakeIntensity;
 	m_maxShakeRange = camera.maxShakeRange;
+	if (cc3Decoupled)
+	{
+		m_scrollSpeedScalar = camera.scrollSpeedScalar;
+		m_heightMapSmoothnessScalar = camera.heightMapSmoothnessScalar;
+		m_scrollPitchMultiplier = camera.scrollPitchMultiplier;
+		m_lockHeightDelta = camera.lockHeightDelta;
+		m_terrainSampleRadiusForHeight = camera.terrainSampleRadiusForHeight;
+		m_easeFactor = camera.easeFactor;
+		m_horizontalScrollSpeedFactor = camera.horizontalScrollSpeedFactor;
+		m_verticalScrollSpeedFactor = camera.verticalScrollSpeedFactor;
+		m_screenEdgeScrollSpeedFactor = camera.screenEdgeScrollSpeedFactor;
+		m_screenEdgeScrollRampTime = camera.screenEdgeScrollRampTime;
+		m_keyboardScrollSpeedFactor = camera.keyboardScrollSpeedFactor;
+		m_keyboardCameraRotateSpeed = camera.keyboardCameraRotateSpeed;
+	}
 }
 
 void SageCameraSettings::applyToEngine() const
@@ -81,4 +129,9 @@ void SageCameraSettings::applyToEngine() const
 	set(g.m_shakeCineInsaneIntensity, m_shake[5]);
 	set(g.m_maxShakeIntensity, m_maxShakeIntensity);
 	set(g.m_maxShakeRange, m_maxShakeRange);
+	if (CC3CameraEngine::shouldUseDecoupledCamera())
+	{
+		g.m_horizontalScrollSpeedFactor = m_horizontalScrollSpeedFactor;
+		g.m_verticalScrollSpeedFactor = m_verticalScrollSpeedFactor;
+	}
 }

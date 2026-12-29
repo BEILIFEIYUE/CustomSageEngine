@@ -45,6 +45,8 @@ public:
 	Real m_aiDozerBoredRadiusModifier = 2.0f;	///< +84: 6ED9E0
 	Real m_wadeWaterDepth = 0.0f;				///< +96: 6891F0, 6EF430, 715500 (no asset: 0)
 	Real m_deepWaterDepth = -1.0f;				///< +100: 6891F0, 6EF430 (no asset: all water is deep)
+	Real m_altCameraZoomOverride = 0.5f;		///< +124: 5EB7D0 (AltCameraZoomOverride, RA3 binary: 0.5)
+	Real m_altCameraPitchOverride = 1.4f;		///< +128: 5EB7D0 (AltCameraPitchOverride, RA3 binary: 1.4)
 	Int m_numTeamsToRecruit = 10;				///< +176: 8DB240
 	Real m_timeToKeepMayBoard = 2.0f;			///< +184: 8A89C0
 	Real m_timeToKeepWayToMobile = 1.0f;		///< +188: 8AFB70

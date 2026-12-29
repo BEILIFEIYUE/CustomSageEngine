@@ -88,6 +88,8 @@ public:
 	virtual Int getShroudTexelsPerCell(Int smoothDefault) const { return 1; }
 	virtual Int getShroudDumpFrame() const { return -1; }
 	virtual Bool drawsDashedRallyLines() const { return FALSE; }
+	virtual Bool drawsOrderFeedback() const { return FALSE; }
+	virtual Bool picksWaterSurface() const { return FALSE; }
 
 	// ---- scene lighting, post-processing grade & shader color space
 	virtual void buildEnvironmentLights(void * /*outEnv*/) const { }

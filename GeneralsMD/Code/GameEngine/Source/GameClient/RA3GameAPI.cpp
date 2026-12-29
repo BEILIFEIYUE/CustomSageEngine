@@ -1521,16 +1521,28 @@ int gPick(lua_State *L)
 		// ray crosses it
 		Real seaZ = 0;
 		Bool sea = FALSE;
-		if (TheTerrainLogic && TheTerrainLogic->isUnderwater(w.x, w.y, &seaZ) && seaZ > w.z)
+		if (TheTerrainLogic && TheTerrainLogic->isUnderwater(w.x, w.y, &seaZ))
 		{
-			Coord3D s;
-			Real there = 0;
-			if (TheTacticalView->screenToWorldAtZ(&p, &s, seaZ) != PlaneClass::NO_INTERSECTION &&
-			    TheTerrainLogic->isUnderwater(s.x, s.y, &there) && there > TheTerrainLogic->getGroundHeight(s.x, s.y))
+			if (seaZ > w.z)
 			{
-				w = s;
-				w.z = there;
-				sea = TRUE;
+				Coord3D s;
+				Real there = 0;
+				if (TheTacticalView->screenToWorldAtZ(&p, &s, seaZ) != PlaneClass::NO_INTERSECTION &&
+				    TheTerrainLogic->isUnderwater(s.x, s.y, &there) && there > TheTerrainLogic->getGroundHeight(s.x, s.y))
+				{
+					w = s;
+					w.z = there;
+					sea = TRUE;
+				}
+			}
+			else
+			{
+				const char *waterOld = GGC_LOGIC_ENV("GGC_RA3_SCREEN_TO_TERRAIN_WATER_OLD");
+				if (RA3Pathfinder::ra3Rules4Game() && !(waterOld != nullptr && waterOld[0] == '1') &&
+				    fabsf(w.z - seaZ) <= 0.05f)
+				{
+					sea = TRUE;
+				}
 			}
 		}
 		setNumber(L, "x", w.x);

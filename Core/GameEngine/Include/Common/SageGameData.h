@@ -59,8 +59,20 @@ struct GameDataIni
 	struct Camera
 	{
 		bool valid = false;
-		float minHeight = 0, maxHeight = 0, pitch = 0, yaw = 0, scrollAmountCutoff = 0, adjustSpeed = 0;
-		float shake[6] = {};                ///< subtle, normal, strong, severe, cine extreme, cine insane
+		float minHeight = 0, maxHeight = 0, pitch = 0, rawPitch = 0, yaw = 0, scrollAmountCutoff = 0, adjustSpeed = 0;
+		float scrollSpeedScalar = 1.0f;             ///< +0xDC: DefaultCameraScrollSpeedScalar (ctor 1.0)
+		float heightMapSmoothnessScalar = 1.0f;     ///< +0xE7C: DefaultCameraMapHeightSmoothnessScalar (ctor 1.0)
+		float scrollPitchMultiplier = 0.15f;        ///< +0xB10: ScrollPitchMultiplier (ctor 0.15)
+		float lockHeightDelta = 250.0f;             ///< +0xE6C: CameraLockHeightDelta (ctor 250.0, gamedata.ini 150.0)
+		float terrainSampleRadiusForHeight = 0.0f;  ///< +0xE70: CameraTerrainSampleRadiusForHeight (ctor 0.0, gamedata.ini 1.0)
+		float easeFactor = 0.2f;                    ///< +0xE78: CameraEaseFactor (ctor 0.2)
+		float horizontalScrollSpeedFactor = 1.0f;   ///< +0xAFC: HorizontalScrollSpeedFactor (ctor 1.0, gamedata.ini 0.4)
+		float verticalScrollSpeedFactor = 1.0f;     ///< +0xB00: VerticalScrollSpeedFactor (ctor 1.0, gamedata.ini 0.5)
+		float screenEdgeScrollSpeedFactor = 1.0f;   ///< +0xB04: ScreenEdgeScrollSpeedFactor (ctor 1.0)
+		float screenEdgeScrollRampTime = 0.3f;      ///< +0xB08: ScreenEdgeScrollRampTime (ctor 0.3, gamedata.ini 0.25)
+		float keyboardScrollSpeedFactor = 1.0f;     ///< +0xBF8: KeyboardScrollSpeedFactor (ctor 1.0)
+		float keyboardCameraRotateSpeed = 0.1f;     ///< +0xD34: KeyboardCameraRotateSpeed (ctor 0.1, gamedata.ini 0.03)
+		float shake[6] = {};                        ///< subtle, normal, strong, severe, cine extreme, cine insane
 		float maxShakeIntensity = 0, maxShakeRange = 0;
 	} camera;
 	/// every number of the GameData block of their gamedata.ini by its name (50% is 50): Common/SageSettings/SageUnitAISettings.h
