@@ -30,12 +30,47 @@
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "WW3D2/gfxwrapper.h"
 
+class SageScorch : public W3DScorch
+{
+public:
+	using W3DScorch::W3DScorch;
+
+	virtual void invalidateBuffers() override
+	{
+		W3DScorch::invalidateBuffers();
+		m_sageDirty = true;
+	}
+
+	virtual void drawScorches(WorldHeightMap& map, CameraClass* camera = nullptr) override;
+
+private:
+	struct SageVertex
+	{
+		float x, y, z;
+		unsigned normal, color;
+		float u, v;
+		unsigned tangent, binormal;
+	};
+	std::vector<SageVertex> m_sageVertices;
+	std::vector<unsigned short> m_sageIndices;
+	Bool m_sageDirty = true;
+};
+
+W3DScorchInterface *W3DScorch::create(bool deduplicateScorches)
+{
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+		return NEW SageScorch(deduplicateScorches);
+	return NEW W3DScorch(deduplicateScorches);
+}
+
 /** OpenCNC (1.1): the scorches of a SAGE game: the same marks (its Texture:EXScorch01 has the engine's layout, 3 by 3
 	spaced by 1.5) laid on the terrain cells as the engine lays them, drawn with Red Alert 3's terrain effect, technique
 	Scorch (blended, lit with the terrain lights; its vertices: normal, tangent and binormal packed as (n + 1) * 100, the
 	texture coordinates times 30000). None when the game has no such texture. */
-void W3DScorch::drawSageScorches(WorldHeightMap& map, CameraClass* camera)
+void SageScorch::drawScorches(WorldHeightMap& map, CameraClass* camera)
 {
+	if (!camera)
+		return;
 	// (found again once the map's streams have changed: 2026-10-28, the asset of the game before is gone)
 	static const Sage::Asset* texture = nullptr;
 	static UnsignedInt looked = ~0u;

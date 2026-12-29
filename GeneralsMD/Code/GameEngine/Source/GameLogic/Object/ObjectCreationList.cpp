@@ -61,7 +61,6 @@
 #include "GameLogic/Module/SpecialPowerCompletionDie.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
-#include "GameLogic/Module/RA3TiberiumFieldBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
@@ -72,8 +71,6 @@
 #include "GameLogic/WeaponSet.h"
 
 #include "GameLogic/AIPathfind.h"
-#include "Common/SageBinaryBinder.h"
-#include "Common/SageObjectImport.h"
 #include "Common/SpecialPower.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -720,8 +717,7 @@ public:
 		m_shadowType(SHADOW_NONE),
 		m_fxFinal(nullptr),
 		m_preserveLayer(true),
-		m_objectCount(0),
-		m_cc3ScaleTiberiumField(FALSE)
+		m_objectCount(0)
 	{
 		m_offset.zero();
 	}
@@ -813,7 +809,6 @@ public:
 			{ "MaxHealth",					INI::parsePercentToReal,		nullptr, offsetof(GenericObjectCreationNugget, m_maxHealth) },
 			{ "RequiresLivePlayer",			INI::parseBool,					nullptr, offsetof(GenericObjectCreationNugget, m_requiresLivePlayer) },
 			{ "OkToChangeModelColor",		INI::parseBool,					nullptr, offsetof(GenericObjectCreationNugget, m_okToChangeModelColor) },
-			{ "CC3ScaleTiberiumField",		INI::parseBool,					nullptr, offsetof(GenericObjectCreationNugget, m_cc3ScaleTiberiumField) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 
@@ -1296,9 +1291,6 @@ protected:
 				doStuffToObj( debris, m_names[pick], pos, mtx, orientation, sourceObj, lifetimeFrames );
 			}
 
-			if (m_cc3ScaleTiberiumField)
-				RA3TiberiumFieldBehavior::takeMoneyFrom( debris, sourceObj );
-
 			if (m_fadeIn)
 			{
 				AudioEventRTS fadeAudioEvent(m_fadeSoundName);
@@ -1386,7 +1378,6 @@ private:
 	Real						m_minDistanceBFormation;
 	Real						m_maxDistanceFormation;
 	Int							m_objectCount;
-	Bool						m_cc3ScaleTiberiumField;
 	AudioEventRTS				m_bounceSound;
 	Bool						m_requiresLivePlayer;
 	Bool						m_containInsideSourceObject;
@@ -1540,107 +1531,6 @@ void ObjectCreationListStore::addObjectCreationNugget(ObjectCreationNugget* nugg
 	ObjectCreationList& ocl = TheObjectCreationListStore->m_ocls[key];
 	ocl.clear();
 	ini->initFromINI(&ocl, TheObjectCreationListFieldParse);
-}
-
-//-------------------------------------------------------------------------------------------------
-void ObjectCreationListStore::bindFromSageBinary(const Sage::BinaryOCLItem &item)
-{
-	NameKeyType key = TheNameKeyGenerator->nameToKey(item.name.c_str());
-	ObjectCreationList &ocl = m_ocls[key];
-	ocl.clear();
-	ocl.m_chooseOne = item.chooseOne ? TRUE : FALSE;
-
-	for (const std::string &wn : item.fireWeapons)
-	{
-		FireWeaponNugget *nugget = newInstance(FireWeaponNugget);
-		nugget->m_weapon = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(AsciiString(wn.c_str())) : nullptr;
-		ocl.addObjectCreationNugget(nugget);
-	}
-
-	for (const Sage::BinaryOCLAttackNugget &an : item.attacks)
-	{
-		AttackNugget *nugget = newInstance(AttackNugget);
-		nugget->m_numberOfShots = an.numberOfShots;
-		if (an.weaponSlot >= 0 && an.weaponSlot < 9)
-			nugget->m_weaponSlot = (WeaponSlotType)an.weaponSlot;
-		if (an.deliveryDecalRadius > 0.0f)
-			nugget->m_deliveryDecalRadius = SageBinaryBinder::iniQuantizeNum(an.deliveryDecalRadius);
-		ocl.addObjectCreationNugget(nugget);
-	}
-
-	for (const Sage::BinaryOCLCreateObjectNugget &cn : item.creates)
-	{
-		GenericObjectCreationNugget *nugget = newInstance(GenericObjectCreationNugget);
-		nugget->m_nameAreObjects = true;
-		for (size_t i = 0; i < cn.objectNames.size(); )
-		{
-			if (TheGlobalData && TheGlobalData->m_preloadAssets)
-				debrisModelNamesGlobalHack.push_back(AsciiString(cn.objectNames[i].c_str()));
-			nugget->m_names.push_back(AsciiString(cn.objectNames[i].c_str()));
-#if RETAIL_COMPATIBLE_CRC
-			i += 2;
-#else
-			++i;
-#endif
-		}
-		if (!cn.putInContainer.empty())
-			nugget->m_putInContainer.set(cn.putInContainer.c_str());
-		nugget->m_debrisToGenerate = cn.count;
-		if (cn.hasOffset)
-		{
-			nugget->m_offset.x = SageBinaryBinder::iniQuantizeNum(cn.offsetX);
-			nugget->m_offset.y = SageBinaryBinder::iniQuantizeNum(cn.offsetY);
-			nugget->m_offset.z = SageBinaryBinder::iniQuantizeNum(cn.offsetZ);
-		}
-		nugget->m_disposition = (DebrisDisposition)cn.dispositionMask;
-		if (cn.hasLifetime)
-		{
-			nugget->m_minFrames = SageBinaryBinder::msToFramesDuration(cn.minLifetimeMs);
-			nugget->m_maxFrames = SageBinaryBinder::msToFramesDuration(cn.maxLifetimeMs);
-		}
-		if (cn.hasInvulnerableTime)
-			nugget->m_invulnerableTime = SageBinaryBinder::msToFramesDuration(cn.invulnerableTimeMs);
-		if (cn.hasHealth)
-		{
-			nugget->m_minHealth = SageBinaryBinder::percentToReal(cn.minHealthFraction);
-			nugget->m_maxHealth = SageBinaryBinder::percentToReal(cn.maxHealthFraction);
-		}
-		if (cn.skipIfSignificantlyAirborne)
-			nugget->m_skipIfSignificantlyAirborne = TRUE;
-		if (cn.containInsideSourceObject)
-			nugget->m_containInsideSourceObject = TRUE;
-		if (cn.requiresLivePlayer)
-			nugget->m_requiresLivePlayer = TRUE;
-		if (cn.cc3ScaleTiberiumField)
-			nugget->m_cc3ScaleTiberiumField = TRUE;
-		if (cn.orientInForceDirection)
-			nugget->m_orientInForceDirection = TRUE;
-		if (cn.okToChangeModelColor)
-			nugget->m_okToChangeModelColor = TRUE;
-		if (cn.spreadFormation)
-		{
-			nugget->m_spreadFormation = TRUE;
-			nugget->m_minDistanceAFormation = SageBinaryBinder::iniQuantizeNum(cn.minDistanceAFormation);
-			nugget->m_minDistanceBFormation = SageBinaryBinder::iniQuantizeNum(cn.minDistanceBFormation);
-			nugget->m_maxDistanceFormation = SageBinaryBinder::iniQuantizeNum(cn.maxDistanceFormation);
-		}
-		if (cn.fadeIn)
-			nugget->m_fadeIn = TRUE;
-		if (cn.fadeOut)
-			nugget->m_fadeOut = TRUE;
-		if (cn.hasFadeTime)
-			nugget->m_fadeFrames = SageBinaryBinder::msToFramesDuration(cn.fadeTimeMs);
-		if (!cn.fadeSound.empty())
-			nugget->m_fadeSoundName.set(cn.fadeSound.c_str());
-		if (cn.hasRandomForce)
-		{
-			nugget->m_minMag = SageBinaryBinder::iniQuantizeNum(cn.minForceMagnitude);
-			nugget->m_maxMag = SageBinaryBinder::iniQuantizeNum(cn.maxForceMagnitude);
-			nugget->m_minPitch = SageBinaryBinder::degToRad(cn.minForcePitchDeg);
-			nugget->m_maxPitch = SageBinaryBinder::degToRad(cn.maxForcePitchDeg);
-		}
-		ocl.addObjectCreationNugget(nugget);
-	}
 }
 
 //-------------------------------------------------------------------------------------------------

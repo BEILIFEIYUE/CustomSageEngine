@@ -42,8 +42,6 @@ class ObjectCreationListStore;
 class INI;
 class Object;
 
-namespace Sage { struct BinaryOCLItem; }
-
 //-------------------------------------------------------------------------------------------------
 class ObjectCreationNugget : public MemoryPoolObject
 {
@@ -123,7 +121,6 @@ public:
 	const ObjectCreationList *findObjectCreationList(const char* name) const;
 
 	static void parseObjectCreationListDefinition(INI* ini);
-	void bindFromSageBinary(const Sage::BinaryOCLItem &item);
 
 	void addObjectCreationNugget(ObjectCreationNugget* nugget);
 

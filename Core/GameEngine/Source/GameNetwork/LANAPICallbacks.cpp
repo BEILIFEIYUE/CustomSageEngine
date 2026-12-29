@@ -30,6 +30,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "WWLib/strtok_r.h"
+#include "Common/EngineExtension.h"
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
@@ -467,8 +468,7 @@ void LANAPI::OnGameOptions( UnsignedInt playerIP, Int playerSlot, AsciiString op
 						DEBUG_LOG(("Rejecting invalid team %d", val));
 					}
 				}
-				// OpenCNC (665280, E1): Red Alert 3's, his own
-				else if (key == "Handicap" && TheGlobalData->m_ra3Only)
+				else if (key == "Handicap" && EngineExtension::get().acceptsLobbyHandicap())
 				{
 					if (val <= 0 && val >= -100 && val % 5 == 0 && val != slot->getHandicap())
 					{

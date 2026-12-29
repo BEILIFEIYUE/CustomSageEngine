@@ -38,10 +38,9 @@ public:
 	enum { KIND_LAND = 0, KIND_WATER, KIND_AMPHIBIOUS, KINDS };
 	/// the kind by the object's locomotor surfaces; -1: the navmesh does not serve it (cliffs, rubble, air)
 	static Int kindOf(const Object *obj);
-	/// (RA3 survey) links a path's nodes as its optimized path (what the units follow) and marks it optimized
+	/// links a path's nodes as its optimized path (what the units follow) and marks it optimized
 	static void linkOptimized(Path *path);
-	/// (Red Alert 3, bridges item 7) the mesh serves a unit or a goal on this pathfind layer: the ground, and in rules 4 a
-	/// Red Alert 3 bridge's layer (its deck tiles; GGC_RA3_BRIDGE_NAVLAYER_OFF / _ON=1: the ground only / also rules 2-3)
+	/// the mesh serves a unit or a goal on this pathfind layer: the ground, or a custom bridge deck layer
 	static Bool layerServed(Int layer);
 
 	/// what became of the path queries (GGC_NAVMESH_STATS)
@@ -54,9 +53,9 @@ public:
 		OUTCOME_PARTIAL,		///< the goal cannot be reached (or the path is too long): the grid finds the closest way
 		OUTCOME_FAILED,			///< Detour failed
 		OUTCOME_TO_NEAREST,		///< (C2) the goal in another connected area: a path to the nearest point of the unit's
-		OUTCOME_AT_END,			///< (RA3 survey) the unit already at the end (or the straight path cut short): served
-		OUTCOME_BRIDGE_GRID,	///< (RA3 bridges) the goal in another area joined by a bridge: the grid the whole way
-		OUTCOME_BRIDGE_ROUTE,	///< (RA3 bridges) the same: the navmesh to the bridge, the grid over it, the navmesh on
+		OUTCOME_AT_END,			///< the unit already at the end (or the straight path cut short): served
+		OUTCOME_BRIDGE_GRID,	///< the goal in another area joined by a bridge: the grid the whole way
+		OUTCOME_BRIDGE_ROUTE,	///< the same: the navmesh to the bridge, the grid over it, the navmesh on
 		OUTCOME_COUNT
 	};
 
@@ -102,18 +101,18 @@ public:
 	/// addTile failed). They are missing from the mesh, so watch this number.
 	Int getBuildFailures() const { return m_buildFailures; }
 	Int getOutcomeCount(Outcome outcome) const { return m_outcomes[outcome]; }
-	/// (RA3 survey) the attack paths: 0 stopped at a point to attack from, 1 as near as it goes, 2 left to the grid
+	/// the attack paths: 0 stopped at a point to attack from, 1 as near as it goes, 2 left to the grid
 	void noteAttack(Int what) { if (what >= 0 && what < 3) ++m_attack[what]; }
 
 private:
-	/// OpenCNC (Red Alert 3, bridge 7 crossing): the goal in another area that a Red Alert 3 bridge route joins to the
-	/// start's: 0 no route (*path untouched), 1 a route and *path its path (nullptr: the grid's), see findPath
-	Int findPathOverRA3Bridge(const Object *obj, const Coord3D *from, const Coord3D *to, Int sizeClass, Int kind,
+	/// the goal in another area that a bridge route joins to the start's: 0 no route (*path untouched),
+	/// 1 a route and *path its path (nullptr: the grid's), see findPath
+	Int findPathOverBridge(const Object *obj, const Coord3D *from, const Coord3D *to, Int sizeClass, Int kind,
 		Int startArea, Int endArea, Bool *toNearest, class Path **path);
-	/// (findPathOverRA3Bridge) the frame until which each Red Alert 3 bridge (in the bridge list's order) is left out of the
+	/// (findPathOverBridge) the frame until which each bridge (in the bridge list's order) is left out of the
 	/// routes: its grid leg found nothing
-	enum { RA3_ROUTE_MAX_BRIDGES = 64 };
-	UnsignedInt m_ra3LegBlockedUntil[RA3_ROUTE_MAX_BRIDGES] = {};
+	enum { ROUTE_MAX_BRIDGES = 64 };
+	UnsignedInt m_legBlockedUntil[ROUTE_MAX_BRIDGES] = {};
 	class Impl;
 	Impl *m_impl = nullptr;
 	bool m_built = false;
@@ -127,9 +126,9 @@ private:
 
 	/// Builds (or replaces) one tile of one size class's mesh from the
 	/// pathfinder grid as it is now; returns its polygon count (0: empty tile).
-	/// (Red Alert 3, bridges item 7) layer 0: the ground; else a Red Alert 3 bridge's pathfind layer (its deck's tile)
+	/// layer 0: the ground; else a bridge's pathfind layer (its deck's tile)
 	Int buildTile(Int tx, Int ty, Int sizeClass, Int layer = 0);
-	/// (bridges item 7; GGC_RA3_BRIDGE_NAVLAYER_OFF=1: none) the deck tiles of the Red Alert 3 bridges at this tile
+	/// the deck tiles of the bridges at this tile
 	Int buildBridgeTiles(Int tx, Int ty, Int sizeClass);
 
 	void printStats() const;

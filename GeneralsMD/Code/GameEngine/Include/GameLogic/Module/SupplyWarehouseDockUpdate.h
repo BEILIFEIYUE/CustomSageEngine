@@ -46,7 +46,6 @@ public:
 
 	Int m_startingBoxesData;
 	Bool m_deleteWhenEmpty;
-	Int m_cc3BoxValue; ///< OpenCNC (multi-game 1.4.1): Command & Conquer 3 Tiberium crystal value per box (0: default box value)
 };
 
 //-------------------------------------------------------------------------------------------------

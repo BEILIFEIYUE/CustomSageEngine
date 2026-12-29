@@ -61,7 +61,6 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
-#include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/SkirmishAI.h"
 #include "GameLogic/Damage.h"
@@ -265,10 +264,6 @@ void ZHPlayer::init(const PlayerTemplate* pt)
 			{
 				m_money.deposit( TheGlobalData->m_defaultStartingCash.countMoney(), FALSE, FALSE );
 			}
-			else if ( TheGlobalData->m_ra3Only && TheMultiplayerSettings )
-			{
-				m_money.deposit( TheMultiplayerSettings->getDefaultStartingMoney().countMoney(), FALSE, FALSE );
-			}
 		}
 
 		m_playerDisplayName.clear();
@@ -455,8 +450,8 @@ void ZHPlayer::initFromDict(const Dict* d)
 			}
 		}
 
-		DEBUG_ASSERTCRASH(skirmish || (TheGlobalData && TheGlobalData->m_ra3Only), ("Could not find skirmish player for side %s... quietly making into nonskirmish.", getSide().str()));
-		if (!skirmish && (!TheGlobalData || !TheGlobalData->m_ra3Only))
+		DEBUG_ASSERTCRASH(skirmish, ("Could not find skirmish player for side %s... quietly making into nonskirmish.", getSide().str()));
+		if (!skirmish)
 			forceHuman = true;
 
 	}

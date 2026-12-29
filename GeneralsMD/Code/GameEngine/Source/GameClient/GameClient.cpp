@@ -347,9 +347,7 @@ void GameClient::init()
 	}
 
 	// create the window manager
-	// OpenCNC: Red Alert 3 mode has none of Zero Hour's window layouts; its interface comes later
-	// (R7), so the windows the game asks for are invisible stand-ins, as in a headless game
-	TheWindowManager = (TheGlobalData->m_headless || TheGlobalData->m_ra3Only) ? NEW GameWindowManagerDummy : createWindowManager();
+	TheWindowManager = (TheGlobalData->m_headless || !InGameUIExtension::get().usesEngineWindowManager()) ? NEW GameWindowManagerDummy : createWindowManager();
 	if( TheWindowManager )
 	{
 
@@ -545,8 +543,7 @@ void GameClient::update()
 			delete m_intro;
 			m_intro = nullptr;
 
-			// (OpenCNC, R7.7) Red Alert 3 mode: its own front end (Data\Lua\main.lua), not Zero Hour's shell
-			if (!TheGlobalData->m_ra3Only)
+			if (InGameUIExtension::get().usesEngineShell())
 			{
 				TheShell->showShellMap(TRUE);
 				TheShell->showShell();

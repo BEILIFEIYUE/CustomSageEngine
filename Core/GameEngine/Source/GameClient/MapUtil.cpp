@@ -31,6 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/crc.h"
+#include "Common/EngineExtension.h"
 #include "Common/FileSystem.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/file.h"
@@ -105,42 +106,7 @@ static UnsignedInt calcCRC( AsciiString fname )
 	fp->close();
 	fp = nullptr;
 
-	// OpenCNC (net0, P0-8): a Red Alert 3 map's own asset stream is part of the map (its objects, scripts and the art only
-	// it has: SageAssetManager::loadMapStreams, <folder>\map.manifest, or the version <folder>\map.version names). Its
-	// manifest (the stream's checksum and every asset's hash) goes into the map's CRC too, so a player whose stream is not
-	// the host's "does not have the map" (RA3Lan's start check), as with another .map file
-	if (TheGlobalData && TheGlobalData->m_ra3Only)
-	{
-		std::string base = fname.str();
-		const size_t slash = base.find_last_of("\\/");
-		base = (slash == std::string::npos ? std::string() : base.substr(0, slash + 1)) + "map";
-		const std::string versionFile = base + ".version";
-		if (TheFileSystem->doesFileExist(versionFile.c_str()))
-		{
-			if (File *vf = TheFileSystem->openFile(versionFile.c_str(), File::READ | File::BINARY))
-			{
-				char v[32] = {};
-				const Int n = vf->read(v, sizeof(v) - 1);
-				vf->close();
-				std::string ver(v, n > 0 ? (size_t)n : 0);
-				while (!ver.empty() && (ver.back() == '\r' || ver.back() == '\n' || ver.back() == ' ' || ver.back() == 0))
-					ver.pop_back();
-				base += ver;
-			}
-		}
-		const std::string manifest = base + ".manifest";
-		if (TheFileSystem->doesFileExist(manifest.c_str()))
-		{
-			if (File *mf = TheFileSystem->openFile(manifest.c_str(), File::READ | File::BINARY))
-			{
-				while ( (num=mf->read(buf, 4096)) > 0 )
-				{
-					theCRC.computeCRC(buf, num);
-				}
-				mf->close();
-			}
-		}
-	}
+	EngineExtension::get().appendMapAssetCRC(fname, theCRC);
 
 	return theCRC.get();
 }
@@ -359,10 +325,7 @@ const char *const MapCache::m_mapCacheName = "MapCache.ini";
 
 AsciiString MapCache::getMapDir() const
 {
-	// OpenCNC: Red Alert 3's maps are under data\maps (official, bonus and community folders)
-	if (TheGlobalData && TheGlobalData->m_ra3Only)
-		return "data\\maps";
-	return "Maps";
+	return EngineExtension::get().getOfficialMapDir();
 }
 
 AsciiString MapCache::getUserMapDir() const
@@ -482,24 +445,19 @@ void MapCache::updateCache()
 		m_doCreateStandardMapCacheINI = FALSE;
 	}
 
-	// OpenCNC: Red Alert 3 has no map cache file of ours; its maps are read from the archives each time
-	// (a quick read: only the header, the world info and the objects are parsed)
-	if (TheGlobalData->m_ra3Only && m_doLoadStandardMapCacheINI)
+	if (!EngineExtension::get().usesMapCacheINI() && m_doLoadStandardMapCacheINI)
 	{
 		const DWORD start = GetTickCount();
 		loadMapsFromDisk(mapDir, TRUE);
 		m_doLoadStandardMapCacheINI = FALSE;
-		fprintf(stderr, "[ra3] map cache: %u maps read in %u ms\n", (unsigned)size(), (unsigned)(GetTickCount() - start));
+		fprintf(stderr, "[mapcache] %u maps read in %u ms\n", (unsigned)size(), (unsigned)(GetTickCount() - start));
 		fflush(stderr);
 	}
 
 	// Load user map cache first.
-	// OpenCNC (net0, P0-8): not in a SAGE game: a cache written before a Red Alert 3 map's CRC took its stream in
-	// (calcCRC) would keep the old CRC (a map whose size is the same is not read again), and RA3Lan's start check would
-	// find the players without the same map. The user's maps are read from disk instead (a few files)
 	if (m_doLoadUserMapCacheINI)
 	{
-		if (!TheGlobalData->m_ra3Only)
+		if (EngineExtension::get().usesMapCacheINI())
 			loadMapsFromMapCacheINI(userMapDir);
 		m_doLoadUserMapCacheINI = FALSE;
 	}

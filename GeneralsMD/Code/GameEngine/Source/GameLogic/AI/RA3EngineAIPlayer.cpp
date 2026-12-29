@@ -44,8 +44,10 @@
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/CC3EngineAIPlayer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -333,16 +335,23 @@ void RA3EngineAI::buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBu
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (83D080) somebody of it is under construction. (Not here: a HORDE that is not complete, none of the data's objects is one)
+/// (83D080; CC3 1.9 0x498D08) somebody of it is under construction, or in CC3/KW a HORDE has 0 contained members yet.
 /// GGC_RA3_TEAM_WAITS_BUILT_OLD=1: not asked
 static Bool waitsForBuilt( const Team *team )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_WAITS_BUILT_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
+	const Bool checkHorde = CC3EngineAIPlayer::active();
 	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+	{
 		if (it.cur()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 			return TRUE;
+		if (checkHorde && it.cur()->isKindOf(KINDOF_HORDE))
+			if (const ContainModuleInterface *contain = it.cur()->getContain())
+				if (contain->getContainCount() == 0)
+					return TRUE;
+	}
 	return FALSE;
 }
 
@@ -813,11 +822,11 @@ void RA3EngineAI::toReady( TeamInQueue *team )
 namespace
 {
 
-/// GGC_RA3_TEAM_QUEUE_OLD=1, and the other games (not read): a team's time and its number looked at together, and every team once
+/// GGC_RA3_TEAM_QUEUE_OLD=1, and non-SAGE-2.0 engine AI: a team's time and its number looked at together, and every team once
 Bool queueAsOriginal()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_QUEUE_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+	return (Sage::isRedAlert3Family() || CC3EngineAIPlayer::active()) && !(old != nullptr && old[0] == '1');
 }
 
 /// what is there of a team's orders
@@ -1085,11 +1094,12 @@ static Bool isStrong( const Player *player )
 	return player->hasAnyUnits() && player->hasAnyBuildFacility();
 }
 
-/// (815FC0, E1) GGC_RA3_ENGINE_AI_CREEPS_OLD=1: PlyrCreeps may be the enemy, as before
+/// (815FC0; CC3 1.9 0x58E6DE, E1) GGC_RA3_ENGINE_AI_CREEPS_OLD=1: PlyrCreeps may be the enemy, as before
 static Bool isCreeps( const Player *player )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_CREEPS_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && player->getPlayerNameKey() == NAMEKEY("PlyrCreeps");
+	return (Sage::isRedAlert3Family() || CC3EngineAIPlayer::active()) && !(old != nullptr && old[0] == '1')
+		&& player->getPlayerNameKey() == NAMEKEY("PlyrCreeps");
 }
 
 /** (815FC0, E1) kept while he has units and something to build with. Else the nearest enemy that has anything, by the middle of his buildings;

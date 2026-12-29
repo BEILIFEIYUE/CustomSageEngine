@@ -166,6 +166,17 @@ public:
 	virtual void xferCRC( Xfer *xfer ) override;
 	virtual XferVersion getXferVersion( Xfer *xfer, XferVersion version ) const override;
 	virtual void xferSaved( Xfer *xfer, XferVersion version ) override;
+	virtual void onMoneyWithdraw( Int playerIndex, UnsignedInt amount ) override;
+	virtual void onSetStartingCash( Int playerIndex, UnsignedInt amount ) override;
+	virtual XferVersion getMoneyXferVersion( Xfer *xfer, XferVersion baseVersion ) const override;
+	virtual void onTeamDestroyed( const Team &team ) override;
+	virtual void registerCampaignSnapshot( GameState &state ) override;
+	virtual void registerLogicSnapshots( GameState &state ) override;
+	virtual Bool keepsFullPortableMapSubpath() const override { return TRUE; }
+	virtual Bool usesExactTriggerEdges() const override;
+	virtual Bool logsWaterAreas() const override;
+	virtual void normalizeMapSideDict( Dict &d ) const override;
+	virtual Bool describeObjectStateMachine( const Object *obj, char *buf, size_t cap ) const override;
 
 private:
 	/// OpenCNC (rules 4, round 25 C (a)) the phase arrays: append to array a (-1: the forever list), take out

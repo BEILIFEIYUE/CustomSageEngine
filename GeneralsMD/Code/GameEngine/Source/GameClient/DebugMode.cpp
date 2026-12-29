@@ -37,7 +37,6 @@
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -230,7 +229,10 @@ std::wstring describe(const Object *o, int number)
 			s += L"    \u8DEF\u5F84: \u65E0";
 		s += L"\r\n";
 		ICoord2D atCell, toCell;
-		RA3PathGrid::cellsOfTen(o, atCell, toCell);
+		if (TheAI && TheAI->pathfinder())
+			TheAI->pathfinder()->debugCellsOfTen(o, atCell, toCell);
+		else
+			atCell = toCell = { -1, -1 };
 		const ICoord2D *cur = &atCell, *goal = &toCell;
 		s += format(L"    \u5BFB\u8DEF\u683C: \u5F53\u524D (%d, %d)  \u76EE\u6807 (%d, %d)\r\n", cur->x, cur->y, goal->x, goal->y);
 	}
@@ -550,29 +552,16 @@ void geometry(const Object *o, Real width)
 		line3(ring[k], ring[(k + 1) % ring.size()], width, WHITE);
 }
 
-/// the unit has that cell (of 10) by its claim on Red Alert 3's cell of 20 under it, or in the 10-unit cells themselves
 bool holds(const Object *o, Int x, Int y, bool goal)
 {
-	const RA3Pathfinder *grid = RA3Pathfinder::get();
-	if (grid != nullptr && !grid->ra3Claims10())
-	{
-		if (x < 0 || y < 0)
-			return false;
-		const Int L = (Int)o->getLayer() >= 2 ? (Int)o->getLayer() : 1;
-		for (const RA3PathGrid::Claim *c = grid->firstClaim(L, x / 2, y / 2, goal ? RA3PathGrid::CLAIM_GOAL : RA3PathGrid::CLAIM_POS); c != nullptr; c = c->next)
-			if (c->obj == o)
-				return true;
-		return false;
-	}
-	const PathfindCell *c = TheAI->pathfinder()->getCell(o->getLayer(), x, y);
-	return c != nullptr && (goal ? c->getGoalUnit() : c->getPosUnit()) == o->getID();
+	return TheAI && TheAI->pathfinder() && TheAI->pathfinder()->debugUnitHoldsCell10(o, x, y, goal ? TRUE : FALSE);
 }
 
 void unitCells(const Object *o, const AIUpdateInterface *ai, Real width)
 {
 	const PathfindLayerEnum layer = o->getLayer();
 	ICoord2D atCell, toCell;
-	RA3PathGrid::cellsOfTen(o, atCell, toCell);
+	TheAI->pathfinder()->debugCellsOfTen(o, atCell, toCell);
 	const ICoord2D *cur = &atCell;
 	const Int R = 4;
 	for (Int y = cur->y - R; y <= cur->y + R; ++y)
@@ -647,7 +636,6 @@ void path(const Object *o, const AIUpdateInterface *ai, Real width)
 void buildingCells(const Object *o, Real width)
 {
 	Pathfinder *pf = TheAI->pathfinder();
-	const ObjectID id = o->getID();
 	const Coord3D *at = o->getPosition();
 	const Real reach = o->getGeometryInfo().getBoundingCircleRadius() + 2 * PATHFIND_CELL_SIZE_F;
 	const Int x0 = REAL_TO_INT_FLOOR((at->x - reach) / PATHFIND_CELL_SIZE_F), x1 = REAL_TO_INT_FLOOR((at->x + reach) / PATHFIND_CELL_SIZE_F);
@@ -655,10 +643,7 @@ void buildingCells(const Object *o, Real width)
 	for (Int y = y0; y <= y1; ++y)
 		for (Int x = x0; x <= x1; ++x)
 		{
-			const PathfindCell *c = pf->getCell(o->getLayer(), x, y);
-			const RA3Pathfinder *grid = RA3Pathfinder::get();
-			const RA3PathGrid::RA3Cell *c20 = grid != nullptr && !grid->ra3Map10() && x >= 0 && y >= 0 ? grid->ra3Cell(x / 2, y / 2) : nullptr;
-			if (c20 != nullptr ? c20->owner == id : c && c->getObstacleID() == id)
+			if (pf->debugBuildingHoldsCell10(o, x, y))
 			{
 				cell(x, y, at->z, width, RED);
 				++s_drawn.buildingCells;
@@ -905,7 +890,7 @@ void DebugMode::drawOverlay()
 		if (log && picked && ++drawnFrames % 60 == 0)
 		{
 			ICoord2D atCell, toCell;
-			RA3PathGrid::cellsOfTen(o, atCell, toCell);
+			TheAI->pathfinder()->debugCellsOfTen(o, atCell, toCell);
 			const ICoord2D *cur = &atCell, *goal = &toCell;
 			int pos = 0, goals = 0, nodes = 0;
 			for (Int y = cur->y - 10; y <= cur->y + 10; ++y)

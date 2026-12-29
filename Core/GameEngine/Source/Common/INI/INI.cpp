@@ -35,12 +35,12 @@
 #include "Common/INIException.h"
 
 #include "Common/DamageFX.h"
+#include "Common/EngineExtension.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/ModuleFactory.h"
-#include "Common/SageAssetManager.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
@@ -225,10 +225,9 @@ UnsignedInt INI::loadFileDirectory( AsciiString fileDirName, INILoadType loadTyp
 	if (expectFileFound && filesRead == 0)
 	{
 #if RTS_ZEROHOUR
-		// OpenCNC: in Red Alert 3 mode the base data has only what the game needs (GeneralsMD/RA3Base)
-		if (TheGlobalData && TheGlobalData->m_ra3Only)
+		if (!EngineExtension::get().requiresAllEngineINIDirectories())
 		{
-			fprintf(stderr, "[ra3only] no INI files for %s\n", fileDirName.str());
+			EngineExtension::get().onMissingEngineINIDirectory(fileDirName);
 			return filesRead;
 		}
 #endif
@@ -388,10 +387,7 @@ static INIFieldParseProc findFieldParse(const FieldParse* parseTable, const char
 //-------------------------------------------------------------------------------------------------
 UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 {
-	// OpenCNC: a SAGE game's own INI file (Command & Conquer 3's and Kane's Wrath's data\ini, in their archives) is in
-	// another dialect, and its settings are not the engine's: what the engine needs for such a game is in its base
-	// folder (GeneralsMD/RA3Base) or imported from the game's assets (Common/SageAssetManager.h)
-	if ( TheSageAssetManager && TheSageAssetManager->isGameFile( filename ) )
+	if ( EngineExtension::isMountedGameFile( filename ) )
 		return 0;
 
 	setFPMode(); // so we have consistent Real values for GameLogic -MDC
@@ -402,7 +398,7 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Parse INI text held in memory (definitions made by the engine itself, e.g. imported RA3 objects) */
+/** Parse INI text held in memory (definitions made by the engine itself) */
 //-------------------------------------------------------------------------------------------------
 UnsignedInt INI::loadFromMemory( AsciiString name, const char *text, size_t length, INILoadType loadType, Xfer *pXfer )
 {

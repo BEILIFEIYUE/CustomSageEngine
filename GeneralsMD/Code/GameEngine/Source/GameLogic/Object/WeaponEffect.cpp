@@ -97,7 +97,7 @@ const WeaponObjectFilter *WeaponEffect::parseFilter(INI *ini)
 	return f;
 }
 
-const WeaponObjectFilter *WeaponEffect::createFilterFromSageString(const char *text)
+const WeaponObjectFilter *WeaponEffect::createFilterFromString(const char *text)
 {
 	WeaponObjectFilter *f = new WeaponObjectFilter;
 	allFilters().push_back(f);

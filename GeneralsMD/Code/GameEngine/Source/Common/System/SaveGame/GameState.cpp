@@ -53,13 +53,10 @@
 #include "GameClient/ParticleSys.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "Common/Recorder.h"	// OpenCNC (the recorder's writes): the replay flushed before a save
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/PartitionManager.h"
-#include "Common/RA3CampaignData5.h"
-#include "GameLogic/RA3GroupOrders.h"
-#include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/TerrainLogic.h"
@@ -314,8 +311,7 @@ void GameState::init()
 	// add all the snapshot objects to our list of data blocks for save game files
 	addSnapshotBlock( GAME_STATE_BLOCK_STRING,				TheGameState,							SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( CAMPAIGN_BLOCK_STRING,					TheCampaignManager,				SNAPSHOT_SAVELOAD );
-	if( TheGlobalData->m_ra3Only )	// OpenCNC: which of Red Alert 3's missions it is, known before the map is read
-		addSnapshotBlock( "CHUNK_RA3Campaign",					RA3CampaignData5::missionSnapshot(),	SNAPSHOT_SAVELOAD );
+	GameLogicExtension::current().registerCampaignSnapshot( *this );
 	addSnapshotBlock( "CHUNK_GameStateMap",						TheGameStateMap,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TerrainLogic",						TheTerrainLogic,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TeamFactory",						TheTeamFactory,						SNAPSHOT_SAVELOAD );
@@ -324,12 +320,7 @@ void GameState::init()
 	addSnapshotBlock( "CHUNK_Radar",									TheRadar,									SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_ScriptEngine",						TheScriptEngine,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_SidesList",							TheSidesList,							SNAPSHOT_SAVELOAD );
-	if( TheGlobalData->m_ra3Only )	// OpenCNC: Red Alert 3's map scripts have a state of their own (RA3Scripts.cpp)
-	{
-		addSnapshotBlock( "CHUNK_RA3Scripts",						RA3Scripts::stateSnapshot(),	SNAPSHOT_SAVELOAD );
-		addSnapshotBlock( "CHUNK_RA3GroupOrders",				RA3GroupOrders::stateSnapshot(),	SNAPSHOT_SAVELOAD );
-		addSnapshotBlock( "CHUNK_RA3Pathfinder",				RA3Pathfinder::requestsSnapshot(),	SNAPSHOT_SAVELOAD );
-	}
+	GameLogicExtension::current().registerLogicSnapshots( *this );
 	addSnapshotBlock( "CHUNK_TacticalView",						TheTacticalView,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GameClient",							TheGameClient,						SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_InGameUI",								TheInGameUI,							SNAPSHOT_SAVELOAD );
@@ -919,12 +910,9 @@ static AsciiString getMapLeafAndDirName(const AsciiString& in)
 }
 
 // ------------------------------------------------------------------------------------------------
-/** The part of a map path below the map folder that is kept in a portable path: "foo\foo.map".
-	OpenCNC: Red Alert 3's maps are a level deeper ("official\foo\foo.map" below "data\maps"), so
-	there everything below the map folder is kept. */
 static AsciiString getPortableMapPart(const AsciiString& in, const char* mapDirPrefix)
 {
-	if (TheGlobalData && TheGlobalData->m_ra3Only && in.startsWithNoCase(mapDirPrefix))
+	if (GameLogicExtension::current().keepsFullPortableMapSubpath() && in.startsWithNoCase(mapDirPrefix))
 	{
 		const char* rest = in.str() + strlen(mapDirPrefix);
 		while (*rest == '\\')

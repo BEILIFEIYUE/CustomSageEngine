@@ -31,9 +31,9 @@
 #include "stdlib.h"
 #include "Compression.h"
 #include "Common/DataChunk.h"
+#include "Common/EngineExtension.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
-#include "Common/SageAssetDatabase.h"
 
 // If verbose, lots of debug logging.
 #define not_VERBOSE
@@ -62,24 +62,7 @@ Bool CachedFileInputStream::open(AsciiString path)
 		m_pos=0;
 	}
 
-	// OpenCNC: Red Alert 3 keeps its maps RefPack-compressed in the archives (a raw RefPack stream,
-	// around the "EAR" data handled below); a Generals map never starts with a RefPack header.
-	if (m_buffer && m_size > 0 && Sage::isRefPack(reinterpret_cast<const uint8_t *>(m_buffer), m_size))
-	{
-		std::vector<uint8_t> expanded;
-		std::string error;
-		if (Sage::refPackDecompress(reinterpret_cast<const uint8_t *>(m_buffer), m_size, expanded, error) && !expanded.empty())
-		{
-			delete[] m_buffer;
-			m_buffer = NEW char[expanded.size()];
-			memcpy(m_buffer, expanded.data(), expanded.size());
-			m_size = static_cast<Int>(expanded.size());
-		}
-		else
-		{
-			DEBUG_LOG(("CachedFileInputStream::open() - %s: %s", path.str(), error.c_str()));
-		}
-	}
+	EngineExtension::expandCompressedStream(m_buffer, m_size, path);
 
 	if (CompressionManager::isDataCompressed(m_buffer, m_size) == 0)
 	{

@@ -31,7 +31,6 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
-#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #define DEFINE_GUI_COMMAND_NAMES
 #define DEFINE_COMMAND_OPTION_NAMES
 #define DEFINE_WEAPONSLOTTYPE_NAMES
@@ -55,6 +54,7 @@
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/OCLUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -107,7 +107,7 @@ const FieldParse CommandButton::s_commandButtonFieldParseTable[] =
 	{ "Options",							INI::parseBitString32,		   TheCommandOptionNames, offsetof( CommandButton, m_options ) },
 	{ "Object",								INI::parseThingTemplate,		 nullptr, offsetof( CommandButton, m_thingTemplate ) },
 	{ "Upgrade",							INI::parseUpgradeTemplate,	 nullptr, offsetof( CommandButton, m_upgradeTemplate ) },
-	{ "WeaponSlot",						INI::parseLookupList,				 TheRA3WeaponSlotTypeNamesLookupList, offsetof( CommandButton, m_weaponSlot ) },
+	{ "WeaponSlot",						INI::parseLookupList,				 TheExtendedWeaponSlotTypeNamesLookupList, offsetof( CommandButton, m_weaponSlot ) },
 	{ "MaxShotsToFire",				INI::parseInt,							 nullptr, offsetof( CommandButton, m_maxShotsToFire ) },
 	{ "Science",							INI::parseScienceVector,					 nullptr, offsetof( CommandButton, m_science ) },
 	{ "SpecialPower",					INI::parseSpecialPowerTemplate,			 nullptr, offsetof( CommandButton, m_specialPower ) },

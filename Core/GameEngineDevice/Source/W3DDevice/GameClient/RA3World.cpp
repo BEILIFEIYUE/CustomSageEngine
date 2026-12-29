@@ -284,6 +284,28 @@ public:
 		if (RA3Plan::planning() || RA3Plan::executing() || RA3Plan::chainMode())
 			RA3Plan::lines(lines);
 	}
+	virtual Bool skipsFallbackUnicodeFontForOwnCJK() const override { return TRUE; }
+	virtual Bool hasFrontEndShellMap() const override { return FALSE; }
+	virtual Real minLetterBoxFraction() const override { return 0.12f; }
+	virtual Bool fadesBottomLetterBoxBar() const override { return TRUE; }
+	virtual Bool drawsTerrainBibs() const override { return FALSE; }
+	virtual Bool createsDrawablesForNonW3DProps() const override { return TRUE; }
+	virtual Int getShroudTexelsPerCell(Int smoothDefault) const override
+	{
+		const char *t = getenv("GGC_RA3_SHROUD_TEXELS");
+		Int texels = t ? atoi(t) : smoothDefault;
+		if (texels < 1)
+			texels = 1;
+		if (texels > 8)
+			texels = 8;
+		return texels;
+	}
+	virtual Int getShroudDumpFrame() const override
+	{
+		static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+		return at ? atoi(at) : -1;
+	}
+	virtual Bool drawsDashedRallyLines() const override { return TRUE; }
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -292,6 +314,11 @@ class ZeroHourWorld : public W3DWorldExtension
 {
 public:
 	virtual void drawOverAll(Int width, Int height) const override { RA3ModelPreview::render(width, height); }
+	virtual Int getShroudDumpFrame() const override
+	{
+		static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+		return at ? atoi(at) : -1;
+	}
 };
 
 W3DWorldExtension &W3DWorldExtension::get()

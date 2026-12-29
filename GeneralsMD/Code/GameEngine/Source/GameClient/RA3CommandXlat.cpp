@@ -42,6 +42,7 @@
 #include "GameClient/CommandXlatExtension.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/Keyboard.h"
 #include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3ContextOrders.h"
@@ -67,6 +68,8 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3CollectState.h"
+#include "GameLogic/RA3Commands.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Visibility.h"
@@ -865,6 +868,11 @@ public:
 	virtual Real turnOfPixel() const override { return RA3ViewControls::turnOfPixel(); }
 	virtual Bool zoomsBy( Real steps ) const override { return RA3ViewControls::zoom( steps ); }
 	virtual void onViewSaved() const override { RA3ViewControls::saved(); }
+	virtual Bool isCollectableCrate( const Object *obj ) const override;
+	virtual Bool canSelectionCollectCrate( const Object *crate ) const override;
+	virtual Bool postRallyPointForSelection( const Coord3D *pos ) const override;
+	virtual Bool tryRallyOnSelectedFactory( const Object *under, CommandTranslator::CommandEvaluateType type, GameMessage::Type &result ) const override;
+	virtual void appendExitContainerArg( GameMessage *exitMsg, const Object *objWantingExit ) const override;
 
 private:
 	/// (R10.1) in Red Alert 3 an order on what nothing else is done with and is not one's own (an ore node, a neutral building, an
@@ -1108,4 +1116,70 @@ Bool RA3CommandXlat::changeVeterancy( Object *obj, Bool up ) const
 		return TRUE;
 	}
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool ra3RalliesAll()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_ALL_OLD");
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && TheKeyboard != nullptr && TheKeyboard->isShift();
+}
+
+Bool RA3CommandXlat::isCollectableCrate( const Object *obj ) const
+{
+	return RA3Collect::on() && RA3Collect::isCrate( obj );
+}
+
+Bool RA3CommandXlat::canSelectionCollectCrate( const Object *crate ) const
+{
+	Bool reaches = TRUE;
+	if (canReach( crate->getDrawable(), crate->getPosition(), reaches ) && !reaches)
+		return FALSE;
+	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+	for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
+	{
+		const Object *unit = *it ? (*it)->getObject() : nullptr;
+		if (unit && unit->isLocallyControlled() && !unit->isUsingAirborneLocomotor() && !RA3WeaponStatuses::isOn( unit, "CLONED" ))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+Bool RA3CommandXlat::postRallyPointForSelection( const Coord3D *pos ) const
+{
+	if (!ra3RalliesAll())
+		return FALSE;
+	for (const Drawable *draw : *TheInGameUI->getAllSelectedDrawables())
+		if (draw != nullptr && draw->getObject() != nullptr)
+			RA3Commands::postRallyPoint( draw->getObject(), *pos, nullptr, TRUE );
+	return TRUE;
+}
+
+Bool RA3CommandXlat::tryRallyOnSelectedFactory( const Object *under, CommandTranslator::CommandEvaluateType type, GameMessage::Type &result ) const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_CANCEL_OLD");
+	if (under == nullptr || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || under->getDrawable() == nullptr
+		|| !under->getDrawable()->isSelected()
+		|| !TheInGameUI->canSelectedObjectsDoAction( InGameUI::ACTIONTYPE_SET_RALLY_POINT, nullptr, InGameUI::SELECTION_ALL, FALSE ))
+		return FALSE;
+	if (type == CommandTranslator::DO_HINT)
+	{
+		GameMessage *hint = TheMessageStream->appendMessage( GameMessage::MSG_SET_RALLY_POINT_HINT );
+		hint->appendLocationArgument( *under->getPosition() );
+		result = GameMessage::MSG_SET_RALLY_POINT_HINT;
+		return TRUE;
+	}
+	if (type == CommandTranslator::DO_COMMAND)
+		for (const Drawable *draw : *TheInGameUI->getAllSelectedDrawables())
+			if (draw != nullptr && draw->getObject() != nullptr)
+				RA3Commands::postRallyPoint( draw->getObject(), *under->getPosition(), under, ra3RalliesAll() );
+	result = GameMessage::MSG_SET_RALLY_POINT;
+	return TRUE;
+}
+
+void RA3CommandXlat::appendExitContainerArg( GameMessage *exitMsg, const Object *objWantingExit ) const
+{
+	const char *exitOld = GGC_LOGIC_ENV("GGC_RA3_EXIT_ONE_OLD");
+	if (Sage::isRedAlert3Family() && !(exitOld != nullptr && exitOld[0] == '1') && objWantingExit->getContainedBy() != nullptr)
+		exitMsg->appendObjectIDArgument( objWantingExit->getContainedBy()->getID() );
 }

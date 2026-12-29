@@ -74,6 +74,16 @@ static const LookupListRec TheWeaponSlotTypeNamesLookupList[] =
 };
 static_assert(ARRAY_SIZE(TheWeaponSlotTypeNamesLookupList) == WEAPONSLOT_COUNT + 1, "Incorrect array size");
 
+static const LookupListRec TheExtendedWeaponSlotTypeNamesLookupList[] =
+{
+	{ "PRIMARY",		PRIMARY_WEAPON },
+	{ "SECONDARY",	SECONDARY_WEAPON },
+	{ "TERTIARY",		TERTIARY_WEAPON },
+	SAGE_WEAPONSLOTS(SAGE_WEAPONSLOT_LOOKUP_ENTRY)
+
+	{ nullptr, 0	}
+};
+
 #endif
 
 //-------------------------------------------------------------------------------------------------

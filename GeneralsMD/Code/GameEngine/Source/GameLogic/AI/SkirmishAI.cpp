@@ -26,6 +26,7 @@
 #include "Common/SageGame.h"
 #include "Common/Team.h"
 #include "GameLogic/AISkirmishPlayer.h"
+#include "GameLogic/CC3EngineAIPlayer.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3EngineAIPlayer.h"
 #include "GameLogic/RA3EngineAIPlayerOld.h"
@@ -46,6 +47,12 @@ AIPlayer *SkirmishAI::createEngineAI( Player *p, Bool skirmish )
 		if (skirmish)
 			return newInstance(RA3EngineSkirmishPlayerOld)( p );
 		return newInstance(RA3EngineAIPlayerOld)( p );
+	}
+	if (CC3EngineAIPlayer::active())
+	{
+		if (skirmish)
+			return newInstance(CC3EngineSkirmishPlayer)( p );
+		return newInstance(CC3EngineAIPlayer)( p );
 	}
 	if (skirmish)
 	{

@@ -45,7 +45,6 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/RA3Pathfinder.h"
 #include "Common/LogicSwitch.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GameLogicExtension.h"
