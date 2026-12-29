@@ -45,6 +45,7 @@
 #include "W3DDevice/GameClient/RA3View.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/W3DScene.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "WW3D2/camera.h"
 
@@ -577,7 +578,8 @@ void RA3View::renderScene()
 {
 	RA3ModelDraw::beginScene();	// (R11) the world in linear colours into the scene of floats
 	W3DView::renderScene();		// draws the models too (RTS3DScene::Flush)
-	RA3ModelDraw::renderOutlines( m_3DCamera );	// (R10.4) the outlines of what is selected / under the mouse
+	if ( m_3DCamera != nullptr )
+		W3DWorldExtension::get().drawOutlines( *m_3DCamera );	// (R10.4) the outlines of what is selected / under the mouse
 	RA3ModelDraw::applyPostEffects();	// (R10.5) the post effects (bloom, resolve curve, lookup table)
 	RA3ModelDraw::endFrame();
 }

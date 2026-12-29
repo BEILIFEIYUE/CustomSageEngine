@@ -891,8 +891,6 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		h->descriptionTransformed = t.getString("DescriptionTransformed");
 		h->invisibilityOpacityMin = t.getFloat("InvisibilityOpacityMin", 0.4f);
 		h->invisibilityOpacityMax = t.getFloat("InvisibilityOpacityMax", 0.9f);
-		h->healthBoxScale = t.getFloat("HealthBoxScale", 1.5f);
-		h->healthBoxHeightOffset = t.getFloat("HealthBoxHeightOffset", 10.0f);
 		auto weakImg = [&](const char *field) -> std::string
 		{
 			const uint32_t imgId = t.has(field) ? t.getU32(field) : 0;
@@ -1191,16 +1189,14 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			icons.unitTypeIconScale = v.real("UnitTypeIconScale", 0.6f);
 			// OpenCNC (E260 12-14, HEAL_ICON: R51-35 = 527900, E2) the heal / repair icons: each sequence's images (the ImageSequence's
 			// Image references, in order), the scale, the time (read for any game; drawn under rules 4 only: Drawable.cpp)
-			for (int k = 0; k < 4; ++k)
+			for (int k = 0; k < 3; ++k)
 			{
 				const char *seqField = (k == 0) ? "HealUnitIconImageSequence"
 				                     : (k == 1) ? "RepairVehicleIconImageSequence"
-				                     : (k == 2) ? "RepairIconImageSequence"
-				                                : "PowerIconImageSequence";
+				                                : "RepairIconImageSequence";
 				std::vector<const Sage::Asset *> &dst = (k == 0) ? icons.healUnit
 				                                      : (k == 1) ? icons.repairVehicle
-				                                      : (k == 2) ? icons.repairStructure
-				                                                 : icons.powerStructure;
+				                                                 : icons.repairStructure;
 				if (const Asset *seq = v.ref(seqField))
 				{
 					const Sage::XmlView sv = seq->data ? Sage::XmlView::of(seq, *layout) : Sage::XmlView();
@@ -1212,31 +1208,7 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			}
 			icons.healingIconScale = v.real("HealingIconScale", 1.0f);
 			icons.statusIconScale = v.real("StatusIconScale", 1.0f);
-			icons.veterancyIconScale = v.real("VeterancyIconScale", 0.75f);
 			icons.healingIconDisplayTime = v.real("HealingIconDisplayTime", 0.0f);
-			icons.factionVeterancy.clear();
-			const Sage::TokenObject tokRoot = Sage::TokenObject::root(*a);
-			for (const Sage::TokenObject &fv : tokRoot.list("FactionVeterancy"))
-			{
-				const std::string fac = fv.getString("Faction");
-				for (const Sage::TokenObject &ri : fv.list("RankIcon"))
-				{
-					const int rk = ri.getInt("Rank", 0);
-					const Asset *img = ri.getRef("Image");
-					if (!img)
-						img = findAsset("PackedTextureImage", ri.getId("Image"));
-					if (!img)
-						img = findAsset("OnDemandTextureImage", ri.getId("Image"));
-					if (rk > 0 && img)
-					{
-						OverlayIcons::FactionRankIcon entry;
-						entry.faction = fac;
-						entry.rank = rk;
-						entry.image = img;
-						icons.factionVeterancy.push_back(entry);
-					}
-				}
-			}
 		}
 	}
 	return icons;
@@ -1288,46 +1260,6 @@ void RA3UIData::invisibilityOpacity(const ThingTemplate *what, float &low, float
 	const ObjectHelp *h = what ? helpOf(what->getName().str()) : nullptr;
 	low = h ? h->invisibilityOpacityMin : 0.4f;
 	high = h ? h->invisibilityOpacityMax : 0.9f;
-}
-
-void RA3UIData::cc3HealthBoxParams(const ThingTemplate *what, float &outScale, float &outHeightOffset)
-{
-	const ObjectHelp *h = what ? helpOf(what->getName().str()) : nullptr;
-	outScale = h ? h->healthBoxScale : 1.5f;
-	outHeightOffset = h ? h->healthBoxHeightOffset : 10.0f;
-}
-
-const Sage::Asset *RA3UIData::cc3VeterancyIcon(const char *side, int rank)
-{
-	if (!side || rank < 2)
-		return nullptr;
-	const OverlayIcons &icons = overlayIcons();
-	auto baseSide = [](const char *s) -> const char *
-	{
-		if (!s || !*s)
-			return "GDI";
-		if (_stricmp(s, "SteelTalons") == 0 || _stricmp(s, "ZOCOM") == 0 || _strnicmp(s, "GDI", 3) == 0)
-			return "GDI";
-		if (_stricmp(s, "BlackHand") == 0 || _stricmp(s, "MarkedOfKane") == 0 || _strnicmp(s, "NOD", 3) == 0)
-			return "NOD";
-		if (_stricmp(s, "Reaper17") == 0 || _stricmp(s, "Traveler59") == 0 || _strnicmp(s, "Alien", 5) == 0)
-			return "Alien";
-		return s;
-	};
-	for (const OverlayIcons::FactionRankIcon &e : icons.factionVeterancy)
-		if (e.rank == rank && _stricmp(e.faction.c_str(), side) == 0)
-			return e.image;
-	const char *mapped = baseSide(side);
-	for (const OverlayIcons::FactionRankIcon &e : icons.factionVeterancy)
-		if (e.rank == rank && _stricmp(e.faction.c_str(), mapped) == 0)
-			return e.image;
-	char fallbackName[64];
-	snprintf(fallbackName, sizeof(fallbackName), "VeterancyRank%d_%s", rank, mapped);
-	SageAssetManager *mgr = SageAssetManager::active();
-	const Asset *img = mgr ? mgr->find("PackedTextureImage", fallbackName) : nullptr;
-	if (!img)
-		img = SageAssetManager::findAny("PackedTextureImage", fallbackName);
-	return img;
 }
 
 //-------------------------------------------------------------------------------------------------

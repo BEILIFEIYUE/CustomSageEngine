@@ -71,6 +71,7 @@ public:
 	virtual Bool drawWater(CameraClass &camera) const { return FALSE; }								///< TRUE: drawn, not the engine's
 	virtual void drawOpaque(CameraClass &camera) const { }				///< with the rest of the opaque scene
 	virtual void drawBlended(CameraClass &camera, Bool wholeScene) const { }
+	virtual void drawOutlines(CameraClass &camera) const { }
 	virtual void drawInterface(Int width, Int height) const { }
 	virtual void drawOverAll(Int width, Int height) const { }
 

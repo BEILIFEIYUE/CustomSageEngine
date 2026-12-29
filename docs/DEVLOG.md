@@ -29,6 +29,21 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-28：按项目规范将 CC3 / 凯恩之怒雷达小地图、选中地面合并贴花与头顶双框血条拆分为独立 CC3* 类
+
+- **现象**：提交 `fd5afd54d` 把 CC3 / 凯恩之怒专用的 3D 轮廓描边屏蔽、两遍模板合并地面选中贴花、7px 双框头顶血条/角标以及五层雷达小地图直接混写进了 `RA3ModelDraw`、`RA3World`、`RA3DrawableExtension`、`RA3UIData` 和 `RA3Radar`，且部分分支通过可变全局 `Sage::tiberiumGame()`（读取 `Sage::currentGame()`）在运行时切换，导致红警 3 的悬停白边/选中黄边轮廓和小地图民房、科技/矿点图标与 CC3 状态混杂，不符合各游戏独立派生、互不污染的项目规范。
+- **原因**：`RA3*` 类中直接塞入了 `m_cc3ObjectsFrame`、`cc3UpdateObjectsTexture`、`cc3SelectionFeedbackOn`、`cc3HealthBoxParams` 等 CC3 专属状态和绘制分支，没有在工厂创建与世界扩展分发入口按主加载游戏（`TheSageAssetManager->game()`）切分为独立的 `CC3*` 派生类。
+- **修改**：
+  - **雷达小地图拆分（`CC3Radar.h/.cpp`、`RA3Radar.h/.cpp`）**：新建继承自 `RA3Radar` 的 `CC3Radar`，将 CC3 1.9 五层小地图（`TerrainLayer`、`128x128 ObjectsTexture` 6 帧刷新与平民建筑/杂物过滤、`ShroudLayer`、斜接裁剪 `RadarViewBoxEdge` 相机框、`StaticLayer` 干扰雪花线）及 `GGC_CC3_RADAR_OLD` 开关全部迁入 `CC3Radar`；`W3DRadar::create()` 在 `CC3Radar::radarOn()`（主加载游戏为 `Sage::structuredGame(TheSageAssetManager->game())` 且 `GGC_CC3_RADAR_OLD != 1`）时创建 `CC3Radar`，否则创建纯净的 `RA3Radar`（保留红警 3 原版中立民房灰块、四角括号与 `Radar_icon_*` 图标）。
+  - **3D 轮廓描边、拖拽框与地面选中合并贴花拆分（`W3DWorldExtension.h`、`RA3View.cpp`、`RA3World.h/.cpp`、`CC3World.h/.cpp`、`RA3ModelDraw.h/.cpp`）**：在 `W3DWorldExtension` 增加虚函数 `drawOutlines(CameraClass &)`，由 `RA3View::renderScene()` 经 `W3DWorldExtension::get().drawOutlines(*m_3DCamera)` 分发；`RA3World` 始终调用 `RA3ModelDraw::renderOutlines`（`RA3ModelDraw` 内移除全部 CC3 提前返回与地面选中贴花代码）；新建继承自 `RA3World` 的 `CC3World`，按 `TheSageAssetManager->game()` 分发，在 `GGC_CC3_SELECTION_FEEDBACK_OLD != 1` 下屏蔽 `drawOutlines`、设置 `2.0f` `0xBB3FF336` 框选框并在 `drawBlended` 中绘制 CC3 两遍模板合并地面选中贴花（同时承接 `GGC_CC3_WATER_RENDER_OLD` 的 `GlobalWaterSettings` 地图块注册）。
+  - **头顶血条与角标拆分（`CC3DrawableExtension.h/.cpp`、`RA3DrawableExtension.h/.cpp`、`RA3UIData.h/.cpp`、`xmake/targets.lua`）**：新建继承自 `RA3DrawableExtension` 的 `CC3DrawableExtension`，承接 `computeOwnHealthRegion`、`drawOwnIconUI`、`HealthBoxScale` / `HealthBoxHeightOffset`、`PowerIconImageSequence` 及三阵营星级图标读取；`RA3DrawableExtension::createFor` 在 `CC3DrawableExtension::selectionFeedbackOn()` 时创建 `CC3DrawableExtension`，`RA3DrawableExtension` 与 `RA3UIData` 清除全部 CC3 血条/角标字段与代码；在 `xmake/targets.lua` 注册 `CC3DrawableExtension.cpp`、`CC3Radar.cpp` 与 `CC3World.cpp`。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 64 位 `xmake` 编译 0 错误，34 个产物通过 x64 PE32+ 校验；全部 19 个修改/新增源码与构建文件纯 ASCII、`CRLF` 行尾（`bareLF=0`）；
+  - 将军绝命时刻 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）全部通过（`0 bad`）；红警 3 `-ra3luatest` `66 passed, 0 failed`；
+  - 红警 3 `-win -xres 1600 -yres 900` 双人（`tests/window/compare`）及单人（`map_mp_2_feasel1` 单玩家槽）窗口化实测：自身与中立民房悬停白边轮廓、建造场选中黄边轮廓、右上角小地图灰色民房黑边框与白色科技/矿脉 `Radar_icon_*` 图标全部正常显示；
+  - CC3 与凯恩之怒 `-win -xres 1600 -yres 900` 窗口化实测：`d` 档无 3D 轮廓描边，2px 绿框选框、6 人步枪兵小队两遍模板合并地面外环、建造场四角 `Decal_Struct_CO` 贴花、7px 双框合算血条/类型角标及五层小地图全部正常；`o` 档（`GGC_CC3_RADAR_OLD=1`、`GGC_CC3_SELECTION_FEEDBACK_OLD=1`）干净回退到基类。
+
 ## 2026-12-28：合并 main 到 cc3数据导入：CC3 / 凯恩之怒水面渲染、局内 TacticalHUD、选中合并贴花与小地图五层绘制合流
 
 - **内容**：把 `origin/main`（`0febd0386`：第三份外部验收单核对修改、地图脚本双人核完、玩家/队伍/胜负及五款 SAGE 2.0 统一合流）合进 `cc3数据导入`（`fd5afd54d`：CC3 / 凯恩之怒 `WaterShader` 水面渲染、局内 `TacticalHUD` 与暂停菜单、选中地面两遍模板合并贴花 / 7px 双框血条 / 小地图五层绘制）。
