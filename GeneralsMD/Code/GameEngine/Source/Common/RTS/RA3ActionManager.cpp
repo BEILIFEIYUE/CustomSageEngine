@@ -23,6 +23,7 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/CC3ActionManager.h"
 #include "Common/RA3ActionManager.h"
 #include "Common/SageGame.h"
 #include "Common/ZHActionManager.h"
@@ -125,6 +126,8 @@ static Bool isHurt( const BodyModuleInterface *body )
 //-------------------------------------------------------------------------------------------------
 ActionManager *ActionManager::create()
 {
+	if (CC3ActionManager::isActive())
+		return NEW CC3ActionManager;
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
 		return NEW RA3ActionManager;
 	return NEW ZHActionManager;

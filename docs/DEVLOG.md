@@ -24,10 +24,35 @@
 - **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
 - **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
-- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面、单位步态/16 轮旋转扬尘/履带滚动与转弯车辙动画、Manifest v5 全 15 类 `FXNugget` + `BuffNugget` / `DamageFX` / GPU 粒子系统以及原版 8-bit 伽马空间 `2.0x` 过亮打光、3D LUT + 双遍 Bloom 后处理与阵营色均已接通；每一包没做的部分写在各自的条目里。
+- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面、单位步态/16 轮旋转扬尘/履带滚动与转弯车辙动画、Manifest v5 全 15 类 `FXNugget` + `BuffNugget` / `DamageFX` / GPU 粒子系统、原版 8-bit 伽马空间 `2.0x` 过亮打光与 3D LUT + 双遍 Bloom 后处理，以及 `CC3WeaponSet` / `CC3ActionManager` 原版友军/中立与同小队攻击拦截均已接通；每一包没做的部分写在各自的条目里。
 - **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则，开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
+
+## 2026-12-29：修复 CC3 武器系统继承红警 3 导致可自由攻击友军问题（独立派生 CC3WeaponSet 与 CC3ActionManager，分支 cc3数据导入）
+
+- **现象**：CC3 单位在普通选中状态下（未按 Ctrl 强制攻击），鼠标悬停和右键点击己方或友军单位/建筑时直接判为可攻击并开火造成友伤；友军被己方弹头溅射误伤时甚至会触发侵略姿态反击自己人。
+- **原因**：经 CC3 1.9（`cnc3_1.9.analysis.exe.i64`）与红警 3 1.12（`ra3_1.12.game.i64`）IDA 对比查证（E1 + E2）：
+  1. **CC3 与红警 3 对 `Weapon.xml` `RadiusDamageAffects="ALLIES"` 的设计分工完全不同**：
+     - 在 CC3（`Tiberium Wars/Schemas/AssetTypeWeaponTemplate.xsd:832`）中，`RadiusDamageAffects` 的 XSD 默认值为 `"ALLIES ENEMIES NEUTRALS"`（`0x0E`），全库 `389` 个 `WeaponTemplate` 中有 `270` 个显式填写 `ALLIES`、编译进二进制资产后共 `349 / 389`（`89.7%`）带 `ALLIES` 位。该字段（`WeaponTemplate + 0xF0`）在 CC3 1.9 中由 `WeaponEffectNugget::isValidTarget`（`0x006263D7`，见 `0x006264F7..0x0062653E`）读取，真实作用是让 **弹头爆炸 / AOE 溅射与按住 Ctrl 强制开火时落点范围内的友军承受友伤**，并非允许普通攻击指令瞄准友军。
+     - 红警 3（`Red Alert 3/Schemas/AssetTypeWeaponTemplate.xsd:996`）才把默认值改为 `"ENEMIES"`（`0x04`），并拆除了前序友军拦截门，把 `RadiusDamageAffects="ALLIES"` 复用给多功能步兵车维修、磁暴充能、光棱联结等普通右键友军目标武器。
+  2. **CC3 1.9 引擎层在查武器 `RadiusDamageAffects` 之前即硬拦截普通攻击友军/中立**：
+     - UI 悬停与点击（`0x007EF2F8` / `0x00A166ED` -> `0x00A13626` -> `ActionManager::getCanAttackObject` `0x00497490`）以及逻辑指令流（`0x004E7E92` case `562/563` -> `0x005A144A` -> `Object::getAbleToAttackSpecificObject` `0x00645BDF`）都会先进入 **`WeaponSet::getAbleToAttackSpecificObject`（`0x00644587..0x00644817`）**，通过后才调用 `0x006367E6`（`getAbleToUseWeaponAgainstTarget` -> `0x0060DCD3` -> `0x005EF47E` -> `0x005EC5C4` -> `0x006263D7`）。
+     - 在 `0x00644587` 内部设有两道前置关系门控：
+       1. **直接关系门控（`0x006446A5..0x00644709`）**：除 `NEUTRAL` 且目标带 `KindOf[52] == LINKED_TO_FLAG`（`+0x128 & 0x100000`）外，只要关系 `!= ENEMIES`、非强制攻击 `!(attackType & 1)`、非（`ALLIES` 且目标带 `KindOf[3] == ALLY_TARGETABLE` `+0x124 & 0x08`）、`commandSource == CMD_FROM_PLAYER (0)` 且目标无脚本可攻击标志 `!testScriptStatusBit(OBJECT_STATUS_SCRIPT_TARGETABLE)`（`[victim + 0x3CC] & 0x10 == 0`），立即返回 `0`（`ATTACKRESULT_NOT_POSSIBLE`）。
+       2. **驻军表观控制方门控（`0x006447A6..0x006447F6`）**：非强制玩家指令指向带 `getApparentControllingPlayer`（虚表 `+0x60`）的容器且表观控制方与攻击方队伍关系 `!= ENEMIES`、无 `SCRIPT_TARGETABLE` 时，同样返回 `0`。
+     - 此外，在 `ActionManager::getCanAttackObject`（`0x00497490` 的 `0x004974D4..0x00497542`）中，小队（`KindOf[111] == HORDE`）与自身成员、成员与父小队、同小队成员之间即使按住 Ctrl 强制攻击也一律返回 `0`。
+  3. **OpenCNC 旧实现串扰原因**：`RA3WeaponSet::ra3FriendWeaponTargetOn()` 对所有 SAGE 2.0 游戏返回 `TRUE`，使 CC3 错误进入红警 3 放行 `ALLIES` 给武器判定的分支。
+- **修改**（全部 CC3 逻辑均按派生隔离规范做成继承自 `RA3WeaponSet` / `RA3ActionManager` 的独立 `CC3*` 类并放入新文件，由工厂多态创建，受预先登记于 `proposed.txt` 的开关 `GGC_CC3_WEAPON_TARGET_OLD` 控制；红警 3 逻辑与设置 **0 修改**）：
+  - 新建 `CC3WeaponSet.h` 与 `CC3WeaponSet.cpp`（`CC3WeaponSet : public RA3WeaponSet`）：重写 `getAbleToAttackSpecificObject`，按 CC3 1.9 `0x00645BDF`、`0x00644587..0x00644817` 与 `0x00580930` 实现玩家非强制攻击友军/中立拦截、驻军表观控制方关系拦截、`NO_ATTACK` / `NOT_IN_WORLD` / `UNATTACKABLE` / `CONTESTING_BUILDING` 及 `IMMOBILE` `ATTACK_NEEDS_LINE_OF_SIGHT` 视线门控，完整保留 Ctrl 强制攻击友军与 AOE 溅射友伤；`GGC_CC3_WEAPON_TARGET_OLD=1` 时回退 `RA3WeaponSet` 旧实现。
+  - 新建 `CC3ActionManager.h` 与 `CC3ActionManager.cpp`（`CC3ActionManager : public RA3ActionManager`）：重写 `getCanAttackObject`，按 `0x00497490..0x004975DE` 拦截小队对自身成员/父小队/同队成员的攻击（含强制攻击）及无自带武器建筑驻军即时射程判定（`0x0049742A -> 0x004949F9`）。
+  - `RA3WeaponSet.cpp`（`RA3WeaponSet::create`）、`RA3ActionManager.h/.cpp`（`ActionManager::create`，将 `judgesAttack` 调整为 `protected`）与 `xmake/targets.lua` 接入 `CC3WeaponSet` 和 `CC3ActionManager`。
+- **验证**：
+  - `scripts/win64/build-all.sh` 全 34 个 64 位目标编译通过（0 错误）。
+  - 正反例矩阵场景 `cc3_weapon_target`（含普通攻击己方采矿车/电厂/小队拦截、UI 右键 `uiclick` 拒绝、小队强制攻击自身成员拦截、普通攻击敌军坦克、Ctrl 强制攻击己方采矿车扣血、掷弹兵打敌军时 AOE 溅射紧邻友军扣血）：`d` 档 `9 passed, 0 failed`（0 `[SNIPPET_FALLBACK]`），`o` 档（`GGC_CC3_WEAPON_TARGET_OLD=1`）`8 passed, 0 failed`。
+  - CC3 既有战斗/小队/驻军场景（`cc3_combat`、`cc3_squadmsg` `3/3`、`cc3_squadpick` `7/7`、`cc3_squadgarrison` `20/20`）全部 0 失败、0 `[SNIPPET_FALLBACK]`。
+  - 将军 5 个回放（`zh_replays.sh`：`test1` `100/100`、`6v6` `180/180`、`6v6m2` `181/181`、`test1x` `100/100`、`6v6x` `180/180`）：`Generals replays: 0 bad (must be 0)`。
+  - 红警 3 `friend_weapon_target`（`10/10 PASS`）、红警 3 12 个典型场景与起义时刻 `rau_futuretank`（`19/19 PASS`）回归相对 `HEAD` 0 新增红行。
 
 ## 2026-12-29：补齐 CC3 单位与车轮履带动画、FXList/GPU 粒子系统与伽马空间打光后处理（分支 cc3数据导入）
 
