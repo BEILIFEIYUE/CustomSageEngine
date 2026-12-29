@@ -78,12 +78,28 @@ void readDecalInfo(const Sage::TokenObject &tok, RA3ExperienceLevelTemplate::Dec
 		out.texture = tex->instanceName();
 	else if (tok.has("Texture"))
 		out.texture = tok.getString("Texture").c_str();
+	if (const Sage::Asset *tex2 = tok.getRef("Texture2"))
+		out.texture2 = tex2->instanceName();
+	else if (tok.has("Texture2"))
+		out.texture2 = tok.getString("Texture2").c_str();
 	if (tok.has("Style"))
+	{
 		out.style = tok.getString("Style").c_str();
+		out.styleEnum = tok.getInt("Style", 0);
+	}
 	out.sizeX = tok.getFloat("SizeX", 0.0f);
 	out.sizeY = tok.getFloat("SizeY", 0.0f);
 	out.opacityMin = tok.getFloat("OpacityMin", 0.0f);
 	out.opacityMax = tok.getFloat("OpacityMax", 1.0f);
+	out.opacityThrobTime = tok.getFloat("OpacityThrobTime", 1000.0f);
+	if (out.opacityThrobTime <= 0.0f)
+		out.opacityThrobTime = 1000.0f;
+	out.rotationsPerMinute = tok.getFloat("RotationsPerMinute", 0.0f);
+	out.minRadius = tok.getFloat("MinRadius", 0.0f);
+	out.maxRadius = tok.getFloat("MaxRadius", 0.0f);
+	const Int maxUnits = tok.getInt("MaxSelectedUnits", 40);
+	out.maxSelectedUnits = static_cast<UnsignedInt>(maxUnits > 0 ? maxUnits : 40);
+	out.onlyVisibleToOwningPlayer = tok.getBool("OnlyVisibleToOwningPlayer", false) ? TRUE : FALSE;
 }
 
 } // namespace

@@ -2315,6 +2315,19 @@ struct EffectDraw::Impl
 	bool cloudOn = false;
 	bool terrainLights = false;
 	int depthBias = 0;
+	bool hasColorWriteOverride = false;
+	unsigned colorWriteMask = 15;
+	bool hasAlphaTestOverride = false;
+	bool alphaTestEnable = false;
+	unsigned alphaTestFunc = 7;
+	unsigned alphaTestRef = 0x60;
+	bool hasStencilOverride = false;
+	bool stencilEnable = false;
+	unsigned stencilFunc = 8;
+	unsigned stencilPassOp = 1;
+	unsigned stencilRef = 0;
+	unsigned stencilMask = 0xFF;
+	unsigned stencilWriteMask = 0xFF;
 	VK8_Texture textures[VK8_MAX_PROGRAM_SAMPLERS] = {};
 	std::vector<std::pair<std::string, std::array<float, 4>>> inputs;   // values for inputs the vertices lack
 };
@@ -2426,6 +2439,31 @@ void EffectDraw::depthBias(int steps)
 	m_impl->depthBias = steps;
 }
 
+void EffectDraw::setColorWrite(unsigned mask)
+{
+	m_impl->hasColorWriteOverride = true;
+	m_impl->colorWriteMask = mask & 15u;
+}
+
+void EffectDraw::setAlphaTest(bool enable, unsigned func, unsigned refByte)
+{
+	m_impl->hasAlphaTestOverride = true;
+	m_impl->alphaTestEnable = enable;
+	m_impl->alphaTestFunc = func;
+	m_impl->alphaTestRef = refByte & 0xFFu;
+}
+
+void EffectDraw::setStencil(bool enable, unsigned func, unsigned passOp, unsigned ref, unsigned mask, unsigned writeMask)
+{
+	m_impl->hasStencilOverride = true;
+	m_impl->stencilEnable = enable;
+	m_impl->stencilFunc = func;
+	m_impl->stencilPassOp = passOp;
+	m_impl->stencilRef = ref;
+	m_impl->stencilMask = mask;
+	m_impl->stencilWriteMask = writeMask;
+}
+
 void EffectDraw::constants(const Sage::ShaderConstant *constants, size_t count)
 {
 	const RA3FX::Effect *e = m_impl->effect;
@@ -2510,6 +2548,28 @@ bool EffectDraw::drawFrom(const Attribute *attributes, unsigned attributeCount, 
 	}
 	passStates(e, pass, m.regs, d.state);
 	d.state.zBias = m.depthBias;
+	if (m.hasColorWriteOverride)
+		d.state.colorWriteMask = m.colorWriteMask;
+	if (m.hasAlphaTestOverride)
+	{
+		if (float *at = m.regs.at(e.alphaTestRegister))
+		{
+			at[0] = m.alphaTestEnable ? 1.0f : 0.0f;
+			at[1] = static_cast<float>(m.alphaTestRef) / 255.0f;
+			at[2] = static_cast<float>(m.alphaTestFunc);
+		}
+	}
+	if (m.hasStencilOverride)
+	{
+		d.state.stencilEnable = m.stencilEnable ? 1u : 0u;
+		d.state.stencilFunc = m.stencilFunc;
+		d.state.stencilFail = 1u;
+		d.state.stencilZFail = 1u;
+		d.state.stencilPass = m.stencilPassOp;
+		d.state.stencilRef = m.stencilRef;
+		d.state.stencilMask = m.stencilMask;
+		d.state.stencilWriteMask = m.stencilWriteMask;
+	}
 	const unsigned vs = pick(pass.vs, m.regs), ps = pick(pass.ps, m.regs);
 	if (vs >= e.shaderCount || ps >= e.shaderCount)
 		return false;

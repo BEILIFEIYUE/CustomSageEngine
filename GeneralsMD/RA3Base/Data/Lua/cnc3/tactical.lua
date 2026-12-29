@@ -369,7 +369,8 @@ local function updateRadar()
     return
   end
   local p = game.player()
-  local wantOpen = (p ~= nil and p.radar == true)
+  local jam = (p and p.radarJam) or 0
+  local wantOpen = (p ~= nil and (p.radar == true or jam > 0))
   if wantOpen ~= r.open then
     r.open = wantOpen
     if wantOpen then
@@ -386,7 +387,6 @@ local function updateRadar()
   elseif not r.open and r.panel and r.panel.visible and (r.root.frame >= RADAR_CLOSED_FRAME or r.root.frame <= 1) then
     r.panel.visible = false
   end
-  local jam = (p and p.radarJam) or 0
   if r.jammed and jam ~= r.jamSeconds then
     r.jamSeconds = jam
     r.jammed.visible = (jam > 0)

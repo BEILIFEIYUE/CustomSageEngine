@@ -283,6 +283,14 @@ public:
 	}
 	virtual void styleDragBox(Real &width, UnsignedInt &color) const override
 	{
+		// CC3 1.9 IDA 0x007D4CC5 (E2): 2.0f width, 0xBB3FF336 translucent green drag-selection rectangle.
+		const char *cc3SelOld = getenv("GGC_CC3_SELECTION_FEEDBACK_OLD");
+		if (Sage::tiberiumGame() && !(cc3SelOld != nullptr && cc3SelOld[0] == '1'))
+		{
+			width = 2.0f;
+			color = 0xBB3FF336u;
+			return;
+		}
 		if (!RA3TacticalUIData::tacticalUIDataOn() || !RA3TacticalUIData::dragSelection().valid)
 			return;
 		width = RA3TacticalUIData::dragSelection().boxEdgeWidth;

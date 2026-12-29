@@ -29,6 +29,35 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-28：按 CC3 1.9 IDA 复刻 CC3 / 凯恩之怒选中地面合并贴花、悬停双层血条框选与小地图五层绘制
+
+- **现象**：CC3 与凯恩之怒对局内的选中/悬停反馈和小地图细节此前直接借用了红警 3 的实现：
+  1. 鼠标悬停或选中单位/建筑时会画出红警 3 专用的 3D 模型轮廓描边，框选矩形是红警 3 的 1px 亮绿细线，没有 CC3 原版的脚下阵营色地面选中贴花（步兵小队多成员圆环合并成一个连续外轮廓、建筑四角脚标），头顶血条/进度条也是红警 3 的 4px 单框样式而非 CC3 的 7px 双层边框 + 类型角标/星级/弹药与载员格子；
+  2. 右上角雷达小地图沿用红警 3 的 2px 黑边方块、四角括号、`Radar_icon_*` 贴图与红警 3 相机梯形线，把满地图中立平民建筑/装饰物全画成灰块，泰伯利亚矿脉没有按绿矿/蓝矿 `RadarColor` 着色，中立科技建筑不是 1.5 倍高亮白块，建造场不是空心圆环，相机视口框也没有使用 CC3 原版 `RadarViewBoxEdge` 斜接贴图边与干扰雪花层。
+- **原因**：
+  1. CC3 1.9（SAGE 2.0）根本没有红警 3 的 3D 模型轮廓描边通道（`0x00BE19A8` 仅存 `Decal.fx`）：悬停（`0x00470ECB` / `0x00470EE3`）只触发头顶血条显示，不画任何描边或地面贴花；选中态由 `ExperienceLevelTemplate::Decal`（`DefaultExperienceLevels.xml`，单位 `Style="MERGE_DECAL"`、建筑 `Decal_Struct_CO`）结合 `Decal.fx` 的两遍模板缓冲 `Merge` 技术（`0x00785155`、`0x00787516`，模板位 `0x20`）把重叠的小队成员内圆写进模板并裁掉内部重叠弧线，合成一整圈连续外轮廓。
+  2. CC3 1.9 的头顶条与角标走独立管线（`0x00482042`、`0x0047FE65`、`0x0047F710`、`0x004703DB`、`0x004705B5`），且在未与红警 3 合载时，CC3 / 凯恩之怒原版 `GameObject` 的 `KindOf` 位保存在 `RA3GameObjectTemplate::m_gameKindOf` 中，必须按原生 `gameKindOfBit` 过滤才能排除树木等非战斗物体并识别 `COMMANDCENTER` 等标志。
+  3. CC3 1.9 的 `TacticalHUDRadar`（`0x007D32C1`）按 `TerrainLayer`（`0x007E9B01` / `0x00A12603` / `0x00A15D75` / `0x00A0F53A`）-> `128×128` `ObjectsTexture`（`0x00A19DAC` 每 6 帧按 `0x00A18A03` 过滤和 `0x00A19C38` 10 桶优先级光栅化）-> `ShroudLayer`（`0x007E9796`）-> `ViewBoxLayer`（`0x007E8A02` / `0x007E8820` / `0x007E854E`）-> `StaticLayer`（`0x007E8319`）五层顺序绘制，与红警 3 的逐物体屏幕矩形/图标画法不同。
+- **修改**（分别放在开关 `GGC_CC3_SELECTION_FEEDBACK_OLD` 与 `GGC_CC3_RADAR_OLD` 后面，`=1` 与修改前完全一致）：
+  - **关闭红警 3 3D 轮廓描边、复刻 2px 框选框与两遍模板合并地面选中贴花（`RA3ModelDraw.cpp`、`RA3World.cpp`、`RA3ExperienceLevelTemplate.h/.cpp`、`Drawable.cpp`、`RA3DrawableExtension.h/.cpp`、`RA3Render.h/.cpp`）**：
+    - 在 `cc3SelectionFeedbackOn()` 下跳过 `RA3ModelDraw::renderOutlines`（`0x00BE19A8`），并将 2D 拖拽框选矩形（`0x007D4CC5`）设为 `2.0f` 线宽、`0xBB3FF336` 半透明亮绿；
+    - 在 `RA3ExperienceLevelTemplate` 中导入 `Decal` 的 `Texture2`（`_CO` 合并遮罩贴图）、`Style`（`MERGE_DECAL`）与 `OpacityThrobTime`（缺省 `1000ms`），按 `0x0077C69B` / `0x005F9C5D` / `0x0047A6A1` / `0x0046F484` / `0x004755F5` 计算贴花半径、建筑零旋转朝向、阵营色着色及 `0.80..1.00` 正弦呼吸透明度（对父级 `HORDE` 小队容器自身跳过贴花，仅由在场小队成员绘制）；
+    - 在 `RA3Render` 中接入 `Decal.fx` 的 `Merge` 技术（`0x00785155`、`0x00787516`）：Pass 0 关闭颜色写入、开启 `_AlphaTest`（`>= 127/255`），把所有选中单位的 `Texture2` 内圆写入模板位 `0x20`；Pass 1 以 `StencilRef = 0, Mask = 0x20, CompareOp = EQUAL` 绘制外环贴图并在完成后清零模板位，将小队多成员圆环合并为单一外轮廓。
+  - **7px 双层边框头顶血条/进度条、小队合算血量与 `UnitOverlayIconSettings` 角标（`RA3UIData.h/.cpp`、`RA3ShieldBody.h`、`DrawableExtension.h`、`RA3DrawableExtension.h/.cpp`）**：
+    - 从二进制流读取 `GameObject` 的 `HealthBoxScale`（`0x309D64D2`，缺省 `1.5`）、`HealthBoxHeightOffset`（`0x8FD6E235`，缺省 `10.0`）与 `UnitTypeIcon`（`0xC1195986`），以及 `InGameUISettings -> UnitOverlayIconSettings` 的 `UnitTypeIconBackground`、`ContainPipFrame`、`AmmoPipFrame`、`AmmoPip` 与三阵营星级图标表；
+    - 按 `0x00482042` / `0x0047CA3B` / `0x005DF693` / `0x0047F663` 计算 7px 高血条框与 `HORDE` 代表成员（旗手优先）锚点，按 `0x0047F710`（经 `m_gameKindOf` 过滤 12 类战斗 `KindOf`、隐形及建造中状态）决定显示时机，按 `0x0047FD02` 汇总小队总血量，按 `0x004703DB` / `0x004705B5` / `0x00A38EC0..0x00A38FA4` 绘制双黑框（`0x9A000000` 外框、`0xFF000000` 内框）+ 3 行渐变血条与护盾/生产/升级蓝青副进度条；
+    - 按 `0x00472BD6` 对未选中的建造中建筑常驻显示 7px 建造进度条，并按 `0x00472E23`、`0x0047F9C8`、`0x0047F8D5`、`0x004726D6`、`0x0047FF5D` 绘制兵种类型底板角标、驻军/载员阵营色格、弹药格、阵营星级与断电/停机/瘫痪/扳手维修状态图标。
+  - **CC3 1.9 小地图五层渲染与干扰态（`RA3Radar.h/.cpp`、`cnc3/tactical.lua`）**：
+    - `TerrainLayer`（`0x007E9B01`、`0x00A16235`、`0x00A12603`、`0x00A15D75`、`0x00A0F53A`）：优先按全幅 `(0..1)` UV 绘制 `<map>_art.tga`，缺失时生成 `128×128` 3×3 超采样高度着色地形与 `(0.55, 0.55, 1.0)` 水面贴图；
+    - `ObjectsTexture`（`0x00A19DAC`）：每 6 帧刷新 `128×128` ARGB 贴图，按 `0x00A18A03` 剔除中立平民建筑/杂物，对 `TIBERIUM` 使用模板 `RadarColor`（绿矿/蓝矿）、未占领 `NEUTRAL_TECH` 使用 `1.5` 倍纯白高亮、其余对象按伪装表观阵营色做 `0x00A0F2E0` `1.6×` HSV 明度提亮与 `0x00A0F4B0` 受击 2 秒呼吸闪烁（`alpha 64..255`），按 `0x00A19C38` 10 个优先级桶与 `0x00A16EC8` 光栅化（`COMMANDCENTER` 画空心圆环，其余按世界包围盒旋转填充或画十字点，彻底去掉红警 3 黑边框、角括号与 `Radar_icon_*`）；
+    - `ShroudLayer`、`ViewBoxLayer` 与 `StaticLayer`：叠加 `128×128` 迷雾黑遮罩（`0x007E9796`）；按 `0x007E8A02` / `0x007E8820` / `0x007E854E` 计算外沿斜接（miter）顶点并经 Sutherland-Hodgman 多边形裁剪到小地图框内，绘制 4 条 `RadarViewBoxEdge` 贴图视口边；雷达被干扰（`0x007D32C1` / `0x007E8319`）时保持雷达仓开启，叠加横向雪花扫描线与 `jammedMessage`，仅在无雷达源时播放关闭动画。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 `xmake` 编译 0 错误，全部修改 C++ 文件纯 ASCII，全部修改文件保持 CRLF 行尾；
+  - CC3（`GDI vs NOD`，`map_mp_2_black8`）与凯恩之怒（`SteelTalons vs BlackHand`，`map_mp_2_black8`）窗口化实测全部检查项通过（`SUMMARY: ALL PASS`）：红警 3 3D 轮廓描边完全消除；悬停建筑与小队成员仅显示 7px 双框血条（树木等非战斗装饰物无血条）；框选为 2px 半透明亮绿框；选中建造场显示四角 `Decal_Struct_CO` 贴花与血条/生产进度条；未选中展开中电厂常驻显示 7px 蓝青建造条；选中 6 人步枪兵小队时 6 个脚下圆环经两遍模板缓冲合并为 1 条连续外轮廓、头顶显示单条合算血条与兵种类型角标；小地图准确显示 `<map>_art.tga`、绿/蓝泰伯利亚矿区、白色中立科技建筑、建造场空心圆环与斜接 `RadarViewBoxEdge` 相机梯形框，无灰色平民杂物块；
+  - `GGC_CC3_SELECTION_FEEDBACK_OLD=1` + `GGC_CC3_RADAR_OLD=1`（o 档）与修改前完全一致；红警 3 `-ra3luatest`（`66 passed, 0 failed`）零回归；
+  - 将军 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）0 差（`0 bad`）。
+
 ## 2026-12-28：接入 CC3 与凯恩之怒局内 TacticalHUD、修复全屏占位层吞点击并打通 ESC 暂停菜单
 
 - **现象**：打开 CC3 或凯恩之怒遭遇战进入对局后，画面中央叠着一层 4:3 半透明灰色方块、底部叠着一条半透明灰色横条，只有右上角裸雷达外框和 `100000` 占位数字；建造栏、选中面板、左下方常用指令栏、雷达小地图、电力条和支援技能栏全部缺失；鼠标左键无法点击 3D 战场中的建筑与单位；按 `ESC` 键也无法打开暂停菜单或退回主界面。
