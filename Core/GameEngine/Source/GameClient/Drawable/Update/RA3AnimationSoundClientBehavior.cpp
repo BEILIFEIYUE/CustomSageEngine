@@ -19,15 +19,74 @@
 #include "PreRTS.h"
 
 #include "GameClient/Module/RA3AnimationSoundClientBehavior.h"
+#include "Common/AudioEventInfo.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameLogic/Object.h"
+
+#include <algorithm>
 
 namespace
 {
+Real calcAudioEventMaxPossibleRange(const AsciiString &eventName, int depth)
+{
+	if (depth > 4 || !TheAudio || eventName.isEmpty())
+		return 0.0f;
+	const AudioEventInfo *info = TheAudio->findAudioEventInfo(eventName);
+	if (!info)
+		return 0.0f;
+	Real best = info->m_maxDistance + std::max(0.0f, info->m_maxRangeShiftMax);
+	for (size_t i = 0; i < info->m_subsoundEntries.size(); ++i)
+	{
+		const Real sub = calcAudioEventMaxPossibleRange(info->m_subsoundEntries[i].m_name, depth + 1);
+		if (sub > best)
+			best = sub;
+	}
+	if (info->m_subsoundEntries.empty())
+	{
+		for (size_t i = 0; i < info->m_subsounds.size(); ++i)
+		{
+			const Real sub = calcAudioEventMaxPossibleRange(info->m_subsounds[i], depth + 1);
+			if (sub > best)
+				best = sub;
+		}
+	}
+	return best;
+}
+
+Real getModuleMaxUpdateRangeSq(const RA3AnimationSoundClientBehaviorModuleData *d)
+{
+	if (!d)
+		return 0.0f;
+	if (d->m_cachedMaxRangeSq >= 0.0f)
+		return d->m_cachedMaxRangeSq;
+	// 0x879B50: maxRange = max over entries of entry->maxPossibleRange, clamped by MaxUpdateRangeCap when > 0.
+	Real maxRange = 0.0f;
+	for (size_t i = 0; i < d->m_entries.size(); ++i)
+	{
+		const Real r = calcAudioEventMaxPossibleRange(d->m_entries[i].sound, 0);
+		if (r > maxRange)
+			maxRange = r;
+	}
+	if (d->m_maxUpdateRangeCap > 0.0f && maxRange > d->m_maxUpdateRangeCap)
+		maxRange = d->m_maxUpdateRangeCap;
+	d->m_cachedMaxRangeSq = maxRange * maxRange;
+	return d->m_cachedMaxRangeSq;
+}
+
+Real dist3DSq(const Coord3D &a, const Coord3D &b)
+{
+	const Real dx = a.x - b.x;
+	const Real dy = a.y - b.y;
+	const Real dz = a.z - b.z;
+	return dx * dx + dy * dy + dz * dz;
+}
+
 void parseAnimSoundEntry(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
 {
 	RA3AnimationSoundClientBehaviorModuleData *self = static_cast<RA3AnimationSoundClientBehaviorModuleData *>(instance);
@@ -100,6 +159,28 @@ Bool RA3AnimationSoundClientBehavior::notifyAnimationFrames(const Drawable *draw
 			continue;
 		const RA3AnimationSoundClientBehavior *inst = static_cast<const RA3AnimationSoundClientBehavior *>(*m);
 		const RA3AnimationSoundClientBehaviorModuleData *d = inst->getRA3AnimationSoundClientBehaviorModuleData();
+
+		// 0x879C50: skip hidden drawables and drawables outside MaxUpdateRangeCap / entry maxPossibleRange from Volume Mic.
+		const Bool ra3AudioOn = RA3AudioEngine::isActive();
+		Bool rangeCulled = FALSE;
+		if (ra3AudioOn)
+		{
+			if (draw->isDrawableEffectivelyHidden())
+				rangeCulled = TRUE;
+			else if (const Coord3D *micPos = TheAudio->getListenerPosition())
+			{
+				const Real maxRangeSq = getModuleMaxUpdateRangeSq(d);
+				const Coord3D *drawPos = draw->getPosition();
+				if (drawPos == nullptr || dist3DSq(*micPos, *drawPos) > maxRangeSq)
+				{
+					const Object *obj = draw->getObject();
+					const Coord3D *objPos = obj ? obj->getPosition() : nullptr;
+					if (objPos == nullptr || dist3DSq(*micPos, *objPos) > maxRangeSq)
+						rangeCulled = TRUE;
+				}
+			}
+		}
+
 		for (size_t i = 0; i < d->m_entries.size(); ++i)
 		{
 			const RA3AnimationSoundClientBehaviorModuleData::Entry &s = d->m_entries[i];
@@ -111,6 +192,12 @@ Bool RA3AnimationSoundClientBehavior::notifyAnimationFrames(const Drawable *draw
 				const Bool passed = wrapped ? (ff > fromFrame || ff <= toFrame) : (ff > fromFrame && ff <= toFrame);
 				if (!passed)
 					continue;
+				if (rangeCulled)
+				{
+					RA3AudioEngine::noteAnimationSoundCulled();
+					break;
+				}
+				RA3AudioEngine::noteAnimationSoundPlayed();
 				AudioEventRTS sound(s.sound);
 				sound.setDrawableID(draw->getID());
 				TheAudio->addAudioEvent(&sound);
@@ -119,6 +206,24 @@ Bool RA3AnimationSoundClientBehavior::notifyAnimationFrames(const Drawable *draw
 		}
 	}
 	return anyModule;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AnimationSoundClientBehavior::triggerFirstEntryForTest(const Drawable *draw, Real fromFrame, Real toFrame)
+{
+	if (!draw)
+		return FALSE;
+	static const NameKeyType key = NAMEKEY("RA3AnimationSoundClientBehavior");
+	for (ClientUpdateModule const **m = draw->getClientUpdateModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		const RA3AnimationSoundClientBehavior *inst = static_cast<const RA3AnimationSoundClientBehavior *>(*m);
+		const RA3AnimationSoundClientBehaviorModuleData *d = inst->getRA3AnimationSoundClientBehaviorModuleData();
+		if (d && !d->m_entries.empty())
+			return notifyAnimationFrames(draw, d->m_entries[0].anim, d->m_entries[0].required, fromFrame, toFrame, FALSE);
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

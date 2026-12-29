@@ -27,12 +27,12 @@
 /////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"
-#include "Common/LogicSwitch.h"
 
 #include "Common/BIGFileSystem.h"
 
 #include "Common/AudioAffect.h"
 #include "Common/ArchiveFile.h"
+#include "Common/EngineExtension.h"
 #include "Common/file.h"
 #include "Common/GameAudio.h"
 #include "Common/GameMemory.h"
@@ -43,31 +43,16 @@
 #endif
 
 #include "Utility/endian_compat.h"
-#include "Common/SageAssetDatabase.h"	// (R11.5 (6))
 
 
 static const char *BIGFileIdentifier = "BIGF";
-static const char *BIG4FileIdentifier = "BIG4"; // Red Alert 3 / C&C3 archives; same layout
+static const char *BIG4FileIdentifier = "BIG4";
 
 BIGFileSystem::BIGFileSystem() : ArchiveFileSystem() {
 }
 
 BIGFileSystem::~BIGFileSystem() {
 }
-
-#if RTS_ZEROHOUR
-/// OpenCNC (R11.5 (6)): the SAGE games run their logic at 15 frames a second, as the originals do (SageGame.h); set before any INI file is read (their durations and speeds become per-frame values as they are read).
-/// GGC_RA3_LOGIC_FPS=<n>: another rate (30: as before R11.5 (6)).
-static void setSageLogicRate()
-{
-	Int fps = 15;
-	if (const char *e = GGC_LOGIC_ENV("GGC_RA3_LOGIC_FPS"))
-		if (atoi(e) > 0)
-			fps = atoi(e);
-	SetLogicFramesPerSecond(fps);
-	fprintf(stderr, "[sage] the logic runs at %d frames a second\n", (int)fps);
-}
-#endif
 
 void BIGFileSystem::init() {
 	DEBUG_ASSERTCRASH(TheLocalFileSystem != nullptr, ("TheLocalFileSystem must be initialized before TheArchiveFileSystem."));
@@ -78,20 +63,13 @@ void BIGFileSystem::init() {
 	loadArchiveFilesFromDirectory("", "*.big");
 
 #if RTS_ZEROHOUR
-	// OpenCNC: no Zero Hour data in the game folder (INIZH.big holds its INI files): the game runs on
-	// Red Alert 3's data (-ra3game) and OpenCNC's own base data (GeneralsMD/RA3Base), so the
-	// original Generals archives are not wanted either
 	Bool zeroHour = FALSE;
 	for (ArchiveFileMap::const_iterator it = m_archiveFileMap.begin(); it != m_archiveFileMap.end(); ++it)
 		if (it->first.endsWithNoCase("INIZH.big"))
 			zeroHour = TRUE;
 	if (!zeroHour)
 	{
-		DEBUG_LOG(("BIGFileSystem::init - no Zero Hour data here: Red Alert 3 mode"));
-		TheWritableGlobalData->m_ra3Only = TRUE;
-		setSageLogicRate();
-		// (R7.6) Red Alert 3's interface is drawn over the whole view (Generals' control bar took the bottom fifth)
-		TheWritableGlobalData->m_viewportHeightScale = 1.0f;
+		EngineExtension::enableStandaloneMode();
 		return;
 	}
 

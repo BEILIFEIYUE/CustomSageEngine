@@ -9,6 +9,7 @@
 #include "Common/SageEnums.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageSettings/SageAIDataSettings.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "Common/SageSettings/SageBuildSystemSettings.h"
 #include "Common/SageSettings/SageCameraSettings.h"
 #include "Common/SageSettings/SageMultiplayerColor.h"
@@ -142,6 +143,7 @@ void SageSettings::loadAll(SageAssetManager *mgr)
 	SageAIDataSettings::get().load(mgr);
 	SageCameraSettings::get().load(mgr);
 	SageCameraSettings::get().applyToEngine();
+	SageAudioSettings::get().load(mgr);
 	SageMultiplayerColor::loadToEngine(mgr);
 	SageMultiplayerSettings::get().load(mgr);
 	SageMultiplayerSettings::get().applyToEngine();

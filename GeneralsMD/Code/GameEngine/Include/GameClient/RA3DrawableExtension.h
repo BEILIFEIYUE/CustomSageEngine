@@ -174,8 +174,6 @@ public:
 	virtual Bool posesWhileHeld() const override;
 	virtual Bool skipsBounce(Real maxSpeed) const override;
 	virtual void weaponFired(WeaponSlotType wslot, Int specificBarrelToUse) override;
-	virtual Bool computeOwnHealthRegion(IRegion2D &region) const override;
-	virtual Bool drawOwnIconUI() override;
 	virtual void adjustOverheadPosition(const Object *obj, Coord3D &pos) const override;
 	virtual void adjustHealthRegion(const Object *obj, const ICoord2D &center, Real width, Real height, IRegion2D &region) const override;
 	virtual Bool drawHealing(const IRegion2D *healthBarRegion) override;
@@ -184,9 +182,13 @@ public:
 	virtual Bool showsNothingOver() const override;
 	virtual Bool hidesConstructPercent() const override;
 
-private:
+protected:
 
 	explicit RA3DrawableExtension(Drawable *draw) : m_drawable(draw) {}
+	Drawable *getDrawable() const { return m_drawable; }
+
+private:
+
 	static DrawableExtension *createFor(Drawable *draw, const ThingTemplate *tt, Bool always);
 	static void kick(Drawable *draw, Real amount, Real angle);	///< the suspension's, from that way (absolute)
 

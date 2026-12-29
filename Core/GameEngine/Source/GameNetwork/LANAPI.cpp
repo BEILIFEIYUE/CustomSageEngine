@@ -25,7 +25,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/crc.h"
-#include "Common/LogicSwitch.h"
+#include "Common/EngineExtension.h"
 #include "Common/GameState.h"
 #include "Common/Registry.h"
 #include "GameNetwork/LANAPI.h"
@@ -639,9 +639,8 @@ void LANAPI::RequestGameJoin( LANGameInfo *game, UnsignedInt ip /* = 0 */ )
 	msg.GameToJoin.gameIP = game->getSlot(0)->getIP();
 	msg.GameToJoin.exeCRC = TheGlobalData->m_exeCRC;
 	msg.GameToJoin.iniCRC = TheGlobalData->m_iniCRC;
-	// OpenCNC (net0, P0-8): a SAGE game's data and the logic switches used (Common/LogicSwitch.h): the host compares them
-	msg.GameToJoin.dataCRC = TheGlobalData->m_ra3Only ? LogicSwitch::dataFingerprint() : 0;
-	msg.GameToJoin.switchCRC = TheGlobalData->m_ra3Only ? LogicSwitch::fingerprint() : 0;
+	msg.GameToJoin.dataCRC = EngineExtension::get().getNetworkDataCRC();
+	msg.GameToJoin.switchCRC = EngineExtension::get().getNetworkSwitchCRC();
 
 	AsciiString s;
 	GetStringFromRegistry("\\ergc", "", s);

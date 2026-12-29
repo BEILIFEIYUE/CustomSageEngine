@@ -31,7 +31,9 @@
 #include "GameLogic/Module/UpdateModule.h"
 
 class AIUpdateInterface;
+class Dict;
 class GameInfo;
+class GameState;
 class MapObject;
 class Object;
 class PartitionFilter;
@@ -194,4 +196,15 @@ public:
 	virtual void xferCRC( Xfer *xfer ) { }
 	virtual XferVersion getXferVersion( Xfer *xfer, XferVersion version ) const { return version; }
 	virtual void xferSaved( Xfer *xfer, XferVersion version ) { }									///< versions 12 and up, at the end
+	virtual void onMoneyWithdraw( Int playerIndex, UnsignedInt amount ) { }
+	virtual void onSetStartingCash( Int playerIndex, UnsignedInt amount ) { }
+	virtual XferVersion getMoneyXferVersion( Xfer *xfer, XferVersion baseVersion ) const { return baseVersion; }
+	virtual void onTeamDestroyed( const Team &team ) { }
+	virtual void registerCampaignSnapshot( GameState &state ) { }
+	virtual void registerLogicSnapshots( GameState &state ) { }
+	virtual Bool keepsFullPortableMapSubpath() const { return FALSE; }
+	virtual Bool usesExactTriggerEdges() const { return FALSE; }
+	virtual Bool logsWaterAreas() const { return FALSE; }
+	virtual void normalizeMapSideDict( Dict &d ) const { }
+	virtual Bool describeObjectStateMachine( const Object *obj, char *buf, size_t cap ) const { return FALSE; }
 };

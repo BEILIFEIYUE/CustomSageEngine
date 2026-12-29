@@ -18,16 +18,67 @@
 
 ---
 
-## 当前状态（2026-12-28）
+## 当前状态（2026-12-29）
 
 - **将军**：64 位、Vulkan，可以玩；test1、6v6、6v6m2、test1x、6v6x 回放 0 差。
-- **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
+- **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
 - **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
 - **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制与 WaterShader 水面已接；每一包没做的部分写在各自的条目里。
 - **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则，开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
+
+## 2026-12-29：合并 main 到 cc3数据导入：CC3 雷达与选中轮廓贴花拆分合流
+
+- **内容**：把 `origin/main`（`7ac968d22`：红警 3 / 起义时刻底层音效引擎脱钩、SAGE 2.0 遭遇战 AI 脱钩及 528 个函数 1.12 双人核验、任务地图自带单位数据生效、混用文件脱钩及 CC3 队伍/引擎 AI 切入 RA3 基类）合进 `cc3数据导入`（`845ffc101`：将 CC3 / 凯恩之怒雷达小地图、选中地面合并贴花与 7px 双框血条从 `RA3*` 类拆分为独立 `CC3Radar`、`CC3World`、`CC3DrawableExtension`）。
+- **冲突处理**：`RA3World.h` / `RA3World.cpp` 将主干 `W3DWorldExtension` 新增的 9 个虚函数同步声明并实现于独立后的 `RA3World` 类（由 `CC3World` 自动继承）；`docs/DEVLOG.md` 保留双方全部条目；`W3DWorldExtension.h` 与 `xmake/targets.lua` 自动合并复核无交叉，内存池表计数 `kPoolSizeCount == 1235` 一致。
+- **验证**：全量 64 位编译（34 个 PE32+ x64 产物）0 错误；将军 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）0 差。
+- **提交**：本条所在的合并提交。
+
+## 2026-12-28：按项目规范将 CC3 / 凯恩之怒雷达小地图、选中地面合并贴花与头顶双框血条拆分为独立 CC3* 类
+
+- **现象**：提交 `fd5afd54d` 把 CC3 / 凯恩之怒专用的 3D 轮廓描边屏蔽、两遍模板合并地面选中贴花、7px 双框头顶血条/角标以及五层雷达小地图直接混写进了 `RA3ModelDraw`、`RA3World`、`RA3DrawableExtension`、`RA3UIData` 和 `RA3Radar`，且部分分支通过可变全局 `Sage::tiberiumGame()`（读取 `Sage::currentGame()`）在运行时切换，导致红警 3 的悬停白边/选中黄边轮廓和小地图民房、科技/矿点图标与 CC3 状态混杂，不符合各游戏独立派生、互不污染的项目规范。
+- **原因**：`RA3*` 类中直接塞入了 `m_cc3ObjectsFrame`、`cc3UpdateObjectsTexture`、`cc3SelectionFeedbackOn`、`cc3HealthBoxParams` 等 CC3 专属状态和绘制分支，没有在工厂创建与世界扩展分发入口按主加载游戏（`TheSageAssetManager->game()`）切分为独立的 `CC3*` 派生类。
+- **修改**：
+  - **雷达小地图拆分（`CC3Radar.h/.cpp`、`RA3Radar.h/.cpp`）**：新建继承自 `RA3Radar` 的 `CC3Radar`，将 CC3 1.9 五层小地图（`TerrainLayer`、`128x128 ObjectsTexture` 6 帧刷新与平民建筑/杂物过滤、`ShroudLayer`、斜接裁剪 `RadarViewBoxEdge` 相机框、`StaticLayer` 干扰雪花线）及 `GGC_CC3_RADAR_OLD` 开关全部迁入 `CC3Radar`；`W3DRadar::create()` 在 `CC3Radar::radarOn()`（主加载游戏为 `Sage::structuredGame(TheSageAssetManager->game())` 且 `GGC_CC3_RADAR_OLD != 1`）时创建 `CC3Radar`，否则创建纯净的 `RA3Radar`（保留红警 3 原版中立民房灰块、四角括号与 `Radar_icon_*` 图标）。
+  - **3D 轮廓描边、拖拽框与地面选中合并贴花拆分（`W3DWorldExtension.h`、`RA3View.cpp`、`RA3World.h/.cpp`、`CC3World.h/.cpp`、`RA3ModelDraw.h/.cpp`）**：在 `W3DWorldExtension` 增加虚函数 `drawOutlines(CameraClass &)`，由 `RA3View::renderScene()` 经 `W3DWorldExtension::get().drawOutlines(*m_3DCamera)` 分发；`RA3World` 始终调用 `RA3ModelDraw::renderOutlines`（`RA3ModelDraw` 内移除全部 CC3 提前返回与地面选中贴花代码）；新建继承自 `RA3World` 的 `CC3World`，按 `TheSageAssetManager->game()` 分发，在 `GGC_CC3_SELECTION_FEEDBACK_OLD != 1` 下屏蔽 `drawOutlines`、设置 `2.0f` `0xBB3FF336` 框选框并在 `drawBlended` 中绘制 CC3 两遍模板合并地面选中贴花（同时承接 `GGC_CC3_WATER_RENDER_OLD` 的 `GlobalWaterSettings` 地图块注册）。
+  - **头顶血条与角标拆分（`CC3DrawableExtension.h/.cpp`、`RA3DrawableExtension.h/.cpp`、`RA3UIData.h/.cpp`、`xmake/targets.lua`）**：新建继承自 `RA3DrawableExtension` 的 `CC3DrawableExtension`，承接 `computeOwnHealthRegion`、`drawOwnIconUI`、`HealthBoxScale` / `HealthBoxHeightOffset`、`PowerIconImageSequence` 及三阵营星级图标读取；`RA3DrawableExtension::createFor` 在 `CC3DrawableExtension::selectionFeedbackOn()` 时创建 `CC3DrawableExtension`，`RA3DrawableExtension` 与 `RA3UIData` 清除全部 CC3 血条/角标字段与代码；在 `xmake/targets.lua` 注册 `CC3DrawableExtension.cpp`、`CC3Radar.cpp` 与 `CC3World.cpp`。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 64 位 `xmake` 编译 0 错误，34 个产物通过 x64 PE32+ 校验；全部 19 个修改/新增源码与构建文件纯 ASCII、`CRLF` 行尾（`bareLF=0`）；
+  - 将军绝命时刻 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）全部通过（`0 bad`）；红警 3 `-ra3luatest` `66 passed, 0 failed`；
+  - 红警 3 `-win -xres 1600 -yres 900` 双人（`tests/window/compare`）及单人（`map_mp_2_feasel1` 单玩家槽）窗口化实测：自身与中立民房悬停白边轮廓、建造场选中黄边轮廓、右上角小地图灰色民房黑边框与白色科技/矿脉 `Radar_icon_*` 图标全部正常显示；
+  - CC3 与凯恩之怒 `-win -xres 1600 -yres 900` 窗口化实测：`d` 档无 3D 轮廓描边，2px 绿框选框、6 人步枪兵小队两遍模板合并地面外环、建造场四角 `Decal_Struct_CO` 贴花、7px 双框合算血条/类型角标及五层小地图全部正常；`o` 档（`GGC_CC3_RADAR_OLD=1`、`GGC_CC3_SELECTION_FEEDBACK_OLD=1`）干净回退到基类。
+
+## 2026-12-29：合并 main 到 skirmishai-split：底层音效引擎脱钩与主干合流
+
+- **内容**：把 `origin/main`（`92d93b4a9`：SAGE 2.0 遭遇战 AI 脱钩与 528 个函数双人 1.12 核验、任务地图自带单位数据生效、SAGE 2.0 与将军混用文件脱钩、CC3 渲染界面与第三份外部验收单核对合流）合进 `skirmishai-split`（`8468b2e62`：红警 3 / 起义时刻底层音效引擎与绝命时刻彻底拆开）。
+- **冲突处理**：仅 `docs/DEVLOG.md` 一处冲突，保留双方全部条目并更新当前状态；`RA3Game.cpp` 与 `xmake/targets.lua` 自动合并复核无交叉，内存池计数 `kPoolSizeCount == 1235` 核对一致。
+- **验证**：全量 64 位编译（34 个 PE32+ 镜像）0 错误；将军 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）0 差；`ra3_audio_decouple_matrix`、`phase4_audio_parity`、`voices`、`animsounds` 及跨游戏 `GGC_SAGE_ASSERT_NO_SNIPPET=1` 回归全过。
+- **提交**：本条所在的合并提交。
+
+## 2026-12-29：红警 3 / 起义时刻底层音效引擎与绝命时刻彻底拆开（分支 skirmishai-split）
+
+- **现象与原因**：红警 3 与起义时刻在导入完 `AudioEvent` / `Multisound` / `EvaEvent` 后，底层音频管理器 `TheAudio` 仍实例化绝命时刻的 `MilesAudioManager` / `MilesAudioManagerDummy`，导致整套空间音效计算全走将军旧公式而未读取红警 3 二进制 `AudioSettings` 与 `AudioLOD`：
+  1. **麦克风与镜头拉近增益**：将军把单收音点放在视线 `95%` 处且无双麦分离；红警 3 1.12（`0x500E10` + `0x4FE480`）按二进制 `TacticalMicSettings`（`86%` 夹在 `[10, 300]`）分别将**音量麦克风**拉向地面注视点 `100%`、将**声像麦克风**拉向地面注视点 `35%`，并按镜头距音量麦三维距离 `[130, 425]` 给 3D 音效施加 `0%..20%` 镜头衰减（拉近增响）。
+  2. **距离衰减曲线与感知增益指数**：将军在 `MilesEmu` 3D 通道按 `minDist / dist` 反比曲线衰减并线性乘音量；红警 3 1.12（`0x4FEB30` + `0x5B4260` + `0x50EE40`）在 `[MinRange, MaxRange]` 做**线性插值**，拉近镜头时对屏幕地面四边形外 `200` 单位内的屏外音源最多压低 `50%`，再经 `[MinVolumeBeforeFade=0.10, MaxVolumeBeforeFade=0.20]` 迟滞门限与 `pow(volume, 1.6667)` 指数曲线映射为硬件增益。
+  3. **立体声声像、剔除、迷雾与常驻 3D 循环**：红警 3 1.12（`0x4FF660`）以**声像麦**为原点、`PanRadius=900`、`PanSize=0.75` 计算左右声道；一次性音效（`0x509BB0` / `0x4FF920` / `0x50CD50`）在 `MinVolume < 0.02` 时对超出 `MaxRange`、迷雾（`ST_SHROUDED`）或感知音量 `< 0.10` 的请求直接剔除，而带循环的 3D 音源（`0x510120` / `0x513320`）保留有效句柄进入**休眠槽**，随镜头移近或迷雾揭开在 `2.0s` 内淡入唤醒、移远或入雾时休眠；环境流 `AmbientStream`（`0x515F10`）仅同时播放最响的前 `MaximumAmbientStreams=2` 条（在播流带 `+0.10` 防抖加分）；物体 `INAUDIBLE` 状态位（56 号位）或 `Drawable` 隐藏时静音（`0x5B37F0` / `0x5B3920`）；动作音效 `AnimationSoundClientBehavior`（`0x879B50` / `0x879C50`）在入队前先按音量麦与最大可能 `MaxRange` 做平方距离预剔除；界面层还残留将军 `soundIsTooQuiet` 二次 `MinDist/dist` 假检查。
+- **修改**（开关 `GGC_RA3_AUDIO_ENGINE_OLD` 已先登记 `proposed.txt`，对红警 3 家族在 SAGE 2.0 规则下默认启用独立引擎；设 `=1`、将军绝命时刻及 CC3 100% 走原 `MilesAudioManager` / `MilesAudioManagerDummy`）：
+  - **二进制 `AudioSettings` / `AudioLOD` 加载与跨层桥接**：新增 `SageAudioSettings.h` / `SageAudioSettings.cpp`，在 `SageSettings::loadAll`（`SageSettingsSource.cpp`）中直接读取红警 3 / 起义时刻二进制 `AudioSettings`（`TheAudioSettings` 及其三套 `MicrophoneSettings`）与最高档二进制 `AudioLOD`（`High`：`MaxVoices=35`、`MaximumAmbientStreams=2`），并提供不依赖设备层头文件的 `RA3AudioEngine` 接口。
+  - **独立底层音频引擎 `RA3AudioManager` 与无头仿真引擎 `RA3AudioManagerDummy`**：新增 `RA3AudioManager.h` / `RA3AudioManager.cpp`，在 `Win32GameEngine::createAudioManager`（`Win32GameEngine.h`）中按 `RA3AudioEngine::shouldUseDecoupledEngine()` 直接创建。两个类完全不调用将军 `AudioManager::init()`，不读取任何将军音频 INI（`AudioSettings.ini`、`SoundEffects.ini`、`Music.ini`、`Speech.ini`、`Voice.ini`、`MiscAudio.ini`），不创建将军 `SoundManager` / `MusicManager`（`m_sound == nullptr`、`m_music == nullptr`）；底层仅把 `MilesEmu` 的 **2D `HSAMPLE` 通道**（`MA_SOUND_FLAG_NO_SPATIALIZATION`）作为纯粹的 PCM / EALayer3 解码与输出句柄，所有双麦克风、线性衰减、屏外压低、`0.10/0.20` 门限迟滞、`pow(vol, 1.6667)` 增益、声像麦立体声平衡、迷雾与 `INAUDIBLE` 判定、3D 循环休眠/唤醒、Top-2 `AmbientStream` 抢占及 `isObjectPlayingVoice`（`0x5045E0`）语音时长占用均按 1.12 E1/E2 逐项独立执行。
+  - **客户端动作音效、界面与音量滑条接通**：`RA3AnimationSoundClientBehavior.h/.cpp` 补齐 `0x879B50` + `0x879C50` 隐藏绘制体过滤与递归 `Multisound` 最大 `MaxRange` 平方距离预剔除（缓存在 `ModuleData` 上，不改任何内存池类尺寸）；`RA3InGameUI.cpp` 在新引擎激活时彻底绕过将军 `soundIsTooQuiet`；`RA3Options.cpp` 接通环境音滑条 `AUDIO_AMBIENT_LEVEL`（默认 `60%`）与影片音量滑条 `AUDIO_MOVIE_LEVEL`（默认 `70%`）到 `AVS_AMBIENT` / `AVS_MOVIE` 子混音。
+- **原版怪癖与原版 bug（已照 1.12 原样复刻，单列备查）**：
+  1. **拉近镜头地面边长平方阈值少乘一次最大边长（`0x500E10` 第 313 行，E1 + E2）**：原版先取屏幕四角投射到地面四边形的最短边平方 `minEdgeSq`，本意与 `ZoomFadeZeroEffectEdgeLength`（`260`）平方 `67600` 比较，但机器码实际比较的是 `minEdgeSq < ZoomFadeFullEffectEdgeLength * ZoomFadeZeroEffectEdgeLength`（`135 * 260 = 35100`，即最短边 `< 187.35` 时才触发屏外衰减系数，边长在 `[187.35, 260)` 区间内系数恒为 `0`，一旦跨过 `187.35` 直接跳变到 `(260 - edge) / (260 - 135) > 0.58`）。触发条件：战术镜头大幅拉近使地面视锥最短边落入 `187.35..260` 附近。现已 1:1 复刻并在矩阵场景第 4–5 步专门验证（边长 `200` 为 `0`、边长 `160` 为 `0.80`）。
+  2. **立体声声像计算清零缓存坐标的 `Z` 分量（`0x4FF660` 第 326–328 行，E1 + E2）**：原版在把音源 `pos.z` 读入浮点寄存器算出到声像麦的三维距离后，顺手把声源内部缓存副本 `this[27]`（`pos.z`）写成了 `0.0`，随后用平面 `(dx, dy)` 与镜头右向单位向量点积除以三维距离算左右声像。现已按同一三维距离分母与水平右向点积复刻，若该帧未刷新位置则缓存 `z` 同步归零。
+- **场景与代批期望**：
+  - 新增正反矩阵场景 `tools/ra3/scenarios/ra3_audio_decouple_matrix.txt`（覆盖结构脱钩、二进制参数、双麦坐标与拉近增益、`0x500E10` 原版阈值怪癖、线性衰减与 `pow(vol, 1.6667)`、声像麦左右平移、拉近屏外压低、`< 0.10` 初筛与 `MinVolume >= 0.02` 豁免、`0.10 -> 0.20` 门限迟滞、3D 循环距离与迷雾休眠/二次唤醒、`INAUDIBLE` 静音、Top-2 `AmbientStream` `+0.10` 防抖抢占、`AnimationSound` 距离剔除共 85 项断言）。
+  - `tools/ra3/scenarios/voices.txt` 第 82、88 行按 `GGC_RA3_AUDIO_ENGINE_OLD` 拆行并记入 `代批期望清单.md`：无头新引擎 `RA3AudioManagerDummy` 模拟真实语音时长后，照 `0x87C1D0 -> 0x5045E0`（E1 + E2）在单位刚开口 0.20s / 0.067s 内抑制重叠口令语音，并在 `t=358` 说完后补验两句口令正常播出。
+- **验证**：全量 64 位编译通过（`build-all.sh`，34 个 PE32+ 镜像全部有效，0 错误），14 个新增/修改源码与场景文件 0 非 ASCII 字节、CRLF 原行尾保留，`StateMachine.cpp` 与 `GgcPoolTable.inl` 未动；启动日志确认 `d` 档不再尝试读取将军 `Music` / `SoundEffects` / `Speech` / `Voice` / `MiscAudio` INI。
+  - **将军 5 个回放**（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）：`zh_replays.sh` **741 个检查点全部 0 差**。
+  - **正反矩阵场景**：`ra3_audio_decouple_matrix` 在 `d1`（85/85）、`d2` 重复确定性（85/85）、`o` 档（1/1）全部 0 失败，逻辑 CRC `D898E894` 三轮完全一致。
+  - **既有音效 / 语音 / EVA / 跨游戏回归**：`voices`（`d` 档 26/26、`o` 档 24/24，CRC `523077D7` 一致）、窗口实机音频 `animsounds`（`RA3_HOLD_CAMERA=1200,1980,0.8`，`d`/`o` 均 3/3 全过且 CRC `BDC9CA0A` 一致）、`death_eva`（10/10）、`eva_detected`（4/4）、`evaobj`（12/12）、`evaplayer`（22/22）全部 0 失败；`GGC_SAGE_ASSERT_NO_SNIPPET=1` 下红警 3、起义时刻 `rau_futuretank`（19/19）与 CC3 `cc3_squads` 均为 **0 `[SNIPPET_FALLBACK]`**。
+- **提交**：`8468b2e62`
 
 ## 2026-12-28：任务地图自带的单位数据没有生效（分支 jing）
 
@@ -194,7 +245,6 @@
 - **开关**：31 个，登记在 `proposed.txt`，设 1 = 以前。
 - **验证**（最终程序）：将军 5 个回放（test1 100、6v6 180、6v6m2 181、test1x 100、6v6x 180）0 差；全库 867 个场景和 61954d001 逐条比无无头新红、消掉 152 条老红；录像 815 / 840，和上次一样；本包新增与分档场景新旧两档核验全过；窗口测试（`win.sh` 12 项含四家协议商店、教程第 6 课单独 9 / 9、战役界面、百合子三关，外加 `rau_198_thrown`、`hud_build` 62 / 62、`hud_ghost` 9 / 9、`hud_play` 29 / 29、`garrisonmouse`、`mouse`、`orders`、`hotkeys`、`fogghost`、`hud_timers`、`ui_look4`）全过；开关全设 1，109 个场景 0 崩溃、本包新增旧开关与参考 0 差；新旧存档互读（红警 3、CC3、将军）0 差、0 块报错；CC3 40 个、凯恩之怒 11 个、CC4 同载场景全过；起义时刻代表场景与官方功能场景 0 红。
 - **提交**：fd46ed26
-
 ## 2026-12-28：地图脚本照 1.12 与起义时刻 1.0 双人核完，修复教程第 3 课天狗越界并打通六课教程（分支 skirmishai-split）
 
 - **内容**：地图脚本模块（`13 脚本`：`RA3ScriptData`、`RA3Scripts`、`RA3ScriptConds.inl`、`RA3ScriptOps.inl`、`RA3ScriptsMore`、`RA3ScriptsOldActions.inl`、`RAUScript*`）在 `61954d001` 基线 `810` 个规则函数中剩余待清的 688 个函数（未核 656、初对 27、判不了 2、有差没改 2、仅作者说明 1）连同合流新增的起义时刻脚本与库合并函数 50 个，共 **738 个函数**，由两个人（`201号`、`202号`）各自独立从头读完 1.12 与起义时刻 1.0；改过的 17 个 C++ 头/源文件再由没写过的第三人（`203号`）做两轮独立复核。重算后 `13 脚本` 共 810 个规则函数中：**逐步核过 624（77%）、不用对 160、有差没改 26、没人核过 0、初对 0**。

@@ -20,7 +20,9 @@
 // Desc: Red Alert 3's part of the game logic (RA3GameLogic.h)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/RA3CampaignData5.h"
 #include "Common/RA3Game.h"
+#include "GameLogic/RA3GroupOrders.h"
 #include "Common/SageAssetStream.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/RA3DistributedMoney.h"
@@ -2041,4 +2043,88 @@ void RA3GameLogic::xferSaved( Xfer *xfer, XferVersion version )
 	}
 	if (xfer->getXferMode() == XFER_LOAD)
 		RA3WeaponSet::ra3ListHandedShots( TheGameLogic->getFirstObject() );
+}
+
+void RA3GameLogic::onMoneyWithdraw( Int playerIndex, UnsignedInt amount )
+{
+	RA3DistributedMoney::onPlayerWithdraw( playerIndex, amount );
+}
+
+void RA3GameLogic::onSetStartingCash( Int playerIndex, UnsignedInt amount )
+{
+	RA3DistributedMoney::onSetStartingCash( playerIndex, amount );
+}
+
+XferVersion RA3GameLogic::getMoneyXferVersion( Xfer *xfer, XferVersion baseVersion ) const
+{
+	return (XferVersion)( xfer->getXferMode() == XFER_LOAD ? 3 : baseVersion );
+}
+
+void RA3GameLogic::onTeamDestroyed( const Team &team )
+{
+	if (RA3Scripts::ownsTeamScripts())
+		RA3Scripts::forgetTeam( team );
+}
+
+void RA3GameLogic::registerCampaignSnapshot( GameState &state )
+{
+	state.addSnapshotBlock( "CHUNK_RA3Campaign", RA3CampaignData5::missionSnapshot(), SNAPSHOT_SAVELOAD );
+}
+
+void RA3GameLogic::registerLogicSnapshots( GameState &state )
+{
+	state.addSnapshotBlock( "CHUNK_RA3Scripts", RA3Scripts::stateSnapshot(), SNAPSHOT_SAVELOAD );
+	state.addSnapshotBlock( "CHUNK_RA3GroupOrders", RA3GroupOrders::stateSnapshot(), SNAPSHOT_SAVELOAD );
+	state.addSnapshotBlock( "CHUNK_RA3Pathfinder", RA3Pathfinder::requestsSnapshot(), SNAPSHOT_SAVELOAD );
+}
+
+Bool RA3GameLogic::usesExactTriggerEdges() const
+{
+	const char *edgeOld = GGC_LOGIC_ENV("GGC_RA3_AREA_EDGE_OLD");
+	return Sage::isRedAlert3Family() && !(edgeOld != nullptr && edgeOld[0] == '1');	// (999230)
+}
+
+Bool RA3GameLogic::logsWaterAreas() const
+{
+	return getenv("GGC_RA3_WATER") != nullptr;
+}
+
+void RA3GameLogic::normalizeMapSideDict( Dict &d ) const
+{
+	AsciiString faction = d.getAsciiString( TheKey_playerFaction );
+	const char *prefix = "PlayerTemplate:";
+	if (!faction.startsWithNoCase( prefix ))
+		return;
+	AsciiString name = faction.str() + strlen( prefix );
+	AsciiString engineName;
+	if (name.startsWithNoCase( "Faction" ))
+		engineName = name;
+	else if (name.compareNoCase( "Allies" ) == 0 || name.compareNoCase( "Soviet" ) == 0 || name.compareNoCase( "Japan" ) == 0
+	         || name.compareNoCase( "Civilian" ) == 0 || name.compareNoCase( "Observer" ) == 0)
+		engineName.format( "Faction%s", name.str() );
+	else if (name.compareNoCase( "GDI" ) == 0)
+		engineName = "FactionGDI";
+	else if (name.compareNoCase( "NOD" ) == 0)
+		engineName = "FactionNOD";
+	else if (name.compareNoCase( "Alien" ) == 0)
+		engineName = "FactionAlien";
+	else if (name.compareNoCase( "Neutral" ) == 0)
+		engineName = "FactionCivilian";
+	else if (name.compareNoCase( "Commentator" ) == 0)
+		engineName = "FactionObserver";
+	else
+	{
+		AsciiString own;
+		own.format( "Faction%s", name.str() );
+		if (ThePlayerTemplateStore && ThePlayerTemplateStore->findPlayerTemplate( NAMEKEY( own ) ))
+			engineName = own;
+	}
+	d.setAsciiString( TheKey_playerFaction, engineName );
+	if (engineName.isEmpty() || engineName.compareNoCase( "FactionCivilian" ) == 0 || engineName.compareNoCase( "FactionObserver" ) == 0)
+		d.setBool( TheKey_playerIsHuman, false );
+}
+
+Bool RA3GameLogic::describeObjectStateMachine( const Object *obj, char *buf, size_t cap ) const
+{
+	return SageFsm::describeObject( obj, buf, cap );
 }

@@ -534,7 +534,7 @@ void RA3ObjectExtension::xferKeptHits(Xfer *xfer)
 		xfer->xferSnapshot( &kept.hit );
 		xfer->xferBool( &kept.hit.in.m_underAttackSilent );
 		xfer->xferAsciiString( &kept.hit.in.m_underAttackEva );
-		xfer->xferInt( &kept.hit.in.m_ra3SubType );
+		xfer->xferInt( &kept.hit.in.m_subType );
 		AsciiString weapon;
 		if (xfer->getXferMode() == XFER_SAVE && kept.weapon != nullptr)
 			weapon = kept.weapon->getName();

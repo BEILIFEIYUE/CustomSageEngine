@@ -85,6 +85,10 @@ public:
 	virtual void rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &points ) const override;
 	virtual Bool runsControlBar() const override;
 	virtual void onControlBarMade() override;
+	virtual Bool usesRadarWindow() const override { return FALSE; }
+	virtual Bool announcesRadarEvents() const override { return FALSE; }
+	virtual Bool usesEngineWindowManager() const override { return FALSE; }
+	virtual Bool usesEngineShell() const override { return FALSE; }
 
 private:
 	Bool m_reverseMoveMode = FALSE;

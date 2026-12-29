@@ -49,6 +49,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "Common/Debug.h"
 #include "W3DDevice/GameClient/W3DGameFont.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/assetmgr.h"
 #include "WW3D2/render2dsentence.h"
@@ -163,9 +164,7 @@ Bool W3DFontLibrary::loadFontData( GameFont *font )
 	font->height = fontChar->Get_Char_Height();
 
 	// load Unicode of same point size
-	// (R10.7) not in Red Alert 3 mode for a font with Chinese of its own (the Chinese data's AR Heiti, which its
-	// FontSubstitution puts for the interface's fonts: RA3AptRender)
-	if (TheGlobalData && TheGlobalData->m_ra3Only && hasOwnCJK(name, bold != FALSE))
+	if (W3DWorldExtension::get().skipsFallbackUnicodeFontForOwnCJK() && hasOwnCJK(name, bold != FALSE))
 		return TRUE;
 	name = TheGlobalLanguageData ? TheGlobalLanguageData->m_unicodeFontName.str() : "Arial Unicode MS";
 	fontChar->AlternateUnicodeFont = getOrCreateFontChars( name, size, bold != FALSE );

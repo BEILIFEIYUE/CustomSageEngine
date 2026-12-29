@@ -46,7 +46,6 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// (OpenCNC e4_grid20: GGC_LOGIC_ENV)
-#include "Common/SageSettings/SageUnitAISettings.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"

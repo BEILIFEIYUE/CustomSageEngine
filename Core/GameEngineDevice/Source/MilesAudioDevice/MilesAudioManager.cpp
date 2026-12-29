@@ -68,7 +68,7 @@
 #include <Utility/interlocked_adapter.h>
 #include "MilesLoader.h"
 #include "MilesEmulation.h"
-#include "Common/SageAudio.h"
+#include "Common/EngineExtension.h"
 
 #include <dsound.h>
 
@@ -109,7 +109,7 @@ MilesAudioManager::~MilesAudioManager()
 {
 	DEBUG_ASSERTCRASH(m_binkHandle == nullptr, ("Leaked a Bink handle. Chuybregts"));
 	releaseHandleForBink();
-	Sage::setMusicOutput(nullptr);
+	EngineExtension::unregisterAudioDeviceBridge();
 	closeDevice();
 	delete m_audioCache;
 
@@ -440,13 +440,10 @@ void MilesAudioManager::init()
 	// Now, set the file callbacks to load the streams from Biggie files
 	AIL_set_file_callbacks(streamingFileOpen, streamingFileClose, streamingFileSeek, streamingFileRead);
 
-	// OpenCNC: Red Alert 3's EALayer3 sounds are decoded as MPEG audio (Common/SageAudio.h)
-	Sage::setMpegDecoder(&MilesEmu::decodeMp3);
-	// and its music plays in the emulation's music sink (GameClient/RA3Music.cpp)
 	struct Music
 	{
 		static void *open() { return MilesEmu::musicOpen(); }
-		static void queue(void *sink, Sage::PlayableSound &&sound, int tag)
+		static void queue(void *sink, EngineExtension::MusicStreamSound &&sound, int tag)
 		{
 			MilesEmu::MusicSound s;
 			s.data.swap(sound.data);
@@ -467,9 +464,10 @@ void MilesAudioManager::init()
 		static void fade(void *sink, float v, unsigned ms) { MilesEmu::musicFade(static_cast<MilesEmu::MusicSink *>(sink), v, ms); }
 		static void close(void *sink) { MilesEmu::musicClose(static_cast<MilesEmu::MusicSink *>(sink)); }
 	};
-	static const Sage::MusicOutput music = {&Music::open, &Music::queue, &Music::clear, &Music::state, &Music::volume,
-	                                        &Music::fade, &Music::close};
-	Sage::setMusicOutput(&music);
+	static const EngineExtension::AudioDeviceMusicBridge music = {
+		&Music::open, &Music::queue, &Music::clear, &Music::state, &Music::volume, &Music::fade, &Music::close
+	};
+	EngineExtension::registerAudioDeviceBridge(&MilesEmu::decodeMp3, &music);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3102,16 +3100,7 @@ void *MilesAudioManager::playSample3D( AudioEventRTS *event, H3DSAMPLE sample3D 
 			// Prep any sort of filtering, etc, here
 			AIL_register_3D_EOS_callback(sample3D, set3DSampleCompleted);
 
-			// Set the position values of the sample here
-			// OpenCNC (R10.11): Miles takes the maximum distance first (AIL_set_3D_sample_distances(sample, max, min): full
-			// volume within the minimum, 1/r beyond it, silent beyond the maximum). Zero Hour passes its ranges the other
-			// way round, so (in Miles and in its emulation) its 3D sounds go silent beyond their MinRange; it is left so. In
-			// Red Alert 3 mode (its units' sounds: a tank's move loop 100..700, its idle loop 100..300) the ranges go in
-			// Miles' order: a sound fades from its MinRange to its MaxRange (with the engine's fade, getEffectiveVolume)
-			// and still plays off the screen, instead of stopping at once a little way from the middle of the view.
-			// GGC_RA3_MILES_ORDER=0: as Zero Hour's (to compare).
-			static const Bool orderOn = !getenv("GGC_RA3_MILES_ORDER") || getenv("GGC_RA3_MILES_ORDER")[0] != '0';
-			const Bool milesOrder = TheGlobalData->m_ra3Only && orderOn;
+			const Bool milesOrder = EngineExtension::get().usesStandard3DSampleDistanceOrder();
 			Real minRange = event->getEffectiveMinDistance(), maxRange = event->getEffectiveMaxDistance();
 			if (event->getAudioEventInfo()->m_type & ST_GLOBAL) {
 				minRange = TheAudio->getAudioSettings()->m_globalMinRange;
@@ -3460,10 +3449,7 @@ void *AudioFileCache::openFile( AudioEventRTS *eventToOpenFrom )
 	AILSOUNDINFO soundInfo;
 	AIL_WAV_info(buffer, &soundInfo);
 
-	// OpenCNC (Red Alert 3, R5.12): Red Alert 3 plays stereo sounds in the world too (the sea's loops, a building's
-	// ambience): the audio emulation places them as they are. (Refused, they were asked for again every frame, each time
-	// decoded anew.)
-	if (eventToOpenFrom->isPositionalAudio() && !TheGlobalData->m_ra3Only) {
+	if (eventToOpenFrom->isPositionalAudio() && !EngineExtension::get().allowsStereoPositionalAudio()) {
 		if (soundInfo.channels > 1) {
 			DEBUG_CRASH(("Requested Positional Play of audio '%s', but it is in stereo.", strToFind.str()));
 			delete [] buffer;

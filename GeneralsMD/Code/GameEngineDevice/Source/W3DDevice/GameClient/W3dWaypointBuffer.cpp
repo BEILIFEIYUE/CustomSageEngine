@@ -156,7 +156,7 @@ static void renderDashedLine(SegmentedLineClass *line, Vector3 *points, Int numP
 
 static void renderRallyLine(SegmentedLineClass *line, Vector3 *points, Int numPoints, RenderInfoClass &rinfo)
 {
-	if (!TheGlobalData->m_ra3Only || numPoints < 2)
+	if (!W3DWorldExtension::get().drawsDashedRallyLines() || numPoints < 2)
 	{
 		line->Set_Points( numPoints, points );
 		line->Render( rinfo );

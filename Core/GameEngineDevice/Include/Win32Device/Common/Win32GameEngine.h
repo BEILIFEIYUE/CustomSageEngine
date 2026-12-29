@@ -34,10 +34,12 @@
 
 #include "Common/BIGFileSystem.h"
 #include "Common/GameEngine.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "MilesAudioDevice/MilesAudioManager.h"
+#include "MilesAudioDevice/RA3AudioManager.h"
 #include "Win32Device/Common/Win32LocalFileSystem.h"
 #include "W3DDevice/Common/W3DModuleFactory.h"
 #include "W3DDevice/GameLogic/W3DGameLogic.h"
@@ -111,6 +113,12 @@ inline Radar *Win32GameEngine::createRadar(Bool dummy)
 inline WebBrowser *Win32GameEngine::createWebBrowser() { return NEW CComObject<W3DWebBrowser>; }
 inline AudioManager *Win32GameEngine::createAudioManager(Bool dummy)
 {
+	if (RA3AudioEngine::shouldUseDecoupledEngine())
+	{
+		if (dummy)
+			return NEW RA3AudioManagerDummy;
+		return NEW RA3AudioManager;
+	}
 	if (dummy)
 		return NEW MilesAudioManagerDummy;
 	return NEW MilesAudioManager;

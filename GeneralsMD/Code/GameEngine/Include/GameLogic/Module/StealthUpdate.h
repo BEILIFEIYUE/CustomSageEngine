@@ -31,6 +31,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponSetType.h"
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class Thing;
@@ -49,7 +50,6 @@ enum
 	STEALTH_ONLY_WITH_BLACK_MARKET			= 0x00000040,
 	STEALTH_NOT_WHILE_TAKING_DAMAGE			= 0x00000080,
   STEALTH_NOT_WHILE_RIDERS_ATTACKING  = 0x00000100,
-	STEALTH_NOT_WHILE_REALLY_DAMAGED		= 0x00000200,	///< OpenCNC (multi-game 1.3.12): Command & Conquer 3's REALLYDAMAGED (the stealth tank)
 
 	STEALTH_NOT_WHILE_FIRING_WEAPON			= (STEALTH_NOT_WHILE_FIRING_PRIMARY | STEALTH_NOT_WHILE_FIRING_SECONDARY | STEALTH_NOT_WHILE_FIRING_TERTIARY),
 };
@@ -66,7 +66,6 @@ static const char *const TheStealthLevelNames[] =
 	"NO_BLACK_MARKET",
 	"TAKING_DAMAGE",
   "RIDERS_ATTACKING",
-	"REALLY_DAMAGED",
 	nullptr
 };
 #endif
@@ -100,8 +99,6 @@ public:
 	Bool					m_useRiderStealth;
   Bool          m_grantedBySpecialPower;
   Bool          m_grantKeptOnCommands;   ///< OpenCNC: a granted stealth stays on a player's command
-	Bool m_cc3Camouflage;	///< OpenCNC (multi-game): Command & Conquer 3 InvisibilityType CAMOUFLAGE
-	std::vector<AsciiString> m_kwRequiredUpgrades;
 
   StealthUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -142,11 +139,11 @@ public:
   EvaMessage getOwnDetectionEvaEvent() const { return getStealthUpdateModuleData()->m_ownDetectionEvaEvent; }
 	Bool getOrderIdleEnemiesToAttackMeUponReveal() const { return getStealthUpdateModuleData()->m_orderIdleEnemiesToAttackMeUponReveal; }
 	Object* calcStealthOwner(); //Is it me that can stealth or is it my rider?
-	Bool allowedToStealth( Object *stealthOwner ) const;
+	virtual Bool allowedToStealth( Object *stealthOwner ) const;
   void receiveGrant( Bool active = TRUE, UnsignedInt frames = 0 );
 
   Bool isGrantedBySpecialPower() { return getStealthUpdateModuleData()->m_grantedBySpecialPower; }
-	Bool isTemporaryGrant() { return m_framesGranted > 0; }
+	Bool isTemporaryGrant() const { return m_framesGranted > 0; }
 
 protected:
 
