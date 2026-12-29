@@ -64,6 +64,10 @@ public:
 	/// source it is look again (none found: the upgrade kept, the source broken); well again: those within its reach without the
 	/// upgrade or with a broken source look again. Only under RA3TechUpgradeReceiver::ra3TechSourceOn
 	static void ra3NoteDisabled( Object *obj, DisabledType type, Bool on );
+	/// (776430, E1) a receiver on the list of `source`'s module for that upgrade, or off it
+	static Bool listsAllItServes();
+	static Bool statusAfterNotice();
+	static void noteServed( ObjectID source, const RA3UpgradeTemplate *upgrade, ObjectID receiver, Bool on );
 	/// (7ACF20 -> 79B360; the slot +36 of a module's first table, which 7451D0 calls of all as the object goes, E1) gone (destroyed, sold): every
 	/// receiver of its player within its reach loses what it hands on, and with it looks for another source (7AD1B0)
 	virtual void onDelete() override;
@@ -75,7 +79,7 @@ private:
 	const RA3UpgradeTemplate *handsOn() const;
 	template <class F> void eachInReach(const Player *of, F f) const;
 	void sourceOut();
-	std::vector<ObjectID> m_handedTo;		///< (+32) those it has handed it to itself; not saved (6F8130)
+	std::vector<ObjectID> m_handedTo;		///< (+32) those it is the source of, in the order they came (78B520); not saved (6F8130)
 
 	// RA3TechUpgradeOld.inl
 	void upgradeImplementationOld();

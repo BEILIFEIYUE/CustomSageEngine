@@ -60,6 +60,10 @@ public:
 	Real getThreatModifier(Int attribute) const;
 
 	void activateRedAlert();
+	/// Uprising's (0x854F10), a Commander's Challenge only: his units gain all their levels, the money comes a chunk a frame;
+	/// once it is all there the alert is over and the threat gone (0x85C520)
+	void startDeposit(UnsignedInt amount);
+	void updateDeposit();
 	Bool isRedAlertActive() const { return m_redAlertStartFrame != 0; }
 	UnsignedInt getRedAlertStartFrame() const { return m_redAlertStartFrame; }
 	Real getRedAlertModifier(Int attribute) const;
@@ -98,4 +102,5 @@ private:
 	Int m_shownLevel = NONE_SHOWN;	///< whose area effect his objects have
 	Bool m_alertShown = FALSE;			///< RedAlertEffect was put on them
 	enum { NONE_SHOWN = -1 };
+	UnsignedInt m_deposit = 0;		///< startDeposit: what is still to come (not saved: a challenge cannot be, 0xA90E60)
 };

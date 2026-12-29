@@ -9,6 +9,9 @@
 --   "playerTechStoreButton"    "techPoints" at "_<points>" ("_0" .. "_10"); "flashyThingy" while there are points
 --                              to spend. A click opens the store (hud/techstore.lua).
 --
+--   "redAlertButton"           Uprising's, in a Commander's Challenge only (0xACC030): at "_open" while the red alert can be
+--                              called (0x84A9E0), else "_closed"; its "button" calls it (game.redAlert)
+--
 -- experience.attach(stage, onStore); experience.update(); experience.detach(); experience.storeButton() (tests).
 
 local experience = {}
@@ -120,6 +123,15 @@ function experience.attach(stage, onStore)
   end
   s = { stage = stage, meter = stage:child("playerExperienceMeter"), threat = stage:child("threatMeter"),
         store = stage:child("playerTechStoreButton") }
+  s.alert = stage:child("redAlertButton")
+  local press = s.alert and s.alert:child("button")
+  if press then
+    press:on("click", function()
+      if s and s.alertReady then
+        game.redAlert()
+      end
+    end)
+  end
   local mask = s.threat and s.threat:child("meterMask")
   if mask then
     mask.visible = false
@@ -177,6 +189,37 @@ function experience.attach(stage, onStore)
     end)
   end
   return true
+end
+
+-- (0xACC030)
+local function redAlertUpdate()
+  local c = s.alert and game.challenge()
+  if not c or not c.active then
+    return
+  end
+  local sounds = game.tacticalUI and game.tacticalUI() or {}
+  local ui = require("ui")
+  if s.alertReady ~= c.redAlertReady then
+    if c.redAlertReady then
+      s.alert:gotoAndPlay("_open")
+      if (sounds.redAlertReadySound or "") ~= "" then
+        ui.sound(sounds.redAlertReadySound)
+      end
+    elseif s.alertReady then
+      s.alert:gotoAndPlay("_close")
+    end
+    s.alertReady = c.redAlertReady
+  end
+  if s.alertOn ~= c.redAlert then
+    s.alertOn = c.redAlert
+    if c.redAlert and (sounds.redAlertSound or "") ~= "" then
+      ui.sound(sounds.redAlertSound)
+    end
+  end
+end
+
+function experience.redAlertButton()
+  return s and s.alert, s and s.alertReady == true
 end
 
 function experience.detach()
@@ -259,6 +302,7 @@ function experience.update()
     setFlashing(s.canBuy == true)
   end
   arrowsUpdate()
+  redAlertUpdate()
 end
 
 function experience.storeButton()

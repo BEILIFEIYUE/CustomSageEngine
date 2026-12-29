@@ -29,6 +29,7 @@
 #include "Common/GameMemory.h"
 #include "Common/ModelState.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/Module/CC3KWContainExtensions.h"
 
 #include <vector>
 
@@ -87,6 +88,9 @@ public:
 	AsciiString m_slingBone;
 	Int m_slingMax;
 	WeaponObjectFilter m_slingFilter;
+	std::vector<KWUpgradeContainerOnContainSpec> m_kwUpgradeOnContain;
+	KWOpenContainUpgradeOverrideSpec m_kwOpenContainOverride;
+	ModelConditionFlags m_kwModelConditionsNotEmpty;
 
 	RA3OpenContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -200,7 +204,7 @@ public:
 	virtual Bool isKickOutOnCapture() override { return TRUE; }
 
 	virtual void iterateContained( ContainIterateFunc func, void *userData, Bool reverse ) override;
-	virtual UnsignedInt getContainCount() const override { return m_containListSize; }
+	virtual UnsignedInt getContainCount() const override;
 	virtual const ContainedItemsList *getContainedItemsList() const override { return &m_containList; }
 	virtual Bool isContained( const Object *obj ) const override;
 	virtual const Object *friend_getRider() const override { return nullptr; }
@@ -363,4 +367,5 @@ private:
 
 protected:
 	Bool m_diesWithThem = TRUE;		///< (+277) with KillPassengersOnDeath they die when it does: not once it is being sold
+	UnsignedInt m_kwUpgradesGranted = 0;	///< KW 1.02 OpenContain +0x5C: <UpgradeContainerOnContain> slots used (saved in v4)
 };

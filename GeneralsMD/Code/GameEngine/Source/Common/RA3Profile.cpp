@@ -117,7 +117,13 @@ bool profilePrefFile(bool testFile, AsciiString &outFile)
 	if (!TheGlobalData)
 		return false;
 	const bool inUiTest = TheGlobalData->m_ra3UI.startsWithNoCase("tests");
-	outFile = (testFile || inUiTest) ? "RA3ProfilesTest.ini" : "RA3Profiles.ini";
+	const bool isTest = testFile || inUiTest;
+	if (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath)
+		outFile = isTest ? "KWProfilesTest.ini" : "KWProfiles.ini";
+	else if (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::TiberiumWars)
+		outFile = isTest ? "CC3ProfilesTest.ini" : "CC3Profiles.ini";
+	else
+		outFile = isTest ? "RA3ProfilesTest.ini" : "RA3Profiles.ini";
 	return true;
 }
 
@@ -380,6 +386,29 @@ std::vector<CareerStatDef> loadCareerStatDefs()
 std::string normalizeSide(const std::string &raw)
 {
 	const std::string low = Sage::lowerCase(raw);
+	if (Sage::tiberiumGame())
+	{
+		if (low.find("steeltalons") != std::string::npos || low.find("steel_talons") != std::string::npos)
+			return "SteelTalons";
+		if (low.find("zocom") != std::string::npos)
+			return "ZOCOM";
+		if (low.find("blackhand") != std::string::npos || low.find("black_hand") != std::string::npos)
+			return "BlackHand";
+		if (low.find("markedofkane") != std::string::npos || low.find("marked_of_kane") != std::string::npos || low == "mok")
+			return "MarkedOfKane";
+		if (low.find("reaper17") != std::string::npos || low.find("reaper") != std::string::npos)
+			return "Reaper17";
+		if (low.find("traveler59") != std::string::npos || low.find("traveler") != std::string::npos)
+			return "Traveler59";
+		if (low.find("gdi") != std::string::npos)
+			return "GDI";
+		if (low.find("nod") != std::string::npos || low.find("kaneswrath") != std::string::npos)
+			return "NOD";
+		if (low.find("alien") != std::string::npos || low.find("scrin") != std::string::npos)
+			return "Alien";
+		if (low.find("tutorial") != std::string::npos || low.find("bootcamp") != std::string::npos)
+			return "Tutorial";
+	}
 	if (low.find("yuriko") != std::string::npos)
 		return "Yuriko";
 	if (low.find("soviet") != std::string::npos)
@@ -389,6 +418,19 @@ std::string normalizeSide(const std::string &raw)
 	if (low.find("japan") != std::string::npos || low.find("empire") != std::string::npos || low.find("rising") != std::string::npos)
 		return "Japan";
 	return std::string();
+}
+
+std::vector<std::string> activeCareerSides()
+{
+	if (Sage::tiberiumGame())
+	{
+		const bool isKw = (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath) ||
+		                  Sage::currentGame() == Sage::Game::KanesWrath;
+		if (isKw)
+			return {"GDI", "SteelTalons", "ZOCOM", "NOD", "BlackHand", "MarkedOfKane", "Alien", "Reaper17", "Traveler59"};
+		return {"GDI", "NOD", "Alien"};
+	}
+	return {"Soviet", "Allies", "Japan"};
 }
 
 std::string normalizeBucket(const std::string &raw)
@@ -437,9 +479,10 @@ int64_t getCounter(const UserPreferences &prefs, const std::string &tag, const s
 				val += prefs.getInt(statIniKey(tag, b, "All", counter), 0);
 			return val;
 		}
-		return getCounter(prefs, tag, buckets, "Soviet", counter)
-		     + getCounter(prefs, tag, buckets, "Allies", counter)
-		     + getCounter(prefs, tag, buckets, "Japan", counter);
+		int64_t sum = 0;
+		for (const std::string &s : activeCareerSides())
+			sum += getCounter(prefs, tag, buckets, s, counter);
+		return sum;
 	}
 	int64_t total = 0;
 	for (const std::string &b : buckets)
@@ -927,6 +970,161 @@ void buildCreditsData()
 		}
 	}
 
+	if (g_credits.lines.empty() && Sage::tiberiumGame() && TheSageAssetManager)
+	{
+		File *cf = TheSageAssetManager->openGameFile("data\\ini\\credits.ini", File::READ | File::BINARY);
+		if (cf)
+		{
+			const Int sz = cf->size();
+			std::vector<uint8_t> raw(sz > 0 ? static_cast<size_t>(sz) : 1);
+			const bool ok = sz > 0 && cf->read(raw.data(), sz) == sz;
+			cf->close();
+			if (ok && Sage::isRefPack(raw.data(), raw.size()))
+			{
+				std::vector<uint8_t> expanded;
+				std::string err;
+				if (Sage::refPackDecompress(raw.data(), raw.size(), expanded, err))
+					raw.swap(expanded);
+			}
+			if (ok)
+			{
+				styles["TitleFont"].font = "RussellSquare";
+				styles["TitleFont"].size = 24.0f;
+				styles["TitleFont"].color = 0xFFFFCC00u;
+				styles["MinorTitleFont"].font = "RussellSquare";
+				styles["MinorTitleFont"].size = 18.0f;
+				styles["MinorTitleFont"].color = 0xFFFFCC00u;
+				styles["NormalFont"].font = "RussellSquare";
+				styles["NormalFont"].size = 14.0f;
+				styles["NormalFont"].color = 0xFFFFFFFFu;
+				styles["ColumnFont"] = styles["NormalFont"];
+
+				auto parseRgb = [](const std::string &val, uint32_t &outArgb)
+				{
+					int r = 255, g = 255, b = 255;
+					if (sscanf(val.c_str(), "R:%d G:%d B:%d", &r, &g, &b) == 3)
+						outArgb = 0xFF000000u | ((static_cast<uint32_t>(r) & 255u) << 16) |
+						          ((static_cast<uint32_t>(g) & 255u) << 8) | (static_cast<uint32_t>(b) & 255u);
+				};
+				auto resolveCreditText = [](const std::string &val) -> UnicodeString
+				{
+					std::string clean = val;
+					if (clean.size() >= 2 && clean.front() == '"' && clean.back() == '"')
+						clean = clean.substr(1, clean.size() - 2);
+					if (clean == "<BLANK>" || clean.empty())
+						return UnicodeString();
+					if (looksLikeCsfKey(clean) && TheGameText)
+					{
+						Bool exists = FALSE;
+						const UnicodeString fetched = TheGameText->fetch(clean.c_str(), &exists);
+						if (exists)
+							return fetched;
+					}
+					UnicodeString u;
+					u.translate(AsciiString(clean.c_str()));
+					return u;
+				};
+
+				std::string text(reinterpret_cast<const char *>(raw.data()), raw.size());
+				if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
+				    static_cast<unsigned char>(text[1]) == 0xBB && static_cast<unsigned char>(text[2]) == 0xBF)
+					text.erase(0, 3);
+				int rate = 1, every = 1;
+				std::string curStyle = "NormalFont";
+				bool hasPendingCol = false;
+				UnicodeString pendingCol;
+				size_t pos = 0;
+				while (pos < text.size())
+				{
+					size_t eol = text.find('\n', pos);
+					if (eol == std::string::npos)
+						eol = text.size();
+					std::string line = text.substr(pos, eol - pos);
+					pos = eol + 1;
+					const size_t semi = line.find(';');
+					if (semi != std::string::npos)
+						line.resize(semi);
+					line = trimAscii(line.c_str());
+					if (line.empty() || _stricmp(line.c_str(), "Credits") == 0 || _stricmp(line.c_str(), "End") == 0)
+						continue;
+					if (_stricmp(line.c_str(), "Blank") == 0)
+					{
+						if (hasPendingCol)
+						{
+							appendWrappedCreditLine(pendingCol, styles["ColumnFont"], cursorY, g_credits.lines);
+							hasPendingCol = false;
+						}
+						appendWrappedCreditLine(UnicodeString(), styles[curStyle], cursorY, g_credits.lines);
+						continue;
+					}
+					const size_t eq = line.find('=');
+					if (eq == std::string::npos)
+						continue;
+					const std::string key = trimAscii(line.substr(0, eq).c_str());
+					const std::string val = trimAscii(line.substr(eq + 1).c_str());
+					if (_stricmp(key.c_str(), "ScrollRate") == 0)
+						rate = std::max(1, atoi(val.c_str()));
+					else if (_stricmp(key.c_str(), "ScrollRateEveryFrames") == 0)
+						every = std::max(1, atoi(val.c_str()));
+					else if (_stricmp(key.c_str(), "ScrollDown") == 0)
+						g_credits.scrollDown = (_stricmp(val.c_str(), "Yes") == 0 || _stricmp(val.c_str(), "True") == 0);
+					else if (_stricmp(key.c_str(), "TitleColor") == 0)
+						parseRgb(val, styles["TitleFont"].color);
+					else if (_stricmp(key.c_str(), "MinorTitleColor") == 0)
+						parseRgb(val, styles["MinorTitleFont"].color);
+					else if (_stricmp(key.c_str(), "NormalColor") == 0)
+					{
+						parseRgb(val, styles["NormalFont"].color);
+						styles["ColumnFont"].color = styles["NormalFont"].color;
+					}
+					else if (_stricmp(key.c_str(), "Style") == 0)
+					{
+						if (hasPendingCol)
+						{
+							appendWrappedCreditLine(pendingCol, styles["ColumnFont"], cursorY, g_credits.lines);
+							hasPendingCol = false;
+						}
+						if (_stricmp(val.c_str(), "TITLE") == 0)
+							curStyle = "TitleFont";
+						else if (_stricmp(val.c_str(), "MINORTITLE") == 0)
+							curStyle = "MinorTitleFont";
+						else if (_stricmp(val.c_str(), "COLUMN") == 0)
+							curStyle = "ColumnFont";
+						else
+							curStyle = "NormalFont";
+					}
+					else if (_stricmp(key.c_str(), "Text") == 0)
+					{
+						const UnicodeString u = resolveCreditText(val);
+						if (curStyle == "ColumnFont")
+						{
+							if (!hasPendingCol)
+							{
+								pendingCol = u;
+								hasPendingCol = true;
+							}
+							else
+							{
+								UnicodeString row = pendingCol;
+								row.concat(L'\t');
+								row.concat(u);
+								appendWrappedCreditLine(row, styles["ColumnFont"], cursorY, g_credits.lines);
+								hasPendingCol = false;
+							}
+						}
+						else
+						{
+							appendWrappedCreditLine(u, styles[curStyle], cursorY, g_credits.lines);
+						}
+					}
+				}
+				if (hasPendingCol)
+					appendWrappedCreditLine(pendingCol, styles["ColumnFont"], cursorY, g_credits.lines);
+				g_credits.speed = 30.0f * static_cast<float>(rate) / static_cast<float>(every);
+			}
+		}
+	}
+
 	if (g_credits.lines.empty())
 	{
 		UnicodeString fallbackTitle;
@@ -1191,9 +1389,20 @@ std::vector<StatRow> careerStats(const char *viewMode, bool testFile)
 		r.label = translateKeyUtf8(d.statLabel);
 		r.type = d.statType;
 		r.summary = formatStatCell(d, prefs, tag, buckets, "All");
-		r.soviet = formatStatCell(d, prefs, tag, buckets, "Soviet");
-		r.allies = formatStatCell(d, prefs, tag, buckets, "Allies");
-		r.japan = formatStatCell(d, prefs, tag, buckets, "Japan");
+		for (const std::string &sideName : activeCareerSides())
+			r.sides[sideName] = formatStatCell(d, prefs, tag, buckets, sideName);
+		if (Sage::tiberiumGame())
+		{
+			r.allies = r.sides["GDI"];
+			r.soviet = r.sides["NOD"];
+			r.japan = r.sides["Alien"];
+		}
+		else
+		{
+			r.soviet = r.sides["Soviet"];
+			r.allies = r.sides["Allies"];
+			r.japan = r.sides["Japan"];
+		}
 		rows.push_back(std::move(r));
 	}
 	return rows;
@@ -1377,7 +1586,19 @@ int maxMissionsForSide(const std::string &side)
 		if (cf.faction == side && !cf.missions.empty())
 			return static_cast<int>(cf.missions.size());
 	}
-		return isPureRauActive() ? (side == "Soviet" ? 4 : 3) : 9;
+	if (Sage::tiberiumGame())
+	{
+		const bool isKw = (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath) ||
+		                  Sage::currentGame() == Sage::Game::KanesWrath;
+		if (isKw)
+			return 13;
+		if (side == "Alien")
+			return 4;
+		if (side == "Tutorial")
+			return 1;
+		return 17;
+	}
+	return isPureRauActive() ? (side == "Soviet" ? 4 : 3) : 9;
 }
 
 int clampMissionForSide(const std::string &side, int m)
@@ -1507,6 +1728,61 @@ CampaignMission parseMissionAsset(const Sage::Asset *mAsset, const Sage::XmlLayo
 		cm.introMovieName = intro.string("FileName");
 		cm.introMovieFiles = resolveVideoFiles(cm.introMovieName);
 	}
+	else
+	{
+		cm.introMovieName = mv.string("IntroMovieName");
+		if (!cm.introMovieName.empty())
+			cm.introMovieFiles = resolveVideoFiles(cm.introMovieName);
+	}
+
+	cm.titleKey = mv.string("Title");
+	cm.title = cm.titleKey.empty() ? cm.displayName : translateKeyUtf8(cm.titleKey);
+	cm.briefingTextKey = mv.string("BriefingText");
+	if (!cm.briefingTextKey.empty())
+	{
+		bool foundBrief = false;
+		const std::string bt = translateKeyUtf8(cm.briefingTextKey, &foundBrief);
+		cm.briefingText = foundBrief ? bt : std::string();
+		if (cm.briefingSummary.empty())
+		{
+			cm.briefingSummaryKey = cm.briefingTextKey;
+			cm.briefingSummary = cm.briefingText;
+		}
+	}
+	cm.briefingMovie = mv.string("BriefingMovie");
+	if (!cm.briefingMovie.empty())
+		cm.briefingMovieFiles = resolveVideoFiles(cm.briefingMovie);
+	cm.briefingMovieFullScreen = mv.boolean("BriefingMovieFullScreen", false);
+	cm.victoryMovieName = mv.string("VictoryMovieName");
+	if (!cm.victoryMovieName.empty())
+		cm.victoryMovieFiles = resolveVideoFiles(cm.victoryMovieName);
+
+	cm.loadScreenImage = mv.string("LoadScreenImage");
+	if (cm.loadScreenImage.empty() && TheSageAssetManager)
+	{
+		if (const Sage::Asset *imgRef = mv.ref("LoadScreenImage"))
+		{
+			if (imgRef->instanceName() && *imgRef->instanceName())
+				cm.loadScreenImage = imgRef->instanceName();
+		}
+		else if (const uint32_t imgId = mv.id("LoadScreenImage"))
+		{
+			if (const Sage::Asset *oti = TheSageAssetManager->find(Sage::hash("OnDemandTextureImage"), imgId))
+				cm.loadScreenImage = oti->instanceName();
+			else if (const Sage::Asset *pti = TheSageAssetManager->find(Sage::hash("PackedTextureImage"), imgId))
+				cm.loadScreenImage = pti->instanceName();
+		}
+	}
+	cm.loadScreenTextKey = mv.string("LoadScreenText");
+	if (!cm.loadScreenTextKey.empty())
+	{
+		bool foundLoad = false;
+		const std::string lt = translateKeyUtf8(cm.loadScreenTextKey, &foundLoad);
+		cm.loadScreenText = foundLoad ? lt : std::string();
+	}
+	cm.requiredToCompleteTow = mv.boolean("RequiredToCompleteTheaterOfWar", true);
+	for (uint32_t pre : mv.ids("Prerequisite"))
+		cm.prerequisites.push_back(static_cast<int>(static_cast<int32_t>(pre)));
 
 	for (const Sage::XmlView &cmd : mv.list("AICommander"))
 	{
@@ -1617,19 +1893,43 @@ std::vector<CampaignFaction> campaigns()
 	}
 	if (tmplAssets.empty())
 	{
-		for (const char *sideName : {"Soviet", "Allies", "Japan", "Yuriko"})
+		if (Sage::tiberiumGame())
 		{
-			if (const Sage::Asset *ca = TheSageAssetManager->find("CampaignTemplate", sideName))
-				tmplAssets.push_back(ca);
+			Sage::AssetDatabase &db = TheSageAssetManager->database();
+			for (const Sage::Asset *listed : db.all(Sage::hash("CampaignTemplate")))
+			{
+				const Sage::Asset *ca = db.find(listed->typeId, listed->instanceId);
+				if (!ca || !db.ensureData(ca))
+					continue;
+				const char *iname = ca->instanceName() ? ca->instanceName() : "";
+				// Skip Global Conquest ACT_1..ACT_3 campaign templates in KW
+				if (_strnicmp(iname, "ACT_", 4) == 0)
+					continue;
+				if (std::find(tmplAssets.begin(), tmplAssets.end(), ca) == tmplAssets.end())
+					tmplAssets.push_back(ca);
+			}
+		}
+		else
+		{
+			for (const char *sideName : {"Soviet", "Allies", "Japan", "Yuriko"})
+			{
+				if (const Sage::Asset *ca = TheSageAssetManager->find("CampaignTemplate", sideName))
+					tmplAssets.push_back(ca);
+			}
 		}
 	}
 
 	for (const Sage::Asset *ca : tmplAssets)
 	{
+		if (TheSageAssetManager)
+			TheSageAssetManager->database().ensureData(ca);
 		const Sage::XmlView cv = Sage::XmlView::of(ca, *layout);
 		if (!cv.valid())
 			continue;
-		std::string side = normalizeSide(ca->instanceName() ? ca->instanceName() : "");
+		const char *rawInstName = ca->instanceName() ? ca->instanceName() : "";
+		if (Sage::tiberiumGame() && _strnicmp(rawInstName, "ACT_", 4) == 0)
+			continue;
+		std::string side = normalizeSide(rawInstName);
 		if (side.empty())
 			side = normalizeSide(cv.string("ConsoleAutosaveFilename"));
 		if (side.empty())
@@ -1649,6 +1949,15 @@ std::vector<CampaignFaction> campaigns()
 			cf.finalMovieName = finalMv.string("FileName");
 			cf.finalMovieFiles = resolveVideoFiles(cf.finalMovieName);
 		}
+		else
+		{
+			cf.finalMovieName = cv.string("FinalMovie");
+			if (!cf.finalMovieName.empty())
+				cf.finalMovieFiles = resolveVideoFiles(cf.finalMovieName);
+			cf.alternateFinalMovieName = cv.string("AlternateFinalMovie");
+			if (!cf.alternateFinalMovieName.empty())
+				cf.alternateFinalMovieFiles = resolveVideoFiles(cf.alternateFinalMovieName);
+		}
 
 		const std::vector<uint32_t> mOffs = cv.itemOffsets("Mission");
 		const std::vector<uint32_t> mIds = cv.ids("Mission");
@@ -1660,14 +1969,96 @@ std::vector<CampaignFaction> campaigns()
 				ma = TheSageAssetManager->find(Sage::hash("MissionTemplate"), mIds[i]);
 			if (!ma)
 				continue;
+			TheSageAssetManager->database().ensureData(ma);
 			cf.missions.push_back(parseMissionAsset(ma, *layout, ++mIdx));
 		}
-		parsed.push_back(std::move(cf));
+
+		// CC3 / KW hierarchy: CampaignTemplate -> TheaterOfWar (TheaterOfWarTemplate) -> Mission (MissionTemplate)
+		if (cf.missions.empty())
+		{
+			const std::vector<uint32_t> towOffs = cv.itemOffsets("TheaterOfWar");
+			const std::vector<uint32_t> towIds = cv.ids("TheaterOfWar");
+			int towCount = 0;
+			for (size_t ti = 0; ti < towOffs.size(); ++ti)
+			{
+				const Sage::Asset *ta = ca->reference(towOffs[ti]);
+				if (!ta && ti < towIds.size() && towIds[ti] != 0)
+					ta = TheSageAssetManager->find(Sage::hash("TheaterOfWarTemplate"), towIds[ti]);
+				if (!ta || !TheSageAssetManager->database().ensureData(ta))
+					continue;
+				const Sage::XmlView tv = Sage::XmlView::of(ta, *layout);
+				if (!tv.valid())
+					continue;
+				CampaignTow tow;
+				tow.id = ta->instanceName() ? ta->instanceName() : "";
+				tow.index = ++towCount;
+				tow.displayNameKey = tv.string("DisplayName");
+				tow.displayName = translateKeyUtf8(tow.displayNameKey);
+				tow.aptTow = tv.string("AptTow");
+				tow.autoStartMission = tv.integer("AutoStartMission", -1);
+				if (const Sage::Asset *selMus = tv.ref("SelectionScreenMusic"))
+					tow.selectionMusic = selMus->instanceName() ? selMus->instanceName() : "";
+				if (const Sage::Asset *sumMus = tv.ref("SummaryScreenMusic"))
+					tow.summaryMusic = sumMus->instanceName() ? sumMus->instanceName() : "";
+
+				const std::vector<uint32_t> tmOffs = tv.itemOffsets("Mission");
+				const std::vector<uint32_t> tmIds = tv.ids("Mission");
+				int localIdx = 0;
+				for (size_t mi = 0; mi < tmOffs.size(); ++mi)
+				{
+					const Sage::Asset *ma = ta->reference(tmOffs[mi]);
+					if (!ma && mi < tmIds.size() && tmIds[mi] != 0)
+						ma = TheSageAssetManager->find(Sage::hash("MissionTemplate"), tmIds[mi]);
+					if (!ma || !TheSageAssetManager->database().ensureData(ma))
+						continue;
+					CampaignMission cm = parseMissionAsset(ma, *layout, ++mIdx);
+					cm.towIndex = tow.index;
+					cm.towMissionIndex = ++localIdx;
+					cf.missions.push_back(std::move(cm));
+					tow.missionIndices.push_back(mIdx);
+				}
+				cf.tows.push_back(std::move(tow));
+			}
+		}
+		if (!cf.missions.empty())
+			parsed.push_back(std::move(cf));
 	}
 
-	// Canonical front-end order: Soviet, Allies, Japan, Yuriko
+	// Add Boot Camp Tutorial single-player mission entry for CC3
+	if (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::TiberiumWars)
+	{
+		CampaignFaction tut;
+		tut.faction = "Tutorial";
+		tut.displayNameKey = "APT:Tutorial";
+		tut.displayName = translateKeyUtf8("APT:Tutorial");
+		tut.forceSinglePlayer = true;
+		CampaignMission tm;
+		tm.id = "MAP_SP_Tutorial_PC";
+		tm.index = 1;
+		tm.displayNameKey = "MAP:MAP_SP_Tutorial_PC";
+		tm.displayName = translateKeyUtf8(tm.displayNameKey);
+		tm.shortDisplayNameKey = tm.displayNameKey;
+		tm.shortDisplayName = tm.displayName;
+		tm.titleKey = tm.displayNameKey;
+		tm.title = tm.displayName;
+		tm.briefingTextKey = "Map:MAP_SP_Tutorial_PC/Desc";
+		tm.briefingText = translateKeyUtf8(tm.briefingTextKey);
+		tm.briefingSummaryKey = tm.briefingTextKey;
+		tm.briefingSummary = tm.briefingText;
+		tm.loadScreenTextKey = tm.briefingTextKey;
+		tm.loadScreenText = tm.briefingText;
+		tm.mapName = "data\\maps\\official\\MAP_SP_Tutorial_PC\\MAP_SP_Tutorial_PC.map";
+		tm.mapPreview = buildMapPreviewSpec(tm.mapName);
+		tut.missions.push_back(std::move(tm));
+		parsed.push_back(std::move(tut));
+	}
+
+	// Canonical front-end order
 	std::vector<CampaignFaction> ordered;
-	for (const char *want : {"Soviet", "Allies", "Japan", "Yuriko"})
+	const std::vector<const char *> wantOrder = Sage::tiberiumGame()
+		? std::vector<const char *>{"GDI", "NOD", "Alien", "Tutorial"}
+		: std::vector<const char *>{"Soviet", "Allies", "Japan", "Yuriko"};
+	for (const char *want : wantOrder)
 	{
 		for (CampaignFaction &cf : parsed)
 		{
@@ -1686,33 +2077,52 @@ CampaignProgress campaignState(bool testFile)
 	CampaignProgress st;
 	st.profile = currentProfile(testFile);
 	const std::string tag = profileTag(st.profile);
+	const bool isTib = Sage::tiberiumGame();
+	const bool isKw = (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath) ||
+	                  Sage::currentGame() == Sage::Game::KanesWrath;
+	const char *defSide = isTib ? (isKw ? "NOD" : "GDI") : "Soviet";
+	st.faction = defSide;
 	st.sovietUnlocked = maxMissionsForSide("Soviet");
 	st.alliesUnlocked = maxMissionsForSide("Allies");
 	st.japanUnlocked = maxMissionsForSide("Japan");
 	st.yurikoUnlocked = maxMissionsForSide("Yuriko");
+	st.gdiUnlocked = maxMissionsForSide("GDI");
+	st.nodUnlocked = maxMissionsForSide("NOD");
+	st.alienUnlocked = maxMissionsForSide("Alien");
 
 	AsciiString prefName;
 	UserPreferences prefs;
 	if (!profilePrefFile(testFile, prefName) || !prefs.load(prefName))
 		return st;
 
-	const AsciiString facRaw = prefs.getAsciiString(campIniKey(tag, "faction"), "Soviet");
+	const AsciiString facRaw = prefs.getAsciiString(campIniKey(tag, "faction"), defSide);
 	const std::string side = normalizeSide(facRaw.str());
-	st.faction = side.empty() ? "Soviet" : side;
-	if (st.faction == "Yuriko" && !isPureRauActive())
+	st.faction = side.empty() ? defSide : side;
+	if (!isTib && st.faction == "Yuriko" && !isPureRauActive())
 		st.faction = "Soviet";
 	st.difficulty = normalizeDifficulty(prefs.getAsciiString(campIniKey(tag, "difficulty"), "medium").str());
 	st.sovietMission = clampMissionForSide("Soviet", prefs.getInt(campIniKey(tag, "soviet_mission"), 1));
 	st.alliesMission = clampMissionForSide("Allies", prefs.getInt(campIniKey(tag, "allies_mission"), 1));
 	st.japanMission = clampMissionForSide("Japan", prefs.getInt(campIniKey(tag, "japan_mission"), 1));
 	st.yurikoMission = clampMissionForSide("Yuriko", prefs.getInt(campIniKey(tag, "yuriko_mission"), 1));
+	st.gdiMission = clampMissionForSide("GDI", prefs.getInt(campIniKey(tag, "gdi_mission"), 1));
+	st.nodMission = clampMissionForSide("NOD", prefs.getInt(campIniKey(tag, "nod_mission"), 1));
+	st.alienMission = clampMissionForSide("Alien", prefs.getInt(campIniKey(tag, "alien_mission"), 1));
 	st.sovietUnlocked = clampMissionForSide("Soviet", prefs.getInt(campIniKey(tag, "soviet_unlocked"), st.sovietUnlocked));
 	st.alliesUnlocked = clampMissionForSide("Allies", prefs.getInt(campIniKey(tag, "allies_unlocked"), st.alliesUnlocked));
 	st.japanUnlocked = clampMissionForSide("Japan", prefs.getInt(campIniKey(tag, "japan_unlocked"), st.japanUnlocked));
 	st.yurikoUnlocked = clampMissionForSide("Yuriko", prefs.getInt(campIniKey(tag, "yuriko_unlocked"), st.yurikoUnlocked));
+	st.gdiUnlocked = clampMissionForSide("GDI", prefs.getInt(campIniKey(tag, "gdi_unlocked"), st.gdiUnlocked));
+	st.nodUnlocked = clampMissionForSide("NOD", prefs.getInt(campIniKey(tag, "nod_unlocked"), st.nodUnlocked));
+	st.alienUnlocked = clampMissionForSide("Alien", prefs.getInt(campIniKey(tag, "alien_unlocked"), st.alienUnlocked));
 
-	const int defaultMission = st.faction == "Allies" ? st.alliesMission
-		: (st.faction == "Japan" ? st.japanMission : (st.faction == "Yuriko" ? st.yurikoMission : st.sovietMission));
+	int defaultMission = st.sovietMission;
+	if (st.faction == "Allies") defaultMission = st.alliesMission;
+	else if (st.faction == "Japan") defaultMission = st.japanMission;
+	else if (st.faction == "Yuriko") defaultMission = st.yurikoMission;
+	else if (st.faction == "GDI") defaultMission = st.gdiMission;
+	else if (st.faction == "NOD") defaultMission = st.nodMission;
+	else if (st.faction == "Alien") defaultMission = st.alienMission;
 	st.mission = clampMissionForSide(st.faction, prefs.getInt(campIniKey(tag, "mission"), defaultMission));
 	st.hasContinue = prefs.getInt(campIniKey(tag, "has_continue"), 0) != 0;
 	st.launchCount = std::max(0, prefs.getInt(campIniKey(tag, "launch_count"), 0));
@@ -1743,13 +2153,17 @@ bool setCampaignState(const char *faction, int mission, const char *difficulty, 
 	writeProfilesToPrefs(prefs, list, current);
 	const std::string tag = profileTag(current);
 
-	std::string curSide = normalizeSide(prefs.getAsciiString(campIniKey(tag, "faction"), "Soviet").str());
-	if (curSide.empty() || (curSide == "Yuriko" && !isPureRauActive()))
-		curSide = "Soviet";
+	const bool isTib = Sage::tiberiumGame();
+	const bool isKw = (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath) ||
+	                  Sage::currentGame() == Sage::Game::KanesWrath;
+	const char *defSide = isTib ? (isKw ? "NOD" : "GDI") : "Soviet";
+	std::string curSide = normalizeSide(prefs.getAsciiString(campIniKey(tag, "faction"), defSide).str());
+	if (curSide.empty() || (!isTib && curSide == "Yuriko" && !isPureRauActive()))
+		curSide = defSide;
 	if (faction && *faction)
 	{
 		const std::string norm = normalizeSide(faction);
-		if (!norm.empty() && (norm != "Yuriko" || isPureRauActive()))
+		if (!norm.empty() && (isTib || norm != "Yuriko" || isPureRauActive()))
 			curSide = norm;
 	}
 	prefs[campIniKey(tag, "faction")] = curSide.c_str();
@@ -1769,6 +2183,27 @@ bool setCampaignState(const char *faction, int mission, const char *difficulty, 
 		prefs.setInt(campIniKey(tag, "japan_mission"), curMission);
 	else if (curSide == "Yuriko")
 		prefs.setInt(campIniKey(tag, "yuriko_mission"), curMission);
+	else if (curSide == "GDI")
+	{
+		prefs.setInt(campIniKey(tag, "gdi_mission"), curMission);
+		const int prevUnl = prefs.getInt(campIniKey(tag, "gdi_unlocked"), 1);
+		if (curMission > prevUnl)
+			prefs.setInt(campIniKey(tag, "gdi_unlocked"), curMission);
+	}
+	else if (curSide == "NOD")
+	{
+		prefs.setInt(campIniKey(tag, "nod_mission"), curMission);
+		const int prevUnl = prefs.getInt(campIniKey(tag, "nod_unlocked"), 1);
+		if (curMission > prevUnl)
+			prefs.setInt(campIniKey(tag, "nod_unlocked"), curMission);
+	}
+	else if (curSide == "Alien")
+	{
+		prefs.setInt(campIniKey(tag, "alien_mission"), curMission);
+		const int prevUnl = prefs.getInt(campIniKey(tag, "alien_unlocked"), 1);
+		if (curMission > prevUnl)
+			prefs.setInt(campIniKey(tag, "alien_unlocked"), curMission);
+	}
 
 	std::string curDiff = normalizeDifficulty(prefs.getAsciiString(campIniKey(tag, "difficulty"), "medium").str());
 	if (difficulty && *difficulty)
@@ -1823,9 +2258,10 @@ std::vector<CampaignSave> campaignSaves(bool testFile)
 		CampaignSave cs;
 		cs.id = trimAscii(prefs.getAsciiString(campIniKey(tag, kId), "").str());
 		cs.name = trimAscii(prefs.getAsciiString(campIniKey(tag, kName), "").str());
-		cs.faction = normalizeSide(prefs.getAsciiString(campIniKey(tag, kFac), "Soviet").str());
-		if (cs.faction.empty() || (cs.faction == "Yuriko" && !isPureRauActive()))
-			cs.faction = "Soviet";
+		const char *defSide = Sage::tiberiumGame() ? "NOD" : "Soviet";
+		cs.faction = normalizeSide(prefs.getAsciiString(campIniKey(tag, kFac), defSide).str());
+		if (cs.faction.empty() || (!Sage::tiberiumGame() && cs.faction == "Yuriko" && !isPureRauActive()))
+			cs.faction = defSide;
 		cs.mission = clampMissionForSide(cs.faction, prefs.getInt(campIniKey(tag, kMis), 1));
 		cs.difficulty = normalizeDifficulty(prefs.getAsciiString(campIniKey(tag, kDiff), "medium").str());
 		cs.time = trimAscii(prefs.getAsciiString(campIniKey(tag, kTime), "").str());
@@ -1850,9 +2286,10 @@ bool saveCampaignSlot(const char *name, const char *faction, int mission, const 
 		return false;
 
 	std::vector<CampaignSave> saves = campaignSaves(testFile);
+	const char *defSide = Sage::tiberiumGame() ? "NOD" : "Soviet";
 	std::string side = normalizeSide(faction ? faction : "");
-	if (side.empty() || (side == "Yuriko" && !isPureRauActive()))
-		side = "Soviet";
+	if (side.empty() || (!Sage::tiberiumGame() && side == "Yuriko" && !isPureRauActive()))
+		side = defSide;
 	const int mis = clampMissionForSide(side, mission);
 	const std::string diff = normalizeDifficulty(difficulty);
 
@@ -2360,6 +2797,7 @@ const ScenarioCatalog &scenarioCatalog()
 		sc.mapPreview = buildMapPreviewSpec(sc.mapName);
 		sc.playerStartPosition = std::max(1, static_cast<int>(sv.integer("PlayerStartPosition", 1)));
 		sc.playerTeam = static_cast<int>(sv.integer("PlayerTeam", 1));
+		sc.playerColor = sv.id("PlayerColor");
 		sc.parTimeSeconds = std::max(1.0f, sv.real("ParTime", 300.0f));
 		sc.parTimeFormatted = formatTimeMmSs(static_cast<int>(std::floor(sc.parTimeSeconds + 0.5f)));
 		sc.parTimeScoreBonus = static_cast<int>(sv.integer("ParTimeScoreBonus", 0));
@@ -2472,6 +2910,30 @@ const ScenarioCatalog &scenarioCatalog()
 	return s_catalog;
 }
 
+/// for testers: all 50 challenges can be chosen, unless -raulockchallenges or RAU_ALL_CHALLENGES=0 asks for the original's unlocking
+/// (the interface's tests have that, unless they ask: -rauallchallenges, RAU_ALL_CHALLENGES=1). The profile is not told, and the units
+/// the challenges give stay locked
+static bool allChallengesOpen()
+{
+	static const bool open = []
+	{
+		const char *env = getenv("RAU_ALL_CHALLENGES");
+		if (env && (env[0] == '0' || env[0] == '1'))
+			return env[0] == '1';
+		for (int i = 1; i < __argc; ++i)
+		{
+			if (!__argv || !__argv[i])
+				continue;
+			if (_stricmp(__argv[i], "-raulockchallenges") == 0)
+				return false;
+			if (_stricmp(__argv[i], "-rauallchallenges") == 0)
+				return true;
+		}
+		return !(TheGlobalData && TheGlobalData->m_ra3UI.startsWithNoCase("tests"));
+	}();
+	return open;
+}
+
 ScenarioProgress scenarioState(bool testFile)
 {
 	const ScenarioCatalog &cat = scenarioCatalog();
@@ -2489,7 +2951,7 @@ ScenarioProgress scenarioState(bool testFile)
 	if (st.selectedUiName.empty())
 		st.selectedUiName = "Scenario_01";
 	st.preferredFaction = normalizeChallengeSide(prefs.getAsciiString(scenIniKey(tag, "faction"), "Soviet").str());
-	st.emergencyFund = std::max(0, std::min(cat.maxRedAlertDeposit, prefs.getInt(scenIniKey(tag, "fund"), 0)));
+	st.emergencyFund = std::max(0, prefs.getInt(scenIniKey(tag, "fund"), 0));
 	st.introSeen = prefs.getInt(scenIniKey(tag, "intro_seen"), 0) != 0;
 	st.mainlineCompleteSeen = prefs.getInt(scenIniKey(tag, "mainline_seen"), 0) != 0;
 	st.allCompleteSeen = prefs.getInt(scenIniKey(tag, "all_seen"), 0) != 0;
@@ -2538,6 +3000,8 @@ ScenarioProgress scenarioState(bool testFile)
 	}
 	for (size_t i = 0; i < cat.scenarios.size(); ++i)
 	{
+		if (allChallengesOpen() && !testFile)
+			st.records[i].unlocked = true;
 		if (st.records[i].unlocked || st.records[i].completed)
 		{
 			st.records[i].revealed = true;
@@ -2569,7 +3033,7 @@ ScenarioProgress scenarioState(bool testFile)
 		}
 	}
 	if (st.totalScenarios > 0)
-		st.completionPercent = (st.completedCount * 100) / st.totalScenarios;
+		st.completionPercent = (st.completedCount + st.underParCount) * 50 / st.totalScenarios;	// 0x4DDD10
 	st.totalBestTimeFormatted = formatTimeHms(st.totalBestSeconds);
 
 	for (const ScenarioUnlockUnit &u : cat.units)
@@ -2611,7 +3075,8 @@ bool selectScenario(const char *uiName, const char *preferredFaction, bool testF
 	return prefs.write() != FALSE;
 }
 
-ScenarioPostGameResult completeScenario(const char *uiName, int completionSeconds, const char *faction, bool testFile)
+ScenarioPostGameResult completeScenario(const char *uiName, int completionSeconds, const char *faction, bool testFile,
+                                        float killedForBuilt, bool fundTaken)
 {
 	ScenarioPostGameResult res;
 	if (!uiName || !*uiName)
@@ -2656,13 +3121,12 @@ ScenarioPostGameResult completeScenario(const char *uiName, int completionSecond
 	const bool newBest = (!wasCompletedBefore || prevBest <= 0 || runSecs < prevBest);
 	const int bestSecs = newBest ? runSecs : prevBest;
 
-	const int baseParBonus = target->parTimeScoreBonus > 0 ? target->parTimeScoreBonus : 500;
-	const int baseDiffBonus = target->difficultyScoreBonus > 0 ? target->difficultyScoreBonus : 500;
-	const int parBonus = underPar ? baseParBonus : 0;
-	const int diffBonus = baseDiffBonus;
-	const float efficiency = 1.0f;
-	const int totalBonus = static_cast<int>(std::floor((parBonus + diffBonus) * efficiency + 0.5f));
-	const int newFund = std::min(cat.maxRedAlertDeposit, before.emergencyFund + totalBonus);
+	// 0x4DD940: the par time's bonus grows with the time saved and shrinks with the time lost; both times the efficiency
+	const int parBonus = static_cast<int>(target->parTimeSeconds / static_cast<double>(runSecs) * target->parTimeScoreBonus);
+	const int diffBonus = target->difficultyScoreBonus;
+	const float efficiency = killedForBuilt < 0.0f ? 1.0f : killedForBuilt;
+	const int totalBonus = static_cast<int>(static_cast<double>(parBonus + diffBonus) * std::min(efficiency, target->maxEfficiencyMultiplier));
+	const int newFund = before.emergencyFund + (fundTaken ? 0 : totalBonus);
 
 	AsciiString prefName;
 	if (!profilePrefFile(testFile, prefName))
@@ -2739,6 +3203,22 @@ ScenarioPostGameResult completeScenario(const char *uiName, int completionSecond
 	g_lastScenarioPostGame[tag] = res;
 
 	return res;
+}
+
+int takeEmergencyFund(bool testFile)
+{
+	const int amount = std::min(scenarioState(testFile).emergencyFund, scenarioCatalog().maxRedAlertDeposit);
+	AsciiString prefName;
+	if (amount <= 0 || !profilePrefFile(testFile, prefName))
+		return 0;
+	UserPreferences prefs;
+	prefs.load(prefName);
+	std::vector<std::string> list;
+	std::string current;
+	readProfilesFromPrefs(prefs, list, current);
+	const std::string key = scenIniKey(profileTag(current.empty() ? DEFAULT_PROFILE : current), "fund").str();
+	prefs.setInt(key.c_str(), prefs.getInt(key.c_str(), 0) - amount);
+	return prefs.write() ? amount : 0;
 }
 
 bool markScenarioMilestoneSeen(const char *milestone, bool testFile)

@@ -92,6 +92,18 @@ static Bool ra3ExitPathHeld( const Object *obj, AIUpdateInterface *ai )
 	return !ra3IdleAsExitGate( obj, ai );
 }
 
+/// (7B6F00 to 7B6F61, E1) can it get from the way out to the rally point: with the set it leaves factories by (17), if it has one (ships: shallow
+/// water too), else with the one in use. GGC_RA3_EXIT_REACH_SET_OLD=1: always with the one in use
+static Bool ra3RallyReached( Object *obj, const AIUpdateInterface *ai, const Coord3D *from, const Coord3D *rally, ObjectID factory )
+{
+	LocomotorSurfaceTypeMask surfaces;
+	UnsignedInt ra3Surfaces;
+	if ( Sage::isRedAlert3Family() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_REACH_SET_OLD" ) ) &&
+			RA3AIUpdateInterface::fromAI( ai )->ra3SurfacesOfSet( LOCOMOTORSET_EXITING_PRODUCTION, surfaces, ra3Surfaces ) && ra3Surfaces != 0 )
+		return RA3Pathfinder::get()->ra3QuickReachInteraction( obj, surfaces, ra3Surfaces, from, rally, factory );
+	return RA3Pathfinder::get()->ra3QuickReach( "exit_rally", obj, ai->getPathfindLocoProps(), from, rally, factory );
+}
+
 static void ra3SnapExitPoint( const Object *obj, Coord3D *pos )
 {
 	const Bool odd = ( RA3Pathfinder::ra3FootprintN( obj ) & 1 ) != 0;
@@ -209,8 +221,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 			if ( hasRally )
 			{
 				if ( ai != nullptr )
-					rallyReach = RA3Pathfinder::get()->ra3QuickReach( "exit_rally", newObj, ai->getPathfindLocoProps(),
-						&exitPath.front(), &m_rallyPoint, creationObject->getID() );
+					rallyReach = ra3RallyReached( newObj, ai, &exitPath.front(), &m_rallyPoint, creationObject->getID() );
 				exitPath.push_back( m_rallyPoint );
 			}
 			if ( ai != nullptr && !newObj->isKindOf( KINDOF_HARVESTER ) )

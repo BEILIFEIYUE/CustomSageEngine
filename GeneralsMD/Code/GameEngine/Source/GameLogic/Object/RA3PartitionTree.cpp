@@ -33,6 +33,13 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
+/// (985060, E1: controlfp( _PC_24 ), at the start and each frame) what the original's FPU works out it rounds to a float at each step.
+/// GGC_RA3_PART_X87_OLD=1: it is worked out in doubles
+static Bool inFloats()
+{
+	return Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_PART_X87_OLD") );
+}
+
 /// the cell of a place in cells from the edge, those outside in the cells at the edge
 static Int cellAt( double cells, Int side )
 {
@@ -93,8 +100,16 @@ Int RA3PartitionTree::treeOf( const Object *object )
 void RA3PartitionTree::measure( const Node *node, const Coord3D &at, Int &x, Int &y, Int &straddled ) const
 {
 	const Real r = node->object->getGeometryInfo().getBoundingCircleRadius();
-	x = cellAt( ((double)at.x - r - m_loX) * SIDE * m_sideInv, SIDE );
-	y = cellAt( ((double)at.y - r - m_loY) * SIDE * m_sideInv, SIDE );
+	if( inFloats() )
+	{
+		x = cellAt( ((at.x - r) - m_loX) * (Real)SIDE * m_sideInv, SIDE );
+		y = cellAt( ((at.y - r) - m_loY) * (Real)SIDE * m_sideInv, SIDE );
+	}
+	else
+	{
+		x = cellAt( ((double)at.x - r - m_loX) * SIDE * m_sideInv, SIDE );
+		y = cellAt( ((double)at.y - r - m_loY) * SIDE * m_sideInv, SIDE );
+	}
 	straddled = (x ^ cellX( at.x + r )) | (y ^ cellY( at.y + r ));
 	if( straddled != 0 )
 	{
@@ -235,6 +250,13 @@ static Bool measureOf( const RA3PartitionTree::Query &query, const Object *objec
 		case RA3PartitionTree::CENTER_2D:
 		case RA3PartitionTree::CENTER_3D:
 		{
+			if( inFloats() )
+			{
+				const Real fx = at.x - query.pos.x, fy = at.y - query.pos.y, fz = at.z - query.pos.z;
+				const Real flat = fx * fx + fy * fy;
+				key = query.measure == RA3PartitionTree::CENTER_3D ? fz * fz + flat : flat;
+				return TRUE;
+			}
 			const double dx = (double)at.x - query.pos.x, dy = (double)at.y - query.pos.y, dz = (double)at.z - query.pos.z;
 			key = dx * dx + dy * dy;
 			if( query.measure == RA3PartitionTree::CENTER_3D )
@@ -267,6 +289,15 @@ static Bool measureOf( const RA3PartitionTree::Query &query, const Object *objec
 	return FALSE;
 }
 
+/// (996AD0, 996020) its edges are in it
+static Bool isInBox( const RA3PartitionTree::Query &query, const Object *object )
+{
+	if( query.box == nullptr )
+		return TRUE;
+	const Coord3D &at = *object->getPosition();
+	return query.box->lo.x <= at.x && at.x <= query.box->hi.x && query.box->lo.y <= at.y && at.y <= query.box->hi.y;
+}
+
 static Bool isWanted( const RA3PartitionTree::Query &query, Object *object )
 {
 	if( object == query.except )
@@ -286,13 +317,15 @@ struct RA3PartitionTree::Walk
 	const Query &query;
 	std::vector<Found> &found;
 	Int x0, y0, x1, y1;			///< the cells it reaches
+	Bool byBox;							///< findInBox
 
 	void go( const Square *square, Int inside, Int x, Int y, Int side ) const
 	{
 		for( const Node *node = square->first; node; node = node->next )
 		{
-			double key;
-			if( measureOf( query, node->object, key ) && key <= query.radius * query.radius && isWanted( query, node->object ) )
+			double key = 0.0;		// (by a box: the way to its middle, squared, which only a sorted query looks at)
+			if( ( byBox ? isInBox( query, node->object ) : measureOf( query, node->object, key ) && key <= query.radius * query.radius ) &&
+				isWanted( query, node->object ) )
 				found.push_back( Found{ node->object, (Real)key } );
 		}
 		if( square->below == 0 )
@@ -324,7 +357,15 @@ struct RA3PartitionTree::Walk
 void RA3PartitionTree::findInRange( const Query &query, std::vector<Found> &found ) const
 {
 	const Real r = query.radius;
-	const Walk walk = { query, found, cellX( query.pos.x - r ), cellY( query.pos.y - r ), cellX( query.pos.x + r ), cellY( query.pos.y + r ) };
+	const Walk walk = { query, found, cellX( query.pos.x - r ), cellY( query.pos.y - r ), cellX( query.pos.x + r ), cellY( query.pos.y + r ), FALSE };
+	for( Int tree = 0; tree < treesFor( query ); ++tree )
+		walk.go( &m_squares[tree * SQUARES], SQUARES >> 2, 0, 0, SIDE );
+}
+
+void RA3PartitionTree::findInBox( const Query &query, std::vector<Found> &found ) const
+{
+	const Region2D &box = *query.box;
+	const Walk walk = { query, found, cellX( box.lo.x ), cellY( box.lo.y ), cellX( box.hi.x ), cellY( box.hi.y ), TRUE };
 	for( Int tree = 0; tree < treesFor( query ); ++tree )
 		walk.go( &m_squares[tree * SQUARES], SQUARES >> 2, 0, 0, SIDE );
 }
@@ -360,14 +401,18 @@ Object *RA3PartitionTree::findClosest( const Query &query ) const
 		heap.push_back( Pending{ 0, &m_squares[tree * SQUARES], SQUARES >> 2, 0, 0, SIDE } );
 
 	const double cellsPerUnit = (double)SIDE * m_sideInv;
+	const auto cellsOf = [cellsPerUnit]( Real radius ) { return inFloats() ? (double)((Real)cellsPerUnit * radius) : cellsPerUnit * radius; };
 	Query q = query;
-	if( q.radius * cellsPerUnit > 32766.0 )
+	if( cellsOf( q.radius ) > 32766.0 )
 		q.radius = (Real)(32766.0 / (Real)cellsPerUnit);
 	Object *closest = nullptr;
 	Real best = q.radius * q.radius;
-	Int reach = (Int)ceil( cellsPerUnit * q.radius ) + 1;
+	Int reach = (Int)ceil( cellsOf( q.radius ) ) + 1;
 	Int farthest = reach * reach;
 	const Int atX = cellX( q.pos.x ), atY = cellY( q.pos.y );
+	const Region2D *box = q.box;
+	const Int boxLoX = box ? cellX( box->lo.x ) : 0, boxHiX = box ? cellX( box->hi.x ) : 0;
+	const Int boxLoY = box ? cellY( box->lo.y ) : 0, boxHiY = box ? cellY( box->hi.y ) : 0;
 
 	while( !heap.empty() && heap[0].away <= farthest )
 	{
@@ -397,7 +442,7 @@ Object *RA3PartitionTree::findClosest( const Query &query ) const
 		for( const Node *node = now.square->first; node; node = node->next )
 		{
 			double key;
-			if( !measureOf( q, node->object, key ) || key > best || !isWanted( q, node->object ) )
+			if( !measureOf( q, node->object, key ) || key > best || !isInBox( q, node->object ) || !isWanted( q, node->object ) )
 				continue;
 			closest = node->object;
 			best = (Real)key;
@@ -422,7 +467,7 @@ Object *RA3PartitionTree::findClosest( const Query &query ) const
 			const Int offX = atX < x ? x - atX - 1 : (atX < x + side ? 0 : atX - x - side);
 			const Int offY = atY < y ? y - atY - 1 : (atY < y + side ? 0 : atY - y - side);
 			const Pending next = { offX * offX + offY * offY, square, now.inside >> 2, x, y, side };
-			if( next.away > farthest )
+			if( next.away > farthest || ( box && ( x > boxHiX || y > boxHiY || x + side < boxLoX || y + side < boxLoY ) ) )
 				continue;
 			heap.push_back( next );
 			promote( (Int)heap.size() - 1, next );
@@ -498,8 +543,8 @@ void heapSortFound( Found *first, Found *last, const Before &before )
 	}
 }
 
-/// 995A50 (E1): what is left too long when the depth is used up is sorted as a heap; what became short by the last step is not.
-/// GGC_RA3_SORT_DEEP_OLD=1: that too
+/// 995A50, 995B10 (E2: 995AE8, 995BA8): with the depth used up what is left is sorted as a heap, however short it is.
+/// GGC_RA3_SORT_SHORT_OLD=1: not what became short by the last step (then GGC_RA3_SORT_DEEP_OLD=1: that too)
 void quickSortFound( Found *first, Found *last, Int depth, const Before &before )
 {
 	const Int given = depth;
@@ -538,7 +583,8 @@ void quickSortFound( Found *first, Found *last, Int depth, const Before &before 
 		quickSortFound( low, last, depth, before );
 		last = low;
 	}
-	if( depth == 0 && ( given == 0 || last - first > RUN || Sage::tiberiumGame() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SORT_DEEP_OLD") ) ) )
+	if( depth == 0 && ( given == 0 || last - first > RUN || Sage::tiberiumGame() || RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SORT_SHORT_OLD") ) ||
+		!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SORT_DEEP_OLD") ) ) )
 		heapSortFound( first, last, before );
 }
 

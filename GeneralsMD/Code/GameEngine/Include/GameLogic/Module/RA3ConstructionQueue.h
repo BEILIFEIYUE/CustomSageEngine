@@ -92,6 +92,7 @@ private:
 		UnsignedInt ra3Entry = 0;
 		UnsignedInt ra3Gate = 0;
 		UnsignedInt ra3NextEntry = 0;
+		Bool ra3Lost = FALSE;		///< (SAVE, version 7) its building was destroyed as it went up: it can be put down again, and only that
 	};
 	Object *m_owner;
 	Bool m_awake;
@@ -119,6 +120,7 @@ private:
 	void ra3Cancel( Slot &s, Int a, Bool ordered = TRUE );
 	void ra3CancelOrPause( Slot &s, Int a, Bool ordered = TRUE );
 	static void ra3ClearSlot( Slot &s );
+	static Bool keepsLost();
 	void leave( Slot &s );
 	void tellFinished( const Slot &s ) const;
 };

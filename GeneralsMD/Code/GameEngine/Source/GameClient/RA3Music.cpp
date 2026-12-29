@@ -24,15 +24,19 @@
 
 #include "Common/ArchiveFileSystem.h"
 #include "Common/AudioAffect.h"
+#include "Common/AudioEventRTS.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
 #include "Common/SagePathMusic.h"
 #include "Common/file.h"
 #include "GameClient/RA3AudioSettings4.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -464,10 +468,22 @@ void Music::work()
 	}
 }
 
+static bool scriptOpParityOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+		return false;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 void Music::fadeLevel(bool up, float seconds)
 {
 	if (seconds <= 0.0f)
+	{
+		if (scriptOpParityOn())
+			setLevel(up ? 1.0f : 0.0f);		// (0x4FCFA0 / 0x4FCFD0: <= 0s snaps gain immediately)
 		return;
+	}
 	m_levelRate = (up ? 1.0f : -1.0f) / (seconds * 1000.0f);
 	m_levelTime = timeGetTime();
 }
@@ -495,7 +511,7 @@ void Music::updateLevel()
 	}
 	m_level = up ? 1.0f : 0.0f;
 	m_levelRate = 0.0f;
-	if (!up)
+	if (!up && !scriptOpParityOn())
 		stop(0);
 }
 
@@ -600,17 +616,66 @@ RA3Music::Status Music::status() const
 }
 } // namespace
 
+namespace
+{
+struct DirectTrackState
+{
+	std::string event;
+	AudioHandle handle = 0;
+	bool playing = false;
+	unsigned startMs = 0;
+	int played = 0;
+};
+DirectTrackState g_directTrack;
+
+void stopDirectTrack()
+{
+	if (g_directTrack.playing && g_directTrack.handle != 0 && TheAudio)
+		TheAudio->removeAudioEvent(g_directTrack.handle);
+	g_directTrack.handle = 0;
+	g_directTrack.playing = false;
+	g_directTrack.event.clear();
+}
+
+bool playDirectTrack(const char *event, bool forceRestart)
+{
+	if (!event || !*event)
+	{
+		stopDirectTrack();
+		return true;
+	}
+	if (!forceRestart && g_directTrack.event == event && g_directTrack.playing)
+		return true;
+	stopDirectTrack();
+	g_directTrack.event = event;
+	g_directTrack.startMs = timeGetTime();
+	++g_directTrack.played;
+	if (TheAudio)
+	{
+		AudioEventRTS ev{AsciiString(event)};
+		g_directTrack.handle = TheAudio->addAudioEvent(&ev);
+		g_directTrack.playing = true;
+	}
+	return true;
+}
+} // namespace
+
 namespace RA3Music
 {
 bool play(const char *event)
 {
 	if (!event || !*event)
 	{
+		stopDirectTrack();
 		g_music.stop(FADE_MS);
 		return true;
 	}
 	if (!g_music.load())
+	{
+		if (Sage::tiberiumGame())
+			return playDirectTrack(event, false);
 		return false;
+	}
 	const int e = g_music.findEvent(event);
 	if (e < 0)
 		say("no music event %s", event);
@@ -620,7 +685,11 @@ bool play(const char *event)
 bool event(const char *event)
 {
 	if (!g_music.load())
+	{
+		if (Sage::tiberiumGame())
+			return playDirectTrack(event, true);
 		return false;
+	}
 	const int e = g_music.findEvent(event);
 	if (e < 0)
 		say("no music event %s", event ? event : "");
@@ -629,6 +698,7 @@ bool event(const char *event)
 
 void stop(unsigned fadeMs)
 {
+	stopDirectTrack();
 	g_music.stop(fadeMs);
 }
 
@@ -644,7 +714,15 @@ void setLevel(float level)
 
 Status status()
 {
-	return g_music.status();
+	Status s = g_music.status();
+	if (s.event.empty() && !g_directTrack.event.empty())
+	{
+		s.event = g_directTrack.event;
+		s.output = g_directTrack.playing;
+		s.seconds = (timeGetTime() - g_directTrack.startMs) / 1000.0;
+		s.played = g_directTrack.played;
+	}
+	return s;
 }
 
 void update()

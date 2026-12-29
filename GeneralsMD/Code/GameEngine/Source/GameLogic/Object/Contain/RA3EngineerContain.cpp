@@ -34,8 +34,10 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3GarrisonContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -49,6 +51,40 @@ Bool ra3EngineerContainerParalyzed(const Object *us)
 	if (us == nullptr)
 		return FALSE;
 	return RA3ObjectExtension::isUserParalyzed(us) || RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
+}
+
+/// 0x5C20CD (CC3 E2) / 0x750290 (RA3 E2)
+Bool compositeNeedsEngineerRepair(const Object *us)
+{
+	const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(us);
+	if (comp == nullptr || TheGameLogic == nullptr)
+		return FALSE;
+	for (ObjectID cid : comp->getChildren())
+	{
+		const Object *child = TheGameLogic->findObjectByID(cid);
+		const BodyModuleInterface *cb = child ? child->getBodyModule() : nullptr;
+		if (cb != nullptr && cb->getMaxHealth() > cb->getHealth())
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x5E5335 (CC3 E2) / 0x7A50F0 (RA3 E2)
+void healCompositeChildren(Object *us, Object *engineer)
+{
+	const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(us);
+	if (comp == nullptr || TheGameLogic == nullptr)
+		return;
+	for (ObjectID cid : comp->getChildren())
+	{
+		Object *child = TheGameLogic->findObjectByID(cid);
+		if (child == nullptr || child->getBodyModule() == nullptr)
+			continue;
+		if (child->isEffectivelyDead())
+			RA3ObjectExtension::resurrectHusk(child, 100);
+		else
+			child->attemptHealing(child->getBodyModule()->getMaxHealth(), engineer);
+	}
 }
 } // namespace
 
@@ -125,7 +161,9 @@ RA3EngineerContain::Work RA3EngineerContain::workFor( const Object *engineer ) c
 	if (!isFriendly(engineer))
 		return CAPTURE;
 	const BodyModuleInterface *body = us->getBodyModule();
-	return body != nullptr && body->getMaxHealth() > body->getHealth() ? REPAIR : NOTHING;
+	if (body != nullptr && body->getMaxHealth() > body->getHealth())
+		return REPAIR;
+	return compositeNeedsEngineerRepair(us) ? REPAIR : NOTHING;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -152,6 +190,25 @@ void RA3EngineerContain::onCollide( Object *other, const Coord3D *loc, const Coo
 {
 	if (!atOnceOn())
 	{
+		if (CC3KWBodyFilterExtensions::captureTimeGateOn() && other != nullptr)
+		{
+			AIUpdateInterface *ai = other->getAIUpdateInterface();
+			Object *us = getObject();
+			if (ai != nullptr && ai->getEnterTarget() == us && other->getContainedBy() != us)
+			{
+				if (!isValidContainerFor(other, TRUE))
+				{
+					CC3KWBodyFilterExtensions::onEngineerCollideInvalidated(other, us);
+					return;
+				}
+				if (!RA3AttachUpdate::trapKeepsOut(us, other) && workFor(other) == CAPTURE)
+				{
+					const Real capSec = RA3GameObjectTemplate::of(other->getTemplate()).getCaptureTime();
+					if (!CC3KWBodyFilterExtensions::updateEngineerCaptureTimer(other, us, capSec))
+						return;
+				}
+			}
+		}
 		RA3OpenContain::onCollide(other, loc, normal);
 		return;
 	}
@@ -159,8 +216,13 @@ void RA3EngineerContain::onCollide( Object *other, const Coord3D *loc, const Coo
 	// (its status 137) he still waits before it (801BB0, CaptureWaitTime): not yet. GGC_RA3_ENGINEER_WAIT_OLD=1: the touch is enough
 	if (ai != nullptr && RA3WeaponStatuses::isOn(other, "DELAYED_ENTER_STRUCTURE") && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ENGINEER_WAIT_OLD")))
 		return;
-	if (ai != nullptr && ai->getEnterTarget() == getObject() && isValidContainerFor(other, TRUE) && other->getContainedBy() != getObject())
-		addToContain(other);
+	if (ai != nullptr && ai->getEnterTarget() == getObject() && other->getContainedBy() != getObject())
+	{
+		if (isValidContainerFor(other, TRUE))
+			addToContain(other);
+		else
+			CC3KWBodyFilterExtensions::onEngineerCollideInvalidated(other, getObject());
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -182,6 +244,12 @@ void RA3EngineerContain::addToContain( Object *engineer )
 	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
 	const Bool local = engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer();
 	const Bool keptOut = RA3AttachUpdate::trapKeepsOut(us, engineer);
+	if (!keptOut && work == CAPTURE)
+	{
+		const Real capSec = RA3GameObjectTemplate::of(engineer->getTemplate()).getCaptureTime();
+		if (!CC3KWBodyFilterExtensions::updateEngineerCaptureTimer(engineer, us, capSec))
+			return;
+	}
 	for (const AsciiString &status : d->m_captureStatus)
 		RA3WeaponStatuses::set(engineer, status.str(), TRUE);
 	if (!keptOut && work == REPAIR)
@@ -218,8 +286,12 @@ void RA3EngineerContain::repair( Object *engineer )
 	Object *us = getObject();
 	if (RA3BridgeBuilderBehavior *bridge = RA3BridgeBuilderBehavior::gateOf(us))
 		bridge->repair();
-	else if (us->getBodyModule() != nullptr)
-		us->attemptHealing(us->getBodyModule()->getMaxHealth(), engineer);
+	else
+	{
+		if (us->getBodyModule() != nullptr)
+			us->attemptHealing(us->getBodyModule()->getMaxHealth(), engineer);
+		healCompositeChildren(us, engineer);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -266,7 +338,7 @@ Bool RA3EngineerContain::isValidContainerForOld( const Object *obj, Bool checkCa
 	if (isFriendly(obj))
 	{
 		const BodyModuleInterface *body = us->getBodyModule();
-		return body && body->getHealth() < body->getMaxHealth();
+		return (body && body->getHealth() < body->getMaxHealth()) || compositeNeedsEngineerRepair(us);
 	}
 	return TRUE;
 }
@@ -274,6 +346,27 @@ Bool RA3EngineerContain::isValidContainerForOld( const Object *obj, Bool checkCa
 void RA3EngineerContain::updateOld()
 {
 	Object *us = getObject();
+	if (CC3KWBodyFilterExtensions::captureTimeGateOn() && us != nullptr && TheGameLogic != nullptr)
+	{
+		const ObjectID captorID = RA3ObjectExtension::captorOf(us);
+		if (captorID != INVALID_ID)
+		{
+			Object *captor = TheGameLogic->findObjectByID(captorID);
+			if (captor == nullptr || captor->isEffectivelyDead() || captor->getContainedBy() != nullptr ||
+			    !CC3KWBodyFilterExtensions::isEngineerCapturing(captor) ||
+			    CC3KWBodyFilterExtensions::captureTargetOf(captor) != us->getID() ||
+			    !isValidContainerFor(captor, TRUE) || workFor(captor) != CAPTURE)
+			{
+				CC3KWBodyFilterExtensions::onCaptureTargetInvalidated(us);
+			}
+			else
+			{
+				const Real capSec = RA3GameObjectTemplate::of(captor->getTemplate()).getCaptureTime();
+				if (CC3KWBodyFilterExtensions::updateEngineerCaptureTimer(captor, us, capSec))
+					addToContain(captor);
+			}
+		}
+	}
 	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
 	ContainedItemsList::const_iterator it = getContainList().begin();
 	RA3BridgeBuilderBehavior *bridge = RA3BridgeBuilderBehavior::gateOf(us);
@@ -309,6 +402,7 @@ void RA3EngineerContain::updateOld()
 					heal.in.m_amount = body->getMaxHealth();
 					body->attemptHealing(&heal);
 				}
+				healCompositeChildren(us, engineer);
 				SageFXList::doFXObj(d->m_fxForRepair, us);
 				if (TheEva && TheGlobalData->m_ra3Only && engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer())
 					RA3Eva::get()->playRA3(d->m_evaForRepair);

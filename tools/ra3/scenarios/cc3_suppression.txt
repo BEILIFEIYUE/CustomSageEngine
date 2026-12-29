@@ -49,7 +49,8 @@ every 30: report m1 c1 c2 c3
 90: expect m1 unmodified Modifier_Test_Suppression_ForceMove
 100: m move at 1200 1150
 120: expect m1 modified Modifier_Test_Suppression_ForceMove
-120: expect m1 modifier ARMOR = 0.9375
+120: ifr4new GGC_CC3_SUPPRESSION_UPDATE_OLD expect m1 modifier ARMOR = 1.25
+120: ifr4old GGC_CC3_SUPPRESSION_UPDATE_OLD expect m1 modifier ARMOR = 0.9375
 240: expect m1 modified Modifier_Test_Suppression
 240: expect c2 modified Modifier_Test_Suppression
 250: c1 move at 1225 850
@@ -57,7 +58,8 @@ every 30: report m1 c1 c2 c3
 330: expect m1 unmodified Modifier_Test_Suppression
 330: expect m1 unmodified Modifier_Test_Suppression_ForceMove
 330: expect m1 modifier SPEED = 1
-330: expect c2 unmodified Modifier_Test_Suppression
+330: ifr4new GGC_CC3_SUPPRESSION_UPDATE_OLD expect c2 modified Modifier_Test_Suppression
+330: ifr4old GGC_CC3_SUPPRESSION_UPDATE_OLD expect c2 unmodified Modifier_Test_Suppression
 340: expect c1 distance at 1200 700 > 60
 340: expect c1 unmodified Modifier_Cover
 340: expect c1 modifier ARMOR = 1
@@ -69,4 +71,5 @@ every 30: report m1 c1 c2 c3
 360: expect c3 modified Unit_Heroic
 360: expect c3 modifier RATE_OF_FIRE = 2
 360: expect c3 modifier SUPPRESSABILITY = 3
+366: expect c2 unmodified Modifier_Test_Suppression
 370: quit

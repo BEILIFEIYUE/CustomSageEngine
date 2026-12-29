@@ -160,6 +160,7 @@ public:
 	Bool ra3CannotTargetSelf() const { return hasFlag(RA3_SPFLAG_CANNOT_TARGET_SELF); }
 	Bool ra3TreatBridgesAsLocations() const { return hasFlag(RA3_SPFLAG_TREAT_BRIDGES_AS_LOCATIONS); }
 	Bool ra3PathableOnlyNoLoco() const { return hasFlag(RA3_SPFLAG_PATHABLE_ONLY_NO_LOCOMOTOR_CHECK); }
+	Bool kwRechargeAllObjectPowersOnUse() const { return m_kwRechargeAllObjectPowersOnUse; }
 
 	// Timing, money, ranges, cursor, view object
 	Real getReloadSeconds() const { return m_reloadSeconds; }
@@ -268,6 +269,7 @@ private:
 	RA3ObjectFilter m_objectFilter;
 	RA3ObjectFilter m_forbiddenObjectFilter;
 	RA3GameDependency m_dependency;
+	Bool m_kwRechargeAllObjectPowersOnUse = FALSE;
 };
 
 class RA3SpecialPowerStore : public SubsystemInterface

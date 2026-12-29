@@ -29,6 +29,7 @@ public:
 	Real m_healPerSecond;
 	Real m_costPercent[4];      ///< of its cost for all of its health: pristine, damaged, really damaged, rubble
 	Bool m_toggleable;
+	Bool m_repairableWhenDead = FALSE;
 
 	RA3RepairUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -50,7 +51,9 @@ public:
 	const char *toggle( const Player *payer = nullptr );
 	Bool canToggle() const;		///< (A81E50) it repairs itself, or can begin to
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
-	Bool isRepairing() const { return m_active; }
+	Bool isRepairing() const;
+	/// 0x622260 (CC3 E2) / 0x789CA0 (RA3 E2): starts repair on a living or RepairableWhenDead husk.
+	Bool startFromHusk( Bool freeRepair, const Player *payer = nullptr );
 	void forbid() { m_forbidden = TRUE; }		///< (83C5D0) a red alert: not started any more
 
 	virtual UpdateSleepTime update() override;

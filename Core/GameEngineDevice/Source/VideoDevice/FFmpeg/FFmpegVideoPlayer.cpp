@@ -574,7 +574,7 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 			dst_pix_fmt = AV_PIX_FMT_RGB24;
 			break;
 		case VideoBuffer::TYPE_X8R8G8B8:
-			dst_pix_fmt = AV_PIX_FMT_BGR0;
+			dst_pix_fmt = AV_PIX_FMT_BGRA;
 			break;
 		case VideoBuffer::TYPE_R5G6B5:
 			dst_pix_fmt = AV_PIX_FMT_RGB565;

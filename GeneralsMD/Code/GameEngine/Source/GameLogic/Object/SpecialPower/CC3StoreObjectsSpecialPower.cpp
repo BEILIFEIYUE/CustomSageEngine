@@ -24,7 +24,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -88,7 +88,7 @@ void CC3StoreObjectsSpecialPower::onTriggered( Object *, const Coord3D &at )
 		if (power != nullptr && ( ( power->getRA3ObjectFilter() != nullptr && !power->getRA3ObjectFilter()->matches( o, user ) ) ||
 		    !power->ra3TargetAllows( o ) ))
 			continue;
-		if (Object *squad = CC3HordeMemberUpdate::squadOf( o ))
+		if (Object *squad = RA3HordeMemberUpdate::squadOf( o ))
 			o = squad;
 		if (std::find( m_stored.begin(), m_stored.end(), o->getID() ) == m_stored.end())
 			m_stored.push_back( o->getID() );

@@ -145,6 +145,7 @@ void RA3Player::resetExtension()
 	m_ra3Incomes.clear();
 	m_ra3Fraction = 0.0f;
 	m_ra3ClosedAreas = 0;
+	m_ra3CostBuilt = m_ra3CostDestroyed = 0;
 
 	if (!m_ra3PlayerTechManager)
 		m_ra3PlayerTechManager = NEW RA3PlayerTechManager(this);
@@ -321,12 +322,43 @@ void RA3Player::onObjectCaptured( Object *obj )
 	RA3AutoDepositUpdate *radu = obj->areModulesReady() ? RA3AutoDepositUpdate::of(obj) : nullptr;		// (not as it is made)
 	if (radu)
 		radu->awardInitialCaptureBonus( this );
-	applyLastingEffects( obj );		// (7AEDB0 -> 84D4D0)
+	if (!lastingOnDefection())
+		applyLastingEffects( obj );
 }
 
 //=============================================================================
+/// (84A020, E1: only from 84A0B0, 84D460 and 7AEF3C) what a spy left lasts on what is put down, comes out or defects to him. One that is still being
+/// made (7C1C90) or only changes its team (7AE280) does not get it. GGC_RA3_LASTING_BORN_OLD=1: whatever joins one of his teams
+Bool RA3Player::lastingOnDefection()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_LASTING_BORN_OLD" );
+	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+}
+
+/// (7AEF3C -> 84D4D0, E1)
+void RA3Player::onDefectedTo( Object *obj )
+{
+	if (lastingOnDefection())
+		applyLastingEffects( obj );
+}
+
+//=============================================================================
+/// (their KindOf bit 40) the units the score counts
+static Int scoredCost( const Object *obj )
+{
+	const ThingTemplate *t = obj->getTemplate();
+	return t->isKindOf( KINDOF_SCORE ) && !t->isKindOf( KINDOF_STRUCTURE ) ? t->friend_getBuildCost() : 0;
+}
+
+Real RA3Player::getRA3Efficiency() const
+{
+	return m_ra3CostBuilt != 0 ? (Real)m_ra3CostDestroyed / (Real)m_ra3CostBuilt : (Real)m_ra3CostDestroyed;
+}
+
 void RA3Player::onObjectBuilt( Object *obj, Bool byProducer )
 {
+	if (obj && TheGameLogic && TheGameLogic->isScoringEnabled())
+		m_ra3CostBuilt += scoredCost( obj );
 	if (RA3Scripts::hasRA3Scripts() && (byProducer || (TheGameLogic && TheGameLogic->getFrame() >= 1)))
 		RA3Scripts::notifyObjectBuilt(this, obj);
 }
@@ -350,6 +382,8 @@ Bool RA3Player::addSkillPointsForKill( const Object *killer, const Object *victi
 	// srj sez: per dustin, no experience (et al) for killing things under construction.
 	if (victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return false;
+	if (TheGameLogic && TheGameLogic->isScoringEnabled())
+		m_ra3CostDestroyed += scoredCost( victim );
 	if (m_ra3RedAlertManager)
 		m_ra3RedAlertManager->onUnitKilled(victim->getControllingPlayer(), (Real)victim->getTemplate()->friend_getBuildCost());
 	return false;
@@ -456,6 +490,20 @@ void RA3Player::jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D
 void RA3Player::hackRA3Radar(const Player *from, UnsignedInt until)
 {
 	eachRadarVictim(from, [until](RA3Player &victim) { victim.m_ra3RadarHacked = (std::max)(victim.m_ra3RadarHacked, until); });
+}
+
+/// (CC3 1.9 0x603AD8 / 0x4C0493) clear active radar jam (0x04), freeze (0x08), hack (0x10), spy (0x20), or all (0x40)
+void RA3Player::resetRA3RadarAttacks(UnsignedInt infoWarMask)
+{
+	const Bool had = hasRadar();
+	const Bool clearAll = (infoWarMask & 0x40u) != 0;
+	if (clearAll || (infoWarMask & 0x04u) != 0)
+		m_ra3RadarJams.clear();
+	if (clearAll || (infoWarMask & 0x08u) != 0)
+		m_ra3RadarFrozen = 0;
+	if (clearAll || (infoWarMask & 0x10u) != 0 || (infoWarMask & 0x20u) != 0)
+		m_ra3RadarHacked = 0;
+	ra3RadarEdge(had);
 }
 
 //=============================================================================
@@ -716,6 +764,14 @@ static void countQueued( Object *obj, void *userData )
 	QueuedCount *q = static_cast<QueuedCount *>( userData );
 	if (clonesDoNotCount() || !obj->isEffectivelyDead())
 		q->n += queuedAt( obj, q->what );
+}
+
+Bool RA3Player::ownsAny( const ThingTemplate *what ) const
+{
+	Int have = 0;
+	KindCounts k = { 1, &what, &have, livesAndIsNoClone };
+	forUnitsAndBuildings( countKinds, &k );
+	return have != 0;
 }
 
 Bool RA3Player::hasAllOfType( const ThingTemplate *what ) const

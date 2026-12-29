@@ -32,6 +32,7 @@ class RA3DeployStyleAIUpdateModuleData : public RA3AIUpdateModuleData
 public:
 	Real m_unpackTime = 0.0f;	///< UnpackTime, seconds
 	Real m_packTime = 0.0f;	///< PackTime, seconds
+	Bool m_cannotUndeploy = FALSE;	///< KW 1.02 CannotUndeploy (+0x6C, 0x0061E383)
 
 	static void buildFieldParse( MultiIniFieldParse &p );
 };
@@ -49,4 +50,5 @@ public:
 	/// (5C4077, 5C408F) in whole frames
 	UnsignedInt getUnpackFrames() const { return (UnsignedInt)( getRA3DeployStyleAIUpdateModuleData()->m_unpackTime * LOGICFRAMES_PER_SECOND ); }
 	UnsignedInt getPackFrames() const { return (UnsignedInt)( getRA3DeployStyleAIUpdateModuleData()->m_packTime * LOGICFRAMES_PER_SECOND ); }
+	Bool cannotUndeploy() const { return getRA3DeployStyleAIUpdateModuleData()->m_cannotUndeploy; }
 };

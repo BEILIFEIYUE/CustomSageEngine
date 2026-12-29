@@ -22,6 +22,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/ControlBar.h"
 #include "GameClient/Eva.h"
+#include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Eva.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
@@ -280,6 +281,18 @@ static Bool evaLooksOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EVA_QUEUE_OLD=1: what waits is in m_checks
+Bool RA3Eva::isTellingResult() const
+{
+	if (isSpeaking() || endLineWaits())
+		return TRUE;
+	for (const auto &c : m_checks)
+		if (!c.m_alreadyPlayed && m_ra3EndLines.count(static_cast<const RA3EvaCheckInfo *>(c.m_evaInfo)->m_ra3Name) != 0)
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// 5361B0 (E1) puts the EvaEventArray into a map by type, from its last entry to its first, and 840D40 keeps what is there already: of two of one type
 /// the last counts (a construction yard's own after BaseStructure's). Empty: it has none. GGC_RA3_EVA_LAST_ENTRY_OLD=1: the first, and playRA3Of says them all
 static AsciiString templatesAnnouncement(const ThingTemplate *tt, const char *type)
@@ -338,7 +351,8 @@ void RA3Eva::comesInSight(const Drawable *draw)
 		}
 	} another = { obj, viewer, &event, FALSE };
 	owner->iterateObjects(Another::look, &another);
-	if (!another.found)
+	// (538725; Uprising 53FCC6) his commander's word for it takes the place of the announcement
+	if (!another.found && !RA3Commander::say(obj->getControllingPlayer(), RA3Commander::FIRST_SEEN))
 		playRA3(event, obj->getPosition());
 }
 

@@ -87,6 +87,11 @@ void RA3OpenContain::addToContainOld( Object *rider )
 		return;
 
 	addToContainList( rider );
+	Object *us = getObject();
+	const RA3OpenContainModuleData *kwData = getRA3OpenContainModuleData();
+	CC3KWContainExtensions::onContainAddedModelConditions( us, kwData->m_kwModelConditionsNotEmpty );
+	CC3KWContainExtensions::grantUpgradeContainerOnContain( us, kwData->m_kwUpgradeOnContain, getContainMax(), m_kwUpgradesGranted, rider );
+	CC3KWContainExtensions::syncRiderContainedStatuses( us, rider, getStatusOfContained(), TRUE );
 	m_playerEnteredMask = rider->getControllingPlayer()->getPlayerMask();
 
 	if ( isEnclosingContainerFor( rider ) )
@@ -123,6 +128,10 @@ void RA3OpenContain::removeFromContainViaIteratorOld( ContainedItemsList::iterat
 
 	m_containList.erase( it );
 	m_containListSize--;
+	Object *us = getObject();
+	const RA3OpenContainModuleData *kwData = getRA3OpenContainModuleData();
+	CC3KWContainExtensions::syncRiderContainedStatuses( us, rider, getStatusOfContained(), FALSE );
+	CC3KWContainExtensions::onContainRemovedModelConditions( us, getContainCount(), kwData->m_kwModelConditionsNotEmpty );
 	if ( rider->isKindOf( KINDOF_STEALTH_GARRISON ) )
 	{
 		m_stealthUnitsContained--;

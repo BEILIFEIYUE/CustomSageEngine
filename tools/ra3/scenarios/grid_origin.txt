@@ -1,0 +1,21 @@
+# grid_origin (batch 3, translation; 4FBCF0 -> 4FB2C0, 5C6290, E1; GGC_RA3_GRID_ORIGIN_OLD): the placement grid is laid once, as the map is opened,
+# by the largest of all the map's borders (the terrain's slot 56). A script's MAP_SWITCH_BORDER does not move it.
+# The map is 680 x 480: height 4800, the grid's x translation 4800 x sin 45 = 3394.11. The place (2097.20, 1360.55) is the middle of the cell (130, 81)
+# (build_cell20.txt: clear, a base defence may stand there, its PlacementShape 15 x 15 takes that one cell). The second border is 680 x 400: by that one
+# the translation would be 2828.43, 565.69 less, and the place in the cell (111, 81): its footprint not at (130, 81), and that cell 19 cells
+# (570) away, out of what is shown.
+#   new: (130, 81) is the footprint before and after; =1: after it, it is not shown at all.
+# Expectations from 4FB2C0 and 4EB070 by hand.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+0: reveal
+0: spawn cy3 me AlliedConstructionYard at 2317.20 1360.55 facing 315
+1: campaign5 scripts_on
+1: campaign5 borders 0 0 680 480 0 0 680 400
+3: placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 cell 130 81 FF foot 1 place yes
+4: campaign5 act MAP_SWITCH_BORDER 1
+6: ifr4new GGC_RA3_GRID_ORIGIN_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 cell 130 81 FF foot 1 place yes
+6: ifr4old GGC_RA3_GRID_ORIGIN_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 cell 130 81 none
+8: campaign5 act MAP_SWITCH_BORDER 0
+10: placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 cell 130 81 FF foot 1 place yes
+12: quit

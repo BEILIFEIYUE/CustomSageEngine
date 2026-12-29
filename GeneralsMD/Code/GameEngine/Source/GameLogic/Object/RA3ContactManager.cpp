@@ -28,7 +28,7 @@
 #include "Common/SageEnums.h"
 #include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ContactManager.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -78,7 +78,7 @@ static UnsignedInt tiberiumGroupsOf( const Object *object )
 	if( object->isKindOf( KINDOF_IMMOBILE ) )
 		group = shuns = 1;
 	else if( object->isKindOf( KINDOF_INFANTRY ) || t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP ) ||
-			t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ) || CC3HordeMemberUpdate::squadOf( object ) != nullptr )
+			t.hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ) || RA3HordeMemberUpdate::squadOf( object ) != nullptr )
 		group = shuns = 2;
 	else if( object->isKindOf( KINDOF_AIRCRAFT ) )
 		group = shuns = 4;

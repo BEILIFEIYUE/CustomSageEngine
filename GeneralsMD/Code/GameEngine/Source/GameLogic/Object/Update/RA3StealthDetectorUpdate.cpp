@@ -30,6 +30,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Player.h"
 #include "Common/Radar.h"
 #include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
@@ -50,11 +51,15 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 namespace
 {
 Bool ra3ScanOn()
 {
+	if (RA3InvisibilityManager::cc3On())
+		return TRUE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DETECTOR_SCAN_OLD");
 	return Sage::isRedAlert3Family() && RA3InvisibilityManager::on() && !(old != nullptr && old[0] == '1');
 }
@@ -71,15 +76,44 @@ Bool isFind(const Object *obj)
 {
 	return RA3InvisibilityManager::isInvisible(obj) || RA3InvisibilityManager::isDetected(obj);
 }
+
+Bool cannotBeDetected(const Object *obj)
+{
+	const RA3GameObjectTemplate &ext = RA3GameObjectTemplate::of(obj->getTemplate());
+	if (RA3InvisibilityManager::cc3On())
+	{
+		const Int bit = RA3GameObjectTemplate::cc3KindOfModelCondOn()
+			? RA3GameObjectTemplate::gameKindOfBit("CANNOT_BE_DETECTED")
+			: RA3GameObjectTemplate::kindOfBit("CANNOT_BE_DETECTED");
+		return ext.hasGameKindOfBit(bit);
+	}
+	return ext.hasKindOfBit(229);
+}
+
+/// CC3 62404B (E2): RequiredUpgrade check
+Bool hasRequiredDetectorUpgrade(const Object *self, const AsciiString &name)
+{
+	if (name.isEmpty())
+		return TRUE;
+	const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr;
+	if (u == nullptr)
+		return FALSE;
+	if (RA3ObjectExtension::hasUpgrade(self, u))
+		return TRUE;
+	const Player *p = self->getControllingPlayer();
+	return p != nullptr && RA3Player::of(p)->hasRA3UpgradeComplete(u);
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
 void RA3StealthDetectorUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
+	p.add(RA3UpgradeMuxData::getFieldParse(), offsetof(RA3StealthDetectorUpdateModuleData, m_upgradeMuxData));
 
 	static const FieldParse dataFieldParse[] =
 	{
+		{ "RequiredUpgrade", INI::parseAsciiString, nullptr, offsetof(RA3StealthDetectorUpdateModuleData, m_requiredUpgrade) },
 		{ "DetectionRate", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StealthDetectorUpdateModuleData, m_updateRate) },
 		{ "DetectionRange", INI::parseReal, nullptr, offsetof(RA3StealthDetectorUpdateModuleData, m_detectionRange) },
 		{ "InitiallyDisabled", INI::parseBool, nullptr, offsetof(RA3StealthDetectorUpdateModuleData, m_initiallyDisabled) },
@@ -158,6 +192,10 @@ UpdateSleepTime RA3StealthDetectorUpdate::scan()
 		return UPDATE_SLEEP_FOREVER;
 
 	const UnsignedInt period = data->m_updateRate > 0 ? data->m_updateRate : 1;
+	if (!m_enabled)
+		return UPDATE_SLEEP_FOREVER;
+	if (RA3InvisibilityManager::cc3On() && !hasRequiredDetectorUpgrade(self, data->m_requiredUpgrade))
+		return UPDATE_SLEEP(period);
 	const UnsignedInt sleep = m_drowsy ? 4 * period : period;
 	const Object *containedBy = self->getContainedBy();
 	const ContainModuleInterface *contain = containedBy != nullptr ? containedBy->getContain() : nullptr;
@@ -178,7 +216,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::scan()
 	if (m_drowsy)
 	{
 		for (const Object *them = iter->first(); them; them = iter->next())
-			if (!RA3GameObjectTemplate::of(them->getTemplate()).hasKindOfBit(229) && (them->testStatus(OBJECT_STATUS_DISGUISED) || isFind(them)))
+			if (!cannotBeDetected(them) && (them->testStatus(OBJECT_STATUS_DISGUISED) || isFind(them)))
 			{
 				m_drowsy = FALSE;
 				m_misses = 0;
@@ -190,7 +228,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::scan()
 	Bool found = FALSE;
 	for (Object *them = iter->first(); them; them = iter->next())
 	{
-		if (RA3GameObjectTemplate::of(them->getTemplate()).hasKindOfBit(229))	// (CANNOT_BE_DETECTED)
+		if (cannotBeDetected(them))	// (CANNOT_BE_DETECTED)
 			continue;
 		if (them->testStatus(OBJECT_STATUS_DISGUISED))
 			if (RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of(them))

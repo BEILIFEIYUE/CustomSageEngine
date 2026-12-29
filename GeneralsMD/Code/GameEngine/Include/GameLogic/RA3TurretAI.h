@@ -29,6 +29,7 @@
 #pragma once
 
 #include "Common/AudioEventRTS.h"
+#include "Common/SageGame.h"
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include "GameLogic/SageStateMachine.h"
@@ -246,7 +247,7 @@ public:
 	UnsignedInt					m_ra3SlotTurret = 0;
 	/// (7AD330: +152) the slot ID of the turret it stands on (WeaponSlotHierarchicalTurret's ParentID); 0: on the hull
 	UnsignedInt					m_ra3ParentTurret = 0;
-	virtual Bool mayHoldNoWeapon() const override { return m_ra3ParentTurret != 0; }
+	virtual Bool mayHoldNoWeapon() const override { return m_ra3ParentTurret != 0 || (Sage::sage2PathsOn() && m_ra3SlotTurret != 0); }
 	/// (E254, TURRET_ARC_PICK: R51E-84, 80E250's +0x2A, E2) RA3CanPickTargetsOutOfTurretAngle: its look takes a target out of its arc (the data: none)
 	Bool						m_ra3PickOutOfArc = FALSE;
 	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; the turret's own TurretAITargetChooserData, the importer's

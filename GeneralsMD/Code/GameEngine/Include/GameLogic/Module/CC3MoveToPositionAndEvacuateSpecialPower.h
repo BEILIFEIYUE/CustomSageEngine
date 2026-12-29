@@ -16,23 +16,19 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CC3MoveToPositionAndEvacuateSpecialPower.h -- Command & Conquer 3: a transport to the place, then everyone out
-// (MoveToPositionAndEvacuateSpecialPower; 1.9: 619556: the AI's move and evacuate as the player's order; the power itself
-// does not go off). Only with someone inside (630F79, 5E5904).
+// CC3MoveToPositionAndEvacuateSpecialPower.h -- Command & Conquer 3 / Kane's Wrath
+// SAGE 2.0 derived MoveToPositionAndEvacuateSpecialPower over RA3MoveToPositionAndEvacuateSpecialPower.
 
 #pragma once
 
-#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/RA3MoveToPositionAndEvacuateSpecialPower.h"
 
 //-------------------------------------------------------------------------------------------------
-class CC3MoveToPositionAndEvacuateSpecialPower : public RA3SpecialPowerModule
+class CC3MoveToPositionAndEvacuateSpecialPower : public RA3MoveToPositionAndEvacuateSpecialPower
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3MoveToPositionAndEvacuateSpecialPower, "CC3MoveToPositionAndEvacuateSpecialPower" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3MoveToPositionAndEvacuateSpecialPower, RA3SpecialPowerModuleData )
+	MAKE_CC3_MODULE_MACRO( CC3MoveToPositionAndEvacuateSpecialPower )
 
 public:
 	CC3MoveToPositionAndEvacuateSpecialPower( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
-
-	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
 };

@@ -1,0 +1,24 @@
+# lasting_paralysis_aircraft (rules 4; GGC_RA3_LASTING_BORN_OLD): a spy's lasting paralysis (30 s, the Soviets' laboratory) and what its owner gets while
+# it lasts. 1.12 (E1): 84A020 gives it to a unit that has come out (84D460), a building put down (84A0B0) and one that defects to him (7AEF3C), not to
+# one that is still being made (7C1C90 -> 7AE280). An aircraft it takes dies at once (7B4A30: 79EA50( 6, 1 )): where the airfield put it, so what it
+# leaves (SovietBomberAircraft_Dying) is there. Before: in its constructor, which has no place yet, and one merely made (k2, no factory) died too.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000 enemy
+0: spawn ebl enemy SovietTechStructure near start 300 1400 facing 180
+0: spawn pp enemy SovietPowerPlantAdvanced near start 700 1500 facing 180
+0: spawn af enemy SovietAirfield near start 1200 900 facing 180
+0: spawn s7 me AlliedInfiltrationInfantry near start 100 1400 facing 0
+1: af produce SovietBomberAircraft
+10: s7 enter ebl
+150: expect s7 gone
+200: spawn k2 enemy SovietBomberAircraft near start 1200 1700 facing 0
+205: ifr4new GGC_RA3_LASTING_BORN_OLD expect k2 here
+205: ifr4old GGC_RA3_LASTING_BORN_OLD expect k2 gone
+# 25 s: it comes out at 376, and what is left of it falls where the airfield stands (before: at 0 0, the corner of the map)
+377: find d1 SovietBomberAircraft_Dying near af 0 0
+377: ifr4new GGC_RA3_LASTING_BORN_OLD expect d1 distance af < 100
+377: ifr4old GGC_RA3_LASTING_BORN_OLD expect d1 distance af > 1000
+390: quit

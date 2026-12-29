@@ -24,6 +24,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/SageAIStates.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/CC3DeployStyleAIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -212,6 +213,8 @@ void CC3DeployStyleAIUpdate::setPacking( UnsignedInt until )
 /// (5E7FC1) told to attack what it attacks already, or something within its reach
 Bool CC3DeployStyleAIUpdate::staysFor( const AICommandParms *parms ) const
 {
+	if (CC3KWBodyFilterExtensions::deployStyleCannotUndeploy( cannotUndeploy() ))
+		return TRUE;
 	const Object *obj = getObject();
 	const Weapon *weapon = obj->getCurrentWeapon();
 	if (parms->m_cmd == AICMD_ATTACK_OBJECT || parms->m_cmd == AICMD_FORCE_ATTACK_OBJECT)

@@ -80,6 +80,7 @@ public:
 	UnsignedInt getRA3Relationships() const { return m_relationships; }
 	Alignment getAlignment() const { return m_alignment; }
 	void setRA3KindsAlways() { m_ra3KindsAlways = TRUE; }
+	void setGameKindsAlways() { m_gameKindsAlways = TRUE; }
 
 private:
 	Bool matchesRA3(const Object *victim, const Object *source, Bool ignoreRelationship = FALSE) const;
@@ -93,6 +94,7 @@ private:
 	Bool includesThingTemplate(const ThingTemplate *tmpl) const;
 	Bool excludesThingTemplate(const ThingTemplate *tmpl) const;
 	Bool ra3KindsPass(const ThingTemplate *vt, Bool old2) const;
+	Bool gameKindsPass(const ThingTemplate *vt, Bool old2) const;
 
 	Bool m_set;
 	Rule m_rule;
@@ -109,6 +111,7 @@ private:
 	std::vector<AsciiString> m_ra3Status;
 	std::vector<AsciiString> m_ra3StatusExclude;
 	std::vector<Int> m_conditions;
+	std::vector<Int> m_acceptConditions;
 	std::vector<Int> m_conditionsExclude;
 	mutable std::vector<const ThingTemplate *> m_includeTemplates;
 	mutable std::vector<const ThingTemplate *> m_excludeTemplates;
@@ -118,4 +121,5 @@ private:
 	std::vector<Int> m_ra3Exclude;
 	Bool m_ra3KindsKnown;
 	Bool m_ra3KindsAlways;
+	Bool m_gameKindsAlways;
 };

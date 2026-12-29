@@ -54,9 +54,11 @@ std::vector<Binding> g_defaults;		// DefaultHotKeys' (and the slots it has no ke
 std::vector<Binding> g_saved;			// (the options' hotkeys tab) as they were when it began
 Bool g_allHealthBars = FALSE;
 
-/// a slot the player may give another key (the options' groups: Camera .. Misc, not NonConfigurable or Cheat)
+/// a slot the player may give another key (RA3: Camera .. Misc 0..5; CC3/KW: TopBar .. Keyboard 1..6, Group 0 is reserved)
 bool configurable(const Binding &b)
 {
+	if (Sage::tiberiumGame())
+		return b.group >= 1 && b.group <= 6;
 	return b.group >= 0 && b.group <= 5;
 }
 
@@ -236,7 +238,15 @@ std::string playerFile()
 			return env;
 	if (!TheGlobalData)
 		return std::string();
-	return std::string(TheGlobalData->getPath_UserData().str()) + "RA3HotKeys.ini";
+	const char *fname = "RA3HotKeys.ini";
+	if (TheSageAssetManager)
+	{
+		if (TheSageAssetManager->game() == Sage::Game::KanesWrath)
+			fname = "KWHotKeys.ini";
+		else if (TheSageAssetManager->game() == Sage::Game::TiberiumWars)
+			fname = "CC3HotKeys.ini";
+	}
+	return std::string(TheGlobalData->getPath_UserData().str()) + fname;
 }
 
 Binding *findBinding(std::vector<Binding> &list, const char *slot)

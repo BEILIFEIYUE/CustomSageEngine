@@ -67,7 +67,7 @@
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -177,7 +177,8 @@ const Bool RA3ObjectExtension::s_registered = (ObjectExtension::setCreator(RA3Ob
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3ObjectExtension::RA3ObjectExtension(Object *obj) : m_object(obj)
+RA3ObjectExtension::RA3ObjectExtension(Object *obj)
+	: m_object(obj), m_creationFrame(TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0)
 {
 	m_upgradesCompleted.clear();
 	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) no weapon state entered
@@ -418,6 +419,10 @@ Bool RA3ObjectExtension::seenThroughFog(Int playerIndex) const
 	if (p != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_ONLOOKER_SEES_OLD") ) &&
 			!(p->isPlayableSide() && (p->getPlayerType() == PLAYER_HUMAN || p->isSkirmishAIPlayer())))
 		return TRUE;
+	// (6FC830, 6FBA60, 6FBA90, E1) no fog lies on what is not among the shroud's: an INERT one but an INERT_SHROUD_REVEALER, a PROJECTILE.
+	// GGC_RA3_FOG_KINDS_OLD=1: on those too
+	if (Sage::isRedAlert3Family() && isNew( GGC_LOGIC_ENV("GGC_RA3_FOG_KINDS_OLD") ) && !takesShroud())
+		return TRUE;
 	return p != nullptr && RA3Player::of(p)->getRA3ScanTime() != 0 && RA3WeaponStatuses::isOn(m_object, "TIBERIUM_VIBRATING");
 }
 
@@ -545,7 +550,7 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 {
 	if (!upgradeT)
 		return FALSE;
-	const Bool original = Sage::isRedAlert3Family();
+	const Bool original = Sage::isRedAlert3Family() || Sage::sage2PathsOn();
 	if (original && isNew(GGC_LOGIC_ENV("GGC_RA3_UPGRADE_ALLOWED_OLD")) && (obj->getControllingPlayer() == nullptr || !upgradeT->allows(obj)))
 		return FALSE;
 
@@ -800,13 +805,13 @@ void RA3ObjectExtension::undoAutoHeal()
 Bool RA3ObjectExtension::isSquad() const
 {
 	// (multi-game 1.3.4) a Command & Conquer 3 squad
-	return TheGlobalData->m_ra3Only && m_object->isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of(m_object) != nullptr;
+	return TheGlobalData->m_ra3Only && m_object->isKindOf( KINDOF_MOB_NEXUS ) && RA3HordeContain::of(m_object) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::isSquadMember() const
 {
-	return TheGlobalData->m_ra3Only && CC3HordeMemberUpdate::squadOf(m_object) != nullptr;
+	return TheGlobalData->m_ra3Only && RA3HordeMemberUpdate::squadOf(m_object) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -984,7 +989,7 @@ static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
 static Int weaponLetters()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_CONDITIONS_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? 5 : 3;
+	return (Sage::isRedAlert3Family() || Sage::sage2PathsOn()) && !(old != nullptr && old[0] == '1') ? 5 : 3;
 }
 
 static ModelConditionFlagType slotCondition(const Object *obj, Int slot)
@@ -2184,6 +2189,9 @@ void RA3ObjectExtension::enabling(DisabledType type)
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::enabled(DisabledType type)
 {
+	const Bool noticeFirst = RA3TechUpgrade::statusAfterNotice();		// (745CDE)
+	if( noticeFirst && type == DISABLED_EMP )
+		RA3TechUpgrade::ra3NoteDisabled( m_object, type, FALSE );
 	// (rules 4, result-A package 3 E; 745A50 745D27 / 745D59, E2) statuses 145 / 141 off with the type (setDisabledUntil)
 	// (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 145 stays while the other holds (PARALYZED / the freeze)
 	if( ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() &&
@@ -2199,7 +2207,8 @@ void RA3ObjectExtension::enabled(DisabledType type)
 	RA3LifetimeUpdate::ra3NoteDisabled( m_object, type, FALSE );
 	// (rules 4, E91 11-29, GD-5; 7AD0D0, E1) a tech source well again: the receivers within its reach without the upgrade
 	// or with a broken source look again (RA3TechUpgrade::ra3NoteDisabled; GGC_RA3_DEP_TECH_SOURCE_OLD=1: nothing)
-	RA3TechUpgrade::ra3NoteDisabled( m_object, type, FALSE );
+	if( !( noticeFirst && type == DISABLED_EMP ) )
+		RA3TechUpgrade::ra3NoteDisabled( m_object, type, FALSE );
 	// (Red Alert 3, R10.10): the object scripts' OnPowerRestore (drawn only: the lights on)
 	// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
 	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only && !ra3PoweredKindOn() )
@@ -2386,7 +2395,7 @@ void RA3ObjectExtension::getHealthBoxTop(Coord3D &pos) const
 	// (5277A0, 985D00, E1 + E2) by the object's own shapes as they are now (its scale, those that are switched off); the offset may be below 0 (the
 	// Statue of Liberty's -400). None in the data has UsedForHealthBox="false". GGC_RA3_BAR_PLACE_OLD=1: by the data's shapes, at least 0
 	static const Bool barPlaceSwitch = getenv("GGC_RA3_BAR_PLACE_OLD") != nullptr && getenv("GGC_RA3_BAR_PLACE_OLD")[0] == '1';
-	const Bool barPlaceOld = barPlaceSwitch || !Sage::isRedAlert3Family();
+	const Bool barPlaceOld = barPlaceSwitch || (!Sage::isRedAlert3Family() && !Sage::sage2PathsOn());
 	static const Bool hbOffsetOld = getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD") && getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD")[0] == '1';
 	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	if (hbOffsetNew && !barPlaceOld)
@@ -2416,7 +2425,7 @@ void RA3ObjectExtension::getHealthBoxSize(Real size, Real &healthBoxHeight, Real
 	// (52EA60, E2) 5 high, from 2.5 above its place; its width is its HealthBarTemplate's (RA3UIData::healthBarWidth), this one only without any.
 	// GGC_RA3_BAR_PLACE_OLD=1: 4
 	static const Bool barPlaceSwitch = getenv("GGC_RA3_BAR_PLACE_OLD") != nullptr && getenv("GGC_RA3_BAR_PLACE_OLD")[0] == '1';
-	const Bool barPlaceOld = barPlaceSwitch || !Sage::isRedAlert3Family();
+	const Bool barPlaceOld = barPlaceSwitch || (!Sage::isRedAlert3Family() && !Sage::sage2PathsOn());
 	if (TheGlobalData->m_ra3Only)
 	{
 		healthBoxHeight = barPlaceOld ? 4.0f : 5.0f;

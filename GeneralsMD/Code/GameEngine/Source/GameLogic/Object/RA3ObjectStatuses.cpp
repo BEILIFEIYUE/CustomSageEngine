@@ -46,6 +46,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3ShieldBody.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
@@ -603,6 +604,8 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 		RA3ObjectExtension::setWeaponSetFlag(obj, (WeaponSetType)(WEAPONSET_STATUS_1 + slot), on);
 	else
 		RA3ObjectExtension::refreshNativeWeaponSet(obj);
+	if (status != nullptr && (stricmp(status, "SHIELDBODY_ENABLED") == 0 || stricmp(status, "CLONED") == 0))
+		RA3ShieldBody::notifyShieldStatusChanged(obj);
 	return index >= 0 || slot >= 0;
 }
 
@@ -790,6 +793,32 @@ Bool RA3WeaponStatuses::setTimedStatus(Object *obj, Int index, UnsignedInt from,
 	ws->m_timedStatuses.push_back(t);
 	ws->registerActive();
 	return TRUE;
+}
+
+Bool RA3WeaponStatuses::addOrExtendTimedStatus(Object *obj, const char *status, UnsignedInt durationFrames)
+{
+	if (!obj || !status || durationFrames == 0 || !TheGameLogic)
+		return FALSE;
+	RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
+	if (!ws)
+		return FALSE;
+	const Int index = statusIndex(status);
+	if (index < 0 || index >= STATUS_WORDS * 32)
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt until = now + durationFrames;
+	for (TimedStatus &t : ws->m_timedStatuses)
+	{
+		if (t.index == index)
+		{
+			if (until > t.until)
+				t.until = until;
+			return TRUE;
+		}
+	}
+	if (has(obj, status))
+		return FALSE;
+	return setTimedStatus(obj, index, now, until);
 }
 
 void RA3WeaponStatuses::xfer(Xfer *xfer)

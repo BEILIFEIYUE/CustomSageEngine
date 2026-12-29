@@ -463,12 +463,21 @@ Bool RA3PlayerTechManager::hasUpgradeInProduction(const RA3UpgradeTemplate *upg)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (83F140, 83F240, E1) each object of the player's: its upgrade modules hear of a player upgrade
+/// (83F140, 83F240, E1) each object of the player's: its upgrade modules hear of a player upgrade. Only those in his own list of teams (84A324 and
+/// 84A409: +168, once), not those in a computer's teams of the map. GGC_RA3_UPGRADE_TOLD_OLD=1: them too
 template <class Tell>
 static void tellObjects(Player *owner, Tell tell)
 {
-	if (owner != nullptr)
-		owner->iterateObjects([](Object *obj, void *with) { (*static_cast<Tell *>(with))(obj); }, &tell);
+	if (owner == nullptr)
+		return;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_TOLD_OLD");
+	RA3Player *own = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? RA3Player::of(owner) : nullptr;
+	auto one = [own, &tell](Object *obj)
+	{
+		if (own == nullptr || !own->isInScriptsTeam(obj))
+			tell(obj);
+	};
+	owner->iterateObjects([](Object *obj, void *with) { (*static_cast<decltype(one) *>(with))(obj); }, &one);
 }
 
 static void addOnce(std::vector<const RA3UpgradeTemplate *> &list, const RA3UpgradeTemplate *upg)
@@ -712,6 +721,9 @@ void RA3PlayerTechManager::update()
 	const Bool gains = m_playerTemplate != nullptr && m_playerTemplate->hasPlayerTechManager() && !m_owner->isPlayerObserver() &&
 		m_playerTemplate->getTechRankPointsPerSecond() != 0;
 	const Bool gained = gains && gainRankPoints();
+
+	if (RA3RedAlertManager *alert = RA3Player::of(m_owner)->getRA3RedAlertManager())
+		alert->updateDeposit();
 
 	// Per-second threat decay, RedAlert building damage, and TechRank point accumulation
 	if (TheGameLogic->getFrame() == 0 || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)

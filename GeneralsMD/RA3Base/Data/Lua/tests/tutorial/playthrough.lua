@@ -278,7 +278,8 @@ local function driveLesson1(tut, objs)
     return
   elseif hasSub(txt, "ZOOMCAMERA") then
     L.zoomFlip = not L.zoomFlip
-    game.camera({ setZoom = L.zoomFlip and 0.45 or 1.35 })
+    -- as the wheel does: the way the player moves it counts (1.12: 0x5EC730), not a zoom that is set
+    game.camera({ zoom = L.zoomFlip and -60 or 60 })
     return
   end
 
@@ -642,7 +643,7 @@ local function driveLesson3(tut, objs)
       game.select(tanya.id)
       local best, bestD = nil, 1e30
       for _, o in ipairs(listEnemies(objs)) do
-        if not o.structure and not hasSub(o.scriptName or "", "SpyCscript")
+        if not o.structure and o.selectable ~= false and not hasSub(o.scriptName or "", "SpyCscript")
            and ((o.y or 0) > -20 or hasSub(o.scriptName or "", "TanyaCscript"))
            and dist2D(1853.8, 165.5, o.x, o.y) < 700 then
           local d = dist2D(tanya.x, tanya.y, o.x, o.y)
@@ -884,7 +885,11 @@ local function driveLesson5(tut, objs)
   elseif hasSub(txt, "T05_TEXT6") then
     if gt1 and gt2 and canAct("l5_ctrl_grp", 15) then
       game.select({ gt1.id, gt2.id })
-      game.triggerTutorialEvent("CONTROL_GROUP_CREATED")
+      -- CTRL with 1, on the next tick (the selection is there by then)
+      ui.after(200, function()
+        ui.input.gameKey("1", true, true, false, false)
+        ui.input.gameKey("1", false, true, false, false)
+      end)
     end
   elseif hasSub(txt, "T05_TEXT7") or hasSub(txt, "T05_TEXT8") then
     if gt1 and gt2 and canAct("l5_sel_gt", 15) then
@@ -1063,7 +1068,9 @@ local DRIVERS = {
   [6] = driveLesson6,
 }
 
-local startIdx = 1
+-- CAMPAIGN_MISSION=1..6: that lesson only, so that several can run at once
+local only = game.launch().testMission
+local startIdx, lastIdx = only or 1, only or 6
 local idx = startIdx
 local phase = "start"
 local lessonTicks = 0
@@ -1097,15 +1104,15 @@ timerId = ui.every(15, function()
     if mode ~= "shell" or shell.busy() then
       return
     end
-    if idx > 6 then
+    if idx > lastIdx then
       local finalCatalog = game.tutorials() or {}
       local allStars = true
-      for i = startIdx, 6 do
+      for i = startIdx, lastIdx do
         if not (finalCatalog[i] and finalCatalog[i].completed) then
           allStars = false
         end
       end
-      expect(allStars, "all 6 tutorial completion stars persisted as completed")
+      expect(allStars, "the tutorial completion stars persisted as completed")
       print(string.format("tutorial_play: DONE (%d passed, %d failed)", passed, failed))
       ui.cancel(timerId)
       ui.quit()
@@ -1162,6 +1169,10 @@ timerId = ui.every(15, function()
         end
       end
 
+      if (tut.subtitle or "") ~= (L.lastSubtitle or "") then
+        L.lastSubtitle = tut.subtitle
+        print(string.format("[L%d f=%d] subtitle -> %s", idx, game.frame(), L.lastSubtitle))
+      end
       if (tut.tutorialText or "") ~= L.lastText then
         L.lastText = tut.tutorialText or ""
         if L.lastText ~= "" then
@@ -1206,7 +1217,9 @@ timerId = ui.every(15, function()
       expect(L.completedCount >= 1, string.format("lesson %d completed >= 1 primary objectives (got %d)",
         idx, L.completedCount))
       if idx == 1 then
-        expect(L.sawSubtitle == true, "lesson 1 displayed localized dialog subtitles without leading '*'")
+        -- a dialog event's text is shown only if it begins with a star (0xAC4CB0, Uprising's 0xADB7B0): none of Uprising's lessons' does
+        local starred = (ui.string("DIALOGEVENT:MT01_GUARDIAN01") or ""):sub(1, 1) == "*"
+        expect((L.sawSubtitle == true) == starred, "lesson 1's dialog subtitles, without the leading '*', if the data has them")
         expect(L.sawPk12AtParking == true, "lesson 1 Donut Shop Peacekeeper 12 exited synchronously and walked to parking spot waypoint")
         expect(L.sawFinalCamAngle == true, "lesson 1 Final Camera rotated camera yaw to ~0.823 rad")
       end

@@ -185,12 +185,21 @@ void recomputeObjectiveOrdinals()
 		obj->ordinal = ord++;
 }
 
+bool scriptOpParityOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+		return false;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 RA3Tutorial::Objective *findObjective(const char *id)
 {
 	if (!id || !*id)
 		return nullptr;
+	const bool exact = scriptOpParityOn();
 	for (RA3Tutorial::Objective &obj : g_state.objectives)
-		if (_stricmp(obj.id.c_str(), id) == 0)
+		if (exact ? (strcmp(obj.id.c_str(), id) == 0) : (_stricmp(obj.id.c_str(), id) == 0))
 			return &obj;
 	return nullptr;
 }
@@ -547,6 +556,13 @@ void update()
 		g_state.militaryCaptionExpireFrame = 0;
 	}
 
+	if (g_state.radarMoviePlaying && !g_state.radarMovie.empty())
+	{
+		const bool headless = TheGlobalData && TheGlobalData->m_headless;
+		if (headless || !RA3Movie::shown() || RA3Movie::ended())
+			notifyMovieFinished(g_state.radarMovie.c_str());
+	}
+
 	if (!g_state.active)
 	{
 		if (g_pendingRestartLesson > 0 && TheGameLogic && !TheGameLogic->isInGame() && !TheGameLogic->isLoadingMap())
@@ -563,13 +579,6 @@ void update()
 	{
 		if (g_state.infoBoxes[i].expireFrame > 0 && frame >= g_state.infoBoxes[i].expireFrame)
 			g_state.infoBoxes.erase(g_state.infoBoxes.begin() + static_cast<ptrdiff_t>(i));
-	}
-
-	if (g_state.radarMoviePlaying && !g_state.radarMovie.empty())
-	{
-		const bool headless = TheGlobalData && TheGlobalData->m_headless;
-		if (headless || !RA3Movie::shown() || RA3Movie::ended())
-			notifyMovieFinished(g_state.radarMovie.c_str());
 	}
 
 	if (!g_victoryRecorded && g_state.lesson >= 1 && TheVictoryConditions && TheGameLogic && TheGameLogic->isInGame())
@@ -601,6 +610,9 @@ void onGameReset()
 	}
 	else
 	{
+		if (g_state.radarMoviePlaying)
+			RA3Movie::stop();
+		g_state.radarMoviePlaying = false;
 		g_state.hotSpots.clear();
 		g_state.objectives.clear();
 		g_state.popups.clear();
@@ -1249,6 +1261,8 @@ template <class T> void changeLink(T &what, const MissionLink &link, bool on)
 	const auto at = std::find(what.links.begin(), what.links.end(), link);
 	if (on && at == what.links.end())
 		what.links.push_back(link);
+	else if (on && at != what.links.end())
+		at->category = link.category;
 	else if (!on && at != what.links.end())
 		what.links.erase(at);
 	const MissionLink last = what.links.empty() ? MissionLink() : what.links.back();
@@ -1432,6 +1446,8 @@ void deactivateHotSpot(const char *id)
 
 static std::string normalizeTimerCounterKey(const char *raw)
 {
+	if (scriptOpParityOn())
+		return raw ? std::string(raw) : std::string();		// (0x57B890, 0x57B910, 0xAAD150: exact ASCII "<owner>/<name>")
 	std::string out = Sage::lowerCase(raw);
 	while (!out.empty() && out.front() == '/')
 		out.erase(out.begin());
@@ -1706,6 +1722,8 @@ void playRadarMovie(const char *movieName)
 	{
 		g_state.radarMoviePlaying = false;
 		g_state.finishedVideos.insert(Sage::lowerCase(movieName));
+		// (ours: an installation without its films still has what is said in them)
+		queueMovieSubtitles(movieName);
 	}
 }
 

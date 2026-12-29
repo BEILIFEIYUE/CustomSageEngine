@@ -302,6 +302,137 @@ const std::map<std::string, std::vector<FontSubstitute>> &fontSubstitutions()
 		fprintf(stderr, "[ra3apt] font %s: %s (size%s)\n", v.string("Name").c_str(), subs.front().font.c_str(), sizes.c_str());
 		table[name] = subs;
 	}
+
+	// Command & Conquer 3 / Kane's Wrath store font substitutions in data\ini\fontsubstitution.ini
+	if (table.empty())
+	{
+		File *f = TheSageAssetManager->openGameFile("data\\ini\\fontsubstitution.ini", File::READ | File::BINARY);
+		if (!f && TheFileSystem)
+			f = TheFileSystem->openFile("data\\ini\\fontsubstitution.ini", File::READ | File::BINARY);
+		if (f)
+		{
+			const Int sz = f->size();
+			std::vector<uint8_t> raw(sz > 0 ? static_cast<size_t>(sz) : 1);
+			const bool ok = sz > 0 && f->read(raw.data(), sz) == sz;
+			f->close();
+			if (ok && Sage::isRefPack(raw.data(), raw.size()))
+			{
+				std::vector<uint8_t> expanded;
+				std::string err;
+				if (Sage::refPackDecompress(raw.data(), raw.size(), expanded, err))
+					raw.swap(expanded);
+			}
+			if (ok)
+			{
+				std::string text(reinterpret_cast<const char *>(raw.data()), raw.size());
+				std::string curName;
+				std::vector<FontSubstitute> curSubs;
+				auto flushIniFont = [&]()
+				{
+					if (curName.empty() || curSubs.empty())
+						return;
+					std::sort(curSubs.begin(), curSubs.end(),
+					          [](const FontSubstitute &x, const FontSubstitute &y) { return x.size < y.size; });
+					std::string low, compact;
+					for (char ch : curName)
+					{
+						const char lc = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+						low.push_back(lc);
+						if (lc != ' ')
+							compact.push_back(lc);
+					}
+					table[low] = curSubs;
+					if (!compact.empty() && table.find(compact) == table.end())
+						table[compact] = curSubs;
+					fprintf(stderr, "[ra3apt] ini font %s: %s (%u breakpoints)\n",
+					        curName.c_str(), curSubs.front().font.c_str(), static_cast<unsigned>(curSubs.size()));
+				};
+				size_t pos = 0;
+				while (pos < text.size())
+				{
+					size_t eol = text.find('\n', pos);
+					if (eol == std::string::npos)
+						eol = text.size();
+					std::string line = text.substr(pos, eol - pos);
+					pos = eol + 1;
+					const size_t semi = line.find(';');
+					if (semi != std::string::npos)
+						line.resize(semi);
+					size_t b = 0, e = line.size();
+					while (b < e && (line[b] == ' ' || line[b] == '\t' || line[b] == '\r'))
+						++b;
+					while (e > b && (line[e - 1] == ' ' || line[e - 1] == '\t' || line[e - 1] == '\r'))
+						--e;
+					line = line.substr(b, e - b);
+					if (line.empty())
+						continue;
+					if (_strnicmp(line.c_str(), "FontSubstitution", 16) == 0)
+					{
+						flushIniFont();
+						curName.clear();
+						curSubs.clear();
+						size_t p = 16;
+						while (p < line.size() && (line[p] == ' ' || line[p] == '\t'))
+							++p;
+						if (p < line.size() && line[p] == '"')
+						{
+							const size_t q = line.find('"', p + 1);
+							curName = q != std::string::npos ? line.substr(p + 1, q - p - 1) : line.substr(p + 1);
+						}
+						else
+							curName = line.substr(p);
+					}
+					else if (_stricmp(line.c_str(), "End") == 0)
+					{
+						flushIniFont();
+						curName.clear();
+						curSubs.clear();
+					}
+					else if (!curName.empty() && _strnicmp(line.c_str(), "Size", 4) == 0)
+					{
+						const size_t eq = line.find('=');
+						if (eq == std::string::npos)
+							continue;
+						const float reqSz = static_cast<float>(atof(line.c_str() + 4));
+						const char *rhs = line.c_str() + eq + 1;
+						char *afterNum = nullptr;
+						const float givSz = static_cast<float>(strtod(rhs, &afterNum));
+						if (!afterNum || reqSz <= 0.0f || givSz <= 0.0f)
+							continue;
+						while (*afterNum == ' ' || *afterNum == '\t')
+							++afterNum;
+						bool isBold = false;
+						if (_strnicmp(afterNum, "+BOLD", 5) == 0)
+						{
+							isBold = true;
+							afterNum += 5;
+						}
+						else if (_strnicmp(afterNum, "-BOLD", 5) == 0)
+						{
+							afterNum += 5;
+						}
+						while (*afterNum == ' ' || *afterNum == '\t')
+							++afterNum;
+						std::string target = afterNum;
+						if (target.size() >= 2 && target.front() == '"' && target.back() == '"')
+							target = target.substr(1, target.size() - 2);
+						if (_stricmp(target.c_str(), "RussellSquare") == 0)
+							target = "Russell Square";
+						if (!target.empty())
+						{
+							FontSubstitute sub;
+							sub.size = reqSz;
+							sub.font = target;
+							sub.fontSize = givSz;
+							sub.bold = isBold;
+							curSubs.push_back(sub);
+						}
+					}
+				}
+				flushIniFont();
+			}
+		}
+	}
 	return table;
 }
 
@@ -309,13 +440,23 @@ const std::map<std::string, std::vector<FontSubstitute>> &fontSubstitutions()
 /// whether bold
 AsciiString substituteFont(const AsciiString &font, float &size, Bool &bold)
 {
-	std::string name = font.str();
+	std::string name = font.str(), compact;
 	for (char &c : name)
+	{
 		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+		if (c != ' ')
+			compact.push_back(c);
+	}
 	const std::map<std::string, std::vector<FontSubstitute>> &table = fontSubstitutions();
-	const auto it = table.find(name);
+	auto it = table.find(name);
+	if (it == table.end() && !compact.empty())
+		it = table.find(compact);
 	if (it == table.end())
+	{
+		if (compact == "russellsquare")
+			return AsciiString("Russell Square");
 		return AsciiString::TheEmptyString;
+	}
 	const std::vector<FontSubstitute> &subs = it->second;
 	size_t k = 0;
 	while (k + 1 < subs.size() && subs[k].size < size)
@@ -407,12 +548,12 @@ public:
 		}
 	}
 
-	virtual void triangles(const Vertex *v, size_t count, const Sage::Asset *texture) override
+	virtual void triangles(const Vertex *v, size_t count, const Sage::Asset *texture, bool wrap = false) override
 	{
 		if (count < 3)
 			return;
-		float w = 1, h = 1;
 		VK8_Texture tex = 0;
+		float w = 1, h = 1;
 		if (texture)
 		{
 			const Atlas &a = atlas(texture);
@@ -434,7 +575,7 @@ public:
 			g.u = v[k].u / w;
 			g.v = v[k].v / h;
 		}
-		submit(tex, DRAW);
+		submit(tex, DRAW, wrap);
 	}
 
 	// OpenCNC (E182 12-07, the interface package) the size of what text() drew last
@@ -920,7 +1061,7 @@ private:
 		return m_atlases[a] = at;
 	}
 
-	void submit(VK8_Texture texture, Mode mode)
+	void submit(VK8_Texture texture, Mode mode, bool wrap = false)
 	{
 		VK8_DrawCall call;
 		memset(&call, 0, sizeof(call));
@@ -979,7 +1120,7 @@ private:
 			st.colorArg2 = st.alphaArg2 = GFXTA_CURRENT;
 			st.resultArg = GFXTA_CURRENT;
 			st.texCoordIndex = static_cast<unsigned>(t);
-			st.addressU = st.addressV = GFXTADDRESS_CLAMP;
+			st.addressU = st.addressV = (t == 0 && wrap) ? GFXTADDRESS_WRAP : GFXTADDRESS_CLAMP;
 			st.magFilter = st.minFilter = GFXTEXF_LINEAR;
 			st.mipFilter = GFXTEXF_NONE;
 			st.maxAnisotropy = 1;
@@ -1081,7 +1222,13 @@ void registerFonts()
 	std::vector<std::string> fonts;
 	const Sage::Game game = Sage::currentGame();
 	if (game == Sage::Game::TiberiumWars || game == Sage::Game::KanesWrath)
+	{
 		fonts.push_back("russellsquare.ttf");
+		FilenameList list;
+		TheFileSystem->getFileListInDirectory("data\\fonts\\", "*.ttf", list, FALSE);
+		for (FilenameList::const_iterator it = list.begin(); it != list.end(); ++it)
+			fonts.push_back(it->str());
+	}
 	else if (game == Sage::Game::TiberianTwilight)
 	{
 		FilenameList list;

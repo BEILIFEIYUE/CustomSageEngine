@@ -140,6 +140,9 @@ public:
 	/// dialect, so INI::load leaves them out (the engine's settings for these games are in its base folder)
 	Bool isGameFile(const AsciiString &path) const;
 
+	/// Opens a file from the game's directory (<gameDir>\<path>) or mounted game archives (skipping RA3Base's working directory).
+	File *openGameFile(const char *path, Int access = File::READ | File::BINARY) const;
+
 private:
 	class Files : public Sage::FileSource
 	{
@@ -152,6 +155,8 @@ private:
 	private:
 		friend class SageAssetManager;
 		File *openPrivate(const std::string &path, Int access) const;
+		File *openLooseOrStream(const std::string &path, Int access) const;
+		std::string m_gameDir;   ///< normalized trailing backslash when set
 		std::vector<ArchiveFile *> m_privateArchives;   ///< non-owning; set when loaded as dualSecondary
 		File *m_rangeFile = nullptr;   ///< the file readRange read last (kept open)
 		std::string m_rangePath;

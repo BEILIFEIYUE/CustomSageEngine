@@ -50,6 +50,8 @@ public:
 	Bool m_setPurchasePrice;
 	UnsignedInt m_fadeInFrames;
 	Bool m_slavesHaveFreeWill;
+	Bool m_combineOnCreate;
+	Bool m_passExperienceToSpawned;
 	DamageTypeFlags m_damageTypesToPropagateToSlaves;
 	std::vector<AsciiString> m_spawnTemplateNameData;
 	RA3DieMuxData m_dieMuxData;
@@ -74,6 +76,8 @@ public:
 		m_setPurchasePrice = FALSE;
 		m_fadeInFrames = 0;
 		m_slavesHaveFreeWill = FALSE;
+		m_combineOnCreate = FALSE;
+		m_passExperienceToSpawned = FALSE;
 	}
 
 	static void buildFieldParse( MultiIniFieldParse &p )
@@ -110,6 +114,8 @@ public:
 			{ "FadeInTime",                              INI::parseDurationUnsignedInt,     nullptr, offsetof( RA3SpawnBehaviorModuleData, m_fadeInFrames ) },
 			{ "RA3FadeInTime",                           INI::parseDurationUnsignedInt,     nullptr, offsetof( RA3SpawnBehaviorModuleData, m_fadeInFrames ) },
 			{ "SlavesHaveFreeWill",                      INI::parseBool,                    nullptr, offsetof( RA3SpawnBehaviorModuleData, m_slavesHaveFreeWill ) },
+			{ "CombineOnCreate",                         INI::parseBool,                    nullptr, offsetof( RA3SpawnBehaviorModuleData, m_combineOnCreate ) },
+			{ "PassExperienceToSpawned",                 INI::parseBool,                    nullptr, offsetof( RA3SpawnBehaviorModuleData, m_passExperienceToSpawned ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		p.add( dataFieldParse );

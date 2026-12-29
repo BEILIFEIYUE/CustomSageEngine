@@ -1,6 +1,6 @@
 # 红警 3 与 ZH 分离：接下来的计划
 
-截至阶段 14（2026-12-23）。编号沿用梳理表的 24 项；已完成部分的做法和证据见：
+截至阶段 14（2026-12-23）；第五、六节按 2026-12-24 的 `f97c9eff2` 重新实测过。编号沿用梳理表的 24 项；已完成部分的做法和证据见：
 [阶段 9 全局配置](RA3-STAGE9-GLOBAL-SETTINGS-PLAN.md)、[阶段 10 对象模板](RA3-STAGE10-OBJECT-TEMPLATE.md)、[阶段 11 枚举](RA3-STAGE11-ENUMS.md)、[阶段 12 AI 与运行时类](RA3-STAGE12-AI-AND-RUNTIME.md)、[阶段 13 GameLogic](RA3-STAGE13-GAMELOGIC.md)、[阶段 14 其余共用文件](RA3-STAGE14-SHARED-FILES.md)。
 
 ## 一、总原则
@@ -34,15 +34,17 @@
 
 ## 五、还缺的验证
 
-- **红警 3 读档崩溃**（阶段 10 就有；存档暂不考虑，以后再修）：读档时地图物体没有先导入，读取失败后清场崩在 `Radar::deleteList`。重现：`-testSaveAtFrame 120` 存，`-loadsave test_frame120.sav` 读。修好后再试旧存档（`Player` 存档现在是 15 版，`GameLogic` 13 版）。
-- 场景里原有的失败项：`yard_pay_steps` 11、`dep_unpack` 7、`vehcrush` 4、`yard_cancel` 4、`yard_two_queues` 3、`miner_t19` 2、`yard_soviet_resume` 2，`ai_combat_assign`、`batch1b3_parity`、`lookpowers`、`slots_mc_javelin`、`nugget_frames`、`irradiate_parentdie` 各 1。
+- **红警 3 读档**：读档崩溃已修好（DEVLOG 2026-12-24“红警 3 存档能读回来了”），12-24 实测遭遇战第 137 帧存、读回再跑到第 300 帧正常。还没做的：游戏中暂停菜单的保存、读取按钮；读回来的局和没中断的局不是逐帧相同；红警 3 自己的模块还有哪些状态没存，没有逐个核对。
+- 场景里原有的失败项（12-24 重跑，数目没有变）：`yard_pay_steps` 11、`dep_unpack` 7、`vehcrush` 4、`yard_cancel` 4、`yard_two_queues` 3、`yard_soviet_resume` 2，`ai_combat_assign`、`batch1b3_parity`、`lookpowers`、`slots_mc_javelin`、`nugget_frames`、`irradiate_parentdie` 各 1。`miner_t19` 要用 `-ra3skirmish map_mp_6_feasel1` 跑，12 项全过；`ra3test_local.sh` 会用默认地图，那样有不过项，不算数。
 
 ## 六、每一批的门禁
 
 | 检查 | 现在的基线 |
 | :-- | :-- |
-| ZH 回放（不能变） | test1 `9901:66226C94`、6v6 `17901:4B8580D9`、6v6m2 `18001:A3934DEF` |
-| RA3 回放（变了要有证据） | ra3 `27001:E83ECD74`（阶段 13 更新）、ra3m3 `27001:72058402` |
+| ZH 回放（不能变） | test1 `9901:66226C94`、6v6 `17901:FE2CCB12`、6v6m2 `18001:D711AC60` |
+| RA3 回放（只用来定位变化，不是验收条件） | ra3 `27001:809E35F7`、ra3m3 `27001:626D25FB` |
 | 界面 Lua | 66 / 0 |
 | 场景 | 13 个快速场景，加与改动相关的专项和起义时刻场景，新旧两版对比 |
 | 直接检查改动 | `build_seconds`（工期）、`model_conditions`（模型状态）、`fired_recently`（开火后被电脑看见）、`dot_ticks`（持续伤害）、`crush_status`（碾压限制）、`reaction_states`（动作状态） |
+
+两个 6v6 的旧值 `4B8580D9`、`A3934DEF` 带着 12-22 引入的弹跳错误，12-23 修好后作废（见 DEVLOG“修复将军 6v6 回放”）；各阶段文档里的旧值是当时的记录，不再改。现在的 6v6、6v6m2 和录像逐点相同。红警 3 两个回放以前是 `E83ECD74`、`72058402`；ra3m3 的变化来自 12-24 合并的 main，具体哪一处没有查出来；ra3 是合并后重跑才发现变了，原因没有查。

@@ -56,6 +56,7 @@ public:
 	virtual void update() override;
 	virtual Bool allowedToBuild( const ThingTemplate *tmplate ) const override;
 	virtual Bool canBuildMoreOfType( const ThingTemplate *whatToBuild ) const override;
+	Bool ownsAny( const ThingTemplate *what ) const;			///< 844DF0: one of it lives, units too, finished or not, a CLONED one left out
 	Bool hasAllOfType( const ThingTemplate *what ) const;		///< as many as its MaxSimultaneousOfType lets him have, what waits in his queues left out
 	Bool hasNothingLeft() const;								///< 570FF0: nothing that keeps him in the game (RA3VictoryConditions.cpp)
 	virtual Bool addSkillPointsForKill( const Object *killer, const Object *victim ) override;
@@ -218,6 +219,7 @@ public:
 	static void jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius);
 	static void hackRA3Radar(const Player *from, UnsignedInt until);
 	void takeRadarJam(UnsignedInt until);		///< (750600) him alone, everywhere: a spy's
+	void resetRA3RadarAttacks(UnsignedInt infoWarMask);	///< (CC3 1.9 0x603AD8 / 0x4C0493) clear jam/freeze/hack per InfoWarType bits
 	Bool isRA3RadarHacked() const { return m_ra3RadarHacked != 0; }
 	/// (4DBFA0, B198A0) the seconds left of the first jam, rounded up; 0: no radar taken by one
 	UnsignedInt ra3RadarJamSeconds() const;
@@ -229,6 +231,9 @@ public:
 	Real getRA3ThreatModifier(Int attribute) const;
 	void activateRA3RedAlert();
 	Bool isRA3RedAlert() const;
+	/// (85C840, 8662C0: the score's +320) what the enemy units he destroyed cost / what the units he made cost; not saved:
+	/// only a Commander's Challenge asks, and it cannot be saved (A90E60)
+	Real getRA3Efficiency() const;
 	void ra3StorePush(const AsciiString &name);
 	UnsignedInt ra3StoreCount() const;
 	AsciiString ra3StorePop();
@@ -320,6 +325,8 @@ public:
 	/// is paralyzed too
 	void addLastingParalysis( const Object *building, const WeaponObjectFilter *units, UnsignedInt until );
 	void addLastingDark( const Object *building, const WeaponObjectFilter *structures, UnsignedInt until );
+	void onDefectedTo( Object *obj );						///< 7AEF3C
+	Bool isInScriptsTeam( const Object *obj );				///< (854400) a computer player's: in one of the teams his engine AI's list holds
 
 private:
 	/// (the list at the original's +476) the filter is the data's: the building's template finds it again after a load
@@ -327,6 +334,7 @@ private:
 	struct LastingParalysis { AsciiString building; const WeaponObjectFilter *units; UnsignedInt until; Bool dark = FALSE; };
 	std::vector<LastingParalysis> m_ra3LastingParalysis;	///< (SAVE, version 19)
 	void applyLastingEffects( Object *joined );				///< 84A020
+	static Bool lastingOnDefection();
 	void xferLastingEffects( Xfer *xfer );
 	void showDisguise( Object *disguised ) const;			///< becomingLocalPlayer's
 
@@ -369,5 +377,7 @@ private:
 	std::vector<UnsignedInt> m_ra3EnergyDisablers;	///< (SAVE, version 15) addEnergyDisabler
 	Real m_ra3Fraction = 0.0f;						///< (SAVE, version 15) OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 8493A0's +16) what ra3Whole kept back
 	UnsignedInt m_ra3ClosedAreas = 0;				///< (SAVE, version 21) openBuildAreas: the players whose areas are closed to him
+	Int m_ra3CostBuilt = 0;							///< getRA3Efficiency
+	Int m_ra3CostDestroyed = 0;
 	static Int s_ra3NoCheat;						///< (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) NoCheatScope's count
 };

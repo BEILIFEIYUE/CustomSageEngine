@@ -22,11 +22,13 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/SageGame.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -39,8 +41,14 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/ObjectIter.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3PartitionManager.h"
+#include "GameLogic/RA3PartitionTree.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3TargetScan.h"
+#include "GameLogic/RA3Visibility.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
@@ -168,6 +176,97 @@ private:
 	const Bool m_inWeaponRange;
 };
 
+/// 814480's list (C51EDC, BEF5C0, C202F4, C202E4, C20738), but for the area
+class AreaFoeFilter : public PartitionFilter
+{
+public:
+	explicit AreaFoeFilter( const Object *me ) : m_me( me ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		return RA3TargetScan::isFoe( m_me, other ) && RA3TargetRecord::mayAttackByItself( m_me, other ) && takesBuilding( other )
+			&& !RA3Visibility::hiddenInScan( other, m_me ) && !RA3WeaponStatuses::isOn( other, "FLEE_OFF_MAP" );
+	}
+#if defined(RTS_DEBUG)
+	virtual const char *debugGetName() override { return "RA3TargetScan, an area's"; }
+#endif
+private:
+	/// 746E80: a structure (9) is some player's, or looks like it; a computer takes any, a man an FS_BASE_DEFENSE (64), or one that holds men and can attack
+	Bool takesBuilding( const Object *other ) const
+	{
+		if (!other->isKindOf( KINDOF_STRUCTURE ))
+			return TRUE;
+		const Player *mine = m_me->getControllingPlayer();
+		if (mine == nullptr)
+			return FALSE;
+		const ContainModuleInterface *contain = other->getContain();
+		if ((contain == nullptr || contain->getApparentControllingPlayer( mine ) == nullptr) && other->getControllingPlayer() == nullptr)
+			return FALSE;
+		return mine->getPlayerType() == PLAYER_COMPUTER || other->isKindOf( KINDOF_FS_BASE_DEFENSE ) || (contain != nullptr && other->isAbleToAttack());
+	}
+	const Object *const m_me;
+};
+
+/// (814480's end) what is left of a priority at the target's distance, both circles off it
+Real leftOfPriority( const Object *me, const Object *other, Real most )
+{
+	const Real dy = me->getPosition()->y - other->getPosition()->y, dx = me->getPosition()->x - other->getPosition()->x;
+	const Real way = (Real)(sqrt( (double)(dx * dx + dy * dy) ) - me->getGeometryInfo().getBoundingCircleRadius()
+		- other->getGeometryInfo().getBoundingCircleRadius());
+	return (Real)std::max( 1, (Int)(most - (Real)(Int)((way >= 0.0f ? way : 0.0f) * 0.0125f)) );
+}
+
+/// 814480
+Object *pickInArea( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area )
+{
+	if (!me->isAbleToAttack())
+		return nullptr;
+	AreaFoeFilter foe( me );
+	PartitionFilterPolygonTrigger inside( area );
+	const IRegion2D &bounds = area->getBounds();
+	Region2D box;
+	box.lo.x = (Real)bounds.lo.x;
+	box.lo.y = (Real)bounds.lo.y;
+	box.hi.x = (Real)bounds.hi.x;
+	box.hi.y = (Real)bounds.hi.y;
+	PartitionFilter *filters[] = { &foe, &inside, nullptr };
+	if (priorities == nullptr)
+		return RA3PartitionManager::get()->findClosestInBox( *me->getPosition(), box, 9999.9f, filters );
+
+	std::vector<Object *> found;
+	RA3PartitionManager::get()->findInBox( box, filters, found );
+	Object *best = nullptr;
+	Real bestLeft = 0.0f, bestWorth = 0.0f;
+	for (Object *other : found)
+	{
+		Worth worth = { priorities, priorities->getPriority( other->getTemplate() ) };
+		if (worth.most == 0)
+			continue;
+		if (ContainModuleInterface *contain = other->getContain())
+			contain->iterateContained( weighPassenger, &worth, false );
+		const Real most = (Real)worth.most, left = leftOfPriority( me, other, most );
+		if (left > bestLeft || (left == bestLeft && most > bestWorth))
+		{
+			best = other;
+			bestLeft = left;
+			bestWorth = most;
+		}
+	}
+	return best;
+}
+
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3TargetScan::isFoe( const Object *me, const Object *other )
+{
+	if (other->isEffectivelyDead() || other->isOffMap())
+		return FALSE;
+	const Drawable *draw = other->getPhysics() != nullptr ? other->getDrawable() : nullptr;
+	if (draw != nullptr && (draw->getModelConditionFlags().test( MODELCONDITION_STUNNED_FLAILING ) || draw->getModelConditionFlags().test( MODELCONDITION_FREEFALL )))
+		return FALSE;
+	return !other->isKindOf( KINDOF_UNATTACKABLE ) && !RA3GameObjectTemplate::isNamedKindOf( other->getTemplate(), "HORDE" ) &&
+		me->getRelationship( other ) == ENEMIES &&
+		( RA3PartitionTree::treeOf( other ) == 0 || me->getControllingPlayer() == nullptr || RA3TargetRecord::isEnemyPlayers( me->getControllingPlayer(), other ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -265,11 +364,15 @@ Object *RA3TargetScan::findByPriority( const Object *me, Real range, const Attac
 }
 
 //-------------------------------------------------------------------------------------------------
-Object *RA3TargetScan::findInArea( const Object *me, const AttackPriorityInfo *priorities, PartitionFilter *area )
+Object *RA3TargetScan::findInArea( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area )
 {
+	if (!Sage::tiberiumGame() && !isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_PICK_OLD") ))
+		return pickInArea( me, priorities, area );
+	// (as before. GGC_RA3_AREA_FLEEING_OLD=1: one that runs off the map too. GGC_RA3_AREA_CLOSEST_OLD=1: without priorities find)
 	const Real anywhere = 9999.9f;
-	StayingFilter staying( area );
-	PartitionFilter *const there = isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_FLEEING_OLD") ) ? area : &staying;
+	PartitionFilterPolygonTrigger inside( area );
+	StayingFilter staying( &inside );
+	PartitionFilter *const there = isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_FLEEING_OLD") ) ? static_cast<PartitionFilter *>( &inside ) : &staying;
 	if (priorities != nullptr)
 		return findByPriority( me, anywhere, *priorities, there );
 	if (isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_CLOSEST_OLD") ))
@@ -283,6 +386,13 @@ Object *RA3TargetScan::findInArea( const Object *me, const AttackPriorityInfo *p
 	PartitionFilterStealthedAndUndetected visible( me, false );
 	PartitionFilter *filters[] = { &candidate, ownAcquire ? ownAcquire.get() : &noBuildings, &attackable, &visible, there, nullptr };
 	return ThePartitionManager->getClosestObject( me, anywhere, FROM_BOUNDINGSPHERE_2D, filters );
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *RA3TargetScan::findForAreaAttack( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area )
+{
+	const Bool asked = Sage::tiberiumGame() || isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_PICK_OLD") );
+	return findInArea( me, asked ? priorities : nullptr, area );
 }
 
 //-------------------------------------------------------------------------------------------------

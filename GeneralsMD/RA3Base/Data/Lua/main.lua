@@ -15,6 +15,9 @@ local launch = game.launch()
 if launch.scenario or launch.headless then
   return
 end
+if launch.sageGame == "cc3" or launch.sageGame == "kw" then
+  return require("cnc3.main")
+end
 
 local shell = require("shell.shell")
 local endgame = require("hud.endgame")
@@ -91,6 +94,16 @@ local function check()
         mission = cm.mission,
         difficulty = cm.difficulty,
       }) then
+        return
+      end
+    end
+    -- a Commander's Challenge won: its results; left or lost: its setup again
+    local challenge = game.challenge()
+    if challenge.was then
+      game.clearChallengeReturn()
+      played, replaying = false, false
+      if shell.start(challenge.won and "scenariopostgame" or "scenariosetup",
+                     { scenario = challenge.uiName, faction = challenge.faction }) then
         return
       end
     end

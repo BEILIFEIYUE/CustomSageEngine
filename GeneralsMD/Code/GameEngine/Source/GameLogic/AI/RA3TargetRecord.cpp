@@ -30,6 +30,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/ModelState.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -38,6 +39,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectIter.h"
@@ -90,9 +92,16 @@ Bool looks( const Object *obj, ModelConditionFlagType condition )
 	return obj->getDrawable() != nullptr && obj->getDrawable()->getModelConditionFlags().test( condition );
 }
 
-/// (its +896, a StancesBehavior; its +56) -1: it has none
+Bool isOld( const char *value )
+{
+	return value != nullptr && value[0] == '1';
+}
+
+/// (its +896, a StancesBehavior; its +56) -1: it has none. GGC_RA3_NO_STANCE_OLD=1: one without that module is on GUARD
 Int stanceOf( const Object *obj )
 {
+	if (RA3StancesBehavior::of( obj ) == nullptr && !isOld( GGC_LOGIC_ENV("GGC_RA3_NO_STANCE_OLD") ))
+		return -1;
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
 	return ai != nullptr && ai->ra3StancesApply() ? ai->getRA3Stance() : -1;
 }
@@ -177,21 +186,31 @@ Object *fights( const Object *obj )
 	return ai != nullptr ? ai->getCurrentVictim() : nullptr;
 }
 
+/// (7FE750 -> 6DE920) its player is an enemy of the player (839170 with 4: by the teams he was given), not only its team made one by a script. (Of the
+/// player's own and his allies' too who have a dissident, +4700: nothing makes one.) GGC_RA3_PICK_PLAYER_OLD=1: not asked
+Bool isAnEnemyPlayers( const Player *player, const Object *other )
+{
+	if (isOld( GGC_LOGIC_ENV("GGC_RA3_PICK_PLAYER_OLD") ))
+		return TRUE;
+	const Player *theirs = other->getControllingPlayer();
+	return theirs != nullptr && player->getRelationship( RA3Player::givenTeam( theirs ) ) == ENEMIES;
+}
+
 /// the comparers of a TargetingCompareList: 1: a is first, 2: b, 0: alike
 Int ofTwo( Int a, Int b )
 {
 	return a < b ? 1 : b < a ? 2 : 0;
 }
 
-/// (TargetingDistanceCompare, 7FE270, E1) by the way in steps of its Tolerance, squared; with a chasing weapon in hand a height counts five times.
-/// GGC_RA3_CHASE_HEIGHT_OLD=1: once
-Int byDistance( const Object *me, const Object *a, const Object *b, Real tolerance )
+/// (TargetingDistanceCompare, 7FE270, E1) by the way in steps of its Tolerance, squared; with a chasing weapon in hand (armed: the comparers are told
+/// of the weapon) a height counts five times. GGC_RA3_CHASE_HEIGHT_OLD=1: once
+Int byDistance( const Object *me, const Object *a, const Object *b, Real tolerance, Bool armed )
 {
 	if (tolerance <= 0.001f)
 		tolerance = 30.0f;
 	const Real step = 1.0f / ( tolerance * tolerance );
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHASE_HEIGHT_OLD");
-	const Real high = !Sage::tiberiumGame() && chases( me ) && !( old != nullptr && old[0] == '1' ) ? 5.0f : 1.0f;
+	const Real high = armed && !Sage::tiberiumGame() && chases( me ) && !( old != nullptr && old[0] == '1' ) ? 5.0f : 1.0f;
 	const auto way = [me, step, high]( const Object *to )
 	{
 		const Real dx = me->getPosition()->x - to->getPosition()->x, dy = me->getPosition()->y - to->getPosition()->y;
@@ -303,6 +322,11 @@ Bool RA3TargetRecord::on()
 Bool RA3TargetRecord::mayAttackByItself( const Object *obj, const Object *target )
 {
 	return mayAttack( obj, target, CMD_FROM_AI, FALSE, TRUE );
+}
+
+Bool RA3TargetRecord::isEnemyPlayers( const Player *player, const Object *other )
+{
+	return isAnEnemyPlayers( player, other );
 }
 
 Bool RA3TargetRecord::pickStays()
@@ -589,7 +613,10 @@ Bool RA3TargetRecord::acceptable( const Object *target ) const
 
 Object *RA3TargetRecord::firstOf( std::vector<Object *> &among ) const
 {
-	sort( among );
+	if (isOld( GGC_LOGIC_ENV("GGC_RA3_SQUAD_PICK_OLD") ))
+		sort( among, m_data.compareList, TRUE );
+	else
+		sort( among, "DISTANCE", FALSE );
 	for (Object *one : among)
 		if (one != nullptr && acceptable( one ))
 			return one;
@@ -800,7 +827,7 @@ void RA3TargetRecord::collect( Look look, std::vector<Object *> &found ) const
 		const Real dx = other->getPosition()->x - centre->x, dy = other->getPosition()->y - centre->y;
 		const Real reach = radius + other->getGeometryInfo().getBoundingCircleRadius();
 		if (other == me || dx * dx + dy * dy > reach * reach || other->isEffectivelyDead() || other->isOffMap() != me->isOffMap() ||
-			me->getRelationship( other ) != ENEMIES || ( ownAcquire != nullptr && !ownAcquire->allow( other ) ) ||
+			me->getRelationship( other ) != ENEMIES || !isEnemyPlayers( player, other ) || ( ownAcquire != nullptr && !ownAcquire->allow( other ) ) ||
 			has( other, "INSIDE_GARRISON" ) || has( other, "NON_AUTOACQUIRABLE" ) ||
 			other->getShroudedStatus( player->getPlayerIndex() ) != OBJECTSHROUD_CLEAR ||
 			( !all && RA3Visibility::hiddenInScan( other, me ) ))
@@ -811,30 +838,31 @@ void RA3TargetRecord::collect( Look look, std::vector<Object *> &found ) const
 			isCandidate( other, look, sees ))
 			found.push_back( other );
 	}
-	sort( found );
+	sort( found, m_data.compareList, TRUE );
 }
 
 /// 831B50
-void RA3TargetRecord::sort( std::vector<Object *> &found ) const
+void RA3TargetRecord::sort( std::vector<Object *> &found, const char *list, Bool armed ) const
 {
 	if (!found.empty())
-		Sorter::sort( found.data(), found.data() + found.size(), [this]( const Object *a, const Object *b ) { return before( a, b ) != FALSE; } );
+		Sorter::sort( found.data(), found.data() + found.size(), [this, list, armed]( const Object *a, const Object *b ) { return before( a, b, list, armed ) != FALSE; } );
 }
 
-/// 7FE3F0: the list's comparers in turn, the first that tells them apart
-Bool RA3TargetRecord::before( const Object *a, const Object *b ) const
+/// 7FE3F0: the list's comparers in turn, the first that tells them apart. IN_TURRET_ARC puts what is out of the turret's arc first (7FE1E4, 7FE1F8, E2:
+/// the original's fault; only with CanPickTargetsOutOfTurretAngle, which no data has, is there any). GGC_RA3_ARC_ORDER_OLD=1: last
+Bool RA3TargetRecord::before( const Object *a, const Object *b, const char *list, Bool armed ) const
 {
 	const Object *me = find( m_owner );
-	for (const char *at = m_data.compareList; at != nullptr && *at != '\0'; )
+	for (const char *at = list; at != nullptr && *at != '\0'; )
 	{
 		const size_t length = strcspn( at, "+" );
 		Int first = 0;
 		if (strncmp( at, "COMBAT_CHAIN", 12 ) == 0)
 			first = byCombatChain( me, a, b );
 		else if (strncmp( at, "IN_TURRET_ARC", 13 ) == 0)
-			first = ofTwo( inArc( a ) ? 0 : 1, inArc( b ) ? 0 : 1 );
+			first = isOld( GGC_LOGIC_ENV("GGC_RA3_ARC_ORDER_OLD") ) ? ofTwo( inArc( a ) ? 0 : 1, inArc( b ) ? 0 : 1 ) : ofTwo( inArc( a ), inArc( b ) );
 		else if (strncmp( at, "DISTANCE", 8 ) == 0)
-			first = byDistance( me, a, b, at[8] == ':' ? (Real)atof( at + 9 ) : 30.0f );
+			first = byDistance( me, a, b, at[8] == ':' ? (Real)atof( at + 9 ) : 30.0f, armed );
 		if (first != 0)
 			return first == 1;
 		at += length;

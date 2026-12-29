@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include "GameLogic/Damage.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -29,6 +30,8 @@ public:
 	Real m_guardWanderRange = 0.0f;
 	Real m_attackRange = 0.0f;
 	Bool m_dieOnMastersDeath = FALSE;
+	DamageType m_dieOnMastersDeathDamageType = DAMAGE_UNRESISTABLE;
+	DeathType m_dieOnMastersDeathType = DEATH_NORMAL;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -55,6 +58,10 @@ public:
 
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
+
+	/// 0x602446 (CC3 E2) / 0x73F420 (RA3 E2): true when DieOnMastersDeath is enabled and the
+	/// slave has no living master (including unslaved m_master == INVALID_ID).
+	Bool isMasterDeadForHusk() const;
 
 protected:
 	ObjectID m_master;

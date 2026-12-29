@@ -17,45 +17,22 @@
 */
 
 // ---------------------------------------------------------------------------
-// CC3CaptureBehavior.h -- OpenCNC (Command & Conquer 3, Kane's Wrath: multi-game 1.3.13): what a building does for the
-// player who takes it (the games' CaptureBehavior): money (the Tiberium silo's 5000, once if GrantMoneyOneTime), and every
-// object of a kind on the map goes with it (the subway hub's stations: SlavedCaptureObject).
-//
-//   Behavior = CC3CaptureBehavior ModuleTag_CC3Capture
-//     GrantMoney = 5000
-//     GrantMoneyOneTime = Yes
-//     SlavedCaptureObject = CC3_SubwayNode
-//   End
+// CC3CaptureBehavior.h -- Command & Conquer 3 1.9 CaptureBehavior
+// (0x66E2D9 create, 0x5BFCCD xfer, 0x651997 onCapture), derived from RA3CaptureBehavior.
 // ---------------------------------------------------------------------------
 
 #pragma once
 
-#include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/RA3CaptureBehavior.h"
+
+using CC3CaptureBehaviorModuleData = RA3CaptureBehaviorModuleData;
 
 //-------------------------------------------------------------------------------------------------
-class CC3CaptureBehaviorModuleData : public BehaviorModuleData
+class CC3CaptureBehavior : public RA3CaptureBehavior
 {
-public:
-	UnsignedInt m_grantMoney = 0;
-	Bool m_grantMoneyOneTime = FALSE;
-	AsciiString m_slaved;	///< the kind of object that goes with it
-
-	static void buildFieldParse(MultiIniFieldParse &p);
-};
-
-//-------------------------------------------------------------------------------------------------
-class CC3CaptureBehavior : public BehaviorModule
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3CaptureBehavior, "CC3CaptureBehavior" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3CaptureBehavior, CC3CaptureBehaviorModuleData )
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(CC3CaptureBehavior, "CC3CaptureBehavior")
+	MAKE_CC3_MODULE_MACRO(CC3CaptureBehavior)
 
 public:
-	CC3CaptureBehavior( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
-
-	/// a player (not the neutral one) took it: the money; the slaved objects go to that player too
-	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
-
-private:
-	Bool m_granted;	///< the money given (GrantMoneyOneTime)
+	CC3CaptureBehavior(Thing *thing, const ModuleData *moduleData);
 };

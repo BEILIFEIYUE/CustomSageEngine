@@ -76,18 +76,19 @@ Bool RA3TechUpgrade::ownSteps()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (78B0C0, 79B450, E1) whose they may be: the ObjectFilter's Relationship is ALLIES (all of the data's), himself among them (4D93C0, 839170 with 3), and
-/// another filter leaves his own alone (BEC200), but not in a mission (4D5400: the modes 5 to 8; Uprising's 4DBCE0, 7A0631, E2): there an ally's yard
-/// serves his factories, and his an ally's. GGC_RA3_TECH_ALLIES_OLD=1: his own there too
-static Bool counts(const Player *his, Player *owner)
+/// (78B1D1, 79B52F -> 4D5400, 6DE540, E1; Uprising 4DBCE0, 7A0520, 7A0631, E1 + E2) between players only his own. In a mission nobody asks whose it is
+/// but the ObjectFilter, and the data's eight all say ALLIES (4D93C0: himself too): an ally's as well. GGC_RA3_TECH_ALLY_OLD=1 / GGC_RA3_TECH_ALLIES_OLD=1: only his own
+static Bool techServes(const Object *obj, const Player *of)
 {
-	if (owner == his)
+	const Player *its = obj->getControllingPlayer();
+	if (its == of)
 		return TRUE;
-	if (owner == nullptr || his == nullptr || !(TheGameLogic->isInSinglePlayerGame() || RA3Game::isTestMission()) ||
-			!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TECH_ALLIES_OLD")))
+	if (its == nullptr || of == nullptr || !Sage::isRedAlert3Family() ||
+	    !(TheGameLogic->isInSinglePlayerGame() || RA3Game::isTestMission()) ||
+	    !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TECH_ALLY_OLD")) ||
+	    !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TECH_ALLIES_OLD")))
 		return FALSE;
-	const RA3Player *us = RA3Player::of(his);
-	return us != nullptr && us->standsTo(owner, ALLIES);
+	return of->getRelationship(obj->getTeam()) == ALLIES;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -106,7 +107,7 @@ std::vector<Object *> RA3TechUpgrade::reach(const Object *from, const Player *of
 		MemoryPoolObjectHolder held(about);
 		for (Object *o = about->first(); o != nullptr; o = about->next())
 		{
-			if (o == from || o->isEffectivelyDead() || !counts(of, o->getControllingPlayer()) || !isOneOf(o, things))
+			if (o == from || o->isEffectivelyDead() || !techServes(o, of) || !isOneOf(o, things))
 				continue;
 			const Coord3D &at = *o->getPosition(), &middle = *from->getPosition();
 			const Real reaches = ball + o->getGeometryInfo().getBoundingCircleRadius();
@@ -305,9 +306,46 @@ void RA3TechUpgrade::ra3SourceWell()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7ACFD0, E1) one that does not work now: those it is the source of look for another. (None: they keep it, of a broken source.) Only those it
-/// handed it to (7763B0), not one built later that found it by itself, and none after a loaded game: the original's own.
-/// GGC_RA3_TECH_HANDED_OLD=1: all in its reach
+/// (78B520, 776430, E1) a receiver takes a source or leaves it, whoever saw to that: it goes on that one's list (7763B0) or off it (759C90).
+/// GGC_RA3_TECH_LIST_OLD=1: only those it handed it to are on it, and they stay on it
+Bool RA3TechUpgrade::listsAllItServes()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_LIST_OLD");
+	return ownSteps() && !(old != nullptr && old[0] == '1');
+}
+
+/// (7AE860: 7AEB2F before 7AEBA4; 745A50: 745CDE before 745D59, E1: the original's own fault) a disabling and its end are told before the status 141
+/// POWERED_DOWN_EMP is put on or taken off, and 79B450 asks the status only: one that is just being stopped may still be chosen, one that has just
+/// come back is not, and what was built meanwhile goes without. GGC_RA3_TECH_EMP_ORDER_OLD=1: the other way round
+Bool RA3TechUpgrade::statusAfterNotice()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_EMP_ORDER_OLD");
+	return ownSteps() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3TechUpgrade::noteServed(ObjectID source, const RA3UpgradeTemplate *upgrade, ObjectID receiver, Bool on)
+{
+	const Object *obj = source != INVALID_ID ? TheGameLogic->findObjectByID(source) : nullptr;
+	if (obj == nullptr || upgrade == nullptr)
+		return;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+	{
+		RA3TechUpgrade *its = dynamic_cast<RA3TechUpgrade *>(*m);
+		if (its == nullptr || its->handsOn() != upgrade)
+			continue;
+		std::vector<ObjectID> &list = its->m_handedTo;
+		const std::vector<ObjectID>::iterator at = std::find(list.begin(), list.end(), receiver);
+		if (on && at == list.end())
+			list.push_back(receiver);
+		else if (!on && at != list.end())
+			list.erase(at);
+		return;		// (6F8540: the first)
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (7ACFD0, E1) one that does not work now: those it is the source of look for another. (None: they keep it, of a broken source.) Only those on
+/// its list, and none after a loaded game: the original's own. GGC_RA3_TECH_HANDED_OLD=1: all in its reach
 void RA3TechUpgrade::sourceOut()
 {
 	const ObjectID self = getObject()->getID();
@@ -315,12 +353,17 @@ void RA3TechUpgrade::sourceOut()
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 	{
 		const RA3UpgradeTemplate *upgrade = isAlreadyUpgraded() ? handsOn() : nullptr;
-		if (upgrade != nullptr)
-			for (ObjectID id : std::vector<ObjectID>(m_handedTo))
-				if (Object *o = TheGameLogic->findObjectByID(id))
-					if (RA3TechUpgradeReceiver *its = RA3TechUpgradeReceiver::ra3ReceiverFor(o, upgrade))
-						if (its->ra3SourceID() == self)
-							its->ra3FindSource();
+		// (7AD006-7AD0BB, E1: the original's own fault) it goes through the list's memory to the end it had at first, while 759C90 moves the rest one
+		// down for each that leaves: the one after such a one is passed over. (With TECH_LIST_OLD none leaves: all are asked)
+		std::vector<ObjectID> memory(m_handedTo);
+		for (size_t i = 0; upgrade != nullptr && i < memory.size(); ++i)
+			if (Object *o = TheGameLogic->findObjectByID(memory[i]))
+				if (RA3TechUpgradeReceiver *its = RA3TechUpgradeReceiver::ra3ReceiverFor(o, upgrade))
+					if (its->ra3SourceID() == self)
+					{
+						its->ra3FindSource();
+						std::copy_n(m_handedTo.begin(), std::min(m_handedTo.size(), memory.size()), memory.begin());
+					}
 		return;
 	}
 	if (isAlreadyUpgraded())

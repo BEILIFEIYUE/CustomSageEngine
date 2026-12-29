@@ -19,6 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameClient/RA3InGameUI.h"
+#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
@@ -172,6 +173,7 @@ Bool RA3StructureSellUpdate::begin()
 		return FALSE;
 	const RA3StructureSellUpdateModuleData *d = getRA3StructureSellUpdateModuleData();
 	Object *obj = getObject();
+	CC3KWBodyFilterExtensions::onCaptureTargetInvalidated(obj);
 	Player *owner = obj->getControllingPlayer();
 	if (RA3ConstructionQueue *yard = RA3ConstructionQueue::of(obj))		// (6DA6A0)
 		yard->cancelAll();

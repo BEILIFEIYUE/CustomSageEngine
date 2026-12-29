@@ -69,6 +69,15 @@ Bool RA3ProductionUpdate::queueRA3UpgradeOld( const RA3UpgradeTemplate *upgrade 
 		( RA3Player::of(player)->hasRA3UpgradeComplete( upgrade ) || RA3Player::of(player)->hasRA3UpgradeInProduction( upgrade ) ) )
 		return FALSE;
 
+	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
+	{
+		if ( const RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( getObject() ) )
+		{
+			if ( !spu->hasRoomForUpgrade() || m_productionCount > 0 )
+				return FALSE;
+		}
+	}
+
 	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
 	{
 		DEBUG_CRASH( ( "Production Queue is full... how did we get here?" ) );
@@ -207,6 +216,8 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 	const RA3ProductionUpdateModuleData *d = getRA3ProductionUpdateModuleData();
 	UnsignedInt now = TheGameLogic->getFrame();
 
+	CC3KWBodyFilterExtensions::syncMetaUnitQueueModelCondition(
+		us, ( production != nullptr && production->m_type == PRODUCTION_UNIT ) ? production->m_objectToProduce : nullptr );
 	if ( d->m_numDoorAnimations > 0 )
 		updateDoors();
 
@@ -405,6 +416,7 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 	{
 		if ( production->m_type == PRODUCTION_UNIT )
 		{
+			CC3KWBodyFilterExtensions::syncMetaUnitDoorBuildModelCondition( us, production->m_objectToProduce );
 			Object *creationBuilding = us;
 			ExitInterface *exitInterface = creationBuilding->getObjectExitInterface();
 			if ( exitInterface )
@@ -608,7 +620,11 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 			}
 
 			if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
+			{
 				RA3Player::of(player)->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
+				if ( RA3StorePurchasedUpgradeBehavior *spu = RA3StorePurchasedUpgradeBehavior::of( us ) )
+					spu->recordPurchasedUpgrade( upgrade );
+			}
 			else
 				RA3ObjectExtension::giveUpgrade(us, upgrade );
 

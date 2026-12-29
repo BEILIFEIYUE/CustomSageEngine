@@ -35,6 +35,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/RA3GlobalSettings1C.h"
+#include "Common/RA3Game.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3CampaignData5.h"
@@ -45,6 +46,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Eva.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -618,6 +620,9 @@ void RA3AIPlayer::update()
 		updateCoopMonitor();
 		updateMonitorStatus();
 	}
+	// (0x8CC1F9; Uprising 0x90AE39) his greeting
+	if (TheGameLogic->getFrame() - m_startFrame == static_cast<UnsignedInt>(m_personality->view.real("SkirmishTimeTillGreeting", 1.5f) * LOGICFRAMES_PER_SECOND))
+		RA3Commander::say(m_player, RA3Commander::START_GAME);
 	const Bool hunts = !m_scriptHunts.empty();
 	ra3EnemyTable(FALSE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
 	if (hunts)
@@ -2724,7 +2729,7 @@ Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
 	// (8B0550, E1: no word of a mission in it) in a skirmish too only those of the AI's own team. GGC_RA3_AI_RECRUIT_TEAM_OLD=1: all
 	if (!m_campaignMode && m_player && Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_RECRUIT_TEAM_OLD")))
 		return unit->getTeam() == m_player->getDefaultTeam();
-	if (!m_campaignMode || !RA3AI::campaignSkirmishAINew())
+	if ((!m_campaignMode && !RA3Scripts::uprisingRules()) || !RA3AI::campaignSkirmishAINew())
 		return TRUE;
 	// (8B0550 with A81660: the unit's team has the mark at +36, E1; 84E7E4: a team is made without, 854FDC: the AI's own with, E2)
 	if (RA3AI::skirmishTeamOn())
@@ -3428,36 +3433,88 @@ void RA3AIPlayer::sayOfDirective( Int event )
 {
 	if (!RA3AI::mapAIOn() || !m_personality || !m_coopAllowed || !TheGameLogic || !ThePlayerList || !RA3Eva::get())
 		return;
-	const Sage::XmlView &view = m_personality->view;
 	UnsignedInt key = 0;
-	for (const Sage::XmlView &f : view.list("StrategicDirectiveFeedback"))
+	for (const Sage::XmlView &f : m_personality->view.list("StrategicDirectiveFeedback"))
 		if (f.integer("StrategicDirective") == m_strategicDirective && f.integer("Event") == event)
 			key = f.id("FeedbackKey");
+	sayFeedback(key);
+}
+
+/// 0x923AA0 (Uprising 0x937240): the first FeedbackKey his personality has for the event
+Bool RA3AIPlayer::sayOfEvent( Int event )
+{
+	if (!m_personality)
+		return FALSE;
+	for (const Sage::XmlView &f : m_personality->view.list("SkirmishGameEventFeedback"))
+		if (f.integer("Event") == event)
+			return sayFeedback(f.id("FeedbackKey"));
+	return FALSE;
+}
+
+/// 0x936280: another player still in the game has a commander with his portrait
+Bool RA3AIPlayer::isCommanderElsewhere() const
+{
+	const UnsignedInt portrait = m_personality->view.id("CommanderPortrait");
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		const Player *p = ThePlayerList->getNthPlayer(i);
+		const RA3AIPlayer *other = p && p != m_player && !p->isPlayerDead() ? of(p) : nullptr;
+		if (other && other->m_personality && other->m_personality->view.id("CommanderPortrait") == portrait)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x923430 (Uprising 0x936B70): one of his FeedbackEntry of that key
+Bool RA3AIPlayer::sayFeedback( UnsignedInt key )
+{
+	const Sage::XmlView &view = m_personality->view;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const auto again = m_feedbackAgain.find(key);
 	const Player *local = ThePlayerList->getLocalPlayer();
 	if (key == 0 || !local || !m_player->getDefaultTeam() || (again != m_feedbackAgain.end() && again->second > now))
-		return;
+		return FALSE;
 	const Relationship r = local->getRelationship(m_player->getDefaultTeam());
 	const Int bit = r == ALLIES ? 0 : r == ENEMIES ? 1 : 2;
 	std::vector<Sage::XmlView> entries;
 	for (const Sage::XmlView &e : view.list("FeedbackEntry"))
-		if (static_cast<UnsignedInt>(e.id("FeedbackKey")) == key && e.flag("FeedbackTo", bit))
+	{
+		if (static_cast<UnsignedInt>(e.id("FeedbackKey")) != key)
+			continue;
+		// (a script's flag of that name, once one is set, decides in place of who he is)
+		Bool to = e.flag("FeedbackTo", bit);
+		if (e.has("ConditionOnFlag"))
+			RA3Scripts::getFlag(e.string("ConditionOnFlag").c_str(), to);
+		if (to && !(e.boolean("OnlyPlayIfNoOtherAliveInstancesOfCommander") && isCommanderElsewhere()))
 			entries.push_back(e);
+	}
 	if (entries.empty())
-		return;
+		return FALSE;
 	const Sage::XmlView &e = entries[entries.size() > 1 ? GameClientRandomValue(0, static_cast<Int>(entries.size()) - 1) : 0];
+	Bool said = FALSE;
 	if (const Sage::Asset *eva = e.ref("EvaEvent"))
 		if (eva->instanceName())
 		{
 			RA3Eva::get()->playRA3(eva->instanceName());
+			said = TRUE;
 			if (reportFrames())
 				say("%s: says %s%s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), eva->instanceName(),
 				    RA3Eva::get()->hasRA3Event(eva->instanceName()) ? "" : " (no such announcement)");
 		}
+	// (one film at a time)
+	const std::string film = e.string("Video");
+	if (!film.empty() && !RA3Tutorial::state().radarMoviePlaying)
+	{
+		RA3Tutorial::playRadarMovie(film.c_str());
+		said = TRUE;
+		if (reportFrames())
+			say("%s: his film %s%s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), film.c_str(),
+			    RA3Tutorial::state().radarMoviePlaying ? "" : " (not in this installation)");
+	}
 	const Real timeout = e.real("Timeout", 0.0f);
-	if (timeout > 0.0f)
+	if (said && timeout > 0.0f)
 		m_feedbackAgain[key] = timeout < 86400.0f ? now + static_cast<UnsignedInt>(std::ceil(timeout * LOGICFRAMES_PER_SECOND)) : ~0u;
+	return said;
 }
 
 const char *RA3AIPlayer::monitorStatus() const

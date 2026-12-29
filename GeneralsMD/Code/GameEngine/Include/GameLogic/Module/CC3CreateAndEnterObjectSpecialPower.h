@@ -16,39 +16,24 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CC3CreateAndEnterObjectSpecialPower.h -- Command & Conquer 3: what the list makes, its user gets into (the foxhole)
-// (CreateAndEnterObjectSpecialPower, an OCLSpecialPower; 1.9: 6549D7 / 654AB7, the made object 640CD6).
-// One with an AI of its own (a transport) is entered later (DELAYED_ENTER_STRUCTURE), by the user's AI once idle (61CBC5:
-// CC3AIUpdateInterface). GGC_CC3_CALLTRANSPORT_OLD=1: it is made and not entered
+// CC3CreateAndEnterObjectSpecialPower.h -- Command & Conquer 3 / Kane's Wrath
+// SAGE 2.0 derived CreateAndEnterObjectSpecialPower over RA3CreateAndEnterObjectSpecialPower.
 
 #pragma once
 
-#include "GameLogic/Module/RA3OCLSpecialPower.h"
+#include "GameLogic/Module/RA3CreateAndEnterObjectSpecialPower.h"
 
 //-------------------------------------------------------------------------------------------------
-class CC3CreateAndEnterObjectSpecialPower : public RA3OCLSpecialPower
+class CC3CreateAndEnterObjectSpecialPower : public RA3CreateAndEnterObjectSpecialPower
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3CreateAndEnterObjectSpecialPower, "CC3CreateAndEnterObjectSpecialPower" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3CreateAndEnterObjectSpecialPower, RA3OCLSpecialPowerModuleData )
+	MAKE_CC3_MODULE_MACRO( CC3CreateAndEnterObjectSpecialPower )
 
 public:
 	CC3CreateAndEnterObjectSpecialPower( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
 
-	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
-
-	/// one of obj's (a squad has two: the foxhole and the transport); waiting: the one that has something to be entered later
-	static CC3CreateAndEnterObjectSpecialPower *of( const Object *obj, Bool waiting );
-	static Bool entersLater();
-	/// (AI+1028) what is to be entered later
-	ObjectID getCalled() const { return m_called; }
-	void setCalled( ObjectID id ) { m_called = id; }
-
-private:
-	ObjectID m_called = INVALID_ID;
-
-	/// the user into what was made since that id
-	void enterMade( ObjectID first );
+	static CC3CreateAndEnterObjectSpecialPower *of( const Object *obj, Bool waiting )
+	{
+		return dynamic_cast<CC3CreateAndEnterObjectSpecialPower *>( RA3CreateAndEnterObjectSpecialPower::of( obj, waiting ) );
+	}
 };

@@ -144,9 +144,21 @@ RA3PassiveAreaEffect::~RA3PassiveAreaEffect()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3PassiveAreaEffect::setFieldActive( Object *obj, Bool active )
+{
+	if (obj == nullptr)
+		return;
+	static const NameKeyType key = NAMEKEY("RA3PassiveAreaEffect");
+	if (RA3PassiveAreaEffect *pae = static_cast<RA3PassiveAreaEffect *>(obj->findUpdateModule(key)))
+		pae->m_fieldActive = active;
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (763BA0 -> 6EA2A0, E1) built, one of the RequiredStatus if there are any, none of the ForbiddenStatus
 Bool RA3PassiveAreaEffect::isOn() const
 {
+	if (!m_fieldActive)
+		return FALSE;
 	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
 	const Object *obj = getObject();
 	const auto has = [obj]( const AsciiString &status ) { return RA3WeaponStatuses::isOn( obj, status.str() ) != FALSE; };
@@ -272,7 +284,7 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 	const UpdateSleepTime again = UPDATE_SLEEP(aligned ? toNextMapHeal() : local);
 	if (aligned && TheGameLogic->getFrame() % MAP_HEAL_FRAMES != 0)
 		return again;
-	if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
+	if (!m_fieldActive || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
 		return again;
 	for (const AsciiString &st : d->m_requiredStatus)
 		if (!RA3WeaponStatuses::isOn(obj, st.str()))

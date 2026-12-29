@@ -33,6 +33,7 @@ void RA3VictoryConditions::announceOld( Player *player, Bool won )
 			RA3Eva::get()->playRA3Misc("LocalPlayerVictorious");
 		return;
 	}
+	RA3Commander::notePlayerDefeated(player);
 	if (local == player)
 		RA3Eva::get()->playRA3Misc("LocalPlayerDefeated");
 	else if (local->isPlayerObserver())

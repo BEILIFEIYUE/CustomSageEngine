@@ -327,7 +327,7 @@ static Bool cc3MemberCollides(const Object *obj, const Object *other)
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_MEMBER_COLLIDE_OLD");
 	if (!Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return FALSE;
-	return CC3HordeMemberUpdate::squadOf(obj) != nullptr || CC3HordeMemberUpdate::squadOf(other) != nullptr;
+	return RA3HordeMemberUpdate::squadOf(obj) != nullptr || RA3HordeMemberUpdate::squadOf(other) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------

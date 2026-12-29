@@ -50,7 +50,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/CrushDie.h"
 #include "GameLogic/Module/RA3HeightDieUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"

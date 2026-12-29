@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/Module/CC3KWContainExtensions.h"
 #include "GameLogic/Module/RA3StatusBitsUpgrade.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -43,6 +44,7 @@ void RA3StatusBitsUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "StatusToSet", INI::parseAsciiStringVector, nullptr, offsetof(RA3StatusBitsUpgradeModuleData, m_statusToSet) },
 		{ "StatusToClear", INI::parseAsciiStringVector, nullptr, offsetof(RA3StatusBitsUpgradeModuleData, m_statusToClear) },
+		{ "ApplyToContained", INI::parseBool, nullptr, offsetof(RA3StatusBitsUpgradeModuleData, m_applyToContained) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -73,6 +75,8 @@ void RA3StatusBitsUpgrade::upgradeImplementation()
 		setStatus(getObject(), n, FALSE);
 	for (const AsciiString &n : d->m_statusToSet)
 		setStatus(getObject(), n, TRUE);
+	CC3KWContainExtensions::applyStatusBitsToContained(
+		getObject(), d->m_statusToSet, d->m_statusToClear, d->m_applyToContained, FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -87,6 +91,8 @@ void RA3StatusBitsUpgrade::undoUpgrade()
 		setStatus(getObject(), n, FALSE);
 	for (const AsciiString &n : d->m_statusToClear)
 		setStatus(getObject(), n, TRUE);
+	CC3KWContainExtensions::applyStatusBitsToContained(
+		getObject(), d->m_statusToSet, d->m_statusToClear, d->m_applyToContained, TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------

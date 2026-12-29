@@ -173,6 +173,18 @@ Bool RA3TechUpgradeReceiver::ra3SourceBrokenFor(const Object *obj, const RA3Upgr
 	return r && r->ra3SourceBroken();
 }
 
+//-------------------------------------------------------------------------------------------------
+/// (78B520, E1) off the list of the one before, on that of this one
+void RA3TechUpgradeReceiver::ra3SetSource(ObjectID id)
+{
+	const Bool lists = RA3TechUpgrade::listsAllItServes();
+	if (lists)
+		RA3TechUpgrade::noteServed(m_ra3SourceID, ra3Upgrade(), getObject()->getID(), FALSE);
+	m_ra3SourceID = id;
+	if (lists)
+		RA3TechUpgrade::noteServed(id, ra3Upgrade(), getObject()->getID(), TRUE);
+}
+
 void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnectionLine> &out)
 {
 	out.clear();
@@ -381,13 +393,14 @@ Bool RA3TechUpgradeReceiver::ra3FindSource(const Object *but)
 	Object *obj = getObject();
 	if (upgrade == nullptr)
 		return FALSE;
+	const Bool byStatus = RA3TechUpgrade::statusAfterNotice();
 	for (const Object *source : RA3TechUpgrade::reach(obj, obj->getControllingPlayer(), d->m_sources, d->m_radius, d->m_rectangular, ITER_FASTEST))
 	{
-		if (source == but || !RA3ObjectExtension::hasUpgrade(source, upgrade) || source->isDisabledByType(DISABLED_EMP) ||
+		if (source == but || !RA3ObjectExtension::hasUpgrade(source, upgrade) || (!byStatus && source->isDisabledByType(DISABLED_EMP)) ||
 			RA3WeaponStatuses::isOn(source, "UNDER_FROZEN") || RA3WeaponStatuses::isOn(source, "POWERED_DOWN_EMP"))
 			continue;
 		RA3ObjectExtension::giveUpgrade(obj, upgrade);
-		m_ra3SourceID = source->getID();
+		ra3SetSource(source->getID());
 		return TRUE;
 	}
 	return FALSE;
@@ -398,7 +411,7 @@ void RA3TechUpgradeReceiver::onCapture( Player *oldOwner, Player *newOwner )
 	if (!ra3TechSourceOn() || oldOwner == newOwner)
 		return;
 	const RA3UpgradeTemplate *u = ra3Upgrade();
-	m_ra3SourceID = INVALID_ID;
+	ra3SetSource(INVALID_ID);
 	if (u && RA3ObjectExtension::hasUpgrade(getObject(), u))
 		RA3ObjectExtension::removeUpgrade(getObject(), u);
 	ra3FindSource();

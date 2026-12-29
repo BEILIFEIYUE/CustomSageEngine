@@ -132,10 +132,12 @@ std::vector<IniBlock> iniBlocks(const std::string &text, const char *kind)
 	return out;
 }
 
+void appendIniMouseCursors(const std::string &mouseIniText, GameDataIni &out);
+
 } // namespace
 
 void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni,
-                      const std::string *gameDataIni)
+                      const std::string *gameDataIni, const std::string *mouseIni)
 {
 	// --- factions: Tiberian Twilight's from its PlayerTemplate assets, Command & Conquer 3's and Kane's Wrath's from their INI
 	// file. Red Alert 3's and Uprising's are not made here (RA3PlayerTemplate::makeEngineFactions)
@@ -371,6 +373,10 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		         normal.empty() ? " (no Normal cursor)" : "");
 		out.notes.push_back(note);
 	}
+	else if (mouseIni && !mouseIni->empty())
+	{
+		appendIniMouseCursors(*mouseIni, out);
+	}
 
 	out.startMoney = startMoney;
 }
@@ -465,6 +471,151 @@ void firstWord(const std::string &line, std::string &word, std::string &rest)
 	const size_t sp = line.find_first_of(" \t");
 	word = sp == std::string::npos ? line : line.substr(0, sp);
 	rest = sp == std::string::npos ? std::string() : IniLines::trim(line.substr(sp));
+}
+
+std::string toLowerAscii(std::string s)
+{
+	for (char &ch : s)
+		if (ch >= 'A' && ch <= 'Z')
+			ch = static_cast<char>(ch - 'A' + 'a');
+	return s;
+}
+
+std::string stripCursorExt(const std::string &tex)
+{
+	const std::string low = toLowerAscii(tex);
+	if (low.size() > 4 && (low.compare(low.size() - 4, 4, ".cur") == 0 || low.compare(low.size() - 4, 4, ".ani") == 0))
+		return tex.substr(0, tex.size() - 4);
+	return tex;
+}
+
+void appendIniMouseCursors(const std::string &mouseIniText, GameDataIni &out)
+{
+	struct ParsedCursor
+	{
+		std::string texture;
+		std::string hotSpot;
+		unsigned directions = 1;
+	};
+	IniLines in;
+	in.add(mouseIniText);
+	std::map<std::string, ParsedCursor> parsed;
+	std::string currentName;
+	ParsedCursor current;
+	for (size_t i = 0; i < in.lines.size(); ++i)
+	{
+		std::string word, rest;
+		firstWord(in.lines[i], word, rest);
+		const std::string wlow = toLowerAscii(word);
+		if (currentName.empty())
+		{
+			if (wlow == "mousecursor" && !rest.empty())
+			{
+				currentName = toLowerAscii(rest);
+				current = ParsedCursor();
+			}
+			continue;
+		}
+		if (wlow == "end")
+		{
+			if (!current.texture.empty())
+				parsed[currentName] = current;
+			currentName.clear();
+			continue;
+		}
+		std::string k, v;
+		if (!keyValue(in.lines[i], k, v))
+			continue;
+		v = in.value(v);
+		const std::string klow = toLowerAscii(k);
+		if (klow == "texture" || (klow == "image" && current.texture.empty()))
+			current.texture = stripCursorExt(v);
+		else if (klow == "directions")
+		{
+			const int d = std::atoi(v.c_str());
+			current.directions = d < 1 ? 1u : (d > 8 ? 8u : static_cast<unsigned>(d));
+		}
+		else if (klow == "hotspot")
+			current.hotSpot = v;
+	}
+	if (!currentName.empty() && !current.texture.empty())
+		parsed[currentName] = current;
+	if (parsed.empty())
+		return;
+
+	struct CursorMap
+	{
+		const char *engine;
+		const char *iniName;
+	};
+	static const CursorMap cursors[] = {
+		{"Normal", "normal"}, {"Arrow", "arrow"}, {"Scroll", "scroll"}, {"Target", "target"},
+		{"Move", "move"}, {"AttackMove", "attackmove"}, {"AttackObj", "attackobj"},
+		{"ForceAttackObj", "forceattackobj"}, {"ForceAttackGround", "forceattackground"}, {"Build", "normal"},
+		{"InvalidBuild", "genericinvalid"}, {"GenericInvalid", "genericinvalid"}, {"Select", "select"},
+		{"EnterFriendly", "enterfriendly"}, {"EnterAggressive", "enteraggressive"}, {"SetRallyPoint", "setrallypoint"},
+		{"GetRepaired", "getrepaired"}, {"GetHealed", "gethealed"}, {"DoRepair", "togglerepair"},
+		{"ResumeConstruction", "normal"}, {"CaptureBuilding", "capturebuilding"}, {"SnipeVehicle", "evilabilityobj"},
+		{"LaserGuidedMissiles", "evilabilityobj"}, {"TankHunterTNTAttack", "explosivecharge"},
+		{"StabAttack", "stabattack"}, {"PlaceRemoteCharge", "explosivecharge"}, {"PlaceTimedCharge", "explosivecharge"},
+		{"Defector", "evilabilityobj"}, {"Dock", "dock"}, {"FireFlame", "evilabilityobj"}, {"FireBomb", "evilabilityobj"},
+		{"PlaceBeacon", "placebeacon"}, {"DisguiseAsVehicle", "evilabilityobj"}, {"Waypoint", "waypoint"},
+		{"OutRange", "outrange"}, {"StabAttackInvalid", "genericinvalid"}, {"PlaceChargeInvalid", "genericinvalid"},
+		{"Hack", "evilabilityobj"}, {"ParticleUplinkCannon", "evilabilityobj"},
+		{"SellAllies", "sell"}, {"SellSoviet", "sell"}, {"SellJapan", "sell"},
+		{"CantSellAllies", "cantsell"}, {"CantSellSoviet", "cantsell"}, {"CantSellJapan", "cantsell"},
+		{"CantRepair", "canttogglerepair"},
+		{"RA3ChronoSwapSelect", "evilabilityobj"}, {"RA3ChronoSwapTeleport", "evilabilityobj"},
+		{"RA3ClearGarrison", "cleargarrison"}, {"RA3CallAirstrike", "bombard"},
+		{"RA3GetCrate", "select"}, {"RA3MineOre", "axe"},
+		{"RA3ForceMoveTo", "forcemove"}, {"RA3ForceAttackMoveTo", "forceattackmove"},
+		{"RA3ReverseMoveTo", "reversemove"}, {"RA3ChargeDefenses", "chargedefenses"},
+		{"RA3TelestratorDraw", "telestratordraw"}, {"RA3PingRadar", "placebeacon"},
+		{"RA3EnterText", "normal"}, {"RA3PlaceMpBeaconAttached", "placebeacon"},
+		{"RA3PlaceAssaultBeacon", "placebeacon"}, {"RA3PlaceAssaultBeaconAttached", "placebeacon"},
+		{"RA3PlaceHoldBeacon", "placebeacon"}, {"RA3PlaceHoldBeaconAttached", "placebeacon"},
+		{"RA3InfiltrateVisionStructure", "enteraggressive"}, {"RA3InfiltrateEnergy", "enteraggressive"},
+		{"RA3InfiltrateStealMoney", "enteraggressive"}, {"RA3InfiltrateVisionUnits", "enteraggressive"},
+		{"RA3InfiltrateResetTimer", "enteraggressive"},
+	};
+
+	const ParsedCursor *fallback = nullptr;
+	std::map<std::string, ParsedCursor>::const_iterator fit = parsed.find("normal");
+	if (fit == parsed.end())
+		fit = parsed.find("arrow");
+	if (fit != parsed.end())
+		fallback = &fit->second;
+
+	unsigned own = 0;
+	for (const CursorMap &c : cursors)
+	{
+		const ParsedCursor *chosen = nullptr;
+		std::map<std::string, ParsedCursor>::const_iterator it = parsed.find(c.iniName);
+		if (it != parsed.end() && !it->second.texture.empty())
+		{
+			chosen = &it->second;
+			++own;
+		}
+		else
+		{
+			chosen = fallback;
+		}
+		if (!chosen || chosen->texture.empty())
+			continue;
+		char buf[224];
+		if (!chosen->hotSpot.empty())
+			snprintf(buf, sizeof(buf), "MouseCursor %s\n  Texture = %s\n  Directions = %u\n  HotSpot = %s\nEnd\n\n",
+			         c.engine, chosen->texture.c_str(), chosen->directions, chosen->hotSpot.c_str());
+		else
+			snprintf(buf, sizeof(buf), "MouseCursor %s\n  Texture = %s\n  Directions = %u\nEnd\n\n",
+			         c.engine, chosen->texture.c_str(), chosen->directions);
+		out.mouse += buf;
+	}
+	char note[128];
+	snprintf(note, sizeof(note), "cursors: %u of the engine's %u from %s's mouse.ini%s", own,
+	         (unsigned)(sizeof(cursors) / sizeof(cursors[0])), gameName(currentGame()),
+	         fallback == nullptr ? " (no Normal cursor)" : "");
+	out.notes.push_back(note);
 }
 
 } // namespace

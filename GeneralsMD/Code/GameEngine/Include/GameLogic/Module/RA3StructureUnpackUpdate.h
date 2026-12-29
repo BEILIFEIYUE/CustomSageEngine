@@ -110,10 +110,11 @@ private:
 	Real m_ra3RampHealth = 0.0f;	///< (E134) its health undamaged: 1 at the begin, the steps added
 	Bool m_ra3FullHealth = FALSE;	///< (rules 4, E147 RP11 12) this unpack at its full health (begin's ra3FullHealth, its switch on)
 	UnsignedInt m_ra3BaseFrames = 0;	///< (Phase 1B-3: 6F6F20) unscaled base unpack frames
+	UnsignedInt m_ra3DueFrame = 0;	///< (6F7160) resumed: the frame it is finished in, whatever its frames are now; 0: as its frames say
+	void ra3Resumed();	///< (6F7160) after a pause: its frames reckoned anew, its end not
 	Bool m_ra3StatusCleared = FALSE;	///< ra3NoteStatusCleared, for this unpack
 	AudioHandle m_sound = AHSV_NoSound;	///< (+52) its soundUnderConstruction
 	void stopSound();
-	UnsignedInt m_endFrame = 0;	///< (6F7160) held and gone on: the frame it is finished at (0: its begin + its time)
 	UnsignedInt framesInAll() const;
 	void hold();
 	void goOn();

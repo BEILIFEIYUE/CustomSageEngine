@@ -69,7 +69,7 @@ Bool sendAsTheyStand( std::vector<Object *> &units, const Coord3D &to, Bool atta
 	it as a target and stays there (7F2D50). While nobody could, each asks again at each of its updates (831E90) */
 void attack( const std::vector<ObjectID> &ids, Object *victim, Bool forced, const Player *by );
 /// 82C900: a script's team; the nearest first
-void attackNearestFirst( const std::vector<Object *> &units, Object *victim, CommandSourceType source );
+void attackNearestFirst( const std::vector<Object *> &units, Object *victim, CommandSourceType source, const Player *by = nullptr );
 /// 527: 82CB60
 void attackGround( const std::vector<ObjectID> &ids, const Coord3D &at, const Player *by );
 /** 528: 832200, vtable C58E20 (82AA10). One that is idle again and could still get in is sent again (82AB90) */

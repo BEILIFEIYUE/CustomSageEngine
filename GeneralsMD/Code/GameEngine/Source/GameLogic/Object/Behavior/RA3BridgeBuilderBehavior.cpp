@@ -61,6 +61,7 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3Scripts.h"
 
 #include <algorithm>
 #include <math.h>
@@ -289,6 +290,7 @@ void RA3BridgeBuilderBehavior::buildAll(Bool afterMapObjects)
 		builder->registerLayer();
 		// 78EC20: the map's properties to the shell once its parts are there (its name: 72B800)
 		shell->updateObjValuesFromMapProperties(props);
+		builder->nameParts();
 		team->setActive();
 		if (afterMapObjects)
 			TheAI->pathfinder()->addObjectToPathfindMap(shell);
@@ -338,6 +340,14 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 		// real object (the shell's team, at the origin, angle 0, in the object list, never deleted; it also draws a logic
 		// random number, which ours do not). Ours takes its ID only; GGC_RA3_BRIDGE_REALCOPY=1 makes it (at the origin,
 		// never deleted); GGC_RA3_BRIDGE_DOUBLE_OFF=1: neither
+		Bool turned = FALSE;
+		const AsciiString &name = partTemplateName(i, &turned);
+		if (name.isEmpty() && Sage::sage2PathsOn())
+		{
+			if (i < 4)
+				m_burnt[i] = INVALID_ID;
+			continue;
+		}
 		if (i < 4 && !realCopy)
 		{
 			m_burnt[i] = doubleOff ? INVALID_ID : TheGameLogic->allocateObjectID();
@@ -345,8 +355,6 @@ void RA3BridgeBuilderBehavior::buildParts(const Coord3D &end, Team *team, Bool a
 			if (!doubleOff)
 				RA3GameLogic::rollKeptID();
 		}
-		Bool turned = FALSE;
-		const AsciiString &name = partTemplateName(i, &turned);
 		const ThingTemplate *t = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name, FALSE);
 		if (t == nullptr)
 		{
@@ -1154,6 +1162,7 @@ void RA3BridgeBuilderBehavior::breakPiece(Int index, ObjectID killer)
 	const Int count = (Int)m_parts.size();
 	if (index < 4 || index >= count)
 		return;
+	Object *piece = TheGameLogic->findObjectByID(m_parts[index]);
 	m_parts[index] = INVALID_ID;
 	const Real t = partOffset(index);
 	const Real len = pieceLength(index - 4);
@@ -1165,6 +1174,9 @@ void RA3BridgeBuilderBehavior::breakPiece(Int index, ObjectID killer)
 	fprintf(stderr, "[ra3bridge] frame %u: %s shell %u: part %d broke (killer %u): %.1f-%.1f along it is no bridge\n",
 			TheGameLogic->getFrame(), shell->getTemplate()->getName().str(), (unsigned)shell->getID(), (int)index,
 			(unsigned)killer, t - 0.5f * r - 1.0f, t + 0.5f * r + 1.0f);
+	// (7D1030: 7D1156 to 7D117B, E1) its name is free: the piece made again has it (nameParts)
+	if (piece != nullptr && asIn112(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAMES_OLD")))
+		piece->setName(AsciiString::TheEmptyString);
 	// the units on or under it
 	const Coord3D *from = shell->getPosition();
 	Coord3D centre;
@@ -1707,6 +1719,31 @@ Bool RA3BridgeBuilderBehavior::needsRepair() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (72B800, E1; from 616AF0 once the shell has the map's properties, and from 7A04C0 once the deck is whole) a bridge with a name: its gatehouses are
+	* <name>_GateHouse1 and _GateHouse2, its centre pieces <name>_SpanSegment1 and on; its end caps have none. The scripts of the campaign ask for the
+	* gatehouses' health and kill them by these names (camp_j07_yokohama, camp_j08_kremlin; Uprising's camp_ep01_a02, y02).
+	* GGC_RA3_BRIDGE_NAMES_OLD=1: none, as before */
+//-------------------------------------------------------------------------------------------------
+void RA3BridgeBuilderBehavior::nameParts()
+{
+	const AsciiString own = getObject()->getName();
+	if (own.isEmpty() || m_parts.size() < 4 || !asIn112(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAMES_OLD")))
+		return;
+	for (Int i = 0; i < (Int)m_parts.size(); ++i)
+	{
+		Object *part = i != 2 && i != 3 && m_parts[i] != INVALID_ID ? TheGameLogic->findObjectByID(m_parts[i]) : nullptr;
+		if (part == nullptr)
+			continue;
+		AsciiString name;
+		if (i < 2)
+			name.format("%s_GateHouse%d", own.str(), (int)i + 1);
+		else
+			name.format("%s_SpanSegment%d", own.str(), (int)i - 3);
+		RA3Scripts::transferObjectName(name, part);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (commit 5) 792110 again for a missing part (7A04C0): its template, the shell's team, its place and angle as
 	* buildParts gives them. Parts 0-3 after one ObjectID taken and left unused, as at the start (IDA round 19 reader B,
 	* the corrections, 5; GGC_RA3_BRIDGE_DOUBLE_OFF=1: not; they never go missing: immortal); the centre pieces once, as
@@ -1779,6 +1816,7 @@ void RA3BridgeBuilderBehavior::repair()
 	m_gaps.clear();
 	if (TheTerrainLogic != nullptr)
 		RA3Bridge::setGapsOf(shell->getID(), m_gaps);
+	nameParts();
 	const UnsignedInt until = TheGameLogic->getFrame() + (UnsignedInt)(3 * LOGICFRAMES_PER_SECOND);
 	for (size_t k = 0; k < rebuilt.size(); ++k)
 	{

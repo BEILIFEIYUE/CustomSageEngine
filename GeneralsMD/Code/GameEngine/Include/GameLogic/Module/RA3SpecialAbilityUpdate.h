@@ -183,6 +183,7 @@ public:
 	UnsignedInt m_triggerModifierTime = 0;
 	Real m_fleeRange = 0.0f;
 	UnsignedInt m_minimumUnpackTime = 0;    ///< Uprising RU1-17 (0x0076E7E0): MinimumUnpackTimeAfterSpecialPowerInitiation frames
+	UnsignedInt m_requireAndSpendTiberium = 0; ///< CC3 1.9 0x5DB743 / 0x623B90 (+204): RequireAndSpendTiberiumOnCaster
 
 	enum
 	{

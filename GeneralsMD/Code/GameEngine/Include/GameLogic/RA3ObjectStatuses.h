@@ -66,6 +66,9 @@ public:
 
 	static Bool setTimedCondition(Object *obj, Int condition, UnsignedInt until);
 	static Bool setTimedStatus(Object *obj, Int index, UnsignedInt from, UnsignedInt until);
+	/// 0x6332D5 (CC3 E2) / 0x76CC20 (RA3 E2): extends an existing timed status or adds one for
+	/// durationFrames if the status is not already permanently active on obj.
+	static Bool addOrExtendTimedStatus(Object *obj, const char *status, UnsignedInt durationFrames);
 
 	static void setRA3PowersOnlyLow(Object *obj, Bool low);
 	static Bool isRA3PowersOnlyLow(const Object *obj);

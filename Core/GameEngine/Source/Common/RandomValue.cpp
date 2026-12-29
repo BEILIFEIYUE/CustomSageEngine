@@ -380,7 +380,7 @@ void LogGameLogicRandomLoaded()
 }
 
 // OpenCNC (rules 4, E131 2026-12-01, SD-3 / R44A-2; seed_1130.md 4.2 (5), E2): 613160 / 61B770 call 6008D0 inline and take the
-// word % n: a draw even for n = 1 (not through 600A80's lo >= hi test, RI-1). n 0 taken as 1
+// word % n: a draw even for n = 1 (not through 600A80's lo >= hi test, RI-1); whoever has one choice only does not ask (613702, 61BB2C). n 0 taken as 1
 Int GetGameLogicRandomModulo( UnsignedInt n, const char *file, int line )
 {
 	if (n == 0)

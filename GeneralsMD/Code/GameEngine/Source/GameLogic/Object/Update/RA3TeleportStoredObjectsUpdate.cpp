@@ -41,7 +41,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3HordeContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -435,7 +435,7 @@ UpdateSleepTime RA3TeleportStoredObjectsUpdate::update()
 				a->setPosition(&to);
 				if (AIUpdateInterface *ai = a->getAI())
 					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
-				if (CC3HordeContain *squad = CC3HordeContain::of(a))
+				if (RA3HordeContain *squad = RA3HordeContain::of(a))
 					squad->membersTeleport(to, a->getOrientation());
 				arrive(TRUE, j.ids[0]);
 			}
@@ -739,7 +739,7 @@ void RA3TeleportStoredObjectsUpdate::ra3ComeBack(Job &j, RA3StoreObjectsSpecialP
 		}
 		if (logTpArrivals())
 			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
-		if (CC3HordeContain *squad = CC3HordeContain::of(o))
+		if (RA3HordeContain *squad = RA3HordeContain::of(o))
 			squad->membersTeleport(to, o->getOrientation());
 		return o;
 	};
@@ -838,7 +838,7 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 			SageFXList::doFXPos(d->m_ra3TargetFX, &to);
 		if (logTpArrivals())
 			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
-		if (CC3HordeContain *squad = CC3HordeContain::of(o))
+		if (RA3HordeContain *squad = RA3HordeContain::of(o))
 			squad->membersTeleport(to, o->getOrientation());
 		back.push_back(j.ids[k]);
 	}

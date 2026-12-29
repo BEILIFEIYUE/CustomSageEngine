@@ -1,0 +1,26 @@
+# rau_script_parity_matrix (Uprising, ra3ep1_1.0.game): positive and negative matrix for GGC_RAU_SCRIPT_PARITY_OLD:
+# - SET_AREA_REFERENCE (0x5A5EB0) preserves exact case and caller scope instead of lowercasing via normalizeScriptKey.
+# - CREATE_UNNAMED_ON_TEAM_AT_NAMED_OBJECT_LOCATION (0x5A5820) creates the team instance when none exists yet (make = true).
+#   generalszh.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel1_ep1 -ra3scenario <this file>
+timebase: 15
+faction: Allies Soviet
+
+10: spawn spot me AlliedAntiInfantryInfantry near start 180 0 facing 0
+11: area AreaNear 850 650 1150 950
+11: area AreaFar 2200 2200 2400 2400
+12: campaign5 scripts_on
+12: campaign5 name_unit spot PlaceUnit
+
+# 1) Case-sensitive SET_AREA_REFERENCE (positive trigger + negative control)
+14: campaign5 act SET_AREA_REFERENCE TargetArea AreaNear
+15: campaign5 act SET_AREA_REFERENCE targetarea AreaFar
+16: ifr4new GGC_RAU_SCRIPT_PARITY_OLD expect campaign5 cond NAMED_INSIDE_AREA PlaceUnit TargetArea = 1
+16: ifr4old GGC_RAU_SCRIPT_PARITY_OLD expect campaign5 cond NAMED_INSIDE_AREA PlaceUnit TargetArea = 0
+16: expect campaign5 cond NAMED_INSIDE_AREA PlaceUnit targetarea = 0
+
+# 2) CREATE_UNNAMED_ON_TEAM_AT_NAMED_OBJECT_LOCATION + SET_LAST_CREATED_UNIT_TO_REFERENCE (same frame, 0x5A5820)
+17: campaign5 act CREATE_UNNAMED_ON_TEAM_AT_NAMED_OBJECT_LOCATION SovietScoutInfantry Player_2/teamPlayer_2 PlaceUnit
+17: campaign5 act SET_LAST_CREATED_UNIT_TO_REFERENCE NewBearRef
+18: expect campaign5 cond IS_OBJECT_OF_TYPE NewBearRef SovietScoutInfantry = 1
+
+22: quit

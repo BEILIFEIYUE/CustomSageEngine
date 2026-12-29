@@ -51,6 +51,7 @@
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Scripts.h"
 #include "GameLogic/SidesList.h"
 #include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
@@ -410,7 +411,8 @@ Bool SidesList::ParseTeamsListDataChunk(DataChunkInput &file, DataChunkInfo *inf
 		// Keep default teams ("team" + owner) unprefixed for SidesList::validateSides and Player::init.
 		// (merge 12-14) only without a game info (the tutorials, the scripted single player maps): in a skirmish, a network game or their
 		// replays the map's objects stay the neutral player's as before (the frozen rules 3, the recorded games)
-		if (TheGameInfo == nullptr && owner.isNotEmpty() && strchr(name.str(), '/') == nullptr)
+		// (Uprising's do have them, whatever the game: two sides' teams of one name would be one team, the last read)
+		if ((TheGameInfo == nullptr || GameLogicExtension::current().ownsSlotTeams()) && owner.isNotEmpty() && strchr(name.str(), '/') == nullptr)
 		{
 			AsciiString defaultTeamName("team");
 			defaultTeamName.concat(owner);

@@ -24,6 +24,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3CompositeStructureInfoModule.h"
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
 #include "GameLogic/Module/SageAttributeModifierPool.h"	// (rules 4, E92 11-30, AM-11: BROADCAST_RANGE)
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -131,7 +132,19 @@ UpdateSleepTime RA3InvisibilityBroadcastUpdate::update()
 		if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
 			continue;
 		if (managed)
+		{
 			RA3InvisibilityManager::add(o, why, period);
+			if (o->isKindOf(KINDOF_STRUCTURE))
+			{
+				if (const RA3CompositeStructureInfoModule *comp = RA3CompositeStructureInfoModule::of(o))
+				{
+					for (ObjectID cid : comp->getChildren())
+						if (Object *child = TheGameLogic ? TheGameLogic->findObjectByID(cid) : nullptr)
+							if (!child->isEffectivelyDead())
+								RA3InvisibilityManager::add(child, why, period);
+				}
+			}
+		}
 		else
 			RA3WeaponStatuses::grantFieldInvisibility(o, period + 2);
 	}
