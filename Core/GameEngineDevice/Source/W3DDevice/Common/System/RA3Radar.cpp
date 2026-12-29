@@ -56,7 +56,12 @@
 #include "WW3D2/texture.h"
 #include "WW3D2/gfxcaps.h"
 #include "WWMath/vector2i.h"
+#include "GameClient/RA3UIData.h"
+#include "W3DDevice/GameClient/RA3/RA3Render.h"
+#include "WW3D2/vulkan/vk8_core.h"
 #include <algorithm>
+#include <cstdlib>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -113,6 +118,13 @@ void RA3Radar::reset()
 }
 
 /// a TGA file's pixels (uncompressed or run-length, 24 or 32 bits): ARGB, the top row first
+/// a switch of what is shown: set to 1, the way before
+static Bool lookAsOriginal( const char *name )
+{
+	const char *old = getenv( name );
+	return !(old != nullptr && old[ 0 ] == '1');
+}
+
 static Bool decodeTga( const std::vector<uint8_t> &f, Int &width, Int &height, std::vector<UnsignedInt> &argb )
 {
 	if( f.size() < 18 )
@@ -327,7 +339,9 @@ void RA3Radar::ra3MakePicture( Int w, Int h, const std::vector<UnsignedInt> &arg
 }
 
 // ------------------------------------------------------------------------------------------------
-/** (A99B30, E1) the picture is of the whole map, its rim too (5C6360): the part of it that is played in now */
+/** (A99B30, 5C61A0, E1) a map's _art.tga is of all its borders together, without the rim: the part of it that is played in now. (105 of the 116
+	* official maps' pictures fit their heights better so, the first lesson's 0.95 against 0.66.) The terrain's table begins at C09E70, so its
+	* +44 is 5C61A0; 5C6360, with the rim, is +48. GGC_RA3_RADAR_PICTURE_OLD=1: as if the rim were in it: too large, and off its place */
 // ------------------------------------------------------------------------------------------------
 void RA3Radar::ra3PlacePicture( TerrainLogic *terrain )
 {
@@ -335,7 +349,10 @@ void RA3Radar::ra3PlacePicture( TerrainLogic *terrain )
 		return;
 	Region3D all;
 	if( m_ra3Border == nullptr || !RA3Scripts::mapBorderWorldRegion( static_cast<Int>( m_ra3Border->u32( 4 ) ), all ) )
-		terrain->getExtentIncludingBorder( &all );
+	{
+		if( !lookAsOriginal( "GGC_RA3_RADAR_PICTURE_OLD" ) || !RA3Scripts::mapBordersSpan( all ) )
+			terrain->getExtentIncludingBorder( &all );
+	}
 	const Real w = all.hi.x - all.lo.x, h = all.hi.y - all.lo.y;
 	if( w <= 0.0f || h <= 0.0f )
 		return;
@@ -426,6 +443,7 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 	};
 	const Int playerIndex = player->getPlayerIndex();
 	const Real perWorld = m_mapExtent.width() > 0 ? width / m_mapExtent.width() : 0.0f;
+	const Bool asOriginal = lookAsOriginal( "GGC_RA3_RADAR_DOTS_OLD" );	// (=1: twice as wide, and those never seen darker again)
 	// (UIRadarObjectsLayer: MinUnitDotSize 3, MinStructureDotSize 5)
 	enum { MIN_UNIT = 3, MIN_STRUCTURE = 5 };
 	const Color black = GameMakeColor( 0, 0, 0, 255 );
@@ -469,7 +487,8 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 				Real x, y;
 				ra3PixelOf( obj->getPosition(), ul, width, height, x, y );
 				const GeometryInfo &g = obj->getGeometryInfo();
-				const Real across = 2.0f * (std::max)( g.getMajorRadius(), g.getMinorRadius() ) * perWorld;
+				// (A85420, E1) as wide as the object's +288, its bounding circle's radius, not twice that
+				const Real across = (asOriginal ? g.getBoundingCircleRadius() : 2.0f * (std::max)( g.getMajorRadius(), g.getMinorRadius() )) * perWorld;
 				const Drawable *d = obj->getDrawable();
 				const Bool selected = d && d->isSelected();
 				// (a selected structure 4 pixels larger, in brackets: the original's selected construction yard, 120 units
@@ -480,7 +499,8 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 				const Int x0 = REAL_TO_INT_FLOOR( x - side * 0.5f + 0.5f ), y0 = REAL_TO_INT_FLOOR( y - side * 0.5f + 0.5f );
 				dot( x0 - 1, y0 - 1, side + 2, side + 2, black );
 				Color color = selected ? white : ((ghost ? (Color)ghost->color() : rObj->getColor()) | 0xff000000);
-				if( unseen )
+				// (A8C250, A8C690, E1) one colour, seen before or not: only the fog over it (0x7F) makes it darker
+				if( unseen && !asOriginal )
 					color = 0xff000000 | ((color >> 1) & 0x007f7f7f);
 				dot( x0, y0, side, side, color );
 				if( bracketed )
@@ -511,22 +531,273 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 	}
 }
 
+namespace
+{
+
+/// CC3 1.9 IDA 0x007E8512: normalize angle into [-PI, PI]
+float normAngle( float a )
+{
+	const float kPi = 3.14159265f, kTwoPi = 6.28318531f;
+	while( a > kPi )
+		a -= kTwoPi;
+	while( a < -kPi )
+		a += kTwoPi;
+	return a;
+}
+
+/// CC3 1.9 IDA 0x007E854E (E1 + E2): corner miter offset along angle bisector for ViewBoxLayer
+void miterCorner( const float prev[2], const float cur[2], const float next[2], float thickness, float outOuter[2], float outInner[2] )
+{
+	outOuter[0] = outInner[0] = cur[0];
+	outOuter[1] = outInner[1] = cur[1];
+	if( (cur[0] == prev[0] && cur[1] == prev[1]) || (cur[0] == next[0] && cur[1] == next[1]) )
+		return;
+	const float a1 = normAngle( atan2f( prev[1] - cur[1], prev[0] - cur[0] ) );
+	float a2 = normAngle( atan2f( next[1] - cur[1], next[0] - cur[0] ) );
+	if( a1 > a2 )
+		a2 += 6.28318531f;
+	const float mid = normAngle( a1 + (a2 - a1) * 0.5f );
+	float midAdj = mid;
+	if( a1 > midAdj )
+		midAdj += 6.28318531f;
+	const float diff = midAdj - a1;
+	if( fabsf( diff ) > 1e-5f )
+	{
+		const float s = sinf( diff );
+		if( fabsf( s ) > 1e-3f )
+		{
+			float len = (thickness * 0.5f) / s;
+			// Clamp extreme acute-angle spikes when camera pitches near horizon
+			const float maxMiter = thickness * 3.0f;
+			if( len > maxMiter )
+				len = maxMiter;
+			else if( len < -maxMiter )
+				len = -maxMiter;
+			const float dx = cosf( mid ) * len;
+			const float dy = sinf( mid ) * len;
+			outOuter[0] += dx;
+			outOuter[1] += dy;
+			outInner[0] -= dx;
+			outInner[1] -= dy;
+		}
+	}
+}
+
+struct ClipVert
+{
+	float x, y, u, v;
+};
+
+void clipPolygonAxis( std::vector<ClipVert> &poly, int axis, float bound, bool greaterEqual )
+{
+	if( poly.empty() )
+		return;
+	std::vector<ClipVert> out;
+	out.reserve( poly.size() + 2 );
+	auto val = [axis]( const ClipVert &p ) { return axis == 0 ? p.x : p.y; };
+	auto inside = [&]( const ClipVert &p ) { return greaterEqual ? (val( p ) >= bound) : (val( p ) <= bound); };
+	for( size_t i = 0; i < poly.size(); ++i )
+	{
+		const ClipVert &cur = poly[ i ];
+		const ClipVert &nxt = poly[ (i + 1) % poly.size() ];
+		const bool inCur = inside( cur ), inNxt = inside( nxt );
+		if( inCur )
+			out.push_back( cur );
+		if( inCur != inNxt )
+		{
+			const float vc = val( cur ), vn = val( nxt );
+			const float t = (fabsf( vn - vc ) > 1e-6f) ? ((bound - vc) / (vn - vc)) : 0.0f;
+			ClipVert inter;
+			inter.x = cur.x + (nxt.x - cur.x) * t;
+			inter.y = cur.y + (nxt.y - cur.y) * t;
+			inter.u = cur.u + (nxt.u - cur.u) * t;
+			inter.v = cur.v + (nxt.v - cur.v) * t;
+			out.push_back( inter );
+		}
+	}
+	poly.swap( out );
+}
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/// Where the window's corners meet the ground, in the window; FALSE: nowhere
+Bool RA3Radar::viewCorners( const ICoord2D &ul, Int width, Int height, float pts[ 4 ][ 2 ] ) const
+{
+	Coord3D world[ 4 ];
+	if( !TheTacticalView || !TheDisplay || TheTacticalView->getScreenCornerWorldPointsAtZ( &world[ 0 ], &world[ 1 ], &world[ 2 ], &world[ 3 ],
+			getTerrainAverageZ() ) == PlaneClass::NO_INTERSECTION )
+		return FALSE;
+	for( Int k = 0; k < 4; ++k )
+		ra3PixelOf( &world[ k ], ul, width, height, pts[ k ][ 0 ], pts[ k ][ 1 ] );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (Red Alert 3 1.12: B17BE0, B16AB0, B168F0, E1; CC3 1.9: 7E8A02, 7E8795, 7E8820, 7E854E, 7E86EF, E1 + E2) four mitred quads of the picture
+	* RadarViewBoxEdge, as thick as it is at a window 768 high, cut off at the radar's edge. FALSE: the game has no such picture.
+	* glows: added to what is under it (Red Alert 3: the renderer's +18080 is 1 while it is drawn; E3: nothing beside the line is darker) */
+Bool RA3Radar::drawViewBoxEdge( const float pts[ 4 ][ 2 ], Bool glows ) const
+{
+	const Sage::Asset *texAsset = nullptr;
+	float rect[ 4 ] = {};
+	unsigned texW = 0, texH = 0;
+	unsigned long long vkTex = 0;
+	if( RA3UIData::packedImage( "RadarViewBoxEdge", texAsset, rect ) && texAsset )
+		vkTex = RA3Render::assetTexture( texAsset, texW, texH );
+
+	if( !vkTex || texW == 0 || texH == 0 )
+		return FALSE;
+
+	// 0x007E8820: shortest trapezoid edge length & thickness = min(minEdgeLen, imgWidth * displayHeight * (1/768))
+	float minLen = 1e9f;
+	for( Int k = 0; k < 4; ++k )
+	{
+		const Int prv = (k + 3) % 4;
+		const float dx = pts[ k ][ 0 ] - pts[ prv ][ 0 ];
+		const float dy = pts[ k ][ 1 ] - pts[ prv ][ 1 ];
+		const float len = sqrtf( dx * dx + dy * dy );
+		if( len < minLen )
+			minLen = len;
+	}
+	float thickness = rect[ 2 ] * static_cast<float>( TheDisplay->getHeight() ) * 0.0013020834f;
+	if( thickness > minLen )
+		thickness = minLen;
+	if( thickness < 1.0f )
+		thickness = 1.0f;
+
+	float outer[ 4 ][ 2 ], inner[ 4 ][ 2 ];
+	for( Int k = 0; k < 4; ++k )
+		miterCorner( pts[ (k + 3) % 4 ], pts[ k ], pts[ (k + 1) % 4 ], thickness, outer[ k ], inner[ k ] );
+
+	const float u0 = rect[ 0 ] / static_cast<float>( texW );
+	const float v0 = rect[ 1 ] / static_cast<float>( texH );
+	const float u1 = (rect[ 0 ] + rect[ 2 ]) / static_cast<float>( texW );
+	const float v1 = (rect[ 1 ] + rect[ 3 ]) / static_cast<float>( texH );
+
+	struct RHWVert
+	{
+		float x, y, z, rhw;
+		uint32_t color;
+		float u, v;
+	};
+	std::vector<RHWVert> tris;
+	tris.reserve( 48 );
+
+	const float clipLoX = static_cast<float>( m_drawRegion.lo.x );
+	const float clipLoY = static_cast<float>( m_drawRegion.lo.y );
+	const float clipHiX = static_cast<float>( m_drawRegion.hi.x );
+	const float clipHiY = static_cast<float>( m_drawRegion.hi.y );
+
+	for( Int k = 0; k < 4; ++k )
+	{
+		const Int nxt = (k + 1) % 4;
+		// 0x007E8A02: U (u0..u1) spans across thickness (outer -> inner), V (v0..v1) runs along edge (k -> nxt)
+		std::vector<ClipVert> poly( 4 );
+		poly[ 0 ] = { outer[ k ][ 0 ],   outer[ k ][ 1 ],   u0, v0 };
+		poly[ 1 ] = { outer[ nxt ][ 0 ], outer[ nxt ][ 1 ], u0, v1 };
+		poly[ 2 ] = { inner[ nxt ][ 0 ], inner[ nxt ][ 1 ], u1, v1 };
+		poly[ 3 ] = { inner[ k ][ 0 ],   inner[ k ][ 1 ],   u1, v0 };
+
+		clipPolygonAxis( poly, 0, clipLoX, true );
+		clipPolygonAxis( poly, 0, clipHiX, false );
+		clipPolygonAxis( poly, 1, clipLoY, true );
+		clipPolygonAxis( poly, 1, clipHiY, false );
+
+		for( size_t i = 1; i + 1 < poly.size(); ++i )
+		{
+			const ClipVert tri[ 3 ] = { poly[ 0 ], poly[ i ], poly[ i + 1 ] };
+			for( int t = 0; t < 3; ++t )
+			{
+				RHWVert gv;
+				gv.x = tri[ t ].x;
+				gv.y = tri[ t ].y;
+				gv.z = 0.0f;
+				gv.rhw = 1.0f;
+				gv.color = 0xFFFFFFFFu;
+				gv.u = tri[ t ].u;
+				gv.v = tri[ t ].v;
+				tris.push_back( gv );
+			}
+		}
+	}
+
+	if( tris.empty() )
+		return TRUE;
+
+	VK8_DrawCall call;
+	memset( &call, 0, sizeof( call ) );
+	call.layout.stride = sizeof( RHWVert );
+	call.layout.positionType = VK8_POSITION_XYZRHW;
+	call.layout.diffuseOffset = 16;
+	call.layout.specularOffset = -1;
+	call.layout.normalOffset = 0;
+	call.layout.texCoordOffset[ 0 ] = 20;
+	call.layout.texCoordSize[ 0 ] = 2;
+	for( int t = 1; t < VK8_MAX_TEXCOORDS; ++t )
+		call.layout.texCoordOffset[ t ] = -1;
+	call.topology = VK8_TOPOLOGY_TRIANGLE_LIST;
+	call.vertices = tris.data();
+	call.vertexCount = static_cast<unsigned>( tris.size() );
+	for( int i = 0; i < 4; ++i )
+		call.wvp[ i * 5 ] = call.worldView[ i * 5 ] = 1.0f;
+	call.viewport.width = static_cast<unsigned>( std::max<UnsignedInt>( 1u, TheDisplay->getWidth() ) );
+	call.viewport.height = static_cast<unsigned>( std::max<UnsignedInt>( 1u, TheDisplay->getHeight() ) );
+	call.viewport.maxZ = 1.0f;
+
+	VK8_RenderState &s = call.state;
+	s.cullMode = VK8_CULL_NONE;
+	s.fillMode = 3; // GFXFILL_SOLID
+	s.zEnable = 0;
+	s.zWriteEnable = 0;
+	s.zFunc = 8; // GFXCMP_ALWAYS
+	s.alphaBlendEnable = 1;
+	s.srcBlend = 5;  // GFXBLEND_SRCALPHA
+	s.destBlend = glows ? 2 : 6; // GFXBLEND_ONE, GFXBLEND_INVSRCALPHA
+	s.blendOp = 1;   // GFXBLENDOP_ADD
+	s.alphaFunc = 8;
+	s.colorWriteMask = 0xF;
+	s.textureFactor = 0xFFFFFFFFu;
+	s.stencilEnable = 0;
+
+	for( int t = 0; t < VK8_MAX_STAGES; ++t )
+	{
+		VK8_TextureStage &st = call.stages[ t ];
+		st.colorOp = 1; // GFXTOP_DISABLE
+		st.alphaOp = 1;
+		st.colorArg1 = st.alphaArg1 = 2; // GFXTA_TEXTURE
+		st.colorArg2 = st.alphaArg2 = 1; // GFXTA_CURRENT
+		st.resultArg = 1;
+		st.texCoordIndex = static_cast<unsigned>( t );
+		st.addressU = st.addressV = 3; // GFXTADDRESS_CLAMP
+		st.magFilter = st.minFilter = 2; // GFXTEXF_LINEAR
+		st.mipFilter = 0;
+		st.maxAnisotropy = 1;
+	}
+	call.stages[ 0 ].texture = vkTex;
+	call.stages[ 0 ].colorOp = call.stages[ 0 ].alphaOp = 4; // GFXTOP_MODULATE
+	call.stages[ 0 ].colorArg1 = call.stages[ 0 ].alphaArg1 = 2; // GFXTA_TEXTURE
+	call.stages[ 0 ].colorArg2 = call.stages[ 0 ].alphaArg2 = 0; // GFXTA_DIFFUSE
+	VK8_DrawPrimitives( &call );
+	return TRUE;
+}
+
 // ------------------------------------------------------------------------------------------------
 /** The view's box: where the window's corners meet the ground, an orange-yellow line glowing */
 // ------------------------------------------------------------------------------------------------
 void RA3Radar::ra3DrawViewBox( const ICoord2D &ul, Int width, Int height )
 {
-	Coord3D world[ 4 ];
-	if( TheTacticalView->getScreenCornerWorldPointsAtZ( &world[ 0 ], &world[ 1 ], &world[ 2 ], &world[ 3 ],
-																										getTerrainAverageZ() ) == PlaneClass::NO_INTERSECTION )
+	float pts[ 4 ][ 2 ];
+	if( !viewCorners( ul, width, height, pts ) )
+		return;
+	// GGC_RA3_RADAR_VIEWBOX_OLD=1: three lines, 6 wide at any resolution
+	if( lookAsOriginal( "GGC_RA3_RADAR_VIEWBOX_OLD" ) && drawViewBoxEdge( pts, TRUE ) )
 		return;
 	ICoord2D corner[ 4 ];
 	for( Int k = 0; k < 4; ++k )
 	{
-		Real x, y;
-		ra3PixelOf( &world[ k ], ul, width, height, x, y );
-		corner[ k ].x = REAL_TO_INT_FLOOR( x + 0.5f );
-		corner[ k ].y = REAL_TO_INT_FLOOR( y + 0.5f );
+		corner[ k ].x = REAL_TO_INT_FLOOR( pts[ k ][ 0 ] + 0.5f );
+		corner[ k ].y = REAL_TO_INT_FLOOR( pts[ k ][ 1 ] + 0.5f );
 	}
 	// (the original's: an orange glow, a yellow line, its middle pale)
 	const Real widths[ 3 ] = { 6.0f, 3.0f, 1.0f };

@@ -958,7 +958,12 @@ local function updatePresentation(tut)
     if alpha > 0.002 then
       coverViewport(fade)
       fade.visible = true
-      fade.alpha = math.max(0, math.min(1, alpha))
+      -- its black is the clip in it, box, which the movie leaves at alpha 0: the screen never went dark
+      local box = fade:child("box")
+      fade.alpha = box and 1 or math.max(0, math.min(1, alpha))
+      if box then
+        box.alpha = math.max(0, math.min(1, alpha))
+      end
     else
       fade.visible = false
     end

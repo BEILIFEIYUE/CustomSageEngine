@@ -290,8 +290,9 @@ local function setupIndicatorHoverPopup(ind, objData)
       local titleFmt = ui.string("GUI:TACTICALOBJECTIVEINDICATORPOPUPTITLE") or "Objective %d:"
       local header = string.format(titleFmt, objData.ordinal or 1)
       setFirstText(atDepth(panel, 23), header .. "&outline")
-      local desc = resolveString(objData.description ~= "" and objData.description or objData.title)
-      setFirstText(atDepth(panel, 21), desc .. "&outline")
+      -- (E3: the first lesson's second objective in the original) what it is, its title; how it is done stands in the pause menu
+      local text = resolveString(objData.title ~= "" and objData.title or objData.description)
+      setFirstText(atDepth(panel, 21), text .. "&outline")
     end
     return popStage
   end
@@ -370,6 +371,7 @@ local function updateIndicators(tut)
           entry.offClip.visible = false
         end
         if not (entry.onClip and entry.onClip.alive) then
+          entry.onCat = nil
           entry.onClip = onContainer:attach("tacticalhudobjectiveindicatorstage:OnScreenIndicator",
                                             "on_" .. obj.id, entry.depth)
           if entry.onClip then
@@ -385,15 +387,18 @@ local function updateIndicators(tut)
           on.visible = true
           local prim = on:child("primary")
           local bon = on:child("bonus")
+          -- each mark has its own picture to set: one first seen off the screen kept the crosshairs on it
+          local fresh = entry.onCat ~= cat
+          entry.onCat = cat
           if prim then
             prim.visible = not obj.bonus
-            if entry.cat ~= cat then
+            if fresh then
               prim:gotoAndPlay(cat)
             end
           end
           if bon then
             bon.visible = obj.bonus == true
-            if entry.cat ~= cat then
+            if fresh then
               bon:gotoAndPlay(cat)
             end
           end
@@ -411,6 +416,7 @@ local function updateIndicators(tut)
           entry.onClip.visible = false
         end
         if not (entry.offClip and entry.offClip.alive) then
+          entry.offCat = nil
           entry.offClip = offContainer:attach("tacticalhudobjectiveindicatorstage:OffScreenIndicator",
                                               "off_" .. obj.id, entry.depth + 1)
           if entry.offClip then
@@ -430,7 +436,8 @@ local function updateIndicators(tut)
         local off = entry.offClip
         if off and off.alive then
           off.visible = true
-          if entry.cat ~= cat then
+          if entry.offCat ~= cat then
+            entry.offCat = cat
             off:gotoAndPlay(cat)
           end
           local arrow = off:find("marker.arrow")
@@ -467,13 +474,15 @@ local function updateIndicators(tut)
       -- Radar objective marker
       if s.radarObjStage and s.radarObjStage.alive and mapW and mapH then
         if not (entry.radarClip and entry.radarClip.alive) then
+          entry.radarCat = nil
           entry.radarClip = s.radarObjStage:attach("ig_radarobjectiveslayer:ObjectiveIndicator",
                                                    "rad_" .. obj.id, entry.depth)
         end
         local rc = entry.radarClip
         if rc and rc.alive then
           rc.visible = true
-          if entry.cat ~= cat then
+          if entry.radarCat ~= cat then
+            entry.radarCat = cat
             rc:gotoAndPlay(cat)
           end
           local prim = rc:child("primary")
@@ -491,7 +500,6 @@ local function updateIndicators(tut)
         end
       end
 
-      entry.cat = cat
       entry.bonus = obj.bonus
     end
   end

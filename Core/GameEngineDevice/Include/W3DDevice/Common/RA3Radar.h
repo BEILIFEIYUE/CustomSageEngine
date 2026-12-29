@@ -51,6 +51,8 @@ protected:
 	void ra3DrawObjects( const ICoord2D &ul, Int width, Int height );
 	void ra3DrawEvents( const ICoord2D &ul, Int width, Int height );
 	void ra3DrawViewBox( const ICoord2D &ul, Int width, Int height );
+	Bool viewCorners( const ICoord2D &ul, Int width, Int height, float pts[ 4 ][ 2 ] ) const;
+	Bool drawViewBoxEdge( const float pts[ 4 ][ 2 ], Bool glows ) const;
 	void ra3FindSpecial();									///< the objects shown by an icon (every so often)
 	void ra3PixelOf( const Coord3D *world, const ICoord2D &ul, Int width, Int height, Real &x, Real &y ) const;
 	Bool ra3InArea( const Coord3D &pos ) const;
