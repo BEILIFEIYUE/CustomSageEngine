@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3OrderFeedback.h"
 
+#include "Common/FramePacer.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/MessageStream.h"
@@ -37,6 +38,7 @@
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameNetwork/NetworkInterface.h"
 
 #include <algorithm>
 #include <cmath>
@@ -87,6 +89,24 @@ bool sameDecalKey(const RA3OrderFeedback::OrderNodeDecal &a, const RA3OrderFeedb
 	       fabsf(a.pos.z - b.pos.z) < 1e-3f;
 }
 
+/// 0x005EA080 / 0x005EA110 / 0x00BB3150 (dword_CDBD34 = 1/30s) & 0x00A846E0 (dword_CAF9D4 = 30) (E1/E2):
+/// step client-side order line fade-out and marker lifetime by real client frame dt in decoupled / network play,
+/// and by 1 logic frame (1/15s) in headless or uncapped -noFPSLimit simulation fast-forward.
+Real clientFadeDeltaSeconds()
+{
+	const Real maxStep = 1.0f / (Real)LOGICFRAMES_PER_SECOND;
+	if (!RA3OrderFeedback::orderLineFadeOn() || TheFramePacer == nullptr)
+		return maxStep;
+	if ((TheGlobalData && TheGlobalData->m_headless) ||
+	    (TheGlobalData && TheGlobalData->m_ra3Scenario.isNotEmpty() &&
+	     TheNetwork == nullptr &&
+	     TheFramePacer->getActualLogicTimeScaleFps(FramePacer::IgnoreFrozenTime) >= (Int)RenderFpsPreset::UncappedFpsValue))
+	{
+		return maxStep;
+	}
+	return std::max(0.0f, std::min(TheFramePacer->getUpdateTime(), maxStep));
+}
+
 void clearVisualListsKeepCounters()
 {
 	s_marker.active = FALSE;
@@ -108,6 +128,12 @@ Bool orderFeedbackOn()
 	return TheGlobalData && TheGlobalData->m_ra3Only &&
 	       RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family() &&
 	       !(old != nullptr && old[0] == '1');
+}
+
+Bool orderLineFadeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LINE_FADE_OLD");
+	return !(old != nullptr && old[0] == '1');
 }
 
 void reset()
@@ -132,6 +158,7 @@ void spawnDestinationMarker(const Coord3D &pos, Int markerType)
 	s_marker.pos = clampToSurface(pos);
 	s_marker.spawnClientFrame = currentClientFrame();
 	++s_marker.spawnCount;
+	s_marker.ageSeconds = 0.0f;
 }
 
 void onClientOrderMessage(const GameMessage *msg)
@@ -237,16 +264,20 @@ void update()
 	}
 	s_wasInGame = TRUE;
 
-	// 1. 0x00A846E0 (E1): UIDecalDestinationMarker expires at >= 1.5s
+	const Real dt = clientFadeDeltaSeconds();
+
+	// 1. 0x00A846E0 & 0x00CAF9D4 = 30 (E1/E2): UIDecalDestinationMarker expires at >= 1.5s
 	if (s_marker.active)
 	{
+		if (orderLineFadeOn())
+			s_marker.ageSeconds += dt;
 		if (destinationMarkerAgeSeconds() >= 1.5f)
 			s_marker.active = FALSE;
 	}
 
-	// 2. 0x005EA080 & 0x005EA110 (E1): fade existing fading lines and node decals by dt / LineFadeTime
+	// 2. 0x005EA080 & 0x005EA110 & 0x00BB3150 (E1/E2): fade existing fading lines and node decals by dt / LineFadeTime
 	const Real fadeTime = std::max(0.001f, RA3GlobalSettings1C::ordersManagerData().lineFadeTime);
-	const Real fadeStep = (1.0f / (Real)LOGICFRAMES_PER_SECOND) / fadeTime;
+	const Real fadeStep = dt / fadeTime;
 	for (size_t i = 0; i < s_fadingLines.size(); )
 	{
 		s_fadingLines[i].alpha -= fadeStep;
@@ -399,6 +430,8 @@ Real destinationMarkerAgeSeconds()
 {
 	if (!s_marker.active)
 		return 0.0f;
+	if (orderLineFadeOn())
+		return s_marker.ageSeconds;
 	const UnsignedInt now = currentClientFrame();
 	if (now <= s_marker.spawnClientFrame)
 		return 0.0f;
