@@ -1,8 +1,10 @@
 # The computer's RUSH_ATTACK (8991F0, 8992C0, E1): the Imperial Warriors' bonzai at who has hit one of them, or is within his weapon's range and nearer than Distance.
 # Old rules: GGC_RA3_AI_RUSH_GATE_OLD, only with GGC_RA3_AI_TEAM_MICRO_OLD=1.
 # (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
+# (12-29) Again: at 150, out of Distance (100), who of the six charged went by the seed (-skirmishSeed), with GGC_RA3_AI_SEND_AT_GIVEN_OLD=1 or not. At 80, within it,
+# k1 and k5 always do, both ways, for the seeds 1234 and 1 to 20.
 # (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
-# Nobody is there till t 500: ready. Then four Peacekeepers stand 150 before k1, healed: he has charged by t 620 (at t 525 to 540; his power is back at t 975 at the soonest).
+# Nobody is there till t 500: ready. Then four Peacekeepers stand 80 before k1, healed: he and k5 have charged by t 550 (his power is back at t 975 at the soonest).
 players: 2
 observe: on
 ai p2: hard 1JapanBalanced
@@ -14,13 +16,11 @@ faction: Japan Allies
 0: spawn k4 p2 JapanAntiInfantryInfantry near cy 350 710
 0: spawn k5 p2 JapanAntiInfantryInfantry near cy 390 610
 0: spawn k6 p2 JapanAntiInfantryInfantry near cy 390 690
-1000: squad pa p3 AlliedAntiInfantryInfantry 4 near k1 150 60 spacing 30
+1000: squad pa p3 AlliedAntiInfantryInfantry 4 near k1 80 60 spacing 30
 every 2: within 1001 9999 pa heal
 every 2: within 1001 9999 k1 heal
 990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4new GGC_RA3_AI_SEND_AT_GIVEN_OLD expect k5 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-# (2026-12-28, 8C5850 -> 6DDC10 -> 8266D0(..., 1), E1: only an explicitly given target skips 525; k1 gets 525 at f523 and stops firing at rifle range ~151 > Distance 100 while k5 and k4 bonzai)
-1240: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4new GGC_RA3_AI_SEND_AT_GIVEN_OLD expect k5 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1240: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4new GGC_RA3_AI_SEND_AT_GIVEN_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1240: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4old GGC_RA3_AI_SEND_AT_GIVEN_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k5 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1100: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1100: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k5 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
 1250: quit
