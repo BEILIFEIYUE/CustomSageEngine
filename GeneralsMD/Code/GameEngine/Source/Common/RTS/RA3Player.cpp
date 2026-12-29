@@ -811,12 +811,14 @@ static void ra3PowerDisable( Object *obj, Bool low )
 			if( low )
 			{
 				obj->setDisabled( DISABLED_UNDERPOWERED );
+				RA3ObjectExtension::showLowPower( obj, TRUE );
 				if( TheGlobalData->m_ra3Only )
 					RA3ObjectScripts::powerChanged( obj, FALSE );
 			}
 			else
 			{
 				obj->clearDisabled( DISABLED_UNDERPOWERED );
+				RA3ObjectExtension::showLowPower( obj, FALSE );
 				if( TheGlobalData->m_ra3Only && !obj->isDisabledByType( DISABLED_EMP ) )
 					RA3ObjectScripts::powerChanged( obj, TRUE );
 			}
@@ -844,6 +846,7 @@ void RA3Player::turnPowerOf( Object *building, Bool off )
 		building->setDisabled( DISABLED_UNDERPOWERED );
 	else
 		building->clearDisabled( DISABLED_UNDERPOWERED );
+	RA3ObjectExtension::showLowPower( building, off );
 	if( off || !building->isDisabledByType( DISABLED_EMP ) )
 		RA3ObjectScripts::powerChanged( building, !off );
 	const Player *owner = building->getControllingPlayer();
@@ -866,6 +869,7 @@ static void ra3PlainPowerDisable( Object *obj, void *userData )
 		obj->setDisabled( DISABLED_UNDERPOWERED );
 	else
 		obj->clearDisabled( DISABLED_UNDERPOWERED );
+	RA3ObjectExtension::showLowPower( obj, *((Bool*)userData) );
 }
 
 /// OpenCNC (rules 4, result-A package 3 D) as the original's callback (ra3PowerDisable); GGC_RA3_POWERED_KIND_OLD=1: as before

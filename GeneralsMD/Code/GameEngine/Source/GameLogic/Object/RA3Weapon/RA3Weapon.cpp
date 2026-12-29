@@ -2956,6 +2956,8 @@ void RA3Weapon::preFireWeapon( const Object *source, const Object *victim )
 		setPreAttackFinishedFrame( TheGameLogic->getFrame() + delay );
 		ra3Enter();
 		RA3WeaponSounds::preFires( source, this );
+		if( source != nullptr && source->getWeaponInWeaponSlot( m_wslot ) == this && RA3ObjectExtension::preFireBegins( source ) )	// (727740: before 14 is on)
+			m_ra3Shown = -1;
 		// OpenCNC (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: R47A-15, 727740 puts 14 on as a PreFire of more than 0 frames begins, 7424D0
 		// takes it off at its end, 7AD5F0 puts it on again at the shot in the same update, E1; R47T3-10 61 / 61, E3) the owner's
 		// IS_FIRING_WEAPON over the PreFire: its own weapon set's weapon, Red Alert 3's times, an AI (ra3NoteFiring: off at the PreFire's

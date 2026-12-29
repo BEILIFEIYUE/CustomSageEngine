@@ -4,7 +4,8 @@
 --   two stacks, 42 apart: the local player's of two timers (the second in the first's childStage), the enemy's of one;
 --   each timer with its power's picture, its time ("m:ss", counting down) and its player's colour;
 --   the mouse over the local player's stack opens it ("_down"), off it closes it ("_up");
---   once the Proton Collider is charged (the scenario skips its charge) its timer says READY;
+--   once the Proton Collider is charged (the scenario skips its charge) its timer says 0:00 (12-27: as the original's,
+--   the user's playtest 20, A20; GGC_RA3_TIMER_ZERO_TEXT_OLD=1: READY);
 --   a click on it: the view goes to the Proton Collider.
 
 local ui = require("ui")
@@ -130,8 +131,8 @@ local steps = {
       memo.log = "frame " .. tostring(memo.mine[1].clip.frame)
       return memo.mine[1].clip.frame >= 8 and memo.mine[2].clip.frame >= 8
     end, 60 },
-  { "the Proton Collider charged: its timer says READY", function()
-      local ready = ui.string("APT:READY")
+  { "the Proton Collider charged: its timer says 0:00 (=1: READY)", function()
+      local ready = game.ruleSwitch("GGC_RA3_TIMER_ZERO_TEXT_OLD") and "0:00" or ui.string("APT:READY")
       for _, t in ipairs(timers.list()) do
         if t.object == memo.pc then
           memo.log = tostring(t.text) .. " (" .. tostring(ready) .. ")"

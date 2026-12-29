@@ -22,6 +22,8 @@
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Game.h"
+#include "Common/RA3Player.h"
 #include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -74,7 +76,22 @@ Bool RA3TechUpgrade::ownSteps()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (78B0C0, 79B450, E1) those of a player's within its reach, its ObjectFilter's: a ball about it, about the square's corners when it is
+/// (78B0C0, 79B450, E1) whose they may be: the ObjectFilter's Relationship is ALLIES (all of the data's), himself among them (4D93C0, 839170 with 3), and
+/// another filter leaves his own alone (BEC200), but not in a mission (4D5400: the modes 5 to 8; Uprising's 4DBCE0, 7A0631, E2): there an ally's yard
+/// serves his factories, and his an ally's. GGC_RA3_TECH_ALLIES_OLD=1: his own there too
+static Bool counts(const Player *his, Player *owner)
+{
+	if (owner == his)
+		return TRUE;
+	if (owner == nullptr || his == nullptr || !(TheGameLogic->isInSinglePlayerGame() || RA3Game::isTestMission()) ||
+			!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TECH_ALLIES_OLD")))
+		return FALSE;
+	const RA3Player *us = RA3Player::of(his);
+	return us != nullptr && us->standsTo(owner, ALLIES);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (78B0C0, 79B450, E1) those of a player's within its reach, its ObjectFilter's (the data's: Rule ANY and the things it names): a ball about it, about the square's corners when it is
 /// RECTANGULAR; of those the ones inside the square, which turns with it
 std::vector<Object *> RA3TechUpgrade::reach(const Object *from, const Player *of, const std::vector<AsciiString> &things, Real radius, Bool rectangular, IterOrderType order)
 {
@@ -89,7 +106,7 @@ std::vector<Object *> RA3TechUpgrade::reach(const Object *from, const Player *of
 		MemoryPoolObjectHolder held(about);
 		for (Object *o = about->first(); o != nullptr; o = about->next())
 		{
-			if (o == from || o->isEffectivelyDead() || o->getControllingPlayer() != of || !isOneOf(o, things))
+			if (o == from || o->isEffectivelyDead() || !counts(of, o->getControllingPlayer()) || !isOneOf(o, things))
 				continue;
 			const Coord3D &at = *o->getPosition(), &middle = *from->getPosition();
 			const Real reaches = ball + o->getGeometryInfo().getBoundingCircleRadius();

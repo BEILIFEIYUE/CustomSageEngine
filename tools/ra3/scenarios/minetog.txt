@@ -44,7 +44,9 @@ every 100: report m1 m3
 840: expect m3 mining
 840: expect nj ore = 118
 856: m3 ability RA3_SpecialPower_ToggleDeployWeapon
-900: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 105
+# (191, 12-27) a turn step further back at 900 (110.4; < 90 at 940 unchanged)
+900: ifr4new GGC_RA3_ROTATE_PATH_OLD ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 115
+900: ifr4old GGC_RA3_ROTATE_PATH_OLD ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 105
 900: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj > 165
 940: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 90
 940: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj > 165

@@ -45,7 +45,9 @@ every 30: report tb t2 mg vi g1 g2 ea wf
 400: expect tb shots > 0
 400: expect g1 dead
 400: expect mg shots > 0
-400: expect ea healthpct < 100
+# (12-27, 200) dead by then: a missile a second (FiringDuration 1.0 s), 95 less half against an Apollo: 47.5 a second of its 300 (Weapon.xml, E2)
+200: expect ea healthpct < 100
+400: expect ea dead
 400: expect t2 shots > 0
 450: t2 forceattack g2
 700: expect vi shots >= 2

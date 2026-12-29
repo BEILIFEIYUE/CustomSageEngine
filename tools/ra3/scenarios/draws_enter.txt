@@ -41,17 +41,15 @@ every 10: report ts sg e1 e2
 21: expect ts shotframe = 20   # (the same new and old: nothing moved before it)
 23: expect ts status IS_FIRING_WEAPON   # (S + 2: its Fire)
 23: expect ts nostatus IS_RELOADING_WEAPON
-40: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1012   # (S + F - 1)
-40: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1015   # (E222: + the 3 points of the target change)
-41: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1013   # (S + F: one more, its Reload's)
-41: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1016
-40: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1024
-41: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect logicdraws = 1024   # (the same as at S + F - 1)
+# (12-27) the draws counted from S + F - 1, not from the start: what others draw before (the ships' guns, E254-D11) moved the whole numbers
+40: drawmark
+41: ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect drawssince = 1   # (S + F: one more, its Reload's)
+41: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect drawssince = 0
 42: expect ts status IS_RELOADING_WEAPON   # (both: from S + F)
 60: expect ts shots >= 1
-90: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect ts shotframe = 57   # (its second shot: S + F + R (+ PreFire), R drawn at S + F)
-90: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect ts shotframe = 56   # (E222: R drawn later in the stream)
-90: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect ts shotframe = 53
+# (its second shot: S + F + R + its PreFire (8), R 5 to 11: 53 to 59)
+90: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD expect ts shotframe >= 53
+90: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD expect ts shotframe <= 59
 # sg: the attack stops after its first shot
 15: sg attack e1
 # (E254 12-14, SLOT_TURRET_AIM: R51-29, E2; e254rk3) the Shogun's second turret cannot turn to e1 ahead: no shot before the script's kill

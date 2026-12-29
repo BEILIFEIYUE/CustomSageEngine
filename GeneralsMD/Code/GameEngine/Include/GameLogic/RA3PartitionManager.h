@@ -32,8 +32,8 @@ class AIUpdateInterface;
  * 7E51A0, E2) Red Alert 3's rule for what a unit takes by itself (the scans of its target chooser, 836A80, and 8361E0 /
  * 8058D0 / the scripts' find-enemy actions): a target whose template has KindOf 128 NOT_AUTOACQUIRABLE is refused unless it
  * also has 230 AUTO_ACQUIRABLE_BY_AI and the shooter may take it (717540: its StancesBehavior on AGGRESSIVE, its status 143
- * FORCE_ATTACK_MOVING, or a script's ALLOW_AI_AUTOACQUIRE on it, its team or its player: we have none of those scripts,
- * STAND-IN false); any other target is let through, whoever's the shooter is (836A80 does not look at the player's type:
+ * FORCE_ATTACK_MOVING, or a script's ALLOW_AI_AUTOACQUIRE on it, its team or its player: RA3Scripts::mayAutoAcquire);
+ * any other target is let through, whoever's the shooter is (836A80 does not look at the player's type:
  * 813AE0's human / computer branch is never reached). For a shooter whose template has Red Alert 3's KindOfs (appliesTo) it
  * stands for Generals' PartitionFilterRejectBuildings (AI::findClosestEnemy, AIGuardRetaliateMachine::lookForInnerTarget).
  * GGC_RA3_AUTOACQ_KIND_OLD=1 (or not rules 4): appliesTo false, as before

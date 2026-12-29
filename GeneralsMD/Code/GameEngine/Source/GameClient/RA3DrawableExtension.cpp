@@ -458,15 +458,15 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 	if (obj && TheGlobalData->m_ra3Only && !empConditionOld && obj->isDisabledByType(DISABLED_EMP))
 		now.set(MODELCONDITION_AFFECTED_BY_EMP);
 	// three more the original sets with an object's state, for the model states only: PARALYZED with the disabled type
-	// USER_PARALYZED, that is with status 145 (0x007AE860; off 0x00745A50); UNDERPOWERED while the low power has a building
-	// that needs it off (0x00841E40); INSIDE_GARRISON while it is in one (UnitAIGarrisonedState, 0x00802AD0 / 0x00802B20)
+	// USER_PARALYZED, that is with status 145 (0x007AE860; off 0x00745A50); UNDERPOWERED as the low power
+	// or its player has a building off (0x00841E40, 0x007C2E80: showsLowPower); INSIDE_GARRISON while it is in one (UnitAIGarrisonedState, 0x00802AD0 / 0x00802B20)
 	if (obj && Sage::isRedAlert3Family())
 	{
 		static const Int USER_PARALYZED = RA3WeaponStatuses::statusIndex("USER_PARALYZED");
 		static const Int INSIDE_GARRISON = RA3WeaponStatuses::statusIndex("INSIDE_GARRISON");
 		if (RA3WeaponStatuses::isOn(obj, USER_PARALYZED))
 			now.set(MODELCONDITION_PARALYZED);
-		if (obj->isKindOf(KINDOF_POWERED) && obj->isDisabledByType(DISABLED_UNDERPOWERED))
+		if (RA3ObjectExtension::showsLowPower(obj))
 			now.set(MODELCONDITION_UNDERPOWERED);
 		if (RA3WeaponStatuses::isOn(obj, INSIDE_GARRISON))
 			now.set(MODELCONDITION_INSIDE_GARRISON);

@@ -48,7 +48,10 @@ messages: on
 every 15: report h
 # (original, T = 15 = f13835: still T+1..T+2 (turning), first step T+3)
 16: expect h still
-19: expect h moving
+# (191, 12-27) moved at 19 (1241, 1981 -> 1243.5, 1976.6); the look MOVING comes a frame later (GGC_RA3_ROTATE_PATH_OLD, as test31_t6o)
+19: expect h distance at 1241 1981 > 4
+20: expect h moving
+19: ifr4old GGC_RA3_ROTATE_PATH_OLD expect h moving
 45: expect h distance at 1294.2 1857.0 < 15
 75: expect h distance at 1352.4 1718.7 < 15
 105: expect h distance at 1410.7 1580.5 < 15

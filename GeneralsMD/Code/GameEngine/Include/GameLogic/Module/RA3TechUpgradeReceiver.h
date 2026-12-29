@@ -67,10 +67,9 @@ public:
 	const RA3UpgradeTemplate *ra3Upgrade() const;
 	/// (GD-5; 741E70, E1) its source none (0), gone, or disabled USER_PARALYZED / EMP (+0x26C & 6; ours: PARALYZED, EMP)
 	Bool ra3SourceBroken() const;
-	/// (GD-5; 79B450, E1) a source looked for: its own player's object within its reach (Radius; Rectangular: a square, STAND-IN:
-	/// not turned with it), one of its Sources (STAND-IN: BE8FCC's filter as those names), not EMP'd (EMP, status 141
-	/// POWERED_DOWN_EMP) nor frozen (206 UNDER_FROZEN), that has the upgrade: the first (its player's objects' order: STAND-IN
-	/// for the area scan's) gives it the upgrade (if it has not got it) and is noted; none: as it was
+	/// (GD-5; 79B450, E1) a source looked for: a living object (BE8FCC) of its player's within its reach (RA3TechUpgrade::reach: Radius; Rectangular: a
+	/// square that turns with it), one of its Sources (its ObjectFilter's things), without the statuses 141 POWERED_DOWN_EMP and 206 UNDER_FROZEN, that
+	/// has the upgrade: the first the scan finds gives it the upgrade (if it has not got it) and is noted; none: as it was
 	Bool ra3FindSource( const Object *but = nullptr );
 	ObjectID ra3SourceID() const { return m_ra3SourceID; }
 	void ra3SetSource( ObjectID id ) { m_ra3SourceID = id; }

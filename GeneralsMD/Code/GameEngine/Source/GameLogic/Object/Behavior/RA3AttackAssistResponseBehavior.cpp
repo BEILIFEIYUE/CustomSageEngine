@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 #include "Common/LogicSwitch.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
 #include "Common/RA3Player.h"
@@ -178,6 +179,7 @@ Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *ini
 			RA3WeaponStatuses::set(initiator, "USER_POWERED_DOWN", FALSE);
 			RA3WeaponStatuses::set(initiator, "IGNORING_POWER_DOWN", TRUE);
 			initiator->clearDisabled(DISABLED_UNDERPOWERED);
+			RA3ObjectExtension::showLowPower(initiator, FALSE);
 		}
 		return TRUE;
 	}
@@ -197,6 +199,7 @@ Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *ini
 		RA3WeaponStatuses::set(initiator, "USER_POWERED_DOWN", FALSE);
 		RA3WeaponStatuses::set(initiator, "IGNORING_POWER_DOWN", TRUE);
 		initiator->clearDisabled(DISABLED_UNDERPOWERED);
+		RA3ObjectExtension::showLowPower(initiator, FALSE);
 	}
 	return TRUE;
 }

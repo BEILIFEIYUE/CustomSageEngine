@@ -164,8 +164,9 @@ struct Places
 /** Command 74 (829D80): a move, and the facing to end with (FLT_MAX: none); 77 (829E20), an attack move. A command the AI drops as a
 	repeated one (6EFC50) changes nothing, the facing neither */
 //-------------------------------------------------------------------------------------------------
-void tellToMove( RA3AIUpdateInterface *ai, const Coord3D &to, Real facing, Bool reverse, Bool attack = FALSE )
+void tellToMove( Object *obj, RA3AIUpdateInterface *ai, const Coord3D &to, Real facing, Bool reverse, Bool attack = FALSE )
 {
+	const Bool reverseFirst = !isOld( GGC_LOGIC_ENV("GGC_RA3_REVERSE_FIRST_OLD") );
 	Real was = 0.0f;
 	const Bool had = ai->getRA3FinalFacing( &was );
 	ai->setRA3FinalFacing( was );
@@ -173,7 +174,15 @@ void tellToMove( RA3AIUpdateInterface *ai, const Coord3D &to, Real facing, Bool 
 	if (attack)
 		ai->aiAttackMoveToPosition( &to, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );
 	else
+	{
+		// (82AD10, 82B180, E1) status 50, NEXT_MOVE_IS_REVERSE, goes on or off just before the command (6DD790: the locomotor template's +377,
+		// CanReverseMove). The move takes it as it starts (83, 820DB0), so the turn its way begins with (37, 7F7400) is a backwards one already.
+		// GGC_RA3_REVERSE_FIRST_OLD=1: told after the command, when it had turned its front to the place; it turned round again as it drove
+		const RA3Locomotor *now = ai->getRA3CurLocomotor();
+		if (reverseFirst)
+			RA3WeaponStatuses::set( obj, "NEXT_MOVE_IS_REVERSE", reverse && now != nullptr && now->ra3CanReverseMove() );
 		ai->aiMoveToPosition( &to, CMD_FROM_PLAYER );
+	}
 	RA3AIUpdateInterface::ra3OrderFacing( FLT_MAX );
 	if (ai->getRA3FinalFacing( nullptr ))
 	{
@@ -184,9 +193,8 @@ void tellToMove( RA3AIUpdateInterface *ai, const Coord3D &to, Real facing, Bool 
 	}
 	if (facing != FLT_MAX)
 		ai->setRA3FinalFacing( facing );
-	// (status 50, NEXT_MOVE_IS_REVERSE; 6DD790: the locomotor template's +377, CanReverseMove)
 	const RA3Locomotor *how = ai->getRA3CurLocomotor();
-	if (reverse && how != nullptr && how->ra3CanReverseMove())
+	if (!reverseFirst && reverse && how != nullptr && how->ra3CanReverseMove())
 		ai->setRA3ReverseMove( TRUE );
 }
 
@@ -612,7 +620,7 @@ void RA3GroupOrders::order( const std::vector<ObjectID> &ids, const Coord3D &to,
 		if (how == ATTACK_MOVE)
 			ai->aiAttackMoveToPosition( &place, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );		// (5724D0, command 15: no facing)
 		else
-			tellToMove( ai, place, laid.order->facing, how == REVERSE_MOVE );
+			tellToMove( obj, ai, place, laid.order->facing, how == REVERSE_MOVE );
 		noteOrder( obj, ai, laid );
 	}
 	if (!ids.empty())
@@ -653,7 +661,7 @@ void RA3GroupOrders::drag( const std::vector<ObjectID> &ids, const Coord3D &to, 
 		if (ai == nullptr)
 			continue;
 		markOrder( obj, laid );
-		tellToMove( ai, p->second, facing, reverse && !attack, attack );
+		tellToMove( obj, ai, p->second, facing, reverse && !attack, attack );
 		noteOrder( obj, ai, laid );
 	}
 	if (!ids.empty())

@@ -123,20 +123,22 @@ faction: Allies Soviet
 352: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state GeneralCombat
 352: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard Combat
 # 0x9166C0 out-of-set transition abort: ThreatAndCombat_NoLeadIn omits VacuumBombTragedy
+# (12-27) a newly bound set starts again from nothing (916860, E1: +64, +68 and what was entered are cleared): through its threat state,
+# to GeneralCombat at the next look (all from here 30 later)
 354: pathmusic set ThreatAndCombat_NoLeadIn
 355: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset ThreatAndCombat_NoLeadIn
-355: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state GeneralCombat
-355: s1 fire RA3_VacuumBombIncrementalWeapon p2
-357: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state GeneralCombat
-357: expect pathmusic noheard UpYoursSoviet
+385: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state GeneralCombat
+385: s1 fire RA3_VacuumBombIncrementalWeapon p2
+387: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state GeneralCombat
+387: expect pathmusic noheard UpYoursSoviet
 # Re-bind Standard_Full inside the 0.5s HitBySuperWeapon window -> immediately enters VacuumBombTragedy
-358: pathmusic set Standard_Full
-360: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state VacuumBombTragedy
-360: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard UpYoursSoviet
+388: pathmusic set Standard_Full
+390: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state VacuumBombTragedy
+390: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard UpYoursSoviet
 # Scripted state-set switch: Rushmore_Scuffle_Full enters GeneralScuffle and transitions to ActionScuffle
-362: pathmusic set Rushmore_Scuffle_Full
-368: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset Rushmore_Scuffle_Full
-368: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state ActionScuffle
-368: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard S_A06RushmoreTowerDown
-368: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard S_A06SetSkirmishOn
-372: quit
+392: pathmusic set Rushmore_Scuffle_Full
+398: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset Rushmore_Scuffle_Full
+398: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state ActionScuffle
+398: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard S_A06RushmoreTowerDown
+398: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard S_A06SetSkirmishOn
+402: quit

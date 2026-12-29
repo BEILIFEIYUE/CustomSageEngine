@@ -37,8 +37,10 @@ every 5: report v e
 # thrown and lying: no request (d); the HEAD's fires on
 16: measure v
 16: measure e
-33: ifr4new GGC_RA3_KNOCK_NOFIRE_OLD expect v shots = 0
-33: ifr4old GGC_RA3_KNOCK_NOFIRE_OLD expect v shots = 1
+# (12-27, 200) v is not thrown: its ShockwaveResistance 90 is more than the shotgun's ShockWaveAmount 50 (79C240, E1; the user, 12-20), so it fires on. It was 0
+33: ifr4new GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect v shots = 1
+33: ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD ifr4new GGC_RA3_KNOCK_NOFIRE_OLD expect v shots = 0
+33: ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD ifr4old GGC_RA3_KNOCK_NOFIRE_OLD expect v shots = 1
 36: ifr4new GGC_RA3_KNOCK_NOFIRE_OLD expect e shots = 0
 36: ifr4old GGC_RA3_KNOCK_NOFIRE_OLD ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect e shots = 1
 36: ifr4old GGC_RA3_KNOCK_NOFIRE_OLD ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect e shots = 0

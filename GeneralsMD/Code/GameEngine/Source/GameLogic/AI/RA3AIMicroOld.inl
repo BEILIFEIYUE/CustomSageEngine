@@ -1499,7 +1499,7 @@ void RA3AIPlayer::updateDodge()
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E89 11-29, R42A-1 / R42A-2 / R42A-6; claude_docs/r42_result_A.md 2.2-2.5 and 2.8, aimicro_1129.md;
 	* GGC_RA3_AI_MICRO_STATE_OLD) each team's micromanager, as the original's AIMicroManager (8D98D0, E1): every frame it adds the
-	* frame's seconds (1 / 15: STAND-IN for 6D3D30, the game's speed 1) and thinks when they reach its UpdateTime (then 0: 0.5 s
+	* frame's seconds (6D3D30: 1 / 15, the game's speed 1) and thinks when they reach its UpdateTime (then 0: 0.5 s
 	* every 8 frames, 2 s every 30, 3 s every 46); not a team without members or micromanager, nor the harvester manager's (its
 	* state 7: updateHarvesters). When it thinks:
 	*   - its targets (8C6780, E1; the kinds 8C6B1E-8C6C5B, E2): round each of its members (alive, not inside something, in
@@ -1652,7 +1652,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	if (micro == nullptr || (micro->harvesterManager && !minersAsOriginal()) || t.members.empty())
 		return;
 	TeamMicro &ms = t.micro;
-	// 8D98D0: the time (STAND-IN: 1 / 15 s a frame, the game's speed 1)
+	// 8D98D0: the time (6D3D30: 1 / 15 s a frame, the game's speed 1)
 	ms.acc += 1.0f / 15.0f;
 	if (!(micro->updateTime <= ms.acc))
 		return;

@@ -340,6 +340,8 @@ void RA3ObjectExtension::initDone()
 	// (rules 4, E257 12-14, STORE_CONSUME: R51-62, 77C770 -> 6E5630(&n, ConsumeItem), E2) a RenderStoredThingTemplate with ConsumeItem
 	// (the Orbital Refuse's random debris) takes the last of its player's store as it is made. GGC_RA3_STORE_CONSUME_OLD=1: nothing
 	RA3ReplaceDrawModuleBehavior::applyOnBirth(m_object);
+	// (Uprising 0x754C40, E2) a ShieldSphereUpdate with InitiallyActive (YurikoShieldProp) goes up as its owner is made. GGC_RAU_SHIELD_BORN_OLD=1: nothing
+	RA3ShieldSphereUpdate::applyOnBirth(m_object);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -921,6 +923,11 @@ UnsignedByte RA3ObjectExtension::getCrushableLevel() const
 			if (it->second.matches(crusher, obj))
 				return e.delayMs;
 		}
+		// (Uprising 1.0: 0x6D7F40, E2) else its CrusherInfo's DefaultCrushKillDelay: there a SquishCollide has none. GGC_RAU_CRUSH_DELAY_OLD=1: that module's default, 0.5 s
+		const char *delayOld = GGC_LOGIC_ENV("GGC_RAU_CRUSH_DELAY_OLD");
+		const Int byInfo = RA3CrusherInfo::of(obj->getTemplate()).getKillDelayMs();
+		if (Sage::isUprisingData() && byInfo >= 0 && !(delayOld && delayOld[0] == '1'))
+			return byInfo;
 	}
 	if (const RA3SquishCollide *sq = RA3SquishCollide::of(obj))
 		return sq->getCrushKillDelayMs();
@@ -949,7 +956,7 @@ static Bool ra3WeaponStateMcOn()
 static const Byte RA3_WSTATE_BASE = 0x10;
 
 /// (E201) the original's state of a weapon now: its Fire (the shot's FiringDuration) 2, PreFire 1, CoolDown 3, Reload 5, else 0 (Ready;
-/// STAND-IN: OUT_OF_AMMO too)
+/// one out of ammo that is AUTO goes on to its Reload in the same step, 75A5AE: never 4)
 /// (E240 12-12, the third cycle's group 2 no. 13 L8 WEAPON_STATE_OOA: R49-15 (3) = R49B-10, 75A540 -> 713310(4), E1 + E2; R50-38 = R50A-24,
 /// 75A5AE cmp [template+0B8h], 0 = AutoReloadsClip AUTO, E2) one its machine leaves out of ammo (a clip, no round left, not AUTO:
 /// Weapon::ra3RestsOutOfAmmo) is in 4: its letter's USING_WEAPON on, the other six off (ra3ApplyWeaponState: not 0). =1: 0, as before
@@ -969,8 +976,8 @@ static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
 
 /// (E201) 713310(state, n) for the slot's letter: PREATTACK / FIRING / BETWEEN_FIRING_SHOTS / RELOADING / USING_WEAPON /
 /// FIRING_OR_PREATTACK / FIRING_OR_RELOADING of it off, then n's: 1 PREATTACK, 2 FIRING, 3 BETWEEN_FIRING_SHOTS, 5 RELOADING; not 0:
-/// USING_WEAPON and WEAPONSLOTID_0n of its slot's ID; 1 / 2 FIRING_OR_PREATTACK; 2 / 5 FIRING_OR_RELOADING. Before it,
-/// 727740 on 1 / 2 when 14 comes on (STAND-IN for 14: no slot in 1 / 2 till now): FIRING_OR_PREATTACK off for every letter
+/// USING_WEAPON and WEAPONSLOTID_0n of its slot's ID; 1 / 2 FIRING_OR_PREATTACK; 2 / 5 FIRING_OR_RELOADING. Before a 1,
+/// 727740: preFireBegins. (In here, Command & Conquer 3's and an older switch's, no slot in 1 / 2 till now stands for its IS_FIRING_WEAPON)
 /// SLOT_CONDITIONS (713310's tables CB1790, C374A4, C37460, C37448 and C37478; E2): five letters, a weapon's its Ordering's (none for the sixth), and the
 /// slot's ID, 1 to 5 (the Shogun Executioner's three attacks, the Hammer Tank's stolen fourth weapon). GGC_RA3_SLOT_CONDITIONS_OLD=1, and
 /// Command & Conquer 3's: three letters, no slot
@@ -1285,12 +1292,35 @@ static Bool attackEndLeavesLooks()
 }
 
 //-------------------------------------------------------------------------------------------------
+/// PREFIRE_LOOK (727740, E1; Uprising's 73BA40, E2): asked of the object's IS_FIRING_WEAPON (14). GGC_RA3_PREFIRE_LOOK_OLD=1: of what its weapons were
+/// last seen in
+static Bool preFireAsksStatus()
+{
+	return ra3WeaponStateMcOn() && eachWeaponShows() && RA3Weapon::ra3PrefireStatusOn() &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PREFIRE_LOOK_OLD"));
+}
+
+/** (727740, E1) a PreFire of more than 0 frames begins, 14 not on yet: when it is off, FIRING_OR_PREATTACK goes off for every letter. So it does for another
+	* weapon that is still firing, when the end of a third state has taken 14 off meanwhile; that one's comes back with its next shot. The aiming one's is
+	* put on again at once (7AD5A9: 713310(1)): here at the frame's look, whatever it was last shown in */
+/*static*/ Bool RA3ObjectExtension::preFireBegins(const Object *obj)
+{
+	Drawable *draw = obj->getDrawable();
+	if (draw == nullptr || obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || !preFireAsksStatus())
+		return FALSE;
+	draw->clearModelConditionFlags(MAKE_MODELCONDITION_MASK5(MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+			MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_PREATTACK_D, MODELCONDITION_FIRING_OR_PREATTACK_E));
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::showWeaponStates(Drawable *draw)
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	std::vector<Byte> &last = lastWeaponConditionOf(m_object);
 	const RA3WeaponSet &set = RA3WeaponSet::of(m_object);
-	auto show = [this, draw, now, &set](RA3Weapon *w, Int slotId)
+	const Bool lookedFor = !preFireAsksStatus();
+	auto show = [this, draw, now, &set, lookedFor](RA3Weapon *w, Int slotId)
 	{
 		Int n = ra3WeaponStateOf(w, now);
 		if (n == 0 && w->isRA3PreFired() && w->m_ra3Shown == 1)		// (its aiming over, its shot still to come: 1 goes on to 2 in one step)
@@ -1298,7 +1328,7 @@ void RA3ObjectExtension::showWeaponStates(Drawable *draw)
 		if (w->m_ra3Shown == n)
 			return FALSE;
 		keepWeaponStateBefore();
-		if (n == 1)		// (727740) as the unit begins to aim: no slot's was
+		if (n == 1 && lookedFor)		// (727740; else preFireBegins) as the unit begins to aim: no slot's was
 		{
 			Bool busy = FALSE;
 			for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
@@ -1461,15 +1491,15 @@ Object *RA3ObjectExtension::redirectShot(Object *target)
 {
 	// (rules 4, E178 12-06, MCB1-5 / NBM-11: 757060 writes the weapon slot's target +60, which the slot fires at (759DF0 /
 	// 7AD3C0), E1) a weapon a black hole armor turned fires at the armor's owner: the AI's and the turret's targets, the order, the
-	// range and aim tests stay theirs, the shot at the owner fired whatever the range (STAND-IN: claude_docs/pkg_shield_1206.md 6;
+	// range and aim tests stay theirs, the shot at the owner fired whatever the range (75A5D0 below; claude_docs/pkg_shield_1206.md 6;
 	// E178 cal e178cal: a Kirov whose AI target was made the owner hovered over its order's target without bombing; cal e178ca3: its
 	// bomb at the owner 120 away, out of its 5, not fired). GGC_RA3_MAGNET_PULL_OLD=1: never
 	// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-35 = r50_result_B R50B-20, 75A5D0, E2: +0x3C's only reader, at the shot
 	// (790D80), the shot's target and point made the owner's, no range looked at) the shot at the owner whatever the range: the
 	// original's (SHD-17), settled; 757060's mark is not the target the slot fires at (above)
 	// (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: 75A460, E2) the mark held till the weapon's Ready
-	// entry, let go there unless it is MAGNETIZED or its target IN_SHIELD_SPHERE (RA3MagneticEffectUpdate::ra3StickyReadyCheck: the entry
-	// found at m_object shot, STAND-IN). GGC_RA3_MAGNET_STICKY_OLD=1: nothing (the HEAD's "m_object frame or the last")
+	// entry, let go there unless it is MAGNETIZED or its target IN_SHIELD_SPHERE: as the weapon enters it (RA3MagneticEffectUpdate::ra3WeaponIsReady).
+	// Looked for here, at the shot, only with GGC_RA3_MAGNET_READY_OLD=1. GGC_RA3_MAGNET_STICKY_OLD=1: nothing (this frame's mark or the last's)
 	RA3MagneticEffectUpdate::ra3StickyReadyCheck(m_object, target);
 	return RA3MagneticEffectUpdate::ra3TurnedTo(m_object);
 }
@@ -1883,10 +1913,12 @@ static Bool ra3EmpLuaOn() { return TheGlobalData->m_ra3Only && ra3DisableSwitchO
 static Bool ra3DisablePauseOn() { return RA3SpecialPowerModule::ra3DisablePauseOn(); }
 
 /// (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5 (r28 B 28.6.1: 7CEAB0 sets 7AE860(1 = USER_PARALYZED,
-/// 0x3FFFFFFF) entering a level with OnEnterDisable, 745A50(1) clears it, E1 + E2; no reader of type 1 alone in the original, E2; the R48A
-/// mask census, E2) see the header. Red Alert 3 deals no subdual damage: its SUBDUED is the freeze's only. STAND-IN: kept in the SUBDUED
-/// slot (ours PARALYZED holds the original's 1 and 4 together: the knock-down's and the paralyse nuggets' timed disable would cut a freeze
-/// short, a thaw would end them)
+/// 0x3FFFFFFF) entering a level with OnEnterDisable, 745A50(1) clears it, E1 + E2; the R48A
+/// mask census, E2) see the header. The original's type 1, USER_PARALYZED, has a slot of its own here, the one the engine calls SUBDUED: Red Alert 3
+/// deals no subdual damage, so nothing else is ever in it, and Zero Hour's own rules for that name are not asked (subduedIsFreeze). In it: the freeze
+/// (7CEAB0), one out of the world (7CAA70, 7CABF0: with 4), a vehicle over a tank buster's hole (7CEFF0), and what the data names. PARALYZED is 4 alone.
+/// (Uprising's freeze is a type of its own, 12 FROZEN, 7EFF20: here in this slot too, so there the two are not told apart.)
+/// GGC_RA3_PARALYZED_SPLIT_OLD=1: PARALYZED for both, but the freeze
 /*static*/ DisabledType RA3ObjectExtension::userParalyzed()
 {
 	return freezeTypeOn() && isNew(GGC_LOGIC_ENV("GGC_RA3_PARALYZED_SPLIT_OLD")) ? DISABLED_SUBDUED : DISABLED_PARALYZED;
@@ -2038,9 +2070,11 @@ void RA3ObjectExtension::disabling(DisabledType type, UnsignedInt frame)
 	// (rules 4, the push package P-C, Q5; the coordinator 11-18; IDA round 34 A_p2 Q5: E2 7AE860 7AE890-7AE8C4, E1
 	// 6B1B40 / 688470) a disable till a later frame, on every call (before the edge test, whatever the type): the goal claim
 	// moves to where the unit stands (6B1B40 with its position and layer: our Pathfinder::updateGoal), not for one dead or a
-	// HORDE (6B1B40 only records the cell then). The old goal noted first (688470), claimed again at the end (745A50: enabling). Not
-	// mapped: 6B1B40's AI vt+628 / Slot_code234 gate. STAND-IN: which objects hold the claim record (+0x10C, not known): one
-	// with an AI, not an aircraft, not contained. GGC_RA3_DISABLED_GOAL_OLD=1: as before
+	// HORDE (6B1B40 only records the cell then). The old goal noted first (688470), claimed again at the end (745A50: enabling).
+	// Red Alert 3 does not come here: its grid has the claims, and knows who has a record (7C236B - 7C23AD, E2: not an IMMOBILE one, nor one without a
+	// body or with an InactiveBody: RA3PathGrid::recOf) and 6B1B40's question of the AI. This is Command & Conquer 3's, whose own program was not read
+	// here, and that of GGC_RA3_PATHGRID_OLD=1 or GGC_RA3_DISABLED_WHO_OLD=1: one with an AI, not an aircraft, not contained.
+	// GGC_RA3_DISABLED_GOAL_OLD=1: as before
 	if( frame > TheGameLogic->getFrame() && m_object->getAI() != nullptr && !m_object->isKindOf( KINDOF_AIRCRAFT ) && m_object->getContainedBy() == nullptr &&
 		!m_object->isEffectivelyDead() && !RA3GameObjectTemplate::of(m_object->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ) &&
 		RA3Pathfinder::ra3Rules4Game() &&
@@ -2072,11 +2106,10 @@ void RA3ObjectExtension::disabledSet(DisabledType type, Bool was)
 	if( type == DISABLED_UNDERPOWERED && !was && m_object->isDisabledByType( type ) && TheGlobalData->m_ra3Only &&
 		!ra3PoweredKindOn() )
 		RA3ObjectScripts::powerChanged( m_object, FALSE );
-	// (rules 4, result-A package 3 E; R40A-8 / R41B-9: atk20.c 7AE860, E1; masks41 7AEB70 / 7AEBA4, E2) Red Alert 3's
-	// status 145 USER_PARALYZED with its type 1 USER_PARALYZED (ours PARALYZED: Red Alert 3's 1 and 4 in one, STAND-IN), 141
-	// POWERED_DOWN_EMP with 2 EMP; off in clearDisabled (745D27 / 745D59). No reader of either in the data. Not here: their
-	// model conditions 379 / 380 (the drawing's) and the EMP's Lua events. GGC_RA3_DISABLED_STATUS_OLD=1: none, as before
-	// (7AE860, E1: 145 is type 1's alone; SUBDUED's is below)
+	// (rules 4, result-A package 3 E; R40A-8 / R41B-9: atk20.c 7AE860, E1; masks41 7AEB70 / 7AEBA4, E2) Red Alert 3's status 141
+	// POWERED_DOWN_EMP with its type 2 EMP; 145 USER_PARALYZED with its type 1 alone, never with 4 PARALYZED: that slot's is below (here only when
+	// GGC_RA3_PARALYZED_SPLIT_OLD=1 has the two in one). Off in clearDisabled (745D27 / 745D59). Their model conditions 379 / 380:
+	// RA3DrawableExtension. GGC_RA3_DISABLED_STATUS_OLD=1: none, as before
 	if( m_object->isDisabledByType( type ) && ( type == DISABLED_EMP || ( type == DISABLED_PARALYZED && userParalyzed() == type ) ) && ra3DisabledStatusOn() )
 		RA3WeaponStatuses::set( m_object, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", TRUE );
 	// (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze is the original's type 1: status 145
@@ -2097,6 +2130,25 @@ void RA3ObjectExtension::disabledSet(DisabledType type, Bool was)
 		RA3GrapplingHookUpdate::ra3NoteDisabled( m_object, type );
 		RA3MovementSpecialPower::ra3NoteDisabled( m_object );
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// LOW_POWER_SHOWN: the original's model condition 381 UNDERPOWERED is a thing of its own, put on and off where the low power is told (841E40, a POWERED one),
+/// where its player switches it (7C2E80) and where a building is put down in a low power (7CE3C0), after the disabled type 6 and whatever became of it: a
+/// Tesla Coil under IGNORING_POWER_DOWN (200) works at once again (7AE860's end, 7C4400) and still looks UNDERPOWERED; an infiltrated one (7B4770) or a
+/// script's (592AE0) has the type and not the look. (E1; Uprising's 850760, 7CDA6C, E2.) GGC_RA3_LOW_POWER_SHOWN_OLD=1: the look is the type's
+static Bool lowPowerShownOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_LOW_POWER_SHOWN_OLD") ); }
+
+/*static*/ void RA3ObjectExtension::showLowPower(Object *obj, Bool low)
+{
+	if( RA3ObjectExtension *x = get( obj ) )
+		x->m_lowPowerShown = low;
+}
+
+/*static*/ Bool RA3ObjectExtension::showsLowPower(const Object *obj)
+{
+	const RA3ObjectExtension *x = lowPowerShownOn() ? get( obj ) : nullptr;
+	return x != nullptr ? x->m_lowPowerShown : obj->isKindOf( KINDOF_POWERED ) && obj->isDisabledByType( DISABLED_UNDERPOWERED );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2152,9 +2204,9 @@ void RA3ObjectExtension::enabled(DisabledType type)
 	// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
 	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only && !ra3PoweredKindOn() )
 		RA3ObjectScripts::powerChanged( m_object, TRUE );
-	// (rules 4, E153 12-05, package 9B Lua: LUA-2; 745A50 type 2 off without model condition 381 sends 20, E1) EMP gone and
-	// not underpowered (STAND-IN for 381): OnPowerRestore (the lights on). GGC_RA3_EMP_LUA_OLD=1: none, as before
-	if( type == DISABLED_EMP && !m_object->isDisabledByType( DISABLED_UNDERPOWERED ) && ra3EmpLuaOn() )
+	// (rules 4, E153 12-05, package 9B Lua: LUA-2; 745A50 type 2 off without model condition 381 sends 20, E1; Uprising's 75C52E - 75C553, E2) EMP
+	// gone, and it is not to look UNDERPOWERED: OnPowerRestore (the lights on). GGC_RA3_EMP_LUA_OLD=1: none, as before
+	if( type == DISABLED_EMP && !( lowPowerShownOn() ? m_lowPowerShown : m_object->isDisabledByType( DISABLED_UNDERPOWERED ) ) && ra3EmpLuaOn() )
 		RA3ObjectScripts::powerChanged( m_object, TRUE );
 	powerMayChange();		// (745A50 -> 7191D0)
 }
@@ -2438,7 +2490,7 @@ void RA3ObjectExtension::crc(Xfer *xfer)
 	* frame, the pose history and the view cells are not saved, as the original's */
 void RA3ObjectExtension::xfer(Xfer *xfer)
 {
-	XferVersion currentVersion = 9;		// 8: any hit kept, not only a kill; 9: a shock wave's push too
+	XferVersion currentVersion = 10;	// 8: any hit kept, not only a kill; 9: a shock wave's push too; 10: whether it looks UNDERPOWERED
 	//	// 2: its first owner; 3: how long it has NO_COLLISIONS; 4: its shots in a row, its loss counted; 5: in no team; 6: a kill kept; 7: till when, and its place among the things kept
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -2510,5 +2562,9 @@ void RA3ObjectExtension::xfer(Xfer *xfer)
 			xfer->xferUnsignedInt(&shock.order);
 		}
 	}
+	if (version >= 10)
+		xfer->xferBool(&m_lowPowerShown);
+	else	// (the object's own disabled types are read before this)
+		m_lowPowerShown = m_object->isKindOf(KINDOF_POWERED) && m_object->isDisabledByType(DISABLED_UNDERPOWERED);
 }
 

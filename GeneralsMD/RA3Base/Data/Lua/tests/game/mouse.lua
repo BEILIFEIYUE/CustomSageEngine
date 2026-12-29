@@ -141,7 +141,8 @@ frames[130] = function()
   scenario.expect(t ~= nil and still ~= nil and distance(t, still) < 5, "dragging the view gives no order")
 end
 
--- 4. a right click on the ore node: the tank goes there
+-- 4. a right click on the ore node: no order (12-27): its cells are a building's, and in plain sight none is left out (A9A710, 6AF3A0, E1): the
+-- tank cannot get there
 local before = nil
 frames[132] = function()
   local o = unit("ore")
@@ -161,7 +162,7 @@ frames[230] = function()
   local o, t = unit("ore"), unit("t1")
   local now = o and t and distance(t, o) or 0
   scenario.log(string.format("the tank from the ore node: %.0f, before %.0f", now, before or 0))
-  scenario.expect(before ~= nil and now < before - 50, "a right click on the ore node sends the tank there")
+  scenario.expect(before ~= nil and math.abs(now - before) < 5, "a right click on the ore node does not send the tank")
 end
 
 -- 5. a right click on the enemy's power plant: the tank attacks it

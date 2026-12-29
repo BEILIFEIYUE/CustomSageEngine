@@ -91,7 +91,8 @@ void RA3SlavedUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3SlavedUpdate::RA3SlavedUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_master(INVALID_ID), m_registered(FALSE)
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP(1));
+	if (!RA3ObjectExtension::looksWhenMade())		// (6F5CB0, and Uprising's 0x707D40; E2: no frame)
+		setWakeFrame(getObject(), UPDATE_SLEEP(1));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -123,7 +124,8 @@ void RA3SlavedUpdate::onEnslave( const Object *slaver )
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENSLAVE_DRAW_OLD");
 	if (slaver != nullptr && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		GameLogicRandomValueReal(0.0f, 2.0f * PI);
-	setWakeFrame(getObject(), UPDATE_SLEEP(1));
+	if (!RA3ObjectExtension::looksWhenMade() || getWakeFrame() > UPDATE_SLEEP_NONE)		// (73F350 sets none)
+		setWakeFrame(getObject(), UPDATE_SLEEP(1));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -180,10 +182,11 @@ static void sendBack( Object *me, AIUpdateInterface *ai, Object *master, Int ran
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (6F5D60, BB5D30, E2: 0x46) frozen (type 1), EMP'd or without power it dies with its master all the same. GGC_RA3_SLAVE_DISABLED_OLD=1: once it is well again
+/// (6F5D60, BB5D30, E2: 0x46; Uprising's 707BE0, BC17A0, E2: 0x1046, with the freeze's own type, 12, which is in userParalyzed's slot here) frozen, EMP'd or
+/// without power it dies with its master all the same. GGC_RA3_SLAVE_DISABLED_OLD=1: once it is well again
 DisabledMaskType RA3SlavedUpdate::getDisabledTypesToProcess() const
 {
-	if (!Sage::isRedAlert3Family() || Sage::isUprisingData() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_DISABLED_OLD") ))
+	if (!Sage::isRedAlert3Family() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_DISABLED_OLD") ))
 		return UpdateModule::getDisabledTypesToProcess();
 	return MAKE_DISABLED_MASK3( RA3ObjectExtension::userParalyzed(), DISABLED_EMP, DISABLED_UNDERPOWERED );
 }

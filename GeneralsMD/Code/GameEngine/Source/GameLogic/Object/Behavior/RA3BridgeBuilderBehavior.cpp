@@ -865,7 +865,7 @@ Bool RA3BridgeBuilderBehavior::passDamage(Object *part, DamageInfo *damageInfo)
 		if (!heal && o == part)
 			o->getBodyModule()->attemptDamage(&each);	// (its object's part of it is done)
 		else if (!heal)
-			o->attemptDamage(&each);
+			RA3ObjectExtension::hitPart(o, &each);
 		else if (o->getBodyModule() != nullptr)
 			o->getBodyModule()->attemptHealing(&each);
 		if (asMade)

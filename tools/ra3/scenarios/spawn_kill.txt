@@ -39,7 +39,10 @@ every 10: within 220 300 ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWar
 every 10: within 220 300 ifr4old GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 3
 # back from its first poll after it (one a poll, as at the start: e215kc3 the [ra3spawn] makes at 306 / 313 / 320; the wait frozen
 # while EMPed: 306 = 300 + 6, not the start's phase 1 / 8 / 15)
-305: ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
+# (191, 12-27) GGC_RA3_DISABLE_EXPIRY_OLD unset: the 200-frame disable ends a frame sooner, so the first poll after it is a frame sooner too
+304: ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
+305: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 1
+305: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
 306: ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 1
 320: expect objects AlliedWarFactoryRepairDrone = 3
 # (2) UNDERPOWERED
@@ -55,9 +58,11 @@ every 10: within 220 300 ifr4old GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWar
 510: ifr4new GGC_RA3_SPAWN_KILL_OLD expect du#3 dead
 510: ifr4old GGC_RA3_SPAWN_KILL_OLD expect du#1 alive
 510: ifr4old GGC_RA3_SPAWN_KILL_OLD expect du#3 alive
-every 10: within 620 700 ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
+every 10: within 620 690 ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
 every 10: within 620 700 ifr4old GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 3
-701: ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
+699: ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
+700: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 1
+701: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 0
 702: ifr4new GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWarFactoryRepairDrone = 1
 720: expect objects AlliedWarFactoryRepairDrone = 3
 # (3) PARALYZED: not run at all, either way
@@ -71,7 +76,8 @@ every 10: within 620 700 ifr4old GGC_RA3_SPAWN_KILL_OLD expect objects AlliedWar
 every 10: within 1020 1200 expect objects AlliedWarFactoryRepairDrone = 2
 950: expect dp#2 alive
 1150: expect dp#3 alive
-1204: expect objects AlliedWarFactoryRepairDrone = 2
+1204: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect objects AlliedWarFactoryRepairDrone = 3
+1204: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect objects AlliedWarFactoryRepairDrone = 2
 1205: expect objects AlliedWarFactoryRepairDrone = 3
 1215: expect objects AlliedWarFactoryRepairDrone = 3
 1220: quit

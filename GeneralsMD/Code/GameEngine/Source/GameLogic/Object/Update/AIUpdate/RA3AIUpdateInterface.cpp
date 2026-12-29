@@ -357,10 +357,10 @@ static std::vector<ObjectID> s_newborn;		// (between two frames: those disabled 
 	* first state is entered then: so its AI's first update, the next frame, already updates that one. A jet made in the air has its goal over it then (8006A0 ends with its
 	* update) and climbs in that update (test21 S2, E3: TAKING_OFF in the frame it is made in, 15 up in the next; t33c, E3: the refinery's miner). Ours: before the updates
 	* begin, and once more when they are over. One with an order by then has left its first state. While anything disables it (a container: HELD) the module does not work
-	* (6EAA50): it waits, without a stance (RA3StancesBehavior::hasStance). GGC_RA3_ROOT_AT_BIRTH_OLD=1: in its AI's first update, which does no more */
+	* (6EAA50; Uprising's 6FBDC0, E2): it waits, without a stance (RA3StancesBehavior::hasStance). GGC_RA3_ROOT_AT_BIRTH_OLD=1: in its AI's first update, which does no more */
 void RA3AIUpdateInterface::ra3BeginNewborn()
 {
-	const Bool waits = !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STANCE_UNTOLD_OLD"));
+	const Bool waits = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STANCE_UNTOLD_OLD"));
 	std::vector<ObjectID> later;
 	for (size_t i = 0; i < s_newborn.size(); ++i)		// (one may make another)
 	{
@@ -1940,6 +1940,10 @@ void RA3AIUpdateInterface::applyRA3LocomotorState()
 		!(GGC_LOGIC_ENV("GGC_RA3_SKYWING_AIR_WEAPON_OLD") && GGC_LOGIC_ENV("GGC_RA3_SKYWING_AIR_WEAPON_OLD")[0] == '1') &&
 		!(GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD")[0] == '1');
 	const Bool smoothZChanged = seawingStatusNew && ((was && was->getRA3SmoothZ()) || now->getRA3SmoothZ());
+	// (7A9750, 73AAE0, E1) one that swims by both keeps what it is: the Akula's data names neither, and 744630 leaves it SURFACED while it is
+	// held up after its attack. GGC_RA3_SEA_STATUS_KEEP_OLD=1: by the new one's surface at once, so it was SUBMERGED while it lay there
+	const Bool swimsOn = was != nullptr && was->getRA3SmoothZ() && now->getRA3SmoothZ() &&
+		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SEA_STATUS_KEEP_OLD"));
 	if (OLD || (!smoothZChanged && !now->hasRA3ActiveState() && !(was && was->hasRA3ActiveState())))
 	{
 		m_ra3AppliedLocomotorTemplate = now;
@@ -1969,7 +1973,7 @@ void RA3AIUpdateInterface::applyRA3LocomotorState()
 		obj->setModelConditionFlags(now->getRA3ActiveModelConditions());
 	if (now->getRA3ActiveModelConditions().test(MODELCONDITION_FLYING) && getRA3JetAIUpdate() != nullptr)
 		getRA3JetAIUpdate()->ra3LocomotorFlies(TRUE);
-	if (seawingStatusNew && now->getRA3SmoothZ())
+	if (seawingStatusNew && now->getRA3SmoothZ() && !swimsOn)
 	{
 		Real seaZ = 0.0f;
 		const Coord3D *pos = obj->getPosition();

@@ -1,0 +1,7 @@
+# store_allies (191, 12-27): secret protocols bought in the store with the interface's mouse, for the Allies: Data/Lua/tests/game/protocol_store.lua.
+# The store dropped each choice at once from a60570106 (12-22) on, till hud/techstore.lua's needMet.
+# Windowed (or -headless): -win -xres 1280 -yres 720 -noFPSLimit. Map: -ra3skirmish map_mp_2_feasel1.
+faction: Allies Soviet
+5: rankpoints 3240
+0: lua tests.game.protocol_store
+490: quit

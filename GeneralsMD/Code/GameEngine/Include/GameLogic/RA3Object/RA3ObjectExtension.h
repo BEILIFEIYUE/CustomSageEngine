@@ -121,6 +121,9 @@ public:
 	/// has PARALYZED. GGC_RA3_PARALYZED_SPLIT_OLD=1, and any other game: PARALYZED for both
 	static DisabledType userParalyzed();
 	static Bool isUserParalyzed(const Object *obj);	///< (+620 bit 1) either slot when they are not apart
+	static void showLowPower(Object *obj, Bool low);	///< (841E40, 7C2E80, 7CE3C0) the model condition 381 UNDERPOWERED on or off
+	static Bool showsLowPower(const Object *obj);
+	static Bool preFireBegins(const Object *obj);	///< PREFIRE_LOOK (727740) one of its weapons begins to aim: what it looks like. TRUE: that weapon is to be shown anew
 	// price, place, sight --------------------------------------------------------------------------
 	/// (rules 4, Phase 1B-1 PURCHASE_PRICE: Object+0x430 / +1072, 7C1C90 / 7BA770 / 754B70 / 77CC40, E1 + E2)
 	/// purchase price recorded at creation/production/spawn (0.0f by default; saved)
@@ -273,6 +276,7 @@ public:
 	virtual void defect(Team *newTeam, UnsignedInt detectionTime) override;
 	virtual void die(DamageInfo *damageInfo) override;
 	virtual void attemptDamage(DamageInfo *damageInfo) override;
+	static void hitPart(Object *part, DamageInfo *damageInfo);	///< (7D3170) a share of a bridge's hit
 	virtual void scoreTheKill(const Object *victim) override;
 	virtual Bool isAbleToAttack(Bool &able) const override;
 	virtual void disabledEdge(Bool becomingDisabled) override;
@@ -325,6 +329,9 @@ public:
 	static void newPilot(Object *obj);
 	/// Red Alert 3 and Uprising, the behaviour's switch (its value) not 1
 	static Bool isNew(const char *old);
+	/// (4D7200 leaves an update's frame 0 and 4EE040 makes that the frame it is in, E2) an update whose constructor sets no frame of its own looks for the first time
+	/// in the frame it is made in, in its place at the end of its phase. GGC_RA3_FIRST_WAKE_OLD=1: in the next
+	static Bool looksWhenMade();
 	/// (7AEDB0) it defects; evenInside: one in a container too; along: those in it go with it, even out of a container that turns them out;
 	/// turnsOut FALSE: such a container leaves them where and whose they are
 	static void defectWith(Object *obj, Team *team, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut = TRUE);
@@ -401,6 +408,8 @@ public:
 	Bool fireWeapon(Weapon *weapon, Object *target, Bool redirected, Bool noRange);
 	Bool fireWeapon(Weapon *weapon, const Coord3D *pos, Bool noRange);
 	Bool takeDamage(DamageInfo *damageInfo);
+	Bool hitBody(DamageInfo *damageInfo);			///< (7D2310) FALSE: what leeches or protects it took the hit whole
+	static Bool deadAskNothing();
 	Bool holdsRadarEvent(const DamageInfo *damageInfo) const;
 	void damaged(const DamageInfo *damageInfo);
 	void dying(const DamageInfo *damageInfo);
@@ -464,6 +473,7 @@ private:
 	Int m_shotsInRow = 0;								///< at the same one (or at the ground)
 	ObjectID m_shotVictim = INVALID_ID;
 	Bool m_scored = FALSE;							///< (Object+0x4D4) its loss has been counted
+	Bool m_lowPowerShown = FALSE;				///< (Object+0xCC bit 29) showLowPower
 	Bool m_lookLate = FALSE;							///< (its shroud proxy linked, 990F10) it looks again at the frame's end. Not saved: a load looks again
 	Bool m_inNoTeam = FALSE;							///< (outOfGame) nobody's: it has the neutral player's default team but is not in its list
 	/// (+256 of the object, 7482F0) a hit on it that waits: by whose weapon, its number among the things kept, and when; it is due after that frame

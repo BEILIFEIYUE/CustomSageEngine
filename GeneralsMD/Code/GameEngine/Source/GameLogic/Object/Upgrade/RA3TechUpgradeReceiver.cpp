@@ -117,7 +117,8 @@ void RA3TechUpgradeReceiver::loadPostProcess()
 
 //-------------------------------------------------------------------------------------------------
 // OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 4D7C00 / 741E70 / 6F8620 / 79B450 / 79B240 / 79B360 / 79B7D0 / 7ACFD0 / 7AD0D0,
-// E1; which module slot is which, E0) the Allied tech's source (claude_docs/r42_result_C.md three-(b), (continued) six-1; prodq2_1129.md)
+// E1; the slots by who calls them, E1: 7AD1A0 built, 727270 (the +8 of what a module's +12 gives); 79B7D0 taken, 779710 (+40); 7ACF20 gone, 7451D0
+// (+36); 7ACFD0, 7AD0D0 disabled and no more, 6DD630, 6DD670 (the +4 and +8 of its +196)) the Allied tech's source (claude_docs/r42_result_C.md three-(b), (continued) six-1; prodq2_1129.md)
 //-------------------------------------------------------------------------------------------------
 namespace
 {
