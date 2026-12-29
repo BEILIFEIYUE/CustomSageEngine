@@ -126,6 +126,13 @@ void SageAudioSettings::load(SageAssetManager *mgr)
 
 void SageAudioSettings::populateEngineAudioSettings(AudioSettings &out) const
 {
+	// Virtual path and ".wav" suffix required by AudioEventRTS::generateFilename() so
+	// SageAssetManager::openAudioFile() and extractAssetStemFromWavPath() resolve RA3 AudioFile assets.
+	out.m_audioRoot = "Data\\Audio";
+	out.m_soundsFolder = "Sounds";
+	out.m_musicFolder = "Tracks";
+	out.m_streamingFolder = "Speech";
+	out.m_soundsExtension = "wav";
 	out.m_useDigital = TRUE;
 	out.m_useMidi = FALSE;
 	out.m_outputRate = m_outputBitRate > 0 ? m_outputBitRate : 44100;

@@ -71,7 +71,7 @@
 namespace
 {
 
-enum { RA3_INFINITE_LOOPS = 1000000 };
+enum { MILES_INFINITE_LOOPS = 0 };
 
 static RA3AudioManager *s_activeRA3Audio = nullptr;
 
@@ -389,7 +389,6 @@ void RA3AudioManager::init()
 	if (!m_headless)
 	{
 		openDevice();
-		AIL_set_file_callbacks(ra3StreamOpen, ra3StreamClose, ra3StreamSeek, ra3StreamRead);
 
 		struct MusicBridge
 		{
@@ -422,7 +421,8 @@ void RA3AudioManager::init()
 			&MusicBridge::open, &MusicBridge::queue, &MusicBridge::clear,
 			&MusicBridge::state, &MusicBridge::volume, &MusicBridge::fade, &MusicBridge::close
 		};
-		Sage::setMusicOutput(&s_musicOutput);
+		if (m_deviceOpened)
+			Sage::setMusicOutput(&s_musicOutput);
 	}
 }
 
@@ -440,6 +440,7 @@ void RA3AudioManager::reset()
 	m_trackedLoops.clear();
 	m_ambientStreams.clear();
 	m_adjustedVolumes.clear();
+	removeLevelSpecificAudioEventInfos();
 	clearTestCameraOverride();
 
 	for (Int i = 0; i < AVS_COUNT; ++i)
@@ -471,27 +472,40 @@ void RA3AudioManager::openDevice()
 {
 	if (m_headless || m_deviceOpened)
 		return;
-	if (!MilesLoader::load())
+	if (TheGlobalData != nullptr && !TheGlobalData->m_audioOn)
+	{
+		setOn(FALSE, AudioAffect_All);
 		return;
+	}
+	if (!MilesLoader::load())
+	{
+		setOn(FALSE, AudioAffect_All);
+		return;
+	}
 	m_milesLoaded = TRUE;
 	AIL_set_redist_directory("MSS\\");
 	AIL_startup();
 
-	PCMWAVEFORMAT pcmwf = {};
-	pcmwf.wf.wFormatTag = WAVE_FORMAT_PCM;
-	pcmwf.wf.nChannels = (WORD)m_audioSettings->m_outputChannels;
-	pcmwf.wf.nSamplesPerSec = (DWORD)m_audioSettings->m_outputRate;
-	pcmwf.wf.nBlockAlign = (WORD)(m_audioSettings->m_outputChannels * (m_audioSettings->m_outputBits / 8));
-	pcmwf.wf.nAvgBytesPerSec = pcmwf.wf.nSamplesPerSec * pcmwf.wf.nBlockAlign;
-	pcmwf.wBitsPerSample = (WORD)m_audioSettings->m_outputBits;
-
-	if (AIL_waveOutOpen(&m_digitalHandle, nullptr, 0, reinterpret_cast<LPWAVEFORMAT>(&pcmwf)) != 0)
+	// Initialize the x64 miniaudio/MilesEmu engine via AIL_quick_startup + AIL_quick_handles
+	// (AIL_waveOutOpen is unbound on x64 and returns failure without initializing MilesEmu::g_engine).
+	const Int started = AIL_quick_startup(
+		m_audioSettings->m_useDigital,
+		m_audioSettings->m_useMidi,
+		m_audioSettings->m_outputRate,
+		m_audioSettings->m_outputBits,
+		m_audioSettings->m_outputChannels);
+	AIL_quick_handles(&m_digitalHandle, nullptr, nullptr);
+	if (!started || m_digitalHandle == nullptr)
 	{
 		m_digitalHandle = nullptr;
 		AIL_shutdown();
+		MilesLoader::unload();
+		m_milesLoaded = FALSE;
+		setOn(FALSE, AudioAffect_All);
 		return;
 	}
 
+	AIL_set_file_callbacks(ra3StreamOpen, ra3StreamClose, ra3StreamSeek, ra3StreamRead);
 	m_deviceOpened = TRUE;
 	m_freeSamples.clear();
 	// Allocate all pool voices as 2D HSAMPLE handles (MA_SOUND_FLAG_NO_SPATIALIZATION) so
@@ -521,12 +535,8 @@ void RA3AudioManager::closeDevice()
 	}
 	m_freeSamples.clear();
 
-	if (m_deviceOpened && m_digitalHandle != nullptr)
-	{
-		AIL_waveOutClose(m_digitalHandle);
-		m_digitalHandle = nullptr;
-		m_deviceOpened = FALSE;
-	}
+	m_digitalHandle = nullptr;
+	m_deviceOpened = FALSE;
 	if (m_milesLoaded)
 	{
 		AIL_shutdown();
@@ -1498,11 +1508,14 @@ const void *RA3AudioManager::acquireSampleBuffer(const AsciiString &filename, co
 
 	entry.m_refCount = 1;
 	m_cachedSampleBytes += entry.m_byteSize;
-	const UnsignedInt maxBytes = (UnsignedInt)(SageAudioSettings::get().m_audioFootprintInBytes > 0
+	// Retail AudioFootprintInBytes (8 MB) measures ~10:1 compressed EALayer3/XAS assets, whereas
+	// m_sampleCache holds decoded 16-bit PCM WAV buffers. Scale the decoded-PCM cache budget accordingly.
+	const UnsignedInt rawFootprint = (UnsignedInt)(SageAudioSettings::get().m_audioFootprintInBytes > 0
 		? SageAudioSettings::get().m_audioFootprintInBytes
 		: 8388608);
-	if (m_cachedSampleBytes > maxBytes)
-		evictUnusedSampleBuffers(maxBytes);
+	const UnsignedInt maxPcmBytes = std::max<UnsignedInt>(rawFootprint * 12u, 96u * 1024u * 1024u);
+	if (m_cachedSampleBytes > maxPcmBytes)
+		evictUnusedSampleBuffers(maxPcmBytes);
 
 	(void)info;
 	m_sampleCache[key] = entry;
@@ -1517,19 +1530,28 @@ void RA3AudioManager::releaseSampleBuffer(const AsciiString &key)
 		return;
 	std::map<std::string, CachedSampleBuffer>::iterator it = m_sampleCache.find(key.str());
 	if (it != m_sampleCache.end() && it->second.m_refCount > 0)
+	{
 		--it->second.m_refCount;
+		if (it->second.m_refCount == 0)
+			it->second.m_lastReleaseMs = GetTickCount();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3AudioManager::evictUnusedSampleBuffers(UnsignedInt maxBytes)
 {
+	const UnsignedInt nowMs = GetTickCount();
 	while (m_cachedSampleBytes > maxBytes)
 	{
 		std::map<std::string, CachedSampleBuffer>::iterator victim = m_sampleCache.end();
 		UnsignedInt oldestTick = 0xFFFFFFFFu;
 		for (std::map<std::string, CachedSampleBuffer>::iterator it = m_sampleCache.begin(); it != m_sampleCache.end(); ++it)
 		{
-			if (it->second.m_refCount == 0 && it->second.m_lastUseTick < oldestTick)
+			// Wait at least 250 ms after the last voice releases the buffer so miniaudio's
+			// 5 ms fade-out / early-EOS tail on ma_audio_buffer_ref never reads freed PCM data.
+			if (it->second.m_refCount == 0
+				&& (nowMs - it->second.m_lastReleaseMs) >= 250u
+				&& it->second.m_lastUseTick < oldestTick)
 			{
 				oldestTick = it->second.m_lastUseTick;
 				victim = it;
@@ -1612,7 +1634,7 @@ Bool RA3AudioManager::startCurrentPortionOnVoice(ActiveVoice &voice)
 		{
 			voice.m_stream = stream;
 			const Bool loopThisPortion = (voice.m_event->getNextPlayPortion() == PP_Sound) && voice.m_isLooping;
-			AIL_set_stream_loop_count(stream, loopThisPortion ? RA3_INFINITE_LOOPS : 1);
+			AIL_set_stream_loop_count(stream, loopThisPortion ? MILES_INFINITE_LOOPS : 1);
 			AIL_register_stream_callback(stream, onMilesStreamCompleted);
 			if (pitch != 1.0f)
 			{
@@ -1657,22 +1679,22 @@ Bool RA3AudioManager::startCurrentPortionOnVoice(ActiveVoice &voice)
 		&& isPermanentLoopEvent(voice.m_event.Peek(), info)
 		&& info->m_sounds.size() <= 1
 		&& info->m_delayMax <= 0;
-	AIL_set_sample_loop_count(voice.m_sample, infinitePortion ? RA3_INFINITE_LOOPS : 1);
+	AIL_set_sample_loop_count(voice.m_sample, infinitePortion ? MILES_INFINITE_LOOPS : 1);
 	MilesEmu::AIL_set_sample_end_notice(voice.m_sample, infinitePortion ? 120 : 30);
-
-	if (BitIsSet(info->m_control, AC_RANDOMSTART))
-	{
-		U32 totalBytes = 0;
-		AIL_sample_ms_position(voice.m_sample, reinterpret_cast<S32 *>(&totalBytes), nullptr);
-		if (totalBytes > 50)
-		{
-			const S32 startMs = GameAudioRandomValue(0, static_cast<Int>(totalBytes) - 1);
-			AIL_set_sample_ms_position(voice.m_sample, startMs);
-		}
-	}
 
 	applyVoiceMix(voice, 0.0f);
 	AIL_start_sample(voice.m_sample);
+
+	if (BitIsSet(info->m_control, AC_RANDOMSTART))
+	{
+		S32 totalMs = 0;
+		AIL_sample_ms_position(voice.m_sample, &totalMs, nullptr);
+		if (totalMs > 50)
+		{
+			const S32 startMs = GameAudioRandomValue(0, static_cast<Int>(totalMs) - 1);
+			AIL_set_sample_ms_position(voice.m_sample, startMs);
+		}
+	}
 	return TRUE;
 }
 
@@ -3085,6 +3107,14 @@ Real RA3AudioManager::getSubmixVolume(AudioVolumeSlider slider) const
 	if (slider < 0 || slider >= AVS_COUNT || slider == AVS_NONE)
 		return 1.0f;
 	return clamp01(m_submixSystem[slider] * m_submixScript[slider]);
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AudioManager::getEffectiveMovieVolume() const
+{
+	if (m_muteReasonBits != 0 || !isOn(AudioAffect_Speech))
+		return 0.0f;
+	return getSubmixVolume(AVS_MOVIE);
 }
 
 //-------------------------------------------------------------------------------------------------

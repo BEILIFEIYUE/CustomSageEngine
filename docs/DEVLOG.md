@@ -29,6 +29,31 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-29：修复底层音效引擎拆分后红警 3 与起义时刻实机完全无声的问题（分支 skirmishai-split）
+
+- **现象**：底层音效引擎与绝命时刻拆开（`8468b2e62`，`RA3AudioManager`）后，红警 3 与起义时刻在无头仿真测试中逻辑与计数通过，但实机窗口运行完全没有任何声音（前端动态音乐 `PathMusic`、界面点击音、局内 2D/3D 音效、单位语音、EVA 播报、环境音流和过场视频音轨全部无声）。
+- **原因**：两处底层缺陷叠加导致全链路静音，外加三处实机混音与子混音细节遗漏：
+  1. **64 位音频设备打开即失败回滚**：`RA3AudioManager::openDevice()` 照 32 位旧接口调用 `AIL_waveOutOpen`，而 64 位 `MilesLoader.cpp`（`!MILES_LOADER_SUPPORTED`）未绑定该函数（指针为空），桩代码置 `m_digitalHandle = nullptr` 并返回 `1`，导致 `openDevice()` 立即执行 `AIL_shutdown()` 退出；`MilesEmu::g_engineInit` 保持 `false`、`m_deviceOpened` 保持 `FALSE`，不仅所有 `HSAMPLE` / `HSTREAM` 音效无法播放，`MilesEmu::musicOpen`（动态音乐）与 `MilesEmu::videoAudioOpen`（过场视频音轨）也因引擎未启动被全部拒收。
+  2. **跳过 `AudioSettings.ini` 后未填充音频路径与 `.wav` 扩展名**：`RA3AudioManager::init()` 不再读取将军 `AudioSettings.ini`，但 `SageAudioSettings::populateEngineAudioSettings()` 未初始化 `AudioSettings` 的 `m_audioRoot`、`m_soundsFolder`、`m_musicFolder`、`m_streamingFolder` 与 `m_soundsExtension`（均为空串），使 `AudioEventRTS::generateFilename()` 拼出不含 `.wav` 后缀的 `"\\\\<Name>."`，被 `SageAssetManager::openAudioFile()` 与 `extractAssetStemFromWavPath()` 100% 拒收；无头测试之所以未报错，是因为 `getFileLengthMS()` 返回 `0` 时 `startCurrentPortionOnVoice()` 走了 `350ms` 硬编码兜底。
+  3. **实机循环参数、随机起点、PCM 缓存淘汰与视频音量滑条**：`MilesEmu` 中 `0` 才是 `miniaudio` 原生无限循环而 `-1` 被当作超大有限次数，且 `AIL_start_sample` 会把播放游标重置到第 0 帧导致此前设置的 `AC_RANDOMSTART` 偏移失效；`AudioFootprintInBytes`（8 MB）对应原版约 10:1 压缩的 EALayer3/XAS 资源，直接拿来限制解码后 16-bit PCM 缓存并在引用归零瞬间同步 `delete[]`，会与混音线程 `ma_audio_buffer_ref` 5ms 淡出尾帧竞态；`FFmpegVideoPlayer` 仍读取将军 `AudioAffect_Speech` 而未接红警 3 的 `AVS_MOVIE` 影片音量滑条与失焦静音。
+- **修改**：
+  - `Core/GameEngineDevice/Source/MilesAudioDevice/RA3AudioManager.cpp`、`RA3AudioManager.h`：`openDevice()` 先检查 `TheGlobalData->m_audioOn`，改用 64 位 `MilesEmu` 实装的 `AIL_quick_startup` + `AIL_quick_handles(&m_digitalHandle, nullptr, nullptr)` 启动 `miniaudio` 设备并注册 `AIL_set_file_callbacks`，失败时对称卸载 `MilesLoader`，`closeDevice()` 对称调用 `AIL_quick_shutdown()`；`init()` 仅在 `m_deviceOpened` 为真时绑定 `Sage::setMusicOutput`；`reset()` 补调 `removeLevelSpecificAudioEventInfos()`；无限循环统一传 `MILES_INFINITE_LOOPS = 0`，`AC_RANDOMSTART` 的 `AIL_set_sample_ms_position` 移到 `AIL_start_sample` 之后；解码后 PCM 缓存上限按压缩比放大至 `max(AudioFootprintInBytes * 12, 96 MB)` 并增加 `250ms` 释放宽限期（`m_lastReleaseMs`）；新增 `getEffectiveMovieVolume()`。
+  - `GeneralsMD/Code/GameEngine/Source/Common/SageSettings/SageAudioSettings.cpp`：`populateEngineAudioSettings()` 补齐 `m_audioRoot = "Data\\Audio"`、`m_soundsFolder = "Sounds"`、`m_musicFolder = "Tracks"`、`m_streamingFolder = "Speech"`、`m_soundsExtension = "wav"`。
+  - `Core/GameEngineDevice/Source/VideoDevice/FFmpeg/FFmpegVideoPlayer.cpp`：当 `RA3AudioManager::tryGet()` 激活时，视频音轨打开与每帧更新均读取 `getEffectiveMovieVolume()`（`AVS_MOVIE` 乘失焦静音状态），将军与 CC3 保持原 `AudioAffect_Speech` 路径不变。
+  - `tools/ra3/scenarios/voices.txt`（及 `代批期望清单.md`）：补齐 `.wav` 后 `RA3AudioManagerDummy` 读到激流 `VoiceSelect` 真实 `AudioFile` 时长（约 1.5s–2.3s > 0.67s，修复前退回 `350ms` 漏检），第 54 行按红警 3 1.12 `0x87C1D0`（`0x87C434..0x87C444` 进点选分支前统一调 `0x5045E0` 抑制叠声，E1 + E2）以 `GGC_RA3_AUDIO_ENGINE_OLD` 拆出 `ifr4new` / `ifr4old`，并在 `t=320` 由未开口且正在交火的 `c4` 补验 `VoiceSelectBattle` 正常播出。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 64 位 `xmake -y` 编译 0 错误；修改源码、场景与文档全部保留 `CRLF` 行尾（`BareLF=0`），C++/场景文件纯 ASCII，`StateMachine.cpp` 未动。
+  - **实机硬件混音与 6 组 PCM 波形录制校验**（`MILES_EMU_RECORD` 抓取 `48000 Hz` 立体声 float32 混音输出）：
+    1. 界面 2D 音效（`tests/window/smoke` 点击 `GuiShellStandardButtonClick`）：`205,440` 采样，`peak=0.08768, rms=0.00307`；
+    2. 3D 动作脚步/倒地/阵亡语音/EVA（窗口 `animsounds`，`d`/`o` 双档 `3/3` 全过，CRC `BDC9CA0A` 一致）：`1,040,640` 采样，`peak=0.66861, rms=0.03110`；
+    3. 单位语音/开火/光束循环/移动循环/碾压/技能音效（窗口 `voices`，`27/27` 全过，CRC `523077D7` 与无头一致）：`1,238,400` 采样，`peak=0.89012, rms=0.06973`；
+    4. 前端动态音乐 `PathMusic`（`tests/window/music` 切换 `MenuTrack` / `StatsWinTrack`）：`2,901,120` 采样，`peak=0.35368, rms=0.03802`；
+    5. 战役过场 VP6 视频音轨 + EALayer3 简报配音（`tests/shell/campaign` 播放 `AFS01` / `AMB01` / `MA01_AlliedIntel01`）：`1,881,600` 采样，`peak=0.45156, rms=0.03479`；
+    6. 起义时刻实机音效（窗口 `rau_futuretank`，`19/19` 全过，CRC `F0B2CECB` 与无头一致）：`1,854,720` 采样，`peak=0.73838, rms=0.08969`。
+  - **无头正反矩阵与跨游戏回归**：`ra3_audio_decouple_matrix`（`d1` 85/85、`d2` 85/85、`o` 1/1，CRC `D898E894` 一致）、`phase4_audio_parity`（`d`/`o` 均 47/47，CRC `DD45FDD2` 一致）、`voices`（`d` 27/27、`o` 24/24，CRC `523077D7` 一致）、`death_eva`（`d`/`o` 均 10/10）、`eva_detected`（4/4）、`evaobj`（12/12）、`evaplayer`（22/22）、`-ra3luatest`（66/66）、起义时刻 `rau_futuretank`（19/19）、CC3 `cc3_squads`（`GGC_SAGE_ASSERT_NO_SNIPPET=1` 下 11/11）全部 0 失败。
+  - **将军绝命时刻 5 个回放**（`zh_replays.sh`：`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）：**741 个检查点全部 0 差（`0 bad`）**。
+
 ## 2026-12-29：合并 main 到 cc3数据导入：CC3 雷达与选中轮廓贴花拆分合流
 
 - **内容**：把 `origin/main`（`7ac968d22`：红警 3 / 起义时刻底层音效引擎脱钩、SAGE 2.0 遭遇战 AI 脱钩及 528 个函数 1.12 双人核验、任务地图自带单位数据生效、混用文件脱钩及 CC3 队伍/引擎 AI 切入 RA3 基类）合进 `cc3数据导入`（`845ffc101`：将 CC3 / 凯恩之怒雷达小地图、选中地面合并贴花与 7px 双框血条从 `RA3*` 类拆分为独立 `CC3Radar`、`CC3World`、`CC3DrawableExtension`）。

@@ -121,6 +121,7 @@ public:
 	virtual Real getVolume(AudioAffect whichToGet) override;
 	void setSubmixVolume(AudioVolumeSlider slider, Real volume, Bool systemSetting);
 	Real getSubmixVolume(AudioVolumeSlider slider) const;
+	Real getEffectiveMovieVolume() const;
 
 	// Listener (0x4FCBB0 returns Volume Microphone position)
 	virtual void setListenerPosition(const Coord3D *newListenerPos, const Coord3D *newListenerOrientation) override;
@@ -157,6 +158,7 @@ private:
 		Int m_refCount = 0;
 		Bool m_milesAllocated = FALSE;
 		UnsignedInt m_lastUseTick = 0;
+		UnsignedInt m_lastReleaseMs = 0;
 	};
 
 	struct ActiveVoice

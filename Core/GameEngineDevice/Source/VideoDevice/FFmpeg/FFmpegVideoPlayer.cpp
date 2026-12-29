@@ -53,6 +53,7 @@ extern "C" {
 #endif
 
 #ifdef GGC_MILES_EMULATION
+#include "MilesAudioDevice/RA3AudioManager.h"
 #include "MilesEmulation.h"
 #endif
 
@@ -391,6 +392,18 @@ FFmpegVideoStream::~FFmpegVideoStream()
 // about half a second ahead of the picture
 //============================================================================
 
+#ifdef GGC_MILES_EMULATION
+namespace
+{
+Real currentMovieAudioVolume()
+{
+	if (const RA3AudioManager *ra3 = RA3AudioManager::tryGet())
+		return ra3->getEffectiveMovieVolume();
+	return TheAudio != nullptr ? TheAudio->getVolume(AudioAffect_Speech) : 1.0f;
+}
+} // namespace
+#endif
+
 void FFmpegVideoStream::pumpSoundtrack()
 {
 	if (!m_soundtrack)
@@ -420,7 +433,7 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 			if (videoStream->m_audioSink == nullptr)
 				return;
 			MilesEmu::videoAudioSetVolume(static_cast<MilesEmu::VideoAudio *>(videoStream->m_audioSink),
-				TheAudio->getVolume(AudioAffect_Speech));
+				currentMovieAudioVolume());
 		}
 		const size_t bytes = size_t(frames) * channels * sizeof(float);
 		videoStream->m_audioBuffer = static_cast<uint8_t *>(av_realloc(videoStream->m_audioBuffer, bytes));
@@ -493,6 +506,10 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 
 void FFmpegVideoStream::update()
 {
+#ifdef GGC_MILES_EMULATION
+	if (m_audioSink != nullptr)
+		MilesEmu::videoAudioSetVolume(static_cast<MilesEmu::VideoAudio *>(m_audioSink), currentMovieAudioVolume());
+#endif
 #ifdef RTS_USE_OPENAL
 	// Start audio playback
 	OpenALAudioStream* audioStream = (OpenALAudioStream*)TheAudio->getHandleForBink();
