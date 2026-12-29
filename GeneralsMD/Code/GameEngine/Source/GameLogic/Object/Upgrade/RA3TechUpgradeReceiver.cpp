@@ -117,7 +117,8 @@ void RA3TechUpgradeReceiver::loadPostProcess()
 
 //-------------------------------------------------------------------------------------------------
 // OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 4D7C00 / 741E70 / 6F8620 / 79B450 / 79B240 / 79B360 / 79B7D0 / 7ACFD0 / 7AD0D0,
-// E1; which module slot is which, E0) the Allied tech's source (claude_docs/r42_result_C.md three-(b), (continued) six-1; prodq2_1129.md)
+// E1; the slots by who calls them, E1: 7AD1A0 built, 727270 (the +8 of what a module's +12 gives); 79B7D0 taken, 779710 (+40); 7ACF20 gone, 7451D0
+// (+36); 7ACFD0, 7AD0D0 disabled and no more, 6DD630, 6DD670 (the +4 and +8 of its +196)) the Allied tech's source (claude_docs/r42_result_C.md three-(b), (continued) six-1; prodq2_1129.md)
 //-------------------------------------------------------------------------------------------------
 namespace
 {
@@ -170,6 +171,18 @@ Bool RA3TechUpgradeReceiver::ra3SourceBrokenFor(const Object *obj, const RA3Upgr
 		return FALSE;
 	const RA3TechUpgradeReceiver *r = ra3ReceiverFor(obj, u);
 	return r && r->ra3SourceBroken();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (78B520, E1) off the list of the one before, on that of this one
+void RA3TechUpgradeReceiver::ra3SetSource(ObjectID id)
+{
+	const Bool lists = RA3TechUpgrade::listsAllItServes();
+	if (lists)
+		RA3TechUpgrade::noteServed(m_ra3SourceID, ra3Upgrade(), getObject()->getID(), FALSE);
+	m_ra3SourceID = id;
+	if (lists)
+		RA3TechUpgrade::noteServed(id, ra3Upgrade(), getObject()->getID(), TRUE);
 }
 
 void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnectionLine> &out)
@@ -380,13 +393,14 @@ Bool RA3TechUpgradeReceiver::ra3FindSource(const Object *but)
 	Object *obj = getObject();
 	if (upgrade == nullptr)
 		return FALSE;
+	const Bool byStatus = RA3TechUpgrade::statusAfterNotice();
 	for (const Object *source : RA3TechUpgrade::reach(obj, obj->getControllingPlayer(), d->m_sources, d->m_radius, d->m_rectangular, ITER_FASTEST))
 	{
-		if (source == but || !RA3ObjectExtension::hasUpgrade(source, upgrade) || source->isDisabledByType(DISABLED_EMP) ||
+		if (source == but || !RA3ObjectExtension::hasUpgrade(source, upgrade) || (!byStatus && source->isDisabledByType(DISABLED_EMP)) ||
 			RA3WeaponStatuses::isOn(source, "UNDER_FROZEN") || RA3WeaponStatuses::isOn(source, "POWERED_DOWN_EMP"))
 			continue;
 		RA3ObjectExtension::giveUpgrade(obj, upgrade);
-		m_ra3SourceID = source->getID();
+		ra3SetSource(source->getID());
 		return TRUE;
 	}
 	return FALSE;
@@ -397,7 +411,7 @@ void RA3TechUpgradeReceiver::onCapture( Player *oldOwner, Player *newOwner )
 	if (!ra3TechSourceOn() || oldOwner == newOwner)
 		return;
 	const RA3UpgradeTemplate *u = ra3Upgrade();
-	m_ra3SourceID = INVALID_ID;
+	ra3SetSource(INVALID_ID);
 	if (u && RA3ObjectExtension::hasUpgrade(getObject(), u))
 		RA3ObjectExtension::removeUpgrade(getObject(), u);
 	ra3FindSource();

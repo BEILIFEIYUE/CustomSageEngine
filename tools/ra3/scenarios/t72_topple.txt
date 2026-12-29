@@ -1,6 +1,6 @@
 # t72_topple (72_6): a tank knocks a street light over, and a soldier then walks over the place where it stood. Red Alert 3 1.12 (7AE580, 7AC320,
 # E1): what falls over leaves the path grid first. The same with every switch: this watches that 72_6 breaks nothing.
-# Not run yet: the frames are estimates.
+# (12-27, 200) the soldier is sent to a place of the map: "near sl" was no place any more, the light is gone by then, and the order was none
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -12,6 +12,6 @@ timebase: 15
 5: h move near sl 280 0
 every 15: report h p sl
 120: expect sl dead
-121: p move near sl 0 150
+121: p move near start -380 -150
 300: expect p distance near start -380 -150 < 25
 301: quit

@@ -1,0 +1,34 @@
+# transfer_own_list: PLAYER_TRANSFER_OWNERSHIP_PLAYER from a computer player (583910 -> 852670 -> 8460C0).
+# How the values are had, from 1.12 only: 854400 puts a team of the map (teamBuildFromOldBuildSystem not said: 84B756 makes it 1) of a player with
+# an engine AI into that AI's list (+140's +20); the computer's defaultSkirmishTeam is made with the key at 0 (854C00) and stands in his own (+176).
+# 852670 calls 8460C0 twice, each time with the giver's +176 (8526C3 lea edi,[ebx+0B0h]; 8526C9 and 8526E1 push edi). So only what is in
+# defaultSkirmishTeam<Player> goes over; what is in the map's "team<Player>" stays the computer's.
+# GGC_RA3_TRANSFER_LISTS_OLD=1: everything goes over.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn p1 me AlliedPowerPlant at 1200 1650 facing 0
+0: spawn s_pp enemy SovietPowerPlant at 1650 1960 facing 180
+0: spawn s_unit1 enemy SovietAntiInfantryInfantry at 1700 1920 facing 180
+0: spawn s_unit2 enemy SovietAntiInfantryInfantry at 1740 1920 facing 180
+0: everyone stance HOLD_FIRE
+3: campaign5 scripts_on
+3: campaign5 name_unit s_unit1 Unit_SUnit1
+3: campaign5 ai_init_campaign @enemy 1 SovietBalanced
+# all of it to the scripts' team, then one back into defaultSkirmishTeam (838820, 850C10)
+5: campaign5 act SKIRMISH_AI_TRANSFER_ALL @enemy 0
+6: campaign5 act UNIT_AI_TRANSFER Unit_SUnit1 1
+7: expect campaign5 ai_recruitable_unit:s_unit1 = 1
+7: expect campaign5 ai_recruitable_unit:s_unit2 = 0
+7: expect campaign5 ai_recruitable_unit:s_pp = 0
+8: expect s_unit1 owner enemy
+8: campaign5 act PLAYER_TRANSFER_OWNERSHIP_PLAYER @enemy @me
+9: expect s_unit1 owner me
+9: ifr4new GGC_RA3_TRANSFER_LISTS_OLD expect s_unit2 owner enemy
+9: ifr4new GGC_RA3_TRANSFER_LISTS_OLD expect s_pp owner enemy
+9: ifr4old GGC_RA3_TRANSFER_LISTS_OLD expect s_unit2 owner me
+9: ifr4old GGC_RA3_TRANSFER_LISTS_OLD expect s_pp owner me
+12: quit

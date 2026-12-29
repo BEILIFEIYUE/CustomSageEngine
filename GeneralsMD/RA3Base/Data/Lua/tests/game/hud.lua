@@ -160,6 +160,11 @@ local steps = {
         ui.show("tacticalhud", nil, require("hud.tactical"))
       end
       cy = scenario.unit("cy")
+      -- (12-27) it begins on the selection's tab (0xAF1860, the user's Soviet playtest 20, S11): the structures' by a click
+      if bar.selected() ~= 1 then
+        click(bar.tab(1))
+        return false
+      end
       return cy ~= nil and bar.selected() == 1 and button("AlliedPowerPlant") ~= nil
     end, 300 },
   { "the tabs: structures and defences have something to build, the rest not yet", function()
@@ -181,7 +186,9 @@ local steps = {
       return state == "available" and canBuy and cryo == "locked"
     end, 30 },
   { "click: the satellite sweep (chosen)", function()
-      click(techstore.button(SWEEP_TECH))
+      if techstore.chosen() ~= SWEEP_TECH then		-- (12-27: a second click takes it back)
+        click(techstore.button(SWEEP_TECH))
+      end
       return techstore.chosen() == SWEEP_TECH
     end, 30 },
   { "click: confirm; it is bought, the store closed", function()
@@ -217,13 +224,16 @@ local steps = {
         return false
       end
       local o = game.object(cy)
-      spot.sweep = { x = o.x + 600, y = o.y }
+      -- (12-27) inside the playable area (cy is at y 1275.7 on the southern edge), and two distinct points for 85BC70's ray
+      spot.sweep = { x = o.x + 400, y = o.y + 300 }
       return game.lookAt(spot.sweep.x, spot.sweep.y)
     end, 30 },
   { "click the ground there: the sweep goes, the power charges again", function()
       if powers.aiming() then
-        local sx, sy = game.toScreen(spot.sweep.x, spot.sweep.y)
+        local dx = memo.sweepFirst and 120 or 0
+        local sx, sy = game.toScreen(spot.sweep.x + dx, spot.sweep.y)
         if sx then
+          memo.sweepFirst = not memo.sweepFirst
           ui.input.click(sx, sy)
         end
         return false
@@ -639,7 +649,7 @@ local function tick(t)
   elseif done then
     expect(true, step[1])
     current, since, memo.log = current + 1, 0, nil
-  elseif since > step[3] then
+  elseif since > (step[3] <= 60 and 4 * step[3] or step[3]) then		-- (12-27: the clips play in real time, the game as fast as it can)
     expect(false, step[1] .. " (not after " .. step[3] .. " frames)" .. (memo.log and (": " .. memo.log) or ""))
     current, since, memo.log = current + 1, 0, nil
   end

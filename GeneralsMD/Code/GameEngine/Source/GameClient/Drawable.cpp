@@ -2831,6 +2831,8 @@ static Bool computeHealthRegion( const Drawable *draw, IRegion2D& region )
 	// sanity
 	if( draw == nullptr )
 		return FALSE;
+	if( draw->getExtension() && draw->getExtension()->computeOwnHealthRegion( region ) )
+		return (region.hi.x > region.lo.x && region.hi.y > region.lo.y) ? TRUE : FALSE;
 
 	const Object *obj = draw->getObject();
 	if( obj == nullptr )
@@ -2921,6 +2923,12 @@ void Drawable::drawIconUI()
 			return;
 		if (m_extension && m_extension->showsNothingOver())
 			return;
+		if (m_extension && m_extension->drawOwnIconUI())
+		{
+			if (!obj->isEffectivelyDead() && drawsAnyUIText())
+				TheGameClient->addTextBearingDrawable(this);
+			return;
+		}
 
 		//Icons that can be drawn on dead things
 		drawHealthBar( healthBarRegion );
@@ -5763,6 +5771,15 @@ void TintEnvelope::update( Real stepMult )
 
 			if (attackRate.Length() > delta.Length() || delta.Length() <= FADE_RATE_EPSILON)
 			{
+				// OpenCNC (529450, 529500, E1) Red Alert 3's steps are 30 a second whatever the picture rate, so the last one ends on the peak.
+				// Ours are as long as the picture: one that would go past it did not get there, and a selection's flash was weak or not there at
+				// all. GGC_RA3_TINT_PEAK_OLD=1 (and Generals, whose steps are single): as before
+				static const Bool peakOld = getenv("GGC_RA3_TINT_PEAK_OLD") != nullptr && getenv("GGC_RA3_TINT_PEAK_OLD")[0] == '1';
+				if (stepMult != 1.0f && !peakOld)
+				{
+					m_currentColor = m_peakColor;
+					m_affect = TRUE;
+				}
 				// We are at the peak
 				if ( m_sustainCounter )
 				{

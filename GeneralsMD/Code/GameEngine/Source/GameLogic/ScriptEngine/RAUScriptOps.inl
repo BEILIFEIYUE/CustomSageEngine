@@ -49,7 +49,16 @@ void opReferenceToFirstMemberInArea(const RA3ScriptAction *a)
 void opAreaReference(const RA3ScriptAction *a)
 {
 	if (const PolygonTrigger *area = resolveTriggerArea(actStr(a, 1)))
-		state().areaRefs[normalizeScriptKey(actStr(a, 0))] = area->getTriggerName();
+	{
+		if (rauParityOn())
+		{
+			state().areaRefs[referenceKey(state().scope, actStr(a, 0))] = area->getTriggerName();
+		}
+		else
+		{
+			state().areaRefs[normalizeScriptKey(actStr(a, 0))] = area->getTriggerName();
+		}
+	}
 }
 
 // ---- units
@@ -86,7 +95,7 @@ void opMoveTeamToNamed(const RA3ScriptAction *a)
 void opCreateAtNamed(const RA3ScriptAction *a)
 {
 	if (const Object *at = unitOrRemains(actStr(a, 2)))
-		createOnTeamAt(AsciiString::TheEmptyString, resolveThingTemplate(actStr(a, 0).str()), resolveTeam(actStr(a, 1)), *at->getPosition(), 0.0f);
+		createOnTeamAt(AsciiString::TheEmptyString, resolveThingTemplate(actStr(a, 0).str()), resolveTeam(actStr(a, 1), rauParityOn()), *at->getPosition(), 0.0f);
 }
 
 /// 0x587540: the dead ones too
@@ -199,7 +208,10 @@ void opFirePowerOnNamed(const RA3ScriptAction *a)
 	for (const Player *p : playersOf(a, 0))
 		if (RA3SpecialPowerModule *power = scriptPowerOf(p, sp))
 		{
-			power->doSpecialPowerAtObject(target, COMMAND_FIRED_BY_SCRIPT);
+			if (rauParityOn())
+				power->doSpecialPowerAtLocation(target->getPosition(), INVALID_ANGLE, COMMAND_FIRED_BY_SCRIPT);		// (ra3ep1 0x599B90 -> 0x58DB80 vt+0x34)
+			else
+				power->doSpecialPowerAtObject(target, COMMAND_FIRED_BY_SCRIPT);
 			return;
 		}
 }
@@ -246,6 +258,32 @@ void opRunSequentialCopy(const RA3ScriptAction *a)
 		return;
 	SequentialScript run;
 	run.script = found.script;
+	if (rauParityOn())
+	{
+		// (ra3ep1 0x5ABEF0 -> 0x5AA2A0(script, 1) -> 0x59FB80(1) / 0x595790(1)):
+		// Deep-copy script and immediately freeze every non-"<This Object>" UNIT(14) parameter's current target ObjectID.
+		run.ownedScript = std::shared_ptr<RA3Script>(found.script->clone());
+		run.script = run.ownedScript.get();
+		const auto freezeParm = [](RA3ScriptParameter &p)
+		{
+			if (p.m_type != RA3ScriptParameter::UNIT || p.m_string == "<This Object>" || p.m_string.isEmpty() || p.m_string.str()[0] == '\x1F')
+				return;
+			if (const Object *bound = unitOrRemains(p.m_string))
+			{
+				p.m_boundObjectID = bound->getID();
+				const std::string frozen = "\x1F" + std::to_string(bound->getID()) + "\x1F" + p.m_string.str();
+				p.m_string = frozen.c_str();
+			}
+		};
+		for (RA3ScriptOrCondition *clause = run.ownedScript->m_or.get(); clause; clause = clause->m_next.get())
+			for (RA3ScriptCondition *c = clause->m_first.get(); c; c = c->m_next.get())
+				for (RA3ScriptParameter &p : c->m_parms)
+					freezeParm(p);
+		for (RA3ScriptAction *head : { run.ownedScript->m_action.get(), run.ownedScript->m_falseAction.get() })
+			for (RA3ScriptAction *act = head; act; act = act->m_next.get())
+				for (RA3ScriptParameter &p : act->m_parms)
+					freezeParm(p);
+	}
 	run.owner = found.owner;
 	run.objectID = obj->getID();
 	appendSequence(run, TRUE);

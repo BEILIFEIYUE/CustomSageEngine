@@ -84,6 +84,9 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Pathfinder.h"	// (rules 4, E148 12-04: RA3Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3ExperienceLevelTemplate.h"
+#include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Scripts.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
@@ -5950,6 +5953,11 @@ static unsigned outlineOf(const Drawable *draw)
 //-------------------------------------------------------------------------------------------------
 void RA3ModelDraw::renderOutlines(CameraClass *camera)
 {
+	// CC3 1.9 IDA 0x00BE19A8 / 0x00470ECB / 0x00470EE3 (E1 + E2): Tiberium series has zero 3D post-FX
+	// silhouette outlines on hover or selection (hover only triggers the overhead health bar).
+	const char *cc3SelOld = getenv("GGC_CC3_SELECTION_FEEDBACK_OLD");
+	if (Sage::tiberiumGame() && !(cc3SelOld != nullptr && cc3SelOld[0] == '1'))
+		return;
 	const UnsignedInt frame = s_frame;
 	// GGC_RA3_OUTLINES=0: none (to compare)
 	static const bool outlines = !getenv("GGC_RA3_OUTLINES") || getenv("GGC_RA3_OUTLINES")[0] != '0';
@@ -6170,6 +6178,239 @@ static bool aimCursorWaterOn()
 
 void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 {
+	// CC3 1.9 IDA 0x00785155, 0x0077C69B, 0x005F9C5D, 0x0047A6A1, 0x0046F484, 0x004755F5, 0x00787516 (E1 + E2):
+	// Locally controlled selected objects (and individual squad members when UseSimpleHordeDecals is false) render
+	// their current ExperienceLevelTemplate <Decal> on the ground with Decal.fx Merge two-pass stencil blending.
+	const char *cc3SelOld = getenv("GGC_CC3_SELECTION_FEEDBACK_OLD");
+	if (Sage::tiberiumGame() && !(cc3SelOld != nullptr && cc3SelOld[0] == '1') &&
+	    camera && s_first && TheTerrainLogic && RA3Render::ready() && TheRA3ExperienceLevelStore)
+	{
+		const Player *local = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		if (local)
+		{
+			const Bool isSP = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
+			const double nowSec = RA3Render::clientSeconds();
+			RA3Render::View cc3DecalView;
+			viewOf(camera, cc3DecalView);
+			static const RA3Render::Attribute CC3_DECAL_ATTRS[] = {
+				{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
+				{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
+				{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
+			};
+			struct CC3MergeBatch
+			{
+				const Sage::Asset *maskTex = nullptr;
+				const Sage::Asset *baseTex = nullptr;
+				std::vector<GridVertex> verts;
+				std::vector<uint16_t> idx;
+			};
+			static std::vector<CC3MergeBatch> mergeBatches;
+			static std::vector<GridVertex> singleVerts;
+			static std::vector<uint16_t> singleIdx;
+			static std::set<const Drawable *> drawnDrawables;
+			mergeBatches.clear();
+			drawnDrawables.clear();
+			const int CC3_STEPS = 12;
+
+			for (RA3ModelDraw *md = s_first; md; md = md->m_nextDraw)
+			{
+				if (md->m_visibleFrame != s_frame || md->m_obscured)
+					continue;
+				const Drawable *draw = md->getDrawable();
+				if (!draw || draw->isDrawableEffectivelyHidden() || !drawnDrawables.insert(draw).second)
+					continue;
+				const Object *obj = draw->getObject();
+				if (!obj || obj->isEffectivelyDead() || obj->getControllingPlayer() != local)
+					continue;
+				// 0x005F9C5D: parent HORDE container does not draw a decal when UseSimpleHordeDecals == false
+				if (RA3HordeContain::of(obj) != nullptr)
+					continue;
+				const Object *squad = RA3HordeMemberUpdate::squadOf(obj);
+				const Bool selected = draw->isSelected() || (squad && squad->getDrawable() && squad->getDrawable()->isSelected());
+				if (!selected)
+					continue;
+				const Object *rankObj = squad ? squad : obj;
+				Int rank = static_cast<Int>(rankObj->getVeterancyLevel()) + 1;
+				if (const RA3ExperienceTracker *rxp = RA3ObjectExtension::experienceTracker(const_cast<Object *>(rankObj)))
+					if (rxp->getCurrentRank() > rank)
+						rank = rxp->getCurrentRank();
+				if (rank < 1)
+					rank = 1;
+
+				const RA3ExperienceLevelTemplate *lvl = TheRA3ExperienceLevelStore->findLevelByRank(obj->getTemplate(), rank, isSP);
+				if (!lvl && rank != 1)
+					lvl = TheRA3ExperienceLevelStore->findLevelByRank(obj->getTemplate(), 1, isSP);
+				if (!lvl && squad)
+				{
+					lvl = TheRA3ExperienceLevelStore->findLevelByRank(squad->getTemplate(), rank, isSP);
+					if (!lvl && rank != 1)
+						lvl = TheRA3ExperienceLevelStore->findLevelByRank(squad->getTemplate(), 1, isSP);
+				}
+				if (!lvl || (!lvl->hasDecal() && !lvl->hasSelectionDecal()))
+					continue;
+				const RA3ExperienceLevelTemplate::DecalInfo &dec = lvl->hasDecal() ? lvl->getDecal() : lvl->getSelectionDecal();
+				const Real size = dec.minRadius > 0.0f ? dec.minRadius : dec.sizeX;
+				if (size <= 0.0f || dec.texture.isEmpty())
+					continue;
+				const Sage::Asset *tex1 = SageAssetManager::findAny("Texture", dec.texture.str());
+				if (!tex1)
+					continue;
+				const bool isMerge = (dec.styleEnum == 7 || strcmp(dec.style.str(), "MERGE_DECAL") == 0) && !dec.texture2.isEmpty();
+				const Sage::Asset *tex2 = isMerge ? SageAssetManager::findAny("Texture", dec.texture2.str()) : nullptr;
+
+				// 0x004755F5: sine opacity throb over OpacityThrobTime (ms, default 1000)
+				const double periodMs = dec.opacityThrobTime > 0.0f ? static_cast<double>(dec.opacityThrobTime) : 1000.0;
+				const double phase = fmod(nowSec * 1000.0, periodMs) / periodMs;
+				const float throbT = (sinf(static_cast<float>(phase * 6.283185307179586)) + 1.0f) * 0.5f;
+				const float curOpacity = dec.opacityMin + (dec.opacityMax - dec.opacityMin) * throbT;
+				if (curOpacity <= 0.001f)
+					continue;
+
+				// 0x0047A6A1 + 0x004755F5: non-rotating (angle = 0) unless RotationsPerMinute != 0
+				const float angle = dec.rotationsPerMinute != 0.0f
+					? static_cast<float>(nowSec * static_cast<double>(dec.rotationsPerMinute) * (6.283185307179586 / 60.0))
+					: 0.0f;
+				const float dc = cosf(angle), ds = sinf(angle);
+				const float half = size * 0.5f;
+
+				// 0x00785155 -> 0x005EE476: house color tint
+				const unsigned house = ((unsigned)obj->getIndicatorColor() & 0xFFFFFFu);
+				const float linR = powf(((house >> 16) & 0xFFu) / 255.0f, 2.2f);
+				const float linG = powf(((house >> 8) & 0xFFu) / 255.0f, 2.2f);
+				const float linB = powf((house & 0xFFu) / 255.0f, 2.2f);
+				const bool isAdd = (dec.styleEnum == 4 || dec.styleEnum == 6 ||
+				                    strcmp(dec.style.str(), "ADDITIVE_DECAL") == 0 ||
+				                    strcmp(dec.style.str(), "ADDITIVE_DECAL_DYNAMIC") == 0);
+				const float rgbMul = isAdd ? curOpacity : 1.0f;
+
+				Coord3D interpPos;
+				draw->getInterpolatedPosition(&interpPos);
+
+				std::vector<GridVertex> *dstV = &singleVerts;
+				std::vector<uint16_t> *dstI = &singleIdx;
+				if (isMerge && tex2)
+				{
+					CC3MergeBatch *found = nullptr;
+					for (CC3MergeBatch &b : mergeBatches)
+						if (b.maskTex == tex1 && b.baseTex == tex2 && b.verts.size() + (CC3_STEPS + 1) * (CC3_STEPS + 1) <= 65535)
+						{
+							found = &b;
+							break;
+						}
+					if (!found)
+					{
+						mergeBatches.push_back(CC3MergeBatch());
+						found = &mergeBatches.back();
+						found->maskTex = tex1;
+						found->baseTex = tex2;
+					}
+					dstV = &found->verts;
+					dstI = &found->idx;
+				}
+				else
+				{
+					singleVerts.clear();
+					singleIdx.clear();
+				}
+
+				const uint16_t base = static_cast<uint16_t>(dstV->size());
+				for (int j = 0; j <= CC3_STEPS; ++j)
+				{
+					for (int i = 0; i <= CC3_STEPS; ++i)
+					{
+						GridVertex gv;
+						const float u = static_cast<float>(i) / CC3_STEPS;
+						const float w = static_cast<float>(j) / CC3_STEPS;
+						const float lx = (u * 2.0f - 1.0f) * half;
+						const float ly = (w * 2.0f - 1.0f) * half;
+						const Real wx = interpPos.x + lx * dc - ly * ds;
+						const Real wy = interpPos.y + lx * ds + ly * dc;
+						Real wz = TheTerrainLogic->getGroundHeight(wx, wy), seaZ = 0.0f;
+						if (TheTerrainLogic->isUnderwater(wx, wy, &seaZ) && seaZ > wz)
+							wz = seaZ;
+						gv.position[0] = wx;
+						gv.position[1] = wy;
+						gv.position[2] = wz + 0.6f;
+						gv.uv[0] = u;
+						gv.uv[1] = 1.0f - w;
+						gv.color[0] = linR * rgbMul;
+						gv.color[1] = linG * rgbMul;
+						gv.color[2] = linB * rgbMul;
+						gv.color[3] = curOpacity;
+						dstV->push_back(gv);
+					}
+				}
+				for (int j = 0; j < CC3_STEPS; ++j)
+				{
+					for (int i = 0; i < CC3_STEPS; ++i)
+					{
+						const uint16_t a = static_cast<uint16_t>(base + j * (CC3_STEPS + 1) + i);
+						const uint16_t b = static_cast<uint16_t>(a + 1);
+						const uint16_t d = static_cast<uint16_t>(a + CC3_STEPS + 1);
+						const uint16_t e = static_cast<uint16_t>(d + 1);
+						const uint16_t quad[6] = {a, b, e, a, e, d};
+						dstI->insert(dstI->end(), quad, quad + 6);
+					}
+				}
+
+				if (!(isMerge && tex2) && !singleIdx.empty())
+				{
+					RA3Render::EffectDraw fx;
+					if (fx.begin("Decal", isAdd ? "Add" : "Alpha", cc3DecalView))
+					{
+						fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+						fx.setMatrix("WorldViewProjection", cc3DecalView.viewProj, 4);
+						const unsigned long long t1 = RA3Render::assetTexture(tex1);
+						fx.texture("BaseSampler", t1 ? t1 : RA3Render::solidTexture(0xFFFFFFFF));
+						fx.drawClient(CC3_DECAL_ATTRS, 3, sizeof(GridVertex), singleVerts.data(),
+						              (unsigned)singleVerts.size(), singleIdx.data(), (unsigned)singleIdx.size(), 2);
+					}
+				}
+			}
+
+			// 0x00787516 + Decal.fx technique Merge:
+			// Pass P0 stamps stencil bit 0x20 over all selected units' interior MaskTexture (Texture, AlphaRef 0x60, ColorWrite 0);
+			// Pass P1 renders all outer house-colored rings BaseTexture (Texture2, AlphaRef 0x60) where (stencil & 0x20) == 0.
+			if (!mergeBatches.empty())
+			{
+				const unsigned kMergeBit = 0x20u; // orthogonal to VK8_OUTLINE_MASK (0xC0u)
+				for (const CC3MergeBatch &b : mergeBatches)
+				{
+					if (b.idx.empty())
+						continue;
+					RA3Render::EffectDraw fx0;
+					if (!fx0.begin("Decal", "Alpha", cc3DecalView))
+						continue;
+					fx0.setMatrix("World", RA3Render::Mat::identity(), 3);
+					fx0.setMatrix("WorldViewProjection", cc3DecalView.viewProj, 4);
+					const unsigned long long tm = RA3Render::assetTexture(b.maskTex);
+					fx0.texture("BaseSampler", tm ? tm : RA3Render::solidTexture(0xFFFFFFFF));
+					fx0.setColorWrite(0u);
+					fx0.setAlphaTest(true, 7u /*GreaterEqual*/, 0x60u);
+					fx0.setStencil(true, 8u /*Always*/, 3u /*Replace*/, kMergeBit, kMergeBit, kMergeBit);
+					fx0.drawClient(CC3_DECAL_ATTRS, 3, sizeof(GridVertex), b.verts.data(),
+					               (unsigned)b.verts.size(), b.idx.data(), (unsigned)b.idx.size(), 2);
+				}
+				for (const CC3MergeBatch &b : mergeBatches)
+				{
+					if (b.idx.empty())
+						continue;
+					RA3Render::EffectDraw fx1;
+					if (!fx1.begin("Decal", "Alpha", cc3DecalView))
+						continue;
+					fx1.setMatrix("World", RA3Render::Mat::identity(), 3);
+					fx1.setMatrix("WorldViewProjection", cc3DecalView.viewProj, 4);
+					const unsigned long long tb = RA3Render::assetTexture(b.baseTex);
+					fx1.texture("BaseSampler", tb ? tb : RA3Render::solidTexture(0xFFFFFFFF));
+					fx1.setColorWrite(15u);
+					fx1.setAlphaTest(true, 7u /*GreaterEqual*/, 0x60u);
+					fx1.setStencil(true, 6u /*NotEqual*/, 1u /*Keep*/, kMergeBit, kMergeBit, 0u);
+					fx1.drawClient(CC3_DECAL_ATTRS, 3, sizeof(GridVertex), b.verts.data(),
+					               (unsigned)b.verts.size(), b.idx.data(), (unsigned)b.idx.size(), 2);
+				}
+			}
+		}
+	}
 	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39; the user's Q39 screenshot, E3: a selected Allied war factory shows a
 	// big ring with spanners round it in its player's colour; the data, E2: its ModuleTag_RepairDecal's SELECTED state has a
 	// ShadowInfo ADDITIVE_DECAL, Decal_Rig_CO, SizeX / SizeY $REPAIR_DRONE_HOME_DECAL_SIZE, UseHouseColor, LocalPlayerOnly) the

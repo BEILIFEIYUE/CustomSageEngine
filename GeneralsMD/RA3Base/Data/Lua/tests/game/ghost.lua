@@ -15,7 +15,7 @@ local ui = require("ui")
 local bar = require("hud.commandbar")
 
 local NAME = "AlliedPowerPlant"
-local HOLD = 240		-- frames each is shown
+local HOLD = 120		-- frames each is shown (15 a second: 8 seconds)
 
 local me = game.localPlayer()
 local cy = nil
@@ -25,8 +25,12 @@ local function expect(ok, text)
   return scenario.expect(ok, text)
 end
 
--- the mouse over a point of the window, when the interface is not there
+-- the mouse over a point of the window, when the interface is not there (and inside the edge-scroll strip)
 local function overGround(x, y)
+  local w, h = ui.viewport()
+  if x < 24 or y < 24 or x >= w - 24 or y >= h - 24 then
+    return false
+  end
   ui.input.move(x, y)
   return ui.hover() == nil
 end
@@ -98,6 +102,11 @@ local steps = {
         ui.show("tacticalhud", nil, require("hud.tactical"))
       end
       cy = scenario.unit("cy")
+      -- (0xAF1860, 0xAE56B0: the bar starts on the tab of what is selected, empty; the buildings' is opened by a click)
+      if cy ~= nil and bar.selected() ~= 1 then
+        click(bar.tab(1))
+        return false
+      end
       return cy ~= nil and bar.button(NAME) ~= nil
     end, 300 },
   { "click: the power plant is built", function()
@@ -170,6 +179,8 @@ local steps = {
         local m = a % 30
         return math.abs(m - r) < 0.05 or math.abs(m - r - 30) < 0.05 or math.abs(m - r + 30) < 0.05
       end
+      -- (this map's grid is 4.115 off across: the original's own buildings on it, T20's Reactor at 1163.82, 2103.02 (f3660): 2310.0, 664.115)
+      v = v - 4.115
       local onGrid = (at(u, 0) and at(v, 15)) or (at(u, 15) and at(v, 0))
       if not (gr and gr.footprint == 6 and gr.footprintBlocked == 0 and gr.cells > 60 and onGrid) then
         memo.log = string.format("at %.1f,%.1f (%.1f, %.1f on the grid): grid %s", g.x, g.y, u, v, gr and string.format("%d cells, %d under it (%d blocked), %d blocked",
@@ -182,11 +193,12 @@ local steps = {
         scenario.log(string.format("grid: %d cells, %d under it, %d around it blocked", gr.cells, gr.footprint, gr.blocked))
       end
       return game.frame() - memo.from >= HOLD
-    end, HOLD + 60 },
+    end, 2 * HOLD + 60 },   -- (the limits count 30 a second)
   { "the mouse over the yard: red, the cells under the yard may not be built on", function()
       local o = game.object(cy)
-      local sx, sy = game.toScreen(o.x, o.y)
+      local sx, sy = game.toScreen(o.x, o.y, o.z)
       if not sx or not overGround(sx, sy) then
+        game.lookAt(o.x, o.y)
         memo.log = "the yard not in view"
         return false
       end
@@ -221,7 +233,7 @@ local steps = {
         return false
       end
       return game.frame() - memo.red >= HOLD
-    end, HOLD + 60 },
+    end, 2 * HOLD + 60 },   -- (the limits count 30 a second)
   { "a right click: not placed; nothing drawn", function()
       if bar.placing() then
         ui.input.rightClick(ui.mouse())

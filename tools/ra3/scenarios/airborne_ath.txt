@@ -39,7 +39,11 @@ faction: Soviet Allies
 every 30: report a1 t1 v1
 # A. the Sea-Wing
 30: expect a1 grounded
-43: expect a1 grounded
+41: expect a1 grounded
+# (199, 12-27: 7D9F10, E1: 7A9870 mover first, 73AEA0 after it, as at 285 below: airborne at 42, =1 at 43)
+42: ifr4new GGC_RA3_AFTER_MOVE_OLD expect a1 airborne
+42: ifr4old GGC_RA3_AFTER_MOVE_OLD expect a1 grounded
+43: expect a1 airborne
 44: expect a1 airborne
 100: expect a1 locomotorset SET_SUPERSONIC
 # (744BA0, E1) with no move ordered it is not TAKING_OFF: past AirborneTargetingHeight its PreferredHeightDamping, 0.2, slows it (sent off at once, 1002, 52

@@ -28,12 +28,15 @@
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
 #include "Common/SagePathMusic.h"
 #include "Common/file.h"
 #include "GameClient/RA3AudioSettings4.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -465,10 +468,22 @@ void Music::work()
 	}
 }
 
+static bool scriptOpParityOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+		return false;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 void Music::fadeLevel(bool up, float seconds)
 {
 	if (seconds <= 0.0f)
+	{
+		if (scriptOpParityOn())
+			setLevel(up ? 1.0f : 0.0f);		// (0x4FCFA0 / 0x4FCFD0: <= 0s snaps gain immediately)
 		return;
+	}
 	m_levelRate = (up ? 1.0f : -1.0f) / (seconds * 1000.0f);
 	m_levelTime = timeGetTime();
 }
@@ -496,7 +511,7 @@ void Music::updateLevel()
 	}
 	m_level = up ? 1.0f : 0.0f;
 	m_levelRate = 0.0f;
-	if (!up)
+	if (!up && !scriptOpParityOn())
 		stop(0);
 }
 

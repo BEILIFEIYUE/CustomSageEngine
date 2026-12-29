@@ -35,6 +35,11 @@ void postEvent(Object *obj, Int event)
 			st.callingObject = obj->getID();
 			st.currentSidePlayer = obj->getControllingPlayer();
 			s->m_delaySeconds = 0;
+			if (rauParityOn())
+			{
+				s->m_delaySecondsReal = 0.0f;
+				s->m_nextEvalFrame = 0;
+			}
 			trace("event", st.scope, s->getName(), event);
 			runScript(s);
 			st.callingObject = INVALID_ID;
@@ -79,7 +84,13 @@ Bool evaluatesNow(const SequentialScript &run, Player *player)
 	Player *const before = st.currentSidePlayer;
 	st.currentSidePlayer = player;
 	const ScopeOfNames scope(run.owner);
-	const FoundScript found = findScoped(actStr(next, 0));
+	FoundScript found = findScoped(actStr(next, 0));
+	if (!found.script && rauParityOn() && strchr(actStr(next, 0).str(), '/') == nullptr && !run.owner.empty())
+	{
+		// (ra3ep1 0x5A2E30 -> 0x59F8D0, fallback 0x594710 in root/neutral scope "")
+		const ScopeOfNames neutralScope("");
+		found = findScoped(actStr(next, 0));
+	}
 	const Bool holds = found.script && evaluateScriptOrConditions(found.script);
 	st.currentSidePlayer = before;
 	return holds;

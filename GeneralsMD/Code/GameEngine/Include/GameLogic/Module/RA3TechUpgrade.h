@@ -64,18 +64,22 @@ public:
 	/// source it is look again (none found: the upgrade kept, the source broken); well again: those within its reach without the
 	/// upgrade or with a broken source look again. Only under RA3TechUpgradeReceiver::ra3TechSourceOn
 	static void ra3NoteDisabled( Object *obj, DisabledType type, Bool on );
-	/// (GD-5; 79B360, its slot 9 = onDelete by Generals' order of the slots, E0) gone (destroyed, sold): every receiver of its
-	/// player within its reach loses what it hands on (UG-4's undoing not done: STAND-IN), those whose source it was none; none
-	/// looks again
+	/// (776430, E1) a receiver on the list of `source`'s module for that upgrade, or off it
+	static Bool listsAllItServes();
+	static Bool statusAfterNotice();
+	static void noteServed( ObjectID source, const RA3UpgradeTemplate *upgrade, ObjectID receiver, Bool on );
+	/// (7ACF20 -> 79B360; the slot +36 of a module's first table, which 7451D0 calls of all as the object goes, E1) gone (destroyed, sold): every
+	/// receiver of its player within its reach loses what it hands on, and with it looks for another source (7AD1B0)
 	virtual void onDelete() override;
-	/// (GD-5; its slot 10, E0) taken: as gone for the old player's receivers, as handed on (79B240) for the new player's
+	/// (7ACF50; the slot +40, which 779710 calls with the old player and the new, E1) taken: as gone for the old player's receivers, as handed on (79B240)
+	/// for the new player's
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 private:
 	const RA3UpgradeTemplate *handsOn() const;
 	template <class F> void eachInReach(const Player *of, F f) const;
 	void sourceOut();
-	std::vector<ObjectID> m_handedTo;		///< (+32) those it has handed it to itself; not saved (6F8130)
+	std::vector<ObjectID> m_handedTo;		///< (+32) those it is the source of, in the order they came (78B520); not saved (6F8130)
 
 	// RA3TechUpgradeOld.inl
 	void upgradeImplementationOld();
@@ -83,7 +87,7 @@ private:
 	void ra3TakeBackOld( const Player *player );
 	void ra3SourceWellOld();
 	static void ra3NoteDisabledOld( Object *obj, DisabledType type, Bool on );
-	/// (GD-5) the objects of `player` within its reach that it hands on to (STAND-IN: its ObjectFilter as the import's Objects)
+	/// (GD-5) the objects of `player` within its reach that it hands on to
 	std::vector<Object *> ra3InReach( const Player *player ) const;
 	/// (GD-5) what it hands on that its object has (the object upgrades of its activation mask)
 	std::vector<const RA3UpgradeTemplate *> ra3Gives() const;

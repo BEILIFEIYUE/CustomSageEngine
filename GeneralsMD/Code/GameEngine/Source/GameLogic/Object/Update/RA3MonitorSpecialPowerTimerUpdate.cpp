@@ -68,7 +68,8 @@ void RA3MonitorSpecialPowerTimerUpdateModuleData::buildFieldParse(MultiIniFieldP
 RA3MonitorSpecialPowerTimerUpdate::RA3MonitorSpecialPowerTimerUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_ready(FALSE)
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	if (!RA3ObjectExtension::looksWhenMade())		// (6F3BA0, E2: no frame)
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------

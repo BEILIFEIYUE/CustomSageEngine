@@ -954,12 +954,18 @@ int gObject(lua_State *L)
 	}
 	setString(L, "displayName", shown.str());
 	{
-		const std::string &img = (transformed && hasObjHelp && !objHelp.buttonImageTransformed.empty())
+		const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+		const bool cc3Hud = Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1');
+		std::string img = (transformed && hasObjHelp && !objHelp.buttonImageTransformed.empty())
 			? objHelp.buttonImageTransformed : std::string(RA3GameObjectTemplate::of(o->getTemplate()).getButtonImageName().str());
+		if (cc3Hud && img.empty() && hasObjHelp)
+			img = !objHelp.buttonImage.empty() ? objHelp.buttonImage : objHelp.selectPortrait;
 		if (!img.empty())
 			setString(L, "image", img.c_str());
-		const std::string &port = (transformed && hasObjHelp && !objHelp.selectPortraitTransformed.empty())
+		std::string port = (transformed && hasObjHelp && !objHelp.selectPortraitTransformed.empty())
 			? objHelp.selectPortraitTransformed : std::string(RA3GameObjectTemplate::of(o->getTemplate()).getPortraitName().str());
+		if (cc3Hud && port.empty() && hasObjHelp)
+			port = !objHelp.selectPortrait.empty() ? objHelp.selectPortrait : objHelp.buttonImage;
 		if (!port.empty())
 			setString(L, "portrait", port.c_str());
 		if (hasObjHelp)
@@ -1313,6 +1319,20 @@ int gCommands(lua_State *L)
 				setString(L, "queue", RA3GameObjectTemplate::of(t).getQueueType().str());
 			if (!RA3GameObjectTemplate::of(t).getButtonImageName().isEmpty())
 				setString(L, "image", RA3GameObjectTemplate::of(t).getButtonImageName().str());
+			else
+			{
+				const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+				if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
+				{
+					RA3UIData::ObjectHelp th;
+					if (RA3UIData::objectHelp(t->getName().str(), th))
+					{
+						const std::string &bimg = !th.buttonImage.empty() ? th.buttonImage : th.selectPortrait;
+						if (!bimg.empty())
+							setString(L, "image", bimg.c_str());
+					}
+				}
+			}
 		}
 		else
 		{
@@ -1321,8 +1341,22 @@ int gCommands(lua_State *L)
 			{
 				// (an upgrade: its button's image, from its LogicCommand's button)
 				RA3UIData::Command rc;
+				bool setUpgImg = false;
 				if (RA3UIData::command(cbCmd, rc) && !rc.states.empty() && !rc.states[0].image.empty())
+				{
 					setString(L, "image", rc.states[0].image.c_str());
+					setUpgImg = true;
+				}
+				if (!setUpgImg && u)
+				{
+					const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+					if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
+					{
+						RA3UIData::UpgradeHelp uh;
+						if (RA3UIData::upgradeHelp(u->getUpgradeName().str(), uh) && !uh.iconImage.empty())
+							setString(L, "image", uh.iconImage.c_str());
+					}
+				}
 				// OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
 				// time (seconds)
 				if (!rc.states.empty())
@@ -1565,6 +1599,22 @@ int gTemplate(lua_State *L)
 		RA3UIData::ObjectHelp help;
 		if (RA3UIData::objectHelp(t->getName().str(), help))
 		{
+			const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+			if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
+			{
+				if (RA3GameObjectTemplate::of(t).getButtonImageName().isEmpty())
+				{
+					const std::string &bimg = !help.buttonImage.empty() ? help.buttonImage : help.selectPortrait;
+					if (!bimg.empty())
+						setString(L, "image", bimg.c_str());
+				}
+				if (RA3GameObjectTemplate::of(t).getPortraitName().isEmpty())
+				{
+					const std::string &pimg = !help.selectPortrait.empty() ? help.selectPortrait : help.buttonImage;
+					if (!pimg.empty())
+						setString(L, "portrait", pimg.c_str());
+				}
+			}
 			if (!help.typeDescription.empty())
 				setString(L, "typeDescription", help.typeDescription.c_str());
 			if (!help.description.empty())
@@ -1610,8 +1660,14 @@ int gTemplate(lua_State *L)
 					RA3UIData::UpgradeHelp uh;
 					lua_createtable(L, 0, 3);
 					setString(L, "name", engine.c_str());
-					if (RA3UIData::upgradeHelp(uname.c_str(), uh) && !uh.displayName.empty())
-						setString(L, "key", uh.displayName.c_str());
+					if (RA3UIData::upgradeHelp(uname.c_str(), uh))
+					{
+						if (!uh.displayName.empty())
+							setString(L, "key", uh.displayName.c_str());
+						const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+						if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1') && !uh.iconImage.empty())
+							setString(L, "image", uh.iconImage.c_str());
+					}
 					setBool(L, "met", me && u && RA3Player::of(me)->hasRA3UpgradeComplete(u));
 					lua_rawseti(L, -2, ++dn);
 				}
@@ -4220,9 +4276,15 @@ int gAbilities(lua_State *L)
 			}
 			// OpenCNC (E121 11-30, BTN-1; r43_result_A-cont 8-1, R43A-12, E1) an Unpack / AssembleStructure button places a building:
 			// which (RA3SpecialAbilityUpdate::placedBuilding: the first STRUCTURE it becomes / puts up)
-			if (sp && (c.kind == "Unpack" || c.kind == "AssembleStructure"))
+			const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+			const bool cc3UnpackCheck = Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1');
+			if (sp && (c.kind == "Unpack" || c.kind == "AssembleStructure" || cc3UnpackCheck))
 				if (const ThingTemplate *tt = RA3SpecialAbilityUpdate::placedBuilding(o, sp))
+				{
 					setString(L, "place", tt->getName().str());
+					if (cc3UnpackCheck && c.kind != "Unpack" && c.kind != "AssembleStructure")
+						setString(L, "kind", "Unpack");
+				}
 			const Int state = RA3ToggleAbilityUpdate::stateOf(o, sp);
 			if (state >= 0)
 				setInteger(L, "state", state + 1);

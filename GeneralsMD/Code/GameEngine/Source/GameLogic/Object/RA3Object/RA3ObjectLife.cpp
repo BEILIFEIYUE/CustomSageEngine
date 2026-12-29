@@ -151,6 +151,12 @@ void RA3ObjectExtension::makeModules(const ThingTemplate *tt, Team *team)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3ObjectExtension::looksWhenMade()
+{
+	return isNew( GGC_LOGIC_ENV("GGC_RA3_FIRST_WAKE_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (OpenCNC) how its AI feels about others, and what it shoots first: its team's
 void RA3ObjectExtension::moodOfTeam(Team *team)
 {
@@ -472,7 +478,7 @@ Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 	return TRUE;
 }
 
-/// (78E360, E1) a dead one's is dropped, but a push throws the dead too
+/// (78E360, E1) a dead one's does nothing to it (but Uprising's scripts hear of it, 7E1AF0 -> 7E1A60, E2), but a push throws the dead too
 /*static*/ void RA3ObjectExtension::deliverKeptHit(Object *obj, UnsignedInt order)
 {
 	RA3ObjectExtension *of = get( obj );
@@ -494,7 +500,8 @@ Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 			continue;
 		KeptHit kept = of->m_keptHits[i];
 		of->m_keptHits.erase( of->m_keptHits.begin() + i );
-		if (obj->isEffectivelyDead() || obj->isDestroyed())
+		const Bool told = deadAskNothing() && isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_TOLD_OLD") );
+		if (obj->isDestroyed() || (obj->isEffectivelyDead() && !told))
 			return;
 		const RA3DamageWeaponScope by( kept.weapon, kept.fired, &kept.hit );
 		of->attemptDamage( &kept.hit );

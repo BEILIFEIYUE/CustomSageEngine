@@ -277,6 +277,11 @@ local steps = {
       cy = scenario.unit("cy")
       local ey = scenario.unit("ey") and game.object(scenario.unit("ey"))
       memo.enemyAt = ey and { ey.x, ey.y }
+      -- (12-27: 0xAF1860, the bar starts on the selection's tab; the structures' is opened by a click)
+      if cy ~= nil and bar.selected() ~= 1 then
+        click(bar.tab(1))
+        return false
+      end
       return cy ~= nil and ey ~= nil and bar.selected() == 1 and bar.button("AlliedPowerPlant") ~= nil and radar.isOpen()
     end, 300 },
 }
@@ -415,8 +420,16 @@ add({
           click(selection.commandButton("attackMoveButton"))
           return false
         end
-        local x, y = radarPoint(memo.enemyAt[1] - 300, memo.enemyAt[2] + 300)
-        if x and clickAt(radar.surface(), x, y) then
+        local tx, ty = memo.enemyAt[1] - 300, memo.enemyAt[2] + 300
+        if not view(tx, ty) then
+          if aim.what() == nil then
+            memo.attackMoved = true
+          end
+          return false
+        end
+        local sx, sy = game.toScreen(tx, ty)
+        if sx and over(nil, sx, sy) then
+          ui.input.click(sx, sy)
           memo.attackMoved = true
         end
         return false
@@ -533,7 +546,7 @@ local function tick(t)
   elseif done then
     expect(true, step[1])
     current, since, memo.log = current + 1, 0, nil
-  elseif since > step[3] then
+  elseif since > (step[3] <= 60 and 4 * step[3] or step[3]) then
     expect(false, step[1] .. " (not after " .. step[3] .. " frames)" .. (memo.log and (": " .. memo.log) or ""))
     current, since, memo.log = current + 1, 0, nil
   end

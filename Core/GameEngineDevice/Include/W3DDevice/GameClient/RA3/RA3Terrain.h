@@ -67,6 +67,15 @@ struct MapPostEffects
 };
 MapPostEffects &mapPostEffects();
 
+/// Command & Conquer 3 / Kane's Wrath GlobalWaterSettings chunk (version 1, CC3 1.9 0x75EDDB -> 0x7489CB)
+struct MapWaterSettings
+{
+	bool valid = false;
+	bool reflection = false;        ///< planar water reflection enabled (0x47003D)
+	float reflectionHeight = 0;     ///< planar reflection height in world units (0x47004E)
+};
+MapWaterSettings &mapWaterSettings();
+
 /// the picture of a terrain texture of the loaded map, size x size pixels, BGRA, rows from the
 /// bottom (the order of TileData); false when the map's atlas does not have it
 bool texturePixels(const char *name, int size, std::vector<uint8_t> &bgra);

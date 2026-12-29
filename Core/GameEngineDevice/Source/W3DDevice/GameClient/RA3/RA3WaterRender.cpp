@@ -23,11 +23,15 @@
 #include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
 
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/SageW3D.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/TerrainLogic.h"
+#include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
+#include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 #include "WW3D2/ww3d.h"
 
@@ -62,6 +66,10 @@ struct Area
 	unsigned vertexCount = 0, indexCount = 0;
 	std::vector<float> positions;       // (V3) the same, kept: placed in the waves' region each frame
 	std::vector<uint32_t> indices;
+	std::vector<float> outlineX, outlineY; // raw polygon outline for CC3 1.9 0x777D8D 20-unit water grid
+	unsigned long long cc3VertexBuffer = 0, cc3IndexBuffer = 0;
+	unsigned cc3VertexCount = 0, cc3IndexCount = 0;
+	bool cc3Built = false;
 	// (test3, 2026-10-28) where it is water: MASK_CELL squares over its box, 1 where the square's centre is inside its outline
 	std::vector<uint8_t> mask;
 	int maskW = 0, maskH = 0;
@@ -113,6 +121,8 @@ void destroy()
 	{
 		RA3Render::destroyBuffer(a.vertexBuffer);
 		RA3Render::destroyBuffer(a.indexBuffer);
+		RA3Render::destroyBuffer(a.cc3VertexBuffer);
+		RA3Render::destroyBuffer(a.cc3IndexBuffer);
 	}
 	RA3Render::destroyTexture(g.refraction);
 	RA3Render::destroyTexture(g.reflection);
@@ -127,6 +137,17 @@ void destroy()
 const Sage::Asset *findAsset(const char *type, const char *name)
 {
 	return name && *name ? SageAssetManager::findAny(type, name, SageAssetManager::mapManager() == TheRauAssetManager && TheRauAssetManager != nullptr) : nullptr;
+}
+
+bool cc3WaterRenderOn()
+{
+	static const bool old = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
+	return !old;
+}
+
+bool isCC3WaterShader(const Material &m)
+{
+	return cc3WaterRenderOn() && _stricmp(m.effect.c_str(), "WaterShader") == 0;
 }
 
 const Material *material(const std::string &shader)
@@ -145,6 +166,10 @@ const Material *material(const std::string &shader)
 			if (dot != std::string::npos)
 				m.effect.resize(dot);   // "Ocean.fx" -> "Ocean"
 			m.technique = "Default";    // (the high quality technique, index 0)
+			// CC3 1.9 0x67EF89 -> 0x830881 -> 0x82FF1A: CNC3_BayA/CalmA/OceanA specify TechniqueIndex=1 (BumpSpecular -> _BumpSpecular_U)
+			if (cc3WaterRenderOn() && _stricmp(m.effect.c_str(), "WaterShader") == 0 && m.mesh.techniqueName.empty() &&
+			    m.mesh.techniqueIndex == 1)
+				m.technique = "_BumpSpecular_U";
 			m.valid = true;
 		}
 	fprintf(stderr, "[ra3water] water %s: %s%s%s\n", shader.c_str(), m.valid ? "effect " : "not found",
@@ -240,6 +265,8 @@ void build()
 		}
 		if (a.x1 <= a.x0 || a.y1 <= a.y0)
 			continue;
+		a.outlineX = x;
+		a.outlineY = y;
 		std::vector<uint16_t> outline;
 		triangulate(x, y, outline);
 		// small triangles: the effect works out the position on the screen per vertex (refraction),
@@ -338,6 +365,148 @@ void build()
 	}
 	// textures the water effect gets from the engine: none drawn into yet (transparent black)
 	g.displacement = RA3Render::createRenderTarget(4, 4);
+}
+
+// CC3 1.9 0x777D8D -> 0x774CEF -> 0x768081: standing water grid vertex for WaterShader.FX
+// (Position xyz, Normal = (100000, 100000, groundHeight), TexCoord0 = (1, 0), TexCoord1 = (100, 0)).
+struct CC3WaterVertex
+{
+	float position[3];
+	float normal[3];
+	float uv0[2];
+	float uv1[2];
+};
+
+float waterGroundHeight(float x, float y)
+{
+	if (TheTerrainRenderObject)
+		return TheTerrainRenderObject->getHeightMapHeight(x, y, nullptr);
+	if (TheTerrainLogic)
+		return TheTerrainLogic->getGroundHeight(x, y);
+	return 0.0f;
+}
+
+// CC3 1.9 0x67D8C9: ray-crossing polygon containment test at cell center (px, py).
+bool pointInOutline(const std::vector<float> &ox, const std::vector<float> &oy, float px, float py)
+{
+	bool inside = false;
+	const size_t n = ox.size();
+	for (size_t i = 0; i < n; ++i)
+	{
+		float x0 = ox[i], y0 = oy[i];
+		float x1 = ox[i == 0 ? n - 1 : i - 1], y1 = oy[i == 0 ? n - 1 : i - 1];
+		if (y0 == y1)
+			continue;
+		if (px <= x0 || px <= x1)
+		{
+			if (y0 > y1)
+			{
+				std::swap(x0, x1);
+				std::swap(y0, y1);
+			}
+			if (py <= y1 && y0 < py && (py - y0) * (x1 - x0) >= (px - x0) * (y1 - y0))
+				inside = !inside;
+		}
+	}
+	return inside;
+}
+
+// CC3 1.9 0x777D8D: 20-unit grid (doubled while cellsX * cellsY > 60000) snapped to step multiples.
+void buildCC3Mesh(Area &a)
+{
+	if (a.cc3Built)
+		return;
+	a.cc3Built = true;
+	if (a.outlineX.size() < 3 || a.x1 <= a.x0 || a.y1 <= a.y0)
+		return;
+	float step = 20.0f;
+	int i0 = 0, j0 = 0, cellsX = 0, cellsY = 0;
+	for (;;)
+	{
+		const float inv = 1.0f / step;
+		i0 = (int)floorf(a.x0 * inv);
+		j0 = (int)floorf(a.y0 * inv);
+		cellsX = (int)floorf(a.x1 * inv) - i0 + 1;
+		cellsY = (int)floorf(a.y1 * inv) - j0 + 1;
+		if ((long long)cellsX * (long long)cellsY <= 60000)
+			break;
+		step *= 2.0f;
+	}
+	if (cellsX <= 0 || cellsY <= 0)
+		return;
+	const float gx0 = (float)i0 * step;
+	const float gy0 = (float)j0 * step;
+	std::vector<uint8_t> inside((size_t)cellsX * (size_t)cellsY, 0);
+	unsigned activeCells = 0;
+	for (int j = 0; j < cellsY; ++j)
+	{
+		const float cy = gy0 + ((float)j + 0.5f) * step;
+		for (int i = 0; i < cellsX; ++i)
+		{
+			const float cx = gx0 + ((float)i + 0.5f) * step;
+			if (pointInOutline(a.outlineX, a.outlineY, cx, cy))
+			{
+				inside[(size_t)j * (size_t)cellsX + (size_t)i] = 1;
+				++activeCells;
+			}
+		}
+	}
+	if (!activeCells)
+		return;
+	const int vertsX = cellsX + 1;
+	std::vector<uint32_t> vertMap((size_t)(cellsX + 1) * (size_t)(cellsY + 1), ~0u);
+	std::vector<CC3WaterVertex> vertices;
+	std::vector<uint32_t> indices;
+	vertices.reserve((size_t)cellsX + 2u * activeCells + 1u);
+	indices.reserve(6u * activeCells);
+	auto getVertex = [&](int gi, int gj) -> uint32_t
+	{
+		uint32_t &slot = vertMap[(size_t)gj * (size_t)vertsX + (size_t)gi];
+		if (slot == ~0u)
+		{
+			slot = (uint32_t)vertices.size();
+			CC3WaterVertex v;
+			v.position[0] = gx0 + (float)gi * step;
+			v.position[1] = gy0 + (float)gj * step;
+			v.position[2] = a.height;
+			v.normal[0] = 100000.0f;
+			v.normal[1] = 100000.0f;
+			v.normal[2] = waterGroundHeight(v.position[0], v.position[1]);
+			v.uv0[0] = 1.0f;
+			v.uv0[1] = 0.0f;
+			v.uv1[0] = 100.0f;
+			v.uv1[1] = 0.0f;
+			vertices.push_back(v);
+		}
+		return slot;
+	};
+	for (int j = 0; j < cellsY; ++j)
+		for (int i = 0; i < cellsX; ++i)
+		{
+			if (!inside[(size_t)j * (size_t)cellsX + (size_t)i])
+				continue;
+			const uint32_t v00 = getVertex(i, j);
+			const uint32_t v11 = getVertex(i + 1, j + 1);
+			const uint32_t v01 = getVertex(i, j + 1);
+			const uint32_t v10 = getVertex(i + 1, j);
+			indices.push_back(v00);
+			indices.push_back(v11);
+			indices.push_back(v01);
+			indices.push_back(v00);
+			indices.push_back(v10);
+			indices.push_back(v11);
+		}
+	a.cc3VertexBuffer = RA3Render::createBuffer(vertices.data(), vertices.size() * sizeof(CC3WaterVertex));
+	a.cc3IndexBuffer = RA3Render::createBuffer(indices.data(), indices.size() * sizeof(uint32_t));
+	if (!a.cc3VertexBuffer || !a.cc3IndexBuffer)
+	{
+		RA3Render::destroyBuffer(a.cc3VertexBuffer);
+		RA3Render::destroyBuffer(a.cc3IndexBuffer);
+		a.cc3VertexBuffer = a.cc3IndexBuffer = 0;
+		return;
+	}
+	a.cc3VertexCount = (unsigned)vertices.size();
+	a.cc3IndexCount = (unsigned)indices.size();
 }
 
 unsigned long long textureNamed(const char *name)
@@ -681,13 +850,36 @@ bool draw(CameraClass *camera)
 	// (test3) the sea's own Time (RA3Render::waterTime)
 	view.time = RA3Render::waterTime();
 
+	const bool cc3Water = cc3WaterRenderOn();
+	bool hasOceanArea = !cc3Water;
+	if (cc3Water)
+	{
+		for (const Area &a : g.areas)
+		{
+			const Material *m = material(a.shader);
+			if (!m || !isCC3WaterShader(*m))
+			{
+				hasOceanArea = true;
+				break;
+			}
+		}
+	}
+
 	// the waves first (their own render targets, before the scene's copies)
 	static const int dbgWaves = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
-	waveRegion(view, g.areas[0], g.region);
-	const bool waves = !(dbgWaves & 64) && updateWaves(view, g.region);
+	bool waves = false;
+	if (hasOceanArea)
+	{
+		waveRegion(view, g.areas[0], g.region);
+		waves = !(dbgWaves & 64) && updateWaves(view, g.region);
+	}
 
-	// 0. the reflection: the terrain mirrored at the water (Red Alert 3 draws objects there too)
-	if (!g.reflectionDrawable)
+	// 0. the reflection: the terrain mirrored at the water (Red Alert 3 and C&C3 draw objects there too)
+	const RA3Terrain::MapWaterSettings &ws = RA3Terrain::mapWaterSettings();
+	const bool wantReflection = !(dbgWaves & 4) && (hasOceanArea || !ws.valid || ws.reflection);
+	const float reflHeight = (!hasOceanArea && ws.valid && ws.reflectionHeight > 0.0f) ? ws.reflectionHeight : g.areas[0].height;
+	bool reflectionReady = false;
+	if (wantReflection && !g.reflectionDrawable)
 	{
 		RA3Render::destroyTexture(g.reflection);
 		g.reflection = RA3Render::createLinearTarget(REFLECTION_SIZE, REFLECTION_SIZE);   // (Ocean.fx: linear colours)
@@ -695,71 +887,81 @@ bool draw(CameraClass *camera)
 	}
 	RA3Render::View mirrored;
 	RA3Render::Mat mirroredView, mirroredProj;
-	if (g.reflectionDrawable &&
-	    reflectionView(camera, g.areas[0].height, REFLECTION_SIZE, view, mirrored, &mirroredView, &mirroredProj) &&
+	if (wantReflection && g.reflectionDrawable &&
+	    reflectionView(camera, reflHeight, REFLECTION_SIZE, view, mirrored, &mirroredView, &mirroredProj) &&
 	    RA3Render::beginTarget(g.reflection, 0xFF000000u))
 	{
-		RA3TerrainRender::drawReflection(mirrored);
+		RA3TerrainRender::drawReflection(mirrored, hasOceanArea ? 200.0f : reflHeight);
 		// (V4) and the units and buildings (WaterReflection.scrapeh), not only the terrain
 		RA3ModelDraw::renderReflection(&mirrored);
 		// (2026-10-29) and the particles, seen from the mirrored eye
 		RA3Render::View particles = mirrored;
-		particles.eye[2] = 2 * g.areas[0].height - particles.eye[2];
+		particles.eye[2] = 2 * reflHeight - particles.eye[2];
 		RA3Particles::renderReflection(particles, mirroredView, mirroredProj);
 		RA3Render::endTarget();
+		reflectionReady = true;
 	}
 
-	// 1. below the water: darker and bluer with depth, caustics (UnderwaterDeferred.scrapeh: the effect's FXDepthLut,
+	// 1. below the water (Red Alert 3 only; CC3/KW have no UnderwaterDeferred.fx / FXDepthLut / FXCaustics):
+	// darker and bluer with depth, caustics (UnderwaterDeferred.scrapeh: the effect's FXDepthLut,
 	// set by the script itself; its alpha is the caustics' strength, none deeper than about 45). (V3 of the comparison
 	// with the original, 2026-10-28) R10.6 took the water area's own table (LUTDepthTint.tga, a 24-bit picture: no
 	// alpha, so caustics at full strength at every depth, and far bluer at depth) -- the deep sea came out bright blue
 	// under white streaks where the original's shows its sea bed in dark teal. GGC_RA3_WATERLUT=<a picture under
 	// Art\Terrain\>: another table, for comparing pictures
-	if (!g.depthColorsLooked)
+	if (hasOceanArea)
 	{
-		g.depthColorsLooked = true;
-		const char *other = getenv("GGC_RA3_WATERLUT");
-		if (other && *other)
-			g.depthColors = RA3Render::fileTexture((std::string("Art\\Terrain\\") + other).c_str());
-		if (!g.depthColors)
-			g.depthColors = textureNamed("FXDepthLut");
-		// (2026-10-30) GGC_RA3_TEXTURE_DUMP=<folder>: the depth colours and the caustics written there as .dds (to look at them)
-		if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
-			for (const char *name : {"FXDepthLut", "FXCaustics"})
-			{
-				const Sage::Asset *t = findAsset("Texture", name);
-				const uint8_t *dds = nullptr;
-				uint32_t size = 0;
-				if (t && Sage::textureDDS(*t, dds, size))
-					if (FILE *f = fopen((std::string(dir) + "/" + name + ".dds").c_str(), "wb"))
-					{
-						fwrite(dds, 1, size, f);
-						fclose(f);
-					}
-			}
-		fprintf(stderr, "[ra3water] depth colours: %s%s\n", other && *other ? other : "FXDepthLut", g.depthColors ? "" : " (not found)");
-		fflush(stderr);
+		if (!g.depthColorsLooked)
+		{
+			g.depthColorsLooked = true;
+			const char *other = getenv("GGC_RA3_WATERLUT");
+			if (other && *other)
+				g.depthColors = RA3Render::fileTexture((std::string("Art\\Terrain\\") + other).c_str());
+			if (!g.depthColors)
+				g.depthColors = textureNamed("FXDepthLut");
+			// (2026-10-30) GGC_RA3_TEXTURE_DUMP=<folder>: the depth colours and the caustics written there as .dds (to look at them)
+			if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
+				for (const char *name : {"FXDepthLut", "FXCaustics"})
+				{
+					const Sage::Asset *t = findAsset("Texture", name);
+					const uint8_t *dds = nullptr;
+					uint32_t size = 0;
+					if (t && Sage::textureDDS(*t, dds, size))
+						if (FILE *f = fopen((std::string(dir) + "/" + name + ".dds").c_str(), "wb"))
+						{
+							fwrite(dds, 1, size, f);
+							fclose(f);
+						}
+				}
+			fprintf(stderr, "[ra3water] depth colours: %s%s\n", other && *other ? other : "FXDepthLut", g.depthColors ? "" : " (not found)");
+			fflush(stderr);
+		}
+		// (gap table, next step 2) every pixel below the water, from the scene's depth (underwaterDeferred); GGC_RA3_UNDERWATER=
+		// terrain: the sea bed only, drawn again (as before; also when the depth buffer cannot be read)
+		static const bool terrainOnly = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "terrain") == 0;
+		// (2026-10-30, test5: the sea bed's own colours, to compare) GGC_RA3_UNDERWATER=off: nothing below the water
+		static const bool underwaterOff = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "off") == 0;
+		const unsigned long long caustics = textureNamed("FXCaustics");
+		if (underwaterOff || (cc3Water && (!g.depthColors || !caustics)))
+			;
+		else if (terrainOnly || !underwaterDeferred(camera, view, g.depthColors, caustics))
+			RA3TerrainRender::drawUnderwater(view, g.depthColors, caustics);
 	}
-	// (gap table, next step 2) every pixel below the water, from the scene's depth (underwaterDeferred); GGC_RA3_UNDERWATER=
-	// terrain: the sea bed only, drawn again (as before; also when the depth buffer cannot be read)
-	static const bool terrainOnly = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "terrain") == 0;
-	// (2026-10-30, test5: the sea bed's own colours, to compare) GGC_RA3_UNDERWATER=off: nothing below the water
-	static const bool underwaterOff = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "off") == 0;
-	if (underwaterOff)
-		;
-	else if (terrainOnly || !underwaterDeferred(camera, view, g.depthColors, textureNamed("FXCaustics")))
-		RA3TerrainRender::drawUnderwater(view, g.depthColors, textureNamed("FXCaustics"));
 
-	// 2. what the water shows through: the scene so far
-	unsigned width = 0, height = 0;
-	if (RA3Render::sceneSize(view, width, height) && (width != g.refractionWidth || height != g.refractionHeight))
+	// 2. what the water shows through: the scene so far (Ocean.fx refraction)
+	bool copied = false;
+	if (hasOceanArea)
 	{
-		RA3Render::destroyTexture(g.refraction);
-		g.refraction = RA3Render::createLinearTarget(width, height);   // (the scene's gamma-space colours, decoded when sampled)
-		g.refractionWidth = width;
-		g.refractionHeight = height;
+		unsigned width = 0, height = 0;
+		if (RA3Render::sceneSize(view, width, height) && (width != g.refractionWidth || height != g.refractionHeight))
+		{
+			RA3Render::destroyTexture(g.refraction);
+			g.refraction = RA3Render::createLinearTarget(width, height);   // (the scene's gamma-space colours, decoded when sampled)
+			g.refractionWidth = width;
+			g.refractionHeight = height;
+		}
+		copied = RA3Render::copyScene(view, g.refraction);
 	}
-	const bool copied = RA3Render::copyScene(view, g.refraction);
 
 	// 3. the areas (GGC_RA3_WATERDBG: 4 no reflection, 16 no water surface, 32 no foam, 64 no waves, 128 no sun)
 	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
@@ -772,6 +974,52 @@ bool draw(CameraClass *camera)
 		const Material *m = material(a.shader);
 		if (!m)
 			continue;
+		if (isCC3WaterShader(*m))
+		{
+			buildCC3Mesh(a);
+			if (!a.cc3VertexBuffer || !a.cc3IndexBuffer)
+				continue;
+			static const char *techOverride = getenv("GGC_CC3_WATER_TECH");
+			const char *tech = (techOverride && *techOverride) ? techOverride : m->technique.c_str();
+			RA3Render::EffectDraw fx;
+			if (!fx.begin(m->effect.c_str(), tech, view, true))
+				continue;
+			fx.constants(m->mesh.constants.data(), m->mesh.constants.size());
+			if (dbg & 128)
+			{
+				static const float zero[24] = {};
+				fx.set("DirectionalLight", zero, 24);
+			}
+			RA3Render::Mat camView, camProj;
+			RA3TerrainRender::cameraMatrices(camera, camView, camProj);
+			RA3Render::Mat camViewInv = RA3Render::Mat::identity();
+			if (!RA3Render::invert(camView, camViewInv))
+				for (int k = 0; k < 3; ++k)
+					camViewInv.m[3][k] = view.eye[k];
+			const RA3Render::Mat world = RA3Render::Mat::identity();
+			fx.setMatrix("World", world, 4);
+			fx.setMatrix("View", camView, 4);
+			fx.setMatrix("Projection", camProj, 4);
+			fx.setMatrix("WorldView", camView, 4);
+			fx.setMatrix("WorldViewProjection", view.viewProj, 4);
+			fx.setMatrix("ViewInverse", camViewInv, 4);
+			// CC3 1.9 0x75DADC: WaterDraw.* parameter bindings (0x75D9F6, 0x75DA43, 0x75DA6A, 0x75DAA3)
+			const RA3Terrain::MapEnvironment &me = RA3Terrain::mapEnvironment();
+			fx.set("WaterDraw.BlendUsingTerrainAlpha", 1.0f);
+			fx.set("WaterDraw.TransparentWaterDepth", me.valid ? me.waterMaxAlphaDepth : 0.0f);
+			fx.set("WaterDraw.MinWaterOpacity", me.valid ? me.deepWaterAlpha : 1.0f);
+			fx.texture("WaterDraw.ReflectionTexture", reflectionReady && !(dbg & 4) ? g.reflection : g.displacement);
+			static const RA3Render::Attribute CC3_ATTRIBUTES[] = {
+				{"POSITION0", VK8_ATTR_FLOAT3, offsetof(CC3WaterVertex, position)},
+				{"NORMAL0", VK8_ATTR_FLOAT3, offsetof(CC3WaterVertex, normal)},
+				{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(CC3WaterVertex, uv0)},
+				{"TEXCOORD1", VK8_ATTR_FLOAT2, offsetof(CC3WaterVertex, uv1)},
+			};
+			if (fx.draw(CC3_ATTRIBUTES, 4, sizeof(CC3WaterVertex), a.cc3VertexBuffer, a.cc3VertexCount,
+			            a.cc3IndexBuffer, a.cc3IndexCount, 4))
+				++drawn;
+			continue;
+		}
 		RA3Render::EffectDraw fx;
 		if (!fx.begin(m->effect.c_str(), m->technique.c_str(), view, true))
 			continue;
@@ -881,7 +1129,7 @@ bool draw(CameraClass *camera)
 		g.logged = true;
 		unsigned triangles = 0;
 		for (const Area &a : g.areas)
-			triangles += a.indexCount / 3;
+			triangles += (a.cc3IndexCount ? a.cc3IndexCount : a.indexCount) / 3;
 		fprintf(stderr, "[ra3water] %u water areas (%u triangles), %u drawn; refraction %ux%u %s; waves %s; grid %u cells a side over "
 		        "%.0f units%s\n", (unsigned)g.areas.size(), triangles, drawn, g.refractionWidth, g.refractionHeight,
 		        copied ? "copied" : "NOT copied", waves ? "yes" : "no", gridCells(), g.region[2] - g.region[0],

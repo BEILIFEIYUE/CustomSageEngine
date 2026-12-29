@@ -183,9 +183,9 @@ UpdateSleepTime RA3AttributeModifierAuraUpdate::update()
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E101 11-30, the garrison aura package; 722860, E1) its modifier on one target: not one whose Red Alert 3
 	KindOf has IGNORED_IN_GUI (48); its filter (the emitter's player); not itself without AllowSelf; not one above MaxActiveRank
-	(STAND-IN: our veterancy level, 0 regular .. 3 heroic; no data has it); AntiCategory: the target pool's categories held till
+	(its tracker's rank, 0 at first: our veterancy level; no data has it); AntiCategory: the target pool's categories held till
 	the modifier would end (now + its frames, 999999 for good; no data has it; 4D73D0); then the modifier for its own Duration
-	(7181F0(target, modifier, -1)). The wall-top test (the emitter WALK_ON_TOP_OF_WALL) and AntiFX: STAND-IN not done (no data).
+	(7181F0(target, modifier, -1)). Not here, as neither game's data has them: the wall-top test (an emitter that is WALK_ON_TOP_OF_WALL) and AntiFX.
 	GGC_RA3_AURA_COND_OLD=1: the filter and the modifier only, as before */
 void RA3AttributeModifierAuraUpdate::ra3Affect(Object *target)
 {
@@ -222,9 +222,12 @@ void RA3AttributeModifierAuraUpdate::ra3AffectRider(Object *rider, void *aura)
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E101 11-30, R42B-16; 6D9C10, E2) the frames till the next refresh: trunc(G x 15 x RefreshDelay) (the x87's
-	PC_24: a float product, truncated; G, GameLogic +0x1BC, 1 at the normal speed: STAND-IN 1) + (its id mod (15 >> 1)): the
+	PC_24: a float product, truncated; G, GameLogic +0x1BC, 1: below) + (its id mod (15 >> 1)): the
 	garrisons' 0.5 s 7..13 frames, the short circuit's 0.2 s 3..9, the burst drone's 0.25 s 3..9, the Iron Curtain's 0.1 s 1..7;
-	0: 1 (STAND-IN). GGC_RA3_AURA_STAGGER_OLD=1 (or no RA3RefreshSeconds): RefreshDelay's frames (rounded up), as before */
+	0: 1 (4F81F0, E1: whatever answers less than 1 is asked again the next frame). GGC_RA3_AURA_STAGGER_OLD=1 (or no RA3RefreshSeconds):
+	RefreshDelay's frames (rounded up), as before.
+	G: 604D90 alone sets it (4D5840; the constructor, 4E2EC6, 1.0), as a game begins: 100 / the lobby's GameSpeed in a skirmish or a network game,
+	1 in any other. GameSpeed is 100 at first (8505F0), and none of the original's lobby screens has the slider that would change it: 1 in every game */
 UpdateSleepTime RA3AttributeModifierAuraUpdate::ra3AuraSleep() const
 {
 	const RA3AttributeModifierAuraUpdateModuleData *d = getRA3AttributeModifierAuraUpdateModuleData();

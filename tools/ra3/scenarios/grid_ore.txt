@@ -11,7 +11,9 @@ faction: Soviet Allies
 0: find cy SovietConstructionYard near start 0 0
 0: reveal
 2: placegrid cy SovietRefinery 1556.26 1562.08 -45
-3: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FB cell 114 73 FB cell 114 74 FB count FB 3 count FF 9
+# (191, 12-27: 4EFCC0, E1) with its exit cell the Soviet refinery's grid is 13 cells: 3 FB on the ore, 10 FF free
+3: ifr4new GGC_RA3_FOOTPRINT_EXIT_GRID_OLD ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FB cell 114 73 FB cell 114 74 FB count FB 3 count FF 10
+3: ifr4old GGC_RA3_FOOTPRINT_EXIT_GRID_OLD ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FB cell 114 73 FB cell 114 74 FB count FB 3 count FF 9
 3: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4old GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FF cell 114 73 FF cell 114 74 FF count FB 0 count FF 12
 4: ifr4new GGC_RA3_GRID_CELLCHECK_OLD placegrid cy SovietWarFactory 1078.78 1584.72 45 cell 99 61 FF cell 100 61 FF cell 101 61 FF cell 102 61 FF count FB 0
 10: quit

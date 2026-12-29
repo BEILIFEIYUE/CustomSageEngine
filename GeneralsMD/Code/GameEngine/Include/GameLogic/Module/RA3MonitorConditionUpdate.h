@@ -32,11 +32,10 @@ class ThingTemplate;
 	* (the Japanese miners only, JapanMiner.xml 835-841: ModelConditionFlags CARRYING WEAPONSTATE_ONE, ActionsOnTriggered
 	* DUMP_ORE, OCL_DroppedOrePile, PreDelay 0.5 s, PostDelay 5 s). A sleeping update. Not triggered: all of its
 	* ModelConditionFlags on (51CC70) -> triggered, asleep PreDelay (7 frames); else again the next frame. Woken triggered (the
-	* conditions not looked at again): DUMP_ORE (723E30) makes its OCL at the object (the pile) and empties its load (the look
-	* with it: CARRYING off, 71C8D0); not triggered, asleep PostDelay (75 frames). The AI is not touched. CARRYING is read from
-	* the logic: a load, boxes > 0 (as the miner's look, updateDrawableSupplyStatus; 71C8D0's load > 0); the other conditions
-	* from its drawable (none without one). STAND-IN: the original reads the object's own model conditions, and zeroes the
-	* last entry of the load's list (a load from one mine: all of it), ours the whole load. Not rules 4: no update (getUpdate
+	* conditions not looked at again): DUMP_ORE (723E30) makes its OCL at the object (the pile) and throws its last load away
+	* (RA3OreMinerBehavior::dumpLoad: one it was called away from before stays), the look with it (71C8D0); not triggered, asleep PostDelay (75 frames). The AI is not touched. CARRYING is read from
+	* the logic: a load (71C8D0 puts the original's on by load > 0); the other conditions from its drawable, where this engine keeps an object's
+	* own model conditions (every object has one, without graphics too). Not rules 4: no update (getUpdate
 	* gives nullptr once the object is made, before GameLogic::registerObject: never in the update heap or arrays);
 	* GGC_RA3_DUMP_ORE_OLD=1: not imported at all (as before)
 	*

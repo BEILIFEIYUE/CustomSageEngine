@@ -352,6 +352,10 @@ public:
 	/// draws a little closer than they are (steps of 4 units of the depth buffer): geometry drawn
 	/// again over itself by another shader, which may come out at a slightly different depth
 	void depthBias(int steps);
+	/// optional overrides for multi-pass stencil decal rendering (CC3 Decal.fx Merge, 0x00787516)
+	void setColorWrite(unsigned mask);
+	void setAlphaTest(bool enable, unsigned func = 7, unsigned refByte = 0x60);
+	void setStencil(bool enable, unsigned func, unsigned passOp, unsigned ref, unsigned mask, unsigned writeMask);
 	/// a value the render state and shader choice expressions read by name, for the members of a
 	/// struct parameter ("Draw.ShaderType"); the registers themselves are set with set()
 	void define(const char *name, float value);

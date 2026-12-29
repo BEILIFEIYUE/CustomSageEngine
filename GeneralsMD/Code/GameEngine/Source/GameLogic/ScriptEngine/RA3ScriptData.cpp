@@ -24,8 +24,11 @@
 
 #include "Common/DataChunk.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/SageGame.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #include <cstdlib>
 #include <set>
@@ -71,10 +74,20 @@ template <class T> void freeList(std::unique_ptr<T> &head)
 		head = std::move(head->m_next);
 }
 
-/// Red Alert 3's own tables speak for its maps only: Uprising and the other SAGE 2.0 games changed parameter counts
+Bool rauScriptParityOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RAU_SCRIPT_PARITY_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+/// Red Alert 3 and Uprising share the condition/action arity validation (1.12 0x580910/0x575190; ra3ep1 0x589E60/0x57DA40)
 Bool tablesApply()
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && Sage::currentGame() == Sage::Game::RedAlert3;
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only)
+		return FALSE;
+	return rauScriptParityOn() ? Sage::isRedAlert3Family() : (Sage::currentGame() == Sage::Game::RedAlert3);
 }
 
 /// 0x574740: the old local player names of a SIDE parameter
@@ -269,6 +282,8 @@ std::unique_ptr<RA3Script> RA3Script::read(DataChunkInput &file, UnsignedShort v
 	{
 		const Real seconds = file.readReal();
 		s->m_delaySeconds = seconds > 0.0f ? REAL_TO_INT_FLOOR(seconds + 0.5f) : 0;
+		s->m_delaySecondsReal = seconds > 0.0f ? seconds : 0.0f;
+		s->m_hasRealDelay = TRUE;
 	}
 	else if (version >= 2)
 	{
@@ -417,38 +432,42 @@ std::unique_ptr<RA3ScriptCondition> copyConditions(const RA3ScriptCondition *fir
 	});
 }
 
+std::unique_ptr<RA3Script> cloneOneScript(const RA3Script &from)
+{
+	std::unique_ptr<RA3Script> to = std::make_unique<RA3Script>();
+	to->m_name = from.m_name;
+	to->m_number = from.m_number;
+	to->m_conditionTeam = from.m_conditionTeam;
+	to->m_active = from.m_active;
+	to->m_oneShot = from.m_oneShot;
+	to->m_easy = from.m_easy;
+	to->m_normal = from.m_normal;
+	to->m_hard = from.m_hard;
+	to->m_subroutine = from.m_subroutine;
+	to->m_delaySeconds = from.m_delaySeconds;
+	to->m_delaySecondsReal = from.m_delaySecondsReal;
+	to->m_hasRealDelay = from.m_hasRealDelay;
+	to->m_nextEvalFrame = from.m_nextEvalFrame;
+	to->m_sequential = from.m_sequential;
+	to->m_sequentialLoops = from.m_sequentialLoops;
+	to->m_sequentialLoopCount = from.m_sequentialLoopCount;
+	to->m_sequentialOnUnit = from.m_sequentialOnUnit;
+	to->m_sequentialTarget = from.m_sequentialTarget;
+	to->m_event = from.m_event;
+	to->m_or = copyChain(from.m_or.get(), [](const RA3ScriptOrCondition &clause)
+	{
+		std::unique_ptr<RA3ScriptOrCondition> made = std::make_unique<RA3ScriptOrCondition>();
+		made->m_first = copyConditions(clause.m_first.get());
+		return made;
+	});
+	to->m_action = copyActions(from.m_action.get());
+	to->m_falseAction = copyActions(from.m_falseAction.get());
+	return to;
+}
+
 std::unique_ptr<RA3Script> copyScripts(const RA3Script *first)
 {
-	return copyChain(first, [](const RA3Script &from)
-	{
-		std::unique_ptr<RA3Script> to = std::make_unique<RA3Script>();
-		to->m_name = from.m_name;
-		to->m_number = from.m_number;
-		to->m_conditionTeam = from.m_conditionTeam;
-		to->m_active = from.m_active;
-		to->m_oneShot = from.m_oneShot;
-		to->m_easy = from.m_easy;
-		to->m_normal = from.m_normal;
-		to->m_hard = from.m_hard;
-		to->m_subroutine = from.m_subroutine;
-		to->m_delaySeconds = from.m_delaySeconds;
-		to->m_nextEvalFrame = from.m_nextEvalFrame;
-		to->m_sequential = from.m_sequential;
-		to->m_sequentialLoops = from.m_sequentialLoops;
-		to->m_sequentialLoopCount = from.m_sequentialLoopCount;
-		to->m_sequentialOnUnit = from.m_sequentialOnUnit;
-		to->m_sequentialTarget = from.m_sequentialTarget;
-		to->m_event = from.m_event;
-		to->m_or = copyChain(from.m_or.get(), [](const RA3ScriptOrCondition &clause)
-		{
-			std::unique_ptr<RA3ScriptOrCondition> made = std::make_unique<RA3ScriptOrCondition>();
-			made->m_first = copyConditions(clause.m_first.get());
-			return made;
-		});
-		to->m_action = copyActions(from.m_action.get());
-		to->m_falseAction = copyActions(from.m_falseAction.get());
-		return to;
-	});
+	return copyChain(first, cloneOneScript);
 }
 
 std::unique_ptr<RA3ScriptGroup> copyGroups(const RA3ScriptGroup *first)
@@ -465,6 +484,11 @@ std::unique_ptr<RA3ScriptGroup> copyGroups(const RA3ScriptGroup *first)
 		return to;
 	});
 }
+}
+
+std::unique_ptr<RA3Script> RA3Script::clone() const
+{
+	return cloneOneScript(*this);
 }
 
 std::unique_ptr<RA3ScriptList> RA3ScriptList::copy() const

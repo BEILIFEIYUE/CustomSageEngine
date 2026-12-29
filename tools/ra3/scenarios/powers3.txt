@@ -67,7 +67,9 @@ faction: Soviet Allies
 430: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_KINDS_OLD expect a2 gone
 # (E150 12-05, the OCL package 2: whether a2 lives is where the debris land (75D740's draws, GGC_RA3_FLING_PRIMARY_OLD; a2 is 40
 # from the centre, inside their ring): with the new draws a later piece kills it (E150 cal 3). Thrown (moved) in every rules-4 run)
-260: ifr4new GGC_RA3_SHOCK_KINDS_OLD expect a2 distance near start 340 600 > 5
+# (12-27) not thrown after all: the debris' ShockWaveAmount is 89, a vehicle's ShockwaveResistance 90, and 79C240 (E1) leaves out whose resistance is
+# above the amount. (What throws vehicles has 90 or more: shock_kinds)
+260: expect a2 distance near start 340 600 < 1
 430: ifr4new GGC_RA3_SHOCK_KINDS_OLD ifr4old GGC_RA3_FLING_PRIMARY_OLD expect a2 alive
 # (11-09, round 25 C (a), Red Alert 3's update order: a3 was killed by a random debris piece (OrbitalRefuseRandomDebris,
 # 17 from it in Generals' heap order); where those land follows the logic random sequence, which the update order

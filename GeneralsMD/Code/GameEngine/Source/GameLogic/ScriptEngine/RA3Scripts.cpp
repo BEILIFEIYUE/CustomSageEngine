@@ -113,6 +113,8 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3GarrisonContain.h"
 #include "GameLogic/Module/RA3GateOpenAndCloseBehavior.h"
+#include "GameLogic/Module/RA3HordeContain.h"
+#include "GameLogic/Module/RA3LureObjectsUpdate.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -222,6 +224,15 @@ Bool rauScriptsOn()
 Bool exactNames() { return Sage::isRedAlert3Family() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_NAMES_OLD")); }
 Bool teamScriptsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_OLD")); }
 
+Bool ra3RulesOn() { return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family(); }
+Bool rauParityOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RAU_SCRIPT_PARITY_OLD")); }
+Bool coopNoStandInOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COOP_NO_STANDIN_OLD")); }
+Bool nameRefParityOn() { return ra3RulesOn() && exactNames() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_NAME_REF_OLD")); }
+Bool seqTeamParityOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEQ_TEAM_OLD")); }
+Bool statusModelCondParityOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_STATUS_MODELCOND_OLD")); }
+Bool condParityOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COND_PARITY_OLD")); }
+Bool opParityOn() { return ra3RulesOn() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD")); }
+
 /// GGC_RA3_SCRIPT_TRACE=1 (a diagnostic): says which scripts run, and every step of the sequential ones
 void trace(const char *what, const std::string &owner, const AsciiString &name, Int step = -1)
 {
@@ -247,6 +258,7 @@ struct ScriptCounter
 struct SequentialScript
 {
 	RA3Script *script = nullptr;
+	std::shared_ptr<RA3Script> ownedScript;	///< (ra3ep1 0x5ABEF0: deep copy owned by SequentialScript)
 	ObjectID objectID = INVALID_ID;
 	TeamID teamID = TEAM_ID_INVALID;
 	std::string owner;			///< the player whose script it is: the scope of the names in it
@@ -310,10 +322,12 @@ struct KillRecordRule
 	Int count = 0;
 	PlayerMaskType killers = 0, victims = 0;		///< (0x59AB90, E1) every player the names mean
 
-	/// (0x573E70, 0x56DD00, E1) of these types, and with a player in common on either side
+	/// (0x573E70, 0x56DD00, E1) of these types, and with a player in common on either side (0x56DD00: two 0 masks compare equal)
 	Bool meets(const KillRecordRule &other) const
 	{
-		return (killers & other.killers) != 0 && (victims & other.victims) != 0 && killerTemplateNorm == other.killerTemplateNorm
+		const Bool kMatch = opParityOn() ? ((killers == 0 && other.killers == 0) || (killers & other.killers) != 0) : ((killers & other.killers) != 0);
+		const Bool vMatch = opParityOn() ? ((victims == 0 && other.victims == 0) || (victims & other.victims) != 0) : ((victims & other.victims) != 0);
+		return kMatch && vMatch && killerTemplateNorm == other.killerTemplateNorm
 			&& victimTemplateNorm == other.victimTemplateNorm;
 	}
 };
@@ -353,6 +367,8 @@ struct NamedShroudReveal
 	Real radius = 0.0f;
 	PlayerMaskType playerMask = 0;
 	AsciiString area;		///< MAP_REVEAL_PERMANENTLY_IN_TRIGGER: the area itself, and no circle
+	AsciiString waypointName;	///< (0x5957E0, 0x57FFE0: raw waypoint name for dynamic undo)
+	AsciiString playerToken;	///< (0x5957E0, 0x57FFE0: raw player token re-resolved on undo)
 };
 
 struct MapScriptState
@@ -387,6 +403,8 @@ struct MapScriptState
 	Bool upperSidebarHidden = FALSE;			///< (Uprising) isUpperSidebarHidden
 	std::set<std::string> activeImpassableAreas;
 	AsciiString saveAsked;			///< the label of the saved game the scripts want made now
+	Bool saveRequested = FALSE;		///< (0x54B120: distinct request flag so "" saves with GUI:AUTOSAVENAME)
+	UnsignedInt lastAutoSaveFrame = ~0u;
 	Bool closeAreasAgain = FALSE;		///< (a loaded game) the pathfinder does not know them yet
 	std::map<std::string, NamedShroudReveal> namedReveals;
 
@@ -444,6 +462,7 @@ struct MapScriptState
 	std::map<ObjectID, std::set<std::string> > customObjectStatuses;
 	std::map<ObjectID, std::set<std::string> > customModelConditions;
 	std::map<ObjectID, UnsignedInt> customModelConditionExpirations;
+	std::map<std::pair<ObjectID, std::string>, UnsignedInt> customModelCondPairExpirations;
 	std::map<ObjectID, unsigned> scriptOutlines;
 	std::map<ObjectID, UnsignedInt> scriptFlashUntil;
 	std::set<ObjectID> unpowered;		///< the scripts turned their power off (UNIT_AFFECT_OBJECT_PANEL_FLAGS)
@@ -574,6 +593,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.activeImpassableAreas.clear();
 	st.closeAreasAgain = FALSE;
 	st.saveAsked.clear();
+	st.saveRequested = FALSE;
+	st.lastAutoSaveFrame = ~0u;
 	st.namedReveals.clear();
 	st.flags.clear();
 	st.counters.clear();
@@ -596,7 +617,10 @@ void clearRuntimeState(MapScriptState &st)
 	st.hasLastCam = false;
 	for (MapScriptState::CameraWay &way : st.cameraWays)
 		way = MapScriptState::CameraWay();
-	st.cameraTold[0] = st.cameraTold[1] = 0.0f;
+	if (seqTeamParityOn())
+		std::fill_n(st.cameraTold, static_cast<Int>(CAMERA_MOVES), 0.0f);
+	else
+		st.cameraTold[0] = st.cameraTold[1] = 0.0f;
 	st.cumScrollDist = 0.0f;
 	st.cumRotateDeg = 0.0f;
 	st.cumZoomDist = 0.0f;
@@ -608,6 +632,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.customObjectStatuses.clear();
 	st.customModelConditions.clear();
 	st.customModelConditionExpirations.clear();
+	st.customModelCondPairExpirations.clear();
 	st.scriptOutlines.clear();
 	st.scriptFlashUntil.clear();
 	st.scriptFlashes.clear();
@@ -857,7 +882,7 @@ Bool compareInts(Int lhs, Int cmpType, Int rhs)
 		case RA3ScriptParameter::GREATER_EQUAL: return lhs >= rhs;
 		case RA3ScriptParameter::GREATER:       return lhs > rhs;
 		case RA3ScriptParameter::NOT_EQUAL:     return lhs != rhs;
-		default:                       return lhs == rhs;
+		default:                       return condParityOn() ? FALSE : (lhs == rhs);
 	}
 }
 
@@ -905,22 +930,27 @@ Bool evaluateOldCondition(const RA3ScriptCondition *c);		// RA3ScriptsOldConds.i
 
 #include "RA3ScriptsOld.inl"
 
+std::string referenceKey(const std::string &owner, const AsciiString &rawName);
+
 /** 0x57FD70 (0x85E1E0): the area of that name, case and all. Four names stand for the areas round a base: the script player's own or his
 	* enemy's (0x838920; no enemy: number -1, so no area), by the number of his start position. (Uprising) a reference is asked first (0x589220) */
 PolygonTrigger *resolveTriggerArea(const AsciiString &areaName)
 {
 	if (!exactNames())
 		return resolveTriggerAreaOld(areaName);
-	const std::map<std::string, AsciiString> &refs = state().areaRefs;
-	const auto ref = refs.empty() ? refs.end() : refs.find(normalizeScriptKey(areaName));
-	if (ref != refs.end())
-		return PolygonTrigger::getPolygonTriggerByName(ref->second);
 	static const struct { const char *name; Bool own; const char *area; } s_round[] = {
 		{ "[Skirmish]MyInnerPerimeter", TRUE, "InnerPerimeter" },
 		{ "[Skirmish]MyOuterPerimeter", TRUE, "OuterPerimeter" },
 		{ "[Skirmish]EnemyInnerPerimeter", FALSE, "InnerPerimeter" },
 		{ "[Skirmish]EnemyOuterPerimeter", FALSE, "OuterPerimeter" },
 	};
+	const std::map<std::string, AsciiString> &refs = state().areaRefs;
+	if (!rauParityOn())
+	{
+		const auto ref = refs.empty() ? refs.end() : refs.find(normalizeScriptKey(areaName));
+		if (ref != refs.end())
+			return PolygonTrigger::getPolygonTriggerByName(ref->second);
+	}
 	for (const auto &round : s_round)
 	{
 		if (areaName != round.name)
@@ -931,7 +961,19 @@ PolygonTrigger *resolveTriggerArea(const AsciiString &areaName)
 		Player *whose = round.own ? mine : mine != nullptr ? mine->getCurrentEnemy() : nullptr;
 		AsciiString numbered;
 		numbered.format("%s%d", round.area, whose != nullptr ? whose->getMpStartIndex() + 1 : -1);
+		if (rauParityOn() && !refs.empty())
+		{
+			const auto ref = refs.find(referenceKey(state().scope, numbered));
+			if (ref != refs.end())
+				return PolygonTrigger::getPolygonTriggerByName(ref->second);
+		}
 		return PolygonTrigger::getPolygonTriggerByName(numbered);
+	}
+	if (rauParityOn() && !refs.empty())
+	{
+		const auto ref = refs.find(referenceKey(state().scope, areaName));
+		if (ref != refs.end())
+			return PolygonTrigger::getPolygonTriggerByName(ref->second);
 	}
 	return PolygonTrigger::getPolygonTriggerByName(areaName);
 }
@@ -1035,18 +1077,46 @@ Object *findObjectByName(const char *wanted)
 	MapScriptState &st = state();
 	const auto alias = st.aliases.find(wanted);
 	if (alias != st.aliases.end())
-		if (Object *obj = TheGameLogic->findObjectByID(alias->second))
-			return obj;
+	{
+		Object *obj = TheGameLogic->findObjectByID(alias->second);
+		if (obj != nullptr || nameRefParityOn())
+			return obj;		// (0x595280: dead unnamed alias slot returns nullptr without falling back to older named unit)
+	}
 	const auto lookUp = [&st, wanted]() -> Object *
 	{
 		const auto it = st.nameIndex.find(wanted);
-		Object *obj = it != st.nameIndex.end() ? TheGameLogic->findObjectByID(it->second) : nullptr;
+		Object *obj = (it != st.nameIndex.end() && it->second != INVALID_ID) ? TheGameLogic->findObjectByID(it->second) : nullptr;
 		return obj != nullptr && obj->getName() == wanted ? obj : nullptr;
 	};
 	if (Object *known = lookUp())
 		return known;
 	if (st.nameIndexCounter == TheGameLogic->getObjectIDCounter() && st.nameIndexFrame == TheGameLogic->getFrame())
 		return nullptr;
+	if (nameRefParityOn())
+	{
+		// (0x5954C0) GameLogic::registerObject prepends newest-first; sort newly created objects ascending by ObjectID
+		// so the earliest unit of a name claims the slot, and a destroyed unit's slot stays empty until a NEW unit claims it.
+		const ObjectID prevCounter = st.nameIndexCounter;
+		std::vector<Object *> fresh;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			if (obj->getName().isNotEmpty() && (prevCounter == INVALID_ID || obj->getID() > prevCounter))
+				fresh.push_back(obj);
+		std::sort(fresh.begin(), fresh.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
+		for (Object *obj : fresh)
+		{
+			auto ins = st.nameIndex.emplace(obj->getName().str(), obj->getID());
+			if (!ins.second)
+			{
+				const Object *before = ins.first->second != INVALID_ID ? TheGameLogic->findObjectByID(ins.first->second) : nullptr;
+				if (before == nullptr || before->getName() != obj->getName())
+					ins.first->second = obj->getID();
+			}
+			st.namesSeen.insert(obj->getName().str());
+		}
+		st.nameIndexCounter = TheGameLogic->getObjectIDCounter();
+		st.nameIndexFrame = TheGameLogic->getFrame();
+		return lookUp();
+	}
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 	{
 		if (obj->getName().isEmpty())
@@ -1087,9 +1157,12 @@ void setUnitReference(const AsciiString &name, const Object *obj)
 		return;
 	}
 	st.unitRefs[referenceKey(st.scope, name)] = id;
-	if (obj != nullptr && obj->getName().isEmpty())
+	if (obj != nullptr && obj->getName().isEmpty() && (!name.isEmpty() || !nameRefParityOn()))
 	{
-		if (st.namesSeen.count(name.str()) == 0)
+		const Bool nameSlotAbsent = nameRefParityOn()
+			? (st.aliases.count(name.str()) == 0 && st.nameIndex.count(name.str()) == 0)
+			: (st.namesSeen.count(name.str()) == 0);
+		if (nameSlotAbsent)
 			for (auto it = st.aliases.begin(); it != st.aliases.end();)
 				it = it->second == id ? st.aliases.erase(it) : std::next(it);
 		st.aliases[name.str()] = id;
@@ -1101,11 +1174,30 @@ void setUnitReference(const AsciiString &name, const Object *obj)
 	* script runs) goes first, and when what it stood for is gone there is nobody of that name; then the objects' own names */
 Object *resolveUnit(const AsciiString &rawName)
 {
+	if (rauParityOn() && TheGameLogic && rawName.isNotEmpty() && rawName.str()[0] == '\x1F')
+	{
+		// (ra3ep1 0x59FC4A, 0x5954E0: frozen UNIT ObjectID on sequential copy, falling back to original name if gone)
+		char *end = nullptr;
+		const ObjectID boundId = static_cast<ObjectID>(strtoul(rawName.str() + 1, &end, 10));
+		if (boundId != INVALID_ID)
+			if (Object *bound = TheGameLogic->findObjectByID(boundId))
+				return bound;
+		if (end && *end == '\x1F')
+			return resolveUnit(AsciiString(end + 1));
+		return nullptr;
+	}
 	if (!exactNames())
 		return resolveUnitOld(rawName);
-	if (!TheGameLogic || rawName.isEmpty())
+	if (!TheGameLogic)
 		return nullptr;
 	const MapScriptState &st = state();
+	if (rawName.isEmpty())
+	{
+		if (!nameRefParityOn())
+			return nullptr;
+		const auto emptyRef = st.unitRefs.find(referenceKey(st.scope, rawName));
+		return emptyRef != st.unitRefs.end() ? TheGameLogic->findObjectByID(emptyRef->second) : nullptr;
+	}
 	if (rawName == "<This Object>")
 		return TheGameLogic->findObjectByID(st.callingObject != INVALID_ID ? st.callingObject : st.conditionObject);
 	std::string owner, ignored;
@@ -1294,12 +1386,55 @@ Bool isObjectListName(const AsciiString &name)
 	return opsOn() ? name.startsWithNoCase("_OBJECT LIST_") : name.startsWith("_OBJECT LIST_");
 }
 
+Bool objectMatchesExactTypeOrList(const Object *obj, const AsciiString &typeOrList)
+{
+	if (!obj || !obj->getTemplate() || typeOrList.isEmpty())
+		return FALSE;
+	const std::string objNorm = RA3Tutorial::normalizeName(obj->getTemplate()->getName().str());
+	const std::string listKey = toLowerStr(typeOrList.str());
+	const MapScriptState &st = state();
+	const auto it = st.objectLists.find(listKey);
+	if (it != st.objectLists.end())
+	{
+		if (it->second.count(objNorm) != 0)
+			return TRUE;
+		for (const std::string &entry : it->second)
+			if (resolveThingTemplate(entry.c_str()) == obj->getTemplate())
+				return TRUE;
+		return FALSE;
+	}
+	if (isObjectListName(typeOrList))
+		return FALSE;
+	if (objNorm == RA3Tutorial::normalizeName(typeOrList.str()))
+		return TRUE;
+	return resolveThingTemplate(typeOrList.str()) == obj->getTemplate();
+}
+
 Bool objectMatchesTypeOrList(const Object *obj, const AsciiString &typeOrList)
 {
 	if (!obj || !obj->getTemplate() || typeOrList.isEmpty())
 		return FALSE;
 	const std::string objNorm = RA3Tutorial::normalizeName(obj->getTemplate()->getName().str());
-	if (isObjectListName(typeOrList))
+	if (condParityOn())
+	{
+		// (0x56D700, 0x6FE120) check dynamic objectLists unconditionally without requiring "_OBJECT LIST_" prefix;
+		// list entries match exact template IDs (no EquivalentTo), while a single template matches via EquivalentTo (0x7E43F0).
+		const std::string listKey = toLowerStr(typeOrList.str());
+		const MapScriptState &st = state();
+		const auto it = st.objectLists.find(listKey);
+		if (it != st.objectLists.end())
+		{
+			if (it->second.count(objNorm) != 0)
+				return TRUE;
+			for (const std::string &entry : it->second)
+				if (resolveThingTemplate(entry.c_str()) == obj->getTemplate())
+					return TRUE;
+			return FALSE;
+		}
+		if (isObjectListName(typeOrList))
+			return FALSE;
+	}
+	else if (isObjectListName(typeOrList))
 	{
 		const std::string listKey = toLowerStr(typeOrList.str());
 		const MapScriptState &st = state();
@@ -1390,7 +1525,7 @@ Bool hasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
 	if (statusName.compareNoCase("CANNOT_BE_SOLD") == 0)
 		return obj->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNSELLABLE);
 	if (statusName.compareNoCase("UNSELECTABLE") == 0)
-		return !obj->isSelectable() || obj->testStatus(OBJECT_STATUS_UNSELECTABLE);
+		return statusModelCondParityOn() ? obj->testStatus(OBJECT_STATUS_UNSELECTABLE) : (!obj->isSelectable() || obj->testStatus(OBJECT_STATUS_UNSELECTABLE));
 
 	const int bit = ObjectStatusMaskType::getSingleBitFromName(statusName.str());
 	if (bit >= 0 && obj->testStatus(static_cast<ObjectStatusTypes>(bit)))
@@ -1737,7 +1872,10 @@ Bool scriptMatchesDifficulty(const RA3Script *s)
 		case DIFFICULTY_HARD:
 			return s->isHard();
 		case DIFFICULTY_NORMAL:
+			return s->isNormal();
 		default:
+			if (seqTeamParityOn())
+				return static_cast<Int>(diff) == 3 ? s->isHard() : TRUE;	// (0x56D5C0: Brutal=3 -> isHard, >3 -> TRUE)
 			return s->isNormal();
 	}
 }
@@ -1883,7 +2021,15 @@ void askForEachTeam(RA3Script *s)
 /// conditions name, the last of them, but the first of those there can be several of
 void prepareScript(RA3Script *s)
 {
-	s->m_nextEvalFrame = s->getDelayEvalSeconds() > 0 ? static_cast<UnsignedInt>(GameLogicRandomValue(0, 2 * LOGICFRAMES_PER_SECOND)) : 0;
+	if (rauParityOn())
+	{
+		const Bool hasDelay = s->getEvent() == -1 && s->getDelayEvalSecondsReal() > 0.0f;
+		s->m_nextEvalFrame = hasDelay ? static_cast<UnsignedInt>(GameLogicRandomValue(0, 2 * LOGICFRAMES_PER_SECOND)) : 0;
+	}
+	else
+	{
+		s->m_nextEvalFrame = s->getDelayEvalSeconds() > 0 ? static_cast<UnsignedInt>(GameLogicRandomValue(0, 2 * LOGICFRAMES_PER_SECOND)) : 0;
+	}
 	AsciiString one, several;
 	for (const RA3ScriptOrCondition *clause = s->getOrCondition(); clause; clause = clause->getNextOrCondition())
 		for (const RA3ScriptCondition *c = clause->getFirstAndCondition(); c; c = c->getNext())
@@ -1939,7 +2085,14 @@ void runScript(RA3Script *s)
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (!s->isActive() || !scriptMatchesDifficulty(s) || now < s->m_nextEvalFrame)
 		return;
-	if (s->getDelayEvalSeconds() > 0)
+	if (rauParityOn() && s->hasRealDelay())
+	{
+		// (ra3ep1 0x59FA30, 0x5AD915) float delaySeconds truncated via (int)(delaySeconds * 15.0f)
+		const Int delayFrames = static_cast<Int>(s->getDelayEvalSecondsReal() * LOGICFRAMES_PER_SECOND);
+		if (delayFrames > 0)
+			s->m_nextEvalFrame = now + static_cast<UnsignedInt>(delayFrames);
+	}
+	else if (s->getDelayEvalSeconds() > 0)
 		s->m_nextEvalFrame = now + static_cast<UnsignedInt>(s->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);
 	if (sequenceOn() && s->isRA3Sequential())
 	{
@@ -2065,8 +2218,33 @@ struct SequenceTarget
 		return TRUE;
 	}
 	Bool objectHasAI() const { return obj && obj->getAIUpdateInterface() != nullptr; }
-	Bool objectIdle() const { return obj->isEffectivelyDead() || !isUnitBusyInSequentialScript(obj); }
+	Bool objectIdle() const
+	{
+		if (seqTeamParityOn() && obj->isEffectivelyDead())
+		{
+			const AIUpdateInterface *ai = obj->getAI();
+			return ai == nullptr || ai->isIdle();		// (0x5AE550: dying unit playing slow-death AI state stays busy)
+		}
+		return obj->isEffectivelyDead() || !isUnitBusyInSequentialScript(obj);
+	}
 };
+
+/// 0x57E7E0(teamName, 1): TRUE while the team is non-empty and ALL non-null members remain inside a container
+Bool isTeamAllContainedForWait(const AsciiString &teamName)
+{
+	const Team *team = resolveTeam(teamName);
+	if (!team)
+		return FALSE;
+	Bool anyMember = FALSE;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+		if (const Object *m = it.cur())
+		{
+			if (m->getContainedBy() == nullptr)
+				return FALSE;
+			anyMember = TRUE;
+		}
+	return anyMember;
+}
 
 Bool evaluatesNow(const SequentialScript &run, Player *player);	// RAUScriptEvents.inl
 
@@ -2164,15 +2342,27 @@ void advanceSequences()
 		st.conditionObject = current.objectID;
 		{
 			const ScopeOfNames scope(current.owner);
-			// (0x5AEA1E) no action: the same step again until the gate is ready; the step's own mark (disabled) is not asked
-			if (action->getTemplateId() == 373 && opsOn())
+			// (0x5AEA00..0x5AEA5B) inline wait opcodes ignore the action's disabled mark and set dontAdvance
+			const Int tplId = action->getTemplateId();
+			if (tplId == 373 && opsOn())
 				run.dontAdvance = !isGateReadyForScript(action);
+			else if (seqTeamParityOn() && (tplId == 202 || tplId == 203))
+				run.dontAdvance = !isTeamCommandButtonReady(actStr(action, 1), actStr(action, 2), tplId == 202);
+			else if (seqTeamParityOn() && tplId == 212)
+				run.dontAdvance = isTeamAllContainedForWait(actStr(action, 0));
 			else if (actionRuns(action))
 				executeSingleRA3Action(action, nullptr);
 		}
 		if (i >= sequences.size() || sequences[i].empty() || !sequences[i].front().sameTarget(current))
 		{
 			last = none;		// the action stopped it
+			continue;
+		}
+		if (seqTeamParityOn() && sequences[i].front().dontAdvance)
+		{
+			// (0x5AEA5B) immediately move to the next sequence without spinning MAX_SPIN or erasing on teamDead
+			++i;
+			restarts = 0;
 			continue;
 		}
 		const SequenceTarget after(current);
@@ -2276,20 +2466,46 @@ void equipReinforcement(Object *obj, const AsciiString &teamName, Int entry)
 	TeamsInfo *info = TheSidesList ? TheSidesList->findTeamInfo(teamName) : nullptr;
 	if (!info || !TheNameKeyGenerator)
 		return;
+	Int slot = entry + 1;
+	if (seqTeamParityOn())
+	{
+		// (0x84B020) TeamTemplateInfo compacts non-empty 1..7 slots (maxCount > 0 && non-empty type); find real slot index
+		Int validSeen = 0;
+		for (Int k = 1; k <= 7; ++k)
+		{
+			AsciiString maxKey, typeKey;
+			maxKey.format("teamUnitMaxCount%d", k);
+			typeKey.format("teamUnitType%d", k);
+			Bool hasMax = FALSE, hasType = FALSE;
+			const Int maxCount = info->getDict()->getInt(TheNameKeyGenerator->nameToKey(maxKey), &hasMax);
+			const AsciiString unitType = info->getDict()->getAsciiString(TheNameKeyGenerator->nameToKey(typeKey), &hasType);
+			if (hasMax && maxCount > 0 && hasType && unitType.isNotEmpty())
+			{
+				if (validSeen == entry)
+				{
+					slot = k;
+					break;
+				}
+				++validSeen;
+			}
+		}
+	}
 	AsciiString key;
 	Bool exists = FALSE;
-	key.format("teamUnitUpgradeList%d", entry + 1);
+	key.format("teamUnitUpgradeList%d", slot);
 	AsciiString upgrades = info->getDict()->getAsciiString(TheNameKeyGenerator->nameToKey(key), &exists);
 	AsciiString name;
 	while (exists && upgrades.nextToken(&name))
 		if (const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(name.str()))
 			RA3ObjectExtension::giveUpgrade(obj, upgrade);
-	key.format("teamUnitExperienceLevel%d", entry + 1);
+	key.format("teamUnitExperienceLevel%d", slot);
 	const Int level = info->getDict()->getInt(TheNameKeyGenerator->nameToKey(key), &exists);
 	if (exists && level > 1)
 		if (RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(obj))
 			tracker->setMinVeterancyLevel(static_cast<VeterancyLevel>(level - 1), FALSE);
 }
+
+ProtoScripts &genericScriptsOf(const TeamPrototype *proto);
 
 /// 0x842FD0: the same script among the generic scripts of the team it was called for
 void enableTeamScripts(const std::string &owner, const AsciiString &rawName, Bool enable)
@@ -2298,16 +2514,25 @@ void enableTeamScripts(const std::string &owner, const AsciiString &rawName, Boo
 	if (!st.callingTeam || !st.callingTeam->getPrototype())
 		return;
 	const TeamPrototype *proto = st.callingTeam->getPrototype();
-	const auto it = st.protoScripts.find(proto->getID());
-	if (it == st.protoScripts.end() || !it->second.retrieved)
-		return;
+	ProtoScripts *scriptsPtr = nullptr;
+	if (seqTeamParityOn())
+	{
+		scriptsPtr = &genericScriptsOf(proto);		// (0x842FD0 -> 0x840250 lazy load so OnCreate can toggle generic scripts)
+	}
+	else
+	{
+		const auto it = st.protoScripts.find(proto->getID());
+		if (it == st.protoScripts.end() || !it->second.retrieved)
+			return;
+		scriptsPtr = &it->second;
+	}
 	std::string ignored, name;
 	splitName(rawName.str(), ignored, name);
 	std::vector<TeamHook> &hooks = st.teamHooks[st.callingTeam->getID()];
 	hooks.resize(MAX_GENERIC_SCRIPTS);
 	for (Int i = 0; i < MAX_GENERIC_SCRIPTS; ++i)
 	{
-		ProtoScript &ps = it->second.generic[i];
+		ProtoScript &ps = scriptsPtr->generic[i];
 		if (ps.script && ps.owner == owner && name == ps.script->getName().str())
 		{
 			hooks[static_cast<size_t>(i)].attempt = enable;
@@ -2410,9 +2635,21 @@ void refreshObjectTeamAppearance(Object *obj)
 	}
 }
 
+void setIndestructibleRecursive(Object *obj, Bool enable)
+{
+	if (!obj)
+		return;
+	if (BodyModuleInterface *body = obj->getBodyModule())
+		body->setIndestructible(enable);
+	if (ContainModuleInterface *cm = obj->getContain())
+		if (const ContainedItemsList *inside = cm->getContainedItemsList())
+			for (Object *p : *inside)
+				setIndestructibleRecursive(p, enable);
+}
+
 void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool enable)
 {
-	if (!obj || obj->isEffectivelyDead())
+	if (!obj || (statusModelCondParityOn() ? obj->isDestroyed() : obj->isEffectivelyDead()))
 		return;
 	if (flagName.compareNoCase("Enabled") == 0)
 	{
@@ -2420,9 +2657,9 @@ void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool
 	}
 	else if (flagName.compareNoCase("Powered") == 0)
 	{
-		if (!opsOn())
-			obj->setScriptStatus(OBJECT_STATUS_SCRIPT_UNPOWERED, !enable);
-		else if (enable == (state().unpowered.count(obj->getID()) != 0))		// 0x75CC80: only a change switches it
+		if (!opsOn() || statusModelCondParityOn())
+			obj->setScriptStatus(OBJECT_STATUS_SCRIPT_UNPOWERED, !enable);		// (0x5731E0, 0x75CC80: sets bit + calls switchPowerOf on change)
+		else if (enable == (state().unpowered.count(obj->getID()) != 0))
 		{
 			if (enable)
 				state().unpowered.erase(obj->getID());
@@ -2433,7 +2670,9 @@ void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool
 	}
 	else if (flagName.compareNoCase("Indestructible") == 0)
 	{
-		if (BodyModuleInterface *body = obj->getBodyModule())
+		if (statusModelCondParityOn())
+			setIndestructibleRecursive(obj, enable);		// (0x5731E0: recurses into contained passengers)
+		else if (BodyModuleInterface *body = obj->getBodyModule())
 			body->setIndestructible(enable);
 	}
 	else if (flagName.compareNoCase("Unsellable") == 0)
@@ -2465,7 +2704,7 @@ void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool
 
 void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool on)
 {
-	if (!obj || obj->isEffectivelyDead() || statusName.isEmpty())
+	if (!obj || (statusModelCondParityOn() ? obj->isDestroyed() : obj->isEffectivelyDead()) || statusName.isEmpty())
 		return;
 	MapScriptState &st = state();
 	const std::string low = toLowerStr(statusName.str());
@@ -2488,7 +2727,10 @@ void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool 
 	}
 	else if (statusName.compareNoCase("UNSELECTABLE") == 0)
 	{
-		obj->setSelectable(!on);
+		if (statusModelCondParityOn())
+			obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE), on);	// (0x592600: status bit 3 only, not panel flag)
+		else
+			obj->setSelectable(!on);
 	}
 	else if (statusName.compareNoCase("NEXT_MOVE_IS_REVERSE") == 0)
 	{
@@ -2522,11 +2764,13 @@ void leaveForOwnOrder(Object *u, Bool forgetWay)
 
 void applyModelConditionToObject(Object *obj, const AsciiString &condName, Real durationSec, Bool setOn)
 {
-	if (!obj || obj->isEffectivelyDead() || condName.isEmpty())
+	if (!obj || (statusModelCondParityOn() ? obj->isDestroyed() : obj->isEffectivelyDead()) || condName.isEmpty())
 		return;
 	MapScriptState &st = state();
 	const std::string low = toLowerStr(condName.str());
 	const int bit = ModelConditionFlags::getSingleBitFromName(condName.str());
+	if (statusModelCondParityOn() && bit < 0)
+		return;		// (0x591000: Name_or233 ignores unknown condition names)
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
 
 	if (setOn)
@@ -2537,21 +2781,51 @@ void applyModelConditionToObject(Object *obj, const AsciiString &condName, Real 
 			// 0x591000: whole seconds
 			const Real frames = opsOn() ? std::floor(durationSec) * LOGICFRAMES_PER_SECOND : std::ceil(durationSec * LOGICFRAMES_PER_SECOND);
 			const UnsignedInt expFrame = now + static_cast<UnsignedInt>(frames);
-			st.customModelConditionExpirations[obj->getID()] = expFrame;
+			if (statusModelCondParityOn())
+			{
+				UnsignedInt &slot = st.customModelCondPairExpirations[std::make_pair(obj->getID(), low)];
+				slot = std::max(slot, expFrame);
+			}
+			else
+			{
+				st.customModelConditionExpirations[obj->getID()] = expFrame;
+			}
 			if (bit >= 0)
 				RA3WeaponStatuses::setTimedCondition(obj, static_cast<ModelConditionFlagType>(bit), expFrame);
 		}
 		else if (bit >= 0)
 		{
+			if (statusModelCondParityOn())
+				st.customModelCondPairExpirations.erase(std::make_pair(obj->getID(), low));
 			obj->setModelConditionState(static_cast<ModelConditionFlagType>(bit));
 		}
 	}
 	else
 	{
 		st.customModelConditions[obj->getID()].erase(low);
+		if (statusModelCondParityOn())
+			st.customModelCondPairExpirations.erase(std::make_pair(obj->getID(), low));
 		if (bit >= 0)
 			obj->clearModelConditionState(static_cast<ModelConditionFlagType>(bit));
 	}
+}
+
+/// (0x7454D0, 0x734FC0) timed model condition for an exact signed frame delta (<= 0 expires on the next tick instead of staying forever)
+void applyTimedModelConditionFrames(Object *obj, const AsciiString &condName, Int durationFrames)
+{
+	if (!obj || obj->isDestroyed() || condName.isEmpty())
+		return;
+	const int bit = ModelConditionFlags::getSingleBitFromName(condName.str());
+	if (bit < 0)
+		return;
+	MapScriptState &st = state();
+	const std::string low = toLowerStr(condName.str());
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const UnsignedInt expFrame = durationFrames > 0 ? (now + static_cast<UnsignedInt>(durationFrames)) : now;
+	st.customModelConditions[obj->getID()].insert(low);
+	UnsignedInt &slot = st.customModelCondPairExpirations[std::make_pair(obj->getID(), low)];
+	slot = std::max(slot, expFrame);
+	RA3WeaponStatuses::setTimedCondition(obj, static_cast<ModelConditionFlagType>(bit), expFrame);
 }
 
 void updateExpiredCustomModelConditions()
@@ -2559,9 +2833,29 @@ void updateExpiredCustomModelConditions()
 	if (!TheGameLogic)
 		return;
 	MapScriptState &st = state();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (auto it = st.customModelCondPairExpirations.begin(); it != st.customModelCondPairExpirations.end();)
+	{
+		if (now >= it->second)
+		{
+			const ObjectID id = it->first.first;
+			const std::string &low = it->first.second;
+			auto cmIt = st.customModelConditions.find(id);
+			if (cmIt != st.customModelConditions.end())
+			{
+				cmIt->second.erase(low);
+				if (cmIt->second.empty())
+					st.customModelConditions.erase(cmIt);
+			}
+			it = st.customModelCondPairExpirations.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
 	if (st.customModelConditionExpirations.empty())
 		return;
-	const UnsignedInt now = TheGameLogic->getFrame();
 	for (auto it = st.customModelConditionExpirations.begin(); it != st.customModelConditionExpirations.end();)
 	{
 		if (now >= it->second)
@@ -2639,11 +2933,19 @@ void applyReverseMoveIfArmed(Object *u)
 {
 	if (!u)
 		return;
-	const MapScriptState &st = state();
+	MapScriptState &st = state();
 	auto it = st.customObjectStatuses.find(u->getID());
 	if (it != st.customObjectStatuses.end() && it->second.count("next_move_is_reverse") != 0)
+	{
 		if (AIUpdateInterface *ai = u->getAIUpdateInterface())
 			RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove(TRUE);
+		if (statusModelCondParityOn())
+		{
+			// (0x58D620: status 50 NEXT_MOVE_IS_REVERSE is one-shot; consume so subsequent script moves do not keep backing up)
+			it->second.erase("next_move_is_reverse");
+			RA3WeaponStatuses::set(u, "NEXT_MOVE_IS_REVERSE", false);
+		}
+	}
 }
 
 void instantContainObject(Object *passenger, Object *container)
@@ -2668,12 +2970,12 @@ void instantContainObject(Object *passenger, Object *container)
 
 void setStanceOnObject(Object *u, Int stance)
 {
-	if (!u || u->isEffectivelyDead())
+	if (!u || (opParityOn() ? u->isDestroyed() : u->isEffectivelyDead()))
 		return;
 	if (RA3StancesBehavior *sb = RA3StancesBehavior::of(u))
 	{
-		if (sb->setStance(stance))
-			return;
+		if (sb->setStance(stance) || opParityOn())
+			return;		// (0x7640F0: disallowed stance on StancesBehavior returns without bypassing template whitelist)
 	}
 	if (AIUpdateInterface *ai = u->getAIUpdateInterface())
 		RA3AIUpdateInterface::fromAI(ai)->ra3OrderStance(stance);
@@ -2781,7 +3083,12 @@ static void resetCameraTo(const Coord3D *loc, const NamedCamera *nc, const RA3Sc
 {
 	const Real sec = std::max(0.0f, actReal(a, 1, 0.0f));
 	const Int ms = static_cast<Int>(std::round(sec * 1000.0f));
-	if (ms > 50)
+	if (opParityOn())
+	{
+		TheTacticalView->setCameraLock(INVALID_ID);
+		TheTacticalView->setCameraLockDrawable(nullptr);
+	}
+	if (ms > (opParityOn() ? 1 : 50))
 	{
 		TheTacticalView->resetCamera(loc, ms, std::max(0.0f, actReal(a, 2, 0.0f)) * 1000.0f, std::max(0.0f, actReal(a, 3, 0.0f)) * 1000.0f);
 		return;
@@ -3819,11 +4126,15 @@ void creditKill(MapScriptState &st, const Object *victim, const Object *killer, 
 	const Player *owner = killer->getControllingPlayer();
 	if (!owner || RA3WeaponStatuses::isOn(victim, "CLONED") || victim->isKindOf(KINDOF_IGNORED_IN_GUI))
 		return;
-	const Bool enemy = killer->getRelationship(victim) == ENEMIES;
-	if (enemy ? owner == victim->getControllingPlayer() : !kindOf(victim, s_segment))
+	const Bool hostileOrNeutral = condParityOn() ? (killer->getRelationship(victim) != ALLIES) : (killer->getRelationship(victim) == ENEMIES);
+	if (hostileOrNeutral ? owner == victim->getControllingPlayer() : !kindOf(victim, s_segment))
 		return;
-	if (enemy && victim->getName().isNotEmpty())
+	if (hostileOrNeutral && victim->getName().isNotEmpty())
+	{
 		st.killedNamedUnitsByPlayer[owner->getPlayerIndex()].insert(normalizeScriptKey(victim->getName()));
+		if (condParityOn())
+			st.killedNamedUnitsByPlayer[owner->getPlayerIndex()].insert(victim->getName().str());	// (0x84AFF0: exact case)
+	}
 	if (!isScored(victim))
 		return;
 	st.killedTypesByPlayer[owner->getPlayerIndex()][type] += 1;
@@ -3926,10 +4237,12 @@ void notifyObjectKilled(Object *victim, Object *killer)
 void makeAskedSave()
 {
 	MapScriptState &st = state();
-	if (st.saveAsked.isEmpty() || !TheGameState || !TheGameLogic || !TheGameText)
+	const Bool hasRequest = opParityOn() ? st.saveRequested : !st.saveAsked.isEmpty();
+	if (!hasRequest || !TheGameState || !TheGameLogic || !TheGameText)
 		return;
 	const AsciiString label = st.saveAsked;
 	st.saveAsked.clear();
+	st.saveRequested = FALSE;
 	if (TheGameLogic->isInMultiplayerGame() || rts::ClientInstance::isMultiInstance())
 	{
 		trace("auto save left out", "", label);
@@ -4002,7 +4315,7 @@ Bool checkedOpsOn()
 
 void notifyObjectDamaged(Object *victim, Object *attacker)
 {
-	if (!campaignScriptsP5On() || !victim || !attacker || victim == attacker)
+	if (!campaignScriptsP5On() || !victim || !attacker || (victim == attacker && !condParityOn()))
 		return;
 	MapScriptState &st = state();
 	st.attackedUnits.insert(victim->getID());
@@ -4280,7 +4593,7 @@ void notifyTeamDestroyed(const Team *team)
 // 0x842D90
 void updateGenericScripts(Team *team)
 {
-	if (!team || !team->getPrototype() || !TheGameLogic || !teamScriptsOn())
+	if (!team || !team->getPrototype() || !TheGameLogic || !teamScriptsOn() || (seqTeamParityOn() && (!team->isActive() || team->isCreated())))
 		return;
 	MapScriptState &st = state();
 	ProtoScripts &scripts = genericScriptsOf(team->getPrototype());
@@ -4462,6 +4775,8 @@ void transferObjectName(const AsciiString &name, Object *to)
 		// (0x574200) the name is his at once, though the other is still there
 		state().nameIndex[name.str()] = to->getID();
 		state().namesSeen.insert(name.str());
+		if (nameRefParityOn())
+			state().aliases.erase(name.str());
 	}
 }
 
@@ -4574,6 +4889,19 @@ void notifyObjectReplaced(Object *oldObj, Object *newObj)
 	MapScriptState &st = state();
 	const ObjectID oldID = oldObj->getID();
 	const ObjectID newID = newObj->getID();
+
+	if (nameRefParityOn())
+	{
+		// (0x7D8FA0, 0x86B700 -> 0x4EA7D0) ReplaceSelf transfers mission objective links and named object entry (via transferObjectName),
+		// while ObjectID-bound unitRefs, unnamed aliases, outlines, and flashes are NOT rebound to newID.
+		RA3Tutorial::replaceObjectiveObject(oldID, newID);
+		if (oldObj->getName().isNotEmpty())
+		{
+			st.nameIndex[oldObj->getName().str()] = newID;
+			st.aliases.erase(oldObj->getName().str());
+		}
+		return;
+	}
 
 	for (auto &kv : st.unitRefs)
 		if (kv.second == oldID)
@@ -4756,6 +5084,8 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 
 void notifyHotSpotActivated(const AsciiString &id)
 {
+	if (coopNoStandInOn() && RA3AI::mapAIOn())
+		return;
 	MapScriptState &st = state();
 	if (!st.hasRA3 || id.isEmpty())
 		return;
@@ -4877,7 +5207,7 @@ public:
 	{
 		item(v.key); item(v.objectId); item(v.hasPos); item(v.pos); item(v.message); item(v.image); item(v.expireFrame);
 	}
-	void item(RA3Tutorial::MissionLink &v) { item(v.objectId); item(v.hasPos); item(v.pos); }
+	void item(RA3Tutorial::MissionLink &v) { item(v.objectId); item(v.hasPos); item(v.pos); if (m_version >= 16) item(v.category); }
 	void item(RA3Tutorial::Objective &v)
 	{
 		item(v.id); item(v.title); item(v.description); item(v.category); item(v.bonus);
@@ -4923,7 +5253,12 @@ public:
 		item(v.displayedTimers); item(v.displayedCounters); item(v.militaryCaption); item(v.militaryCaptionExpireFrame);
 	}
 	void item(ScriptCounter &v) { item(v.value); item(v.running); item(v.seconds); item(v.duration); }
-	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); if (m_version >= 5) item(v.area); }
+	void item(NamedShroudReveal &v)
+	{
+		item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask);
+		if (m_version >= 5) item(v.area);
+		if (m_version >= 16) { item(v.waypointName); item(v.playerToken); }
+	}
 	XferVersion m_version = 0;		///< of the block
 	static PlayerMaskType maskOfPlayer(Int index)
 	{
@@ -4955,6 +5290,21 @@ public:
 		item(v.level); item(v.from); item(v.to); item(v.in); item(v.hold); item(v.out); item(v.at); item(v.running);
 	}
 	void item(ProtoScript &v) { item(v.active); item(v.looked); item(v.nextFrame); }
+	static void collectUnitParms(RA3Script *s, std::vector<RA3ScriptParameter *> &out)
+	{
+		if (!s)
+			return;
+		for (RA3ScriptOrCondition *clause = s->m_or.get(); clause; clause = clause->m_next.get())
+			for (RA3ScriptCondition *c = clause->m_first.get(); c; c = c->m_next.get())
+				for (RA3ScriptParameter &p : c->m_parms)
+					if (p.m_type == RA3ScriptParameter::UNIT)
+						out.push_back(&p);
+		for (RA3ScriptAction *head : { s->m_action.get(), s->m_falseAction.get() })
+			for (RA3ScriptAction *a = head; a; a = a->m_next.get())
+				for (RA3ScriptParameter &p : a->m_parms)
+					if (p.m_type == RA3ScriptParameter::UNIT)
+						out.push_back(&p);
+	}
 	void item(SequentialScript &v)
 	{
 		std::string name = v.script ? v.script->getName().str() : "";
@@ -4968,6 +5318,29 @@ public:
 		item(v.dontAdvance);
 		if (m_loading)
 			v.script = findScoped(AsciiString((v.owner + '/' + name).c_str())).script;
+		if (m_version >= 16)
+		{
+			Bool hasOwned = v.ownedScript != nullptr;
+			item(hasOwned);
+			std::vector<AsciiString> frozenParms;
+			if (!m_loading && hasOwned)
+			{
+				std::vector<RA3ScriptParameter *> parms;
+				collectUnitParms(v.ownedScript.get(), parms);
+				for (const RA3ScriptParameter *p : parms)
+					frozenParms.push_back(p->m_string);
+			}
+			item(frozenParms);
+			if (m_loading && hasOwned && v.script)
+			{
+				v.ownedScript = std::shared_ptr<RA3Script>(v.script->clone());
+				v.script = v.ownedScript.get();
+				std::vector<RA3ScriptParameter *> parms;
+				collectUnitParms(v.ownedScript.get(), parms);
+				for (size_t k = 0; k < parms.size() && k < frozenParms.size(); ++k)
+					parms[k]->m_string = frozenParms[k];
+			}
+		}
 	}
 	template <class A, class B> void item(std::pair<A, B> &v) { item(v.first); item(v.second); }
 	template <class T> void item(std::vector<T> &v)
@@ -5092,7 +5465,7 @@ protected:
 	virtual void xfer(Xfer *xfer) override
 	{
 		// 12: the scripts in the order the libraries are put in now; 13: the two sides' as they are put together now
-		const XferVersion currentVersion = 15;		// 14: LOCK_CAMERA; 15: the players of a kill count
+		const XferVersion currentVersion = 16;		// 14: LOCK_CAMERA; 15: kill count masks; 16: RAU/1.12 script parity state
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -5231,6 +5604,21 @@ protected:
 			x.item(st.cameraLocked);
 		else
 			st.cameraLocked = FALSE;
+		if (version >= 16)
+		{
+			x.item(st.selectionLocked);
+			x.item(st.upperSidebarHidden);
+			x.item(st.cumScrollDist);
+			x.item(st.cumRotateDeg);
+			x.item(st.cumZoomDist);
+			for (MapScriptState::CameraWay &way : st.cameraWays)
+			{
+				x.item(way.told);
+				x.item(way.wanted);
+				x.item(way.waiting);
+			}
+			x.item(st.customModelCondPairExpirations);
+		}
 		if (xfer->getXferMode() == XFER_LOAD)
 		{
 			// (0x91E740, 0x91E230) a film that had not played to its end is queued again, from its beginning

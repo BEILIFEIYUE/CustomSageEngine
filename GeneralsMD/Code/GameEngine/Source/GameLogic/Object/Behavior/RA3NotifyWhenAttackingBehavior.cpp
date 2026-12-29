@@ -383,7 +383,10 @@ void RA3NotifyWhenAttackingBehavior::notifyStep()
 	}
 	else if (!has200 && obj->getControllingPlayer() != nullptr && !obj->getControllingPlayer()->getEnergy()->hasSufficientPower() &&
 		obj->isKindOf(KINDOF_POWERED) && !RA3WeaponStatuses::isOn(obj, "USER_POWERED_DOWN"))
+	{
 		obj->setDisabled(DISABLED_UNDERPOWERED);
+		RA3ObjectExtension::showLowPower(obj, TRUE);
+	}
 }
 
 UpdateSleepTime RA3NotifyWhenAttackingBehavior::update()

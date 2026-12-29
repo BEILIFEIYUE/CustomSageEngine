@@ -63,7 +63,9 @@ faction: Soviet
 0: spawn h me SovietAntiVehicleVehicleTech1 at 1221 2021 facing 0
 0: everyone stance HOLD_FIRE
 15: h move at 1920.79 2093.1
-22: expect h moving
+# (199, 12-27) seen by where it is, not by the look MOVING, which comes a frame later: f8876 = T + 7, its first step after the turn on the spot, and f8884 = T + 15 (trk998.txt, E3)
+22: expect h distance at 1219.79 2025.85 < 0.5
+30: expect h distance at 1215.68 2065.62 < 0.5
 207: expect h distance at 1161 2801 < 20
 260: expect h still
 260: expect h distance at 1161 2801 < 20
@@ -73,7 +75,8 @@ faction: Soviet
 300: c move at 1975.66 2071.18
 # (original T = 300: the first extend the same frame; stalls at T+36..T+81, T+92..T+105, T+114..T+135, T+178..T+227;
 #  it passes 25 west of the stopped Hammer at T+235)
-301: expect c moving
+# (its first step, f9225 = T + 1: trk1035.txt, E3)
+301: expect c distance at 1228.86 2013.13 < 0.5
 528: expect c distance at 1141.3 2762.8 < 20
 1680: expect c distance at 1970 2070 < 10
 1700: expect c still

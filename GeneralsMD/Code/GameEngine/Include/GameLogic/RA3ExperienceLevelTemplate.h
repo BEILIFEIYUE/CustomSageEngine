@@ -52,11 +52,19 @@ public:
 	struct DecalInfo
 	{
 		AsciiString texture;
+		AsciiString texture2;
 		AsciiString style;
+		Int styleEnum = 0;
 		Real sizeX = 0.0f;
 		Real sizeY = 0.0f;
 		Real opacityMin = 0.0f;
 		Real opacityMax = 1.0f;
+		Real opacityThrobTime = 1000.0f;
+		Real rotationsPerMinute = 0.0f;
+		Real minRadius = 0.0f;
+		Real maxRadius = 0.0f;
+		UnsignedInt maxSelectedUnits = 40;
+		Bool onlyVisibleToOwningPlayer = FALSE;
 	};
 
 	RA3ExperienceLevelTemplate();

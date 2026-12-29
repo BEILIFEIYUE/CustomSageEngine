@@ -85,6 +85,7 @@ public:
 	Real m_real;
 	AsciiString m_string;
 	Coord3D m_coord;
+	ObjectID m_boundObjectID = INVALID_ID;	///< (ra3ep1 0x59FC4A, 0x5954E0: frozen UNIT id on sequential copy)
 };
 
 /// What the original's tables say of a condition or an action.
@@ -181,6 +182,9 @@ public:
 	void setHard(Bool on) { m_hard = on; }
 	Bool isSubroutine() const { return m_subroutine; }
 	Int getDelayEvalSeconds() const { return m_delaySeconds; }
+	Real getDelayEvalSecondsReal() const { return m_hasRealDelay ? m_delaySecondsReal : static_cast<Real>(m_delaySeconds); }
+	Bool hasRealDelay() const { return m_hasRealDelay; }
+	std::unique_ptr<RA3Script> clone() const;
 	Bool isRA3Sequential() const { return m_sequential; }
 	const AsciiString &getRA3SequentialUnit() const { return m_sequentialTarget; }
 	const RA3ScriptOrCondition *getOrCondition() const { return m_or.get(); }
@@ -202,6 +206,8 @@ public:
 	Bool m_hard = TRUE;
 	Bool m_subroutine = FALSE;
 	Int m_delaySeconds = 0;
+	Real m_delaySecondsReal = 0.0f;
+	Bool m_hasRealDelay = FALSE;
 	UnsignedInt m_nextEvalFrame = 0;	///< not before this frame (0x56D5C0)
 	// the sequential block (0x56F720): on, looping, how often (-1: for good), a unit's name or a team's, the name
 	Bool m_sequential = FALSE;

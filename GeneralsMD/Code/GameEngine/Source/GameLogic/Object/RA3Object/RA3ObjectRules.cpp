@@ -263,16 +263,51 @@ void RA3ObjectExtension::warnOfAttack(Object *victim, const DamageInfo *damageIn
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7D2310, E1) what protects it, then its body. The push of a blast is a nugget's of its own (778D00), not the damage's. (OpenCNC:
-	* the radar's warning) */
+/// (78E2F0, 78E360, E2) the dead ask neither their body nor, as those are asked in it, what leeches their damage or shields them.
+/// GGC_RA3_DEAD_SHIELD_OLD=1: they ask those (GGC_RA3_DEAD_NO_BODY_OLD=1: the body too)
+Bool RA3ObjectExtension::deadAskNothing()
+{
+	return isNew( GGC_LOGIC_ENV("GGC_RA3_DEAD_SHIELD_OLD") ) && isNew( GGC_LOGIC_ENV("GGC_RA3_DEAD_NO_BODY_OLD") );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ObjectExtension::hitBody(DamageInfo *damageInfo)
+{
+	if (takeDamage(damageInfo))
+		return FALSE;
+	if (BodyModuleInterface *body = m_object->getBodyModule())
+		body->attemptDamage( damageInfo );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (7D3170, E1; Uprising 7E8700, E2) a bridge's part that lives has its share by its body alone: not kept for later, no warning, no script's event; those
+	* are the one's that was hit. GGC_RA3_BRIDGE_PARTS_QUIET_OLD=1: as a hit of its own */
+void RA3ObjectExtension::hitPart(Object *part, DamageInfo *damageInfo)
+{
+	RA3ObjectExtension *its = get( part );
+	if (its != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PARTS_QUIET_OLD") ))
+		its->hitBody( damageInfo );
+	else
+		part->attemptDamage( damageInfo );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (78E2F0, E2) the hit by its body, if it lives (hitBody: 7D2310, E1). The push of a blast is a nugget's of its own (778D00), not the damage's.
+	* (OpenCNC: the radar's warning.) Then the scripts' event, in Uprising whatever became of the hit (7E1A60's end, E2): dead before, or taken whole by
+	* a shield. GGC_RA3_HIT_TOLD_OLD=1: not of what a shield took. (Red Alert 3's own event 0, OnDamaged, 5A2950 at 7D2F24, is not sent for the dead, a
+	* leeched or shielded hit, the indestructible, healing or one that falls to its death; none of its 41 event lists hears it, and we have none) */
 void RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
 {
 	if (keepsHit(damageInfo))
 		return;
-	if (takeDamage(damageInfo))
+	if (m_object->isEffectivelyDead() && deadAskNothing())
+	{
+		damageInfo->out.m_actualDamageDealt = 0.0f;
+		damageInfo->out.m_actualDamageClipped = 0.0f;
+	}
+	else if (!hitBody(damageInfo) && !isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_TOLD_OLD") ))
 		return;
-	if (BodyModuleInterface *body = m_object->getBodyModule())
-		body->attemptDamage( damageInfo );
 
 	const Player *owner = m_object->getControllingPlayer();
 	const DamageType type = damageInfo->in.m_damageType;
@@ -669,6 +704,8 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 	else
 		startDefection( detectionTime, TRUE );
 	obj->setTeam( newTeam );
+	if (RA3Player *his = RA3Player::of( newTeam->getControllingPlayer() ))
+		his->onDefectedTo( obj );
 	obj->handlePartitionCellMaintenance();
 	// (7AEF92) it is told to stop unless it does nothing already (76C560), or keeps on for whoever has it (the attack drone).
 	// GGC_RA3_DEFECT_IDLE_OLD=1: always

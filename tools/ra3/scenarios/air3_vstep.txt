@@ -44,9 +44,11 @@ timebase: 15
 352: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap distance near af 51 -24 < 2.5
 352: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap distance near af 51 -24 > 3.5
 # down: the Vindicator new 10.2 over the ground at t 503 (the halving; =1: down, 5.4), the Apollo new 6.6 at t 543 (=1: 5.4)
-503: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi height > 8
-503: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect vi height < 8
-507: expect vi height < 8
+# (12-27) 20 frames sooner: it does not brake on its way to the pad (800260; 68_*.md 7, E3), so 1013 and 1010 come sooner; the steps are the same
+# (20 a frame, then halved: 231.5 223.4 219.4 217.4 216.4 215.9)
+483: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi height > 8
+483: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect vi height < 8
+490: expect vi height < 8
 543: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap height > 6
 543: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap height < 5.6
 # (E190 12-07, air package e191ca3: the Apollo reaches the pad on the arc, not turning 45 on the spot; the descent the same, 14 frames

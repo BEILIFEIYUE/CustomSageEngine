@@ -22,7 +22,6 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
-#include "Common/SageGame.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
 #include "GameLogic/RA3Pathfinder.h"
@@ -65,9 +64,10 @@ RA3StancesBehavior *RA3StancesBehavior::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (71D3DA, 77D260, 7F23C0; Uprising's 730B6A, 78E560, 7FFA00 are the same, E2)
 Bool RA3StancesBehavior::hasStance(const Object *obj)
 {
-	if (Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STANCE_UNTOLD_OLD")))
+	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STANCE_UNTOLD_OLD")))
 		return TRUE;
 	const RA3StancesBehavior *module = of(obj);
 	return module != nullptr && !module->m_waits;

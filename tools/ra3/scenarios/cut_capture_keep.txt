@@ -8,7 +8,8 @@ timebase: 15
 ai: easy
 0: anchor at 1520 1980
 0: spawn pp me AlliedAirfield near start -400 300 facing 0
-0: spawn e1 enemy SovietEngineer near pp -220 0 facing 0
+# (191, 12-27) nearer the door so easy AI (with RegisteredObjectSet active) does not send e1 off to a map derrick on the way
+0: spawn e1 enemy SovietEngineer near pp -60 0 facing 0
 0: everyone stance HOLD_FIRE
 5: e1 enter pp
 160: ifr4new GGC_RA3_AI_KEEP_CAPTURED_OLD expect pp owner enemy

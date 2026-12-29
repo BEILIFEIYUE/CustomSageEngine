@@ -219,6 +219,14 @@ Bool RA3Player::scriptsHold( const TeamPrototype *proto )
 }
 
 //=============================================================================
+/// (854400, E1: the engine AI's list, +140's +20; not his own, +176, where +172 always is: 854C00) one in a team of the map's scripts, a computer player's
+Bool RA3Player::isInScriptsTeam( const Object *obj )
+{
+	Team *team = const_cast<Object *>( obj )->getTeam();
+	return m_ai != nullptr && team != nullptr && team != m_defaultTeam && scriptsHold( team->getPrototype() );
+}
+
+//=============================================================================
 /** (844D10 with the set 15, E1; 4F93E0: a set ordered by the ID) the data's UNITS_AND_STRUCTURES of his: SELECTABLE, STRUCTURE or BEACON.
 	* GGC_RA3_PLAYER_INIT_OLD=1, and without the registered sets: each of his objects, team by team, as before */
 void RA3Player::forUnitsAndBuildings( ObjectIterateFunc func, void *userData ) const

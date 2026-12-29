@@ -23,5 +23,8 @@ every 60: report ki bk cb tg
 # not after the tank: two of its six hit it (25 of 550 left, e169cal); before (=1) they homed on it
 700: ifr4old GGC_RA3_BOMB_FALL_OLD expect tg dead
 700: ifr4new GGC_RA3_BOMB_FALL_OLD ifr4old GGC_RA3_WINGS_NO_END_BRAKE_OLD expect tg healthpct < 10
-700: ifr4new GGC_RA3_BOMB_FALL_OLD ifr4new GGC_RA3_WINGS_NO_END_BRAKE_OLD expect tg dead
-705: quit
+# (191, 12-27) under RA3JetAIUpdate (GGC_RA3_AIRCRAFT_OLD unset) the first pass leaves 50 / 550 (< 10 %, as e169cal above) and the second pass kills it
+700: ifr4new GGC_RA3_AIRCRAFT_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect tg healthpct < 10
+1100: ifr4new GGC_RA3_AIRCRAFT_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect tg dead
+700: ifr4old GGC_RA3_AIRCRAFT_OLD ifr4new GGC_RA3_BOMB_FALL_OLD ifr4new GGC_RA3_WINGS_NO_END_BRAKE_OLD expect tg dead
+1105: quit

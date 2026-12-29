@@ -1,0 +1,17 @@
+# tech_ally (rules 4; GGC_RA3_TECH_ALLY_OLD): whose factories an Allied yard serves. 1.12 (78B0C0, 79B450, E1): between players only its own player's
+# (78B1D1 / 79B52F: outside the modes 5 to 8 the filter 6DE540, the same player, is added), though the data's ObjectFilter says ALLIES. So here, in a
+# skirmish, an ally's yard gives nothing, with the switch and without it. In a mission that filter is not there, and the ally's yard does serve: this
+# map cannot show it (a guard only; the mission's side is to be seen in a mission with an Allied co-commander).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: relation me p2 allies
+0: relation p2 me allies
+0: anchor at 1520 1980
+0: spawn ay p2 AlliedConstructionYard near start -150 450 facing 270
+1: ay upgrade RA3_Upgrade_AlliedTech2
+2: ay upgrade RA3_Upgrade_AlliedTech3
+10: spawn mine me AlliedBarracks near start 300 650 facing 270
+11: spawn his p2 AlliedBarracks near start -450 650 facing 270
+15: expect mine notupgraded RA3_Upgrade_AlliedTech3
+15: expect his upgraded RA3_Upgrade_AlliedTech3
+20: quit

@@ -1,7 +1,8 @@
 # tech_line (Red Alert 3, the Allied tech line's hiding; IDA 5F3E01-5F3E48, E2; GGC_RA3_TECH_LINE_HIDE_OLD): the line from the yard
 # to the war factory that has its clearance from it is there while one of them is selected; not while the yard is EMP'd
-# (status 141 POWERED_DOWN_EMP; the factory EMP'd: it stays); there while the yard is being sold; gone with the yard.
-# =1: not while the yard is being sold (the ifr4old line). Headless, map_mp_2_feasel1.
+# (status 141 POWERED_DOWN_EMP; the factory EMP'd: it stays); gone with the yard, which a sale kills at once
+# (199, 12-27: 7BC6E0 -> 7AC220, SUICIDED, E1; 5F3E01 passes over a dead one, E2: that it is SOLD does not matter to it).
+# GGC_RA3_SELL_STEPS_OLD=1: it lives till the sale is done, and the line is there; with GGC_RA3_TECH_LINE_HIDE_OLD=1 too it is not. Headless, map_mp_2_feasel1.
 timebase: 15
 0: anchor at 1520 1980
 0: money 20000
@@ -20,7 +21,8 @@ timebase: 15
 52: wf disable EMP 30
 54: expect ay linked wf
 90: ay sell
-93: ifr4new GGC_RA3_TECH_LINE_HIDE_OLD expect ay linked wf
-93: ifr4old GGC_RA3_TECH_LINE_HIDE_OLD expect ay linked none
+93: ifr4new GGC_RA3_SELL_STEPS_OLD expect ay dead
+93: ifr4old GGC_RA3_SELL_STEPS_OLD ifr4new GGC_RA3_TECH_LINE_HIDE_OLD expect ay linked wf
+93: ifr4old GGC_RA3_SELL_STEPS_OLD ifr4old GGC_RA3_TECH_LINE_HIDE_OLD expect ay linked none
 300: expect ay dead
 310: quit

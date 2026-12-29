@@ -3,7 +3,7 @@
 -- first, then the engine's key map), as the scenario tools/ra3/scenarios/hotkeys.txt sets it up (windowed): the local
 -- player's two Guardian tanks (gt1, gt2), three peacekeepers (pk1..pk3), an engineer (en), two ore collectors (m1, m2),
 -- a peacekeeper far away (far), a barracks (rax), a power plant, the construction yard (yd), a Surveillance Sweep.
---   the engine's: Q (all on the screen, again: across the map), W (matching units), CTRL / SHIFT with 1 (a group made,
+--   the engine's: Q (all of the map), W (matching units), CTRL / SHIFT with 1 (a group made,
 --   added), 1 (selected), X (scatter), ALT with 1 (the view over the group), CTRL with J, J (a view's bookmark), H (the
 --   home base), KP8 held (zoom), KP5 (the view reset);
 --   the interface's: T, E (the build bar's pages), F1 (its first button), Z, C (sell, repair), ALT with Q (the first
@@ -178,15 +178,15 @@ local steps = {
         game.hotKey("Q", false, true) == "PlayerPowerButtonSlot1"
     end, 300 },
   -- the engine's keys
-  { "Q: the units on the screen (not the engineer, the ore collectors, the buildings, the one far away)",
+  { "Q: all of the map, the one far away too (not the engineer, the ore collectors, the buildings)",
     keyStep("selAll", { key = "Q" }, function()
       memo.log = shown()
-      return selectionIs({ "gt1", "gt2", "pk1", "pk2", "pk3" })
+      return selectionIs({ "gt1", "gt2", "pk1", "pk2", "pk3", "far" })
     end, function()
       local g = unit("gt1")
       return lookStep("lookAll", g.x, g.y)
     end), 90 },
-  { "Q again: across the map, the one far away too", keyStep("selAll2", { key = "Q" }, function()
+  { "Q again: the same", keyStep("selAll2", { key = "Q" }, function()
       memo.log = shown()
       return selectionHas("far") and selectionHas("gt1") and not selectionHas("en") and not selectionHas("m1")
     end), 90 },
@@ -205,7 +205,10 @@ local steps = {
   { "SHIFT with 1: group 1 added to it", keyStep("add1", { key = "1", shift = true }, function()
       memo.log = shown()
       return selectionIs({ "pk1", "gt1", "gt2" })
-    end), 90 },
+    end, function()
+      memo.since = memo.since or os.time()	-- (not within a double click's time of the 1 before: that shows the group)
+      return os.time() - memo.since >= 2
+    end), 600 },
   { "X: they scatter", keyStep("scatter", { key = "X" }, function()
       local moved = 0
       for _, n in ipairs({ "pk1", "gt1", "gt2" }) do
