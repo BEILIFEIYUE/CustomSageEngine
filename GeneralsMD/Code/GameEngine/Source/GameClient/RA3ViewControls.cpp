@@ -29,6 +29,7 @@
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageSettings/SageCameraSettings.h"
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/View.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -39,13 +40,16 @@ namespace RA3ViewControls
 //-------------------------------------------------------------------------------------------------
 Bool scrollOn()
 {
+	if (CC3CameraEngine::shouldUseDecoupledCamera())
+		return TRUE;
 	return RA3ObjectExtension::isNew( getenv( "GGC_RA3_SCROLL_SPEED_OLD" ) );
 }
 
-/// how much of its speed a scroll at the edge has, on the average, since it began (AC0070, E2: it grows for a quarter of a second)
-static Real edgeAverage( Real from, Real to )
+/// how much of its speed a scroll at the edge has, on the average, since it began (AC0070, E2: it grows for a quarter of a second;
+/// CC3 1.9 0x7BD138 +0xB08 ScreenEdgeScrollRampTime = 0.25s)
+static Real edgeAverageSpan( Real from, Real to, Real rampSeconds )
 {
-	const Real grows = 0.25f * 30.0f;
+	const Real grows = std::max( 0.001f, rampSeconds * 30.0f );
 	if (to <= from)
 		return std::min( to / grows, 1.0f );
 	// the area under the slope and what is level after it
@@ -53,9 +57,57 @@ static Real edgeAverage( Real from, Real to )
 	return (area( to ) - area( from )) / (to - from);
 }
 
-/// ABC640, ABC690 (the keys), ABFF40 (the drag), ABC9C0 (the edge), 613EA0 (the player's factor: 50 of 100 is 1): E1, E2
+/// ABC640, ABC690 (the keys), ABFF40 (the drag), ABC9C0 (the edge), 613EA0 (the player's factor: 50 of 100 is 1): E1, E2.
+/// CC3 1.9: 0x7BCF3B (keys), 0x7BD138 (screen edge), 0x7BD66E (RMB drag) using gamedata.ini factors (+0xAFC..+0xB08, +0xBF8).
 Bool scroll( CommandXlatExtension::ScrollWay way, const Coord2D &toward, Real held, Real frames, Coord2D &offset )
 {
+	if (CC3CameraEngine::shouldUseDecoupledCamera())
+	{
+		const SageCameraSettings &cam = SageCameraSettings::get();
+		const Real userFactor = TheGlobalData ? (2.0f * TheGlobalData->m_keyboardScrollFactor) : 1.0f;
+		const Real kbdFactor = cam.m_keyboardScrollSpeedFactor * userFactor;
+		const Real horizFactor = cam.m_horizontalScrollSpeedFactor;
+		const Real vertFactor = cam.m_verticalScrollSpeedFactor;
+		switch (way)
+		{
+			case CommandXlatExtension::SCROLLS_BY_KEYS:
+			{
+				// CC3 1.9 0x7BCF3B: kbdFactor * (horiz|vert)Factor * frames * 100.0f
+				offset.x = toward.x * kbdFactor * horizFactor * frames * 100.0f;
+				offset.y = toward.y * kbdFactor * vertFactor * frames * 100.0f;
+				return TRUE;
+			}
+			case CommandXlatExtension::SCROLLS_AT_EDGE:
+			{
+				// CC3 1.9 0x7BD138: toward * (horiz|vert)Factor * frames * edgeFactor * kbdFactor * ramp * 100.0f
+				const Real ramp = edgeAverageSpan( held - frames, held, cam.m_screenEdgeScrollRampTime );
+				const Real common = frames * cam.m_screenEdgeScrollSpeedFactor * kbdFactor * ramp * 100.0f;
+				offset.x = toward.x * horizFactor * common;
+				offset.y = toward.y * vertFactor * common;
+				return TRUE;
+			}
+			case CommandXlatExtension::SCROLLS_BY_DRAG:
+			{
+				// CC3 1.9 0x7BD66E: v = (toward.x * horiz, toward.y * vert); v += sqr(kbdFactor) * norm(v) * (horiz, vert)
+				Real vx = toward.x * horizFactor;
+				Real vy = toward.y * vertFactor;
+				const Real len = std::sqrt( vx * vx + vy * vy );
+				if (len > 1e-6f)
+				{
+					const Real nx = vx / len;
+					const Real ny = vy / len;
+					const Real k2 = kbdFactor * kbdFactor;
+					vx += k2 * nx * horizFactor;
+					vy += k2 * ny * vertFactor;
+				}
+				offset.x = vx * frames;
+				offset.y = vy * frames;
+				return TRUE;
+			}
+		}
+		return FALSE;
+	}
+
 	if (!scrollOn())
 		return FALSE;
 	const RA3TacticalUIData::LookAtSpec &data = RA3TacticalUIData::lookAt();
@@ -64,7 +116,7 @@ Bool scroll( CommandXlatExtension::ScrollWay way, const Coord2D &toward, Real he
 	{
 		case CommandXlatExtension::SCROLLS_BY_DRAG:	speed *= data.mouseDragScrollFactor; break;
 		case CommandXlatExtension::SCROLLS_BY_KEYS:	speed *= 100.0f * data.keyScrollFactor; break;
-		case CommandXlatExtension::SCROLLS_AT_EDGE:	speed *= 100.0f * data.mouseEdgeScrollFactor * edgeAverage( held - frames, held ); break;
+		case CommandXlatExtension::SCROLLS_AT_EDGE:	speed *= 100.0f * data.mouseEdgeScrollFactor * edgeAverageSpan( held - frames, held, 0.25f ); break;
 	}
 	offset.x = toward.x * speed;
 	offset.y = toward.y * speed;
@@ -88,11 +140,12 @@ Real turnOfPixel()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 51C9B0, 51C9E0 (E1): a notch, or a frame of the key, takes off a part of the height, or adds one. What is less than a whole step
-/// (another frame rate, a touchpad) goes so much of the way
+/// 51C9B0, 51C9E0 (RA3 1.12 E1) / 46FCE7, 46FD0E (CC3 1.9 E1): a notch, or a frame of the key, takes off a part of the height, or adds one.
+/// What is less than a whole step (another frame rate, a touchpad) goes so much of the way
 Bool zoom( Real steps )
 {
-	if (!RA3ObjectExtension::isNew( getenv( "GGC_RA3_VIEW_ZOOM_OLD" ) ))
+	if (!CC3CameraEngine::shouldUseDecoupledCamera() &&
+	    !RA3ObjectExtension::isNew( getenv( "GGC_RA3_VIEW_ZOOM_OLD" ) ))
 		return FALSE;
 	const Real was = TheTacticalView->getHeightAboveGround();
 	Real height = was;

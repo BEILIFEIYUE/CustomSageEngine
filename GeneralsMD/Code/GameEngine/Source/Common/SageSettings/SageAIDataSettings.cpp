@@ -6,6 +6,7 @@
 
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
+#include "Common/SageSettings/SageCameraSettings.h"
 #include "Common/SageSettings/SageSettingsSource.h"
 #include "GameLogic/AI.h"
 
@@ -50,6 +51,8 @@ void SageAIDataSettings::load(SageAssetManager *mgr)
 	m_aiDozerBoredRadiusModifier = s.real("AIDozerBoredRadiusModifier", 2.0f);
 	m_wadeWaterDepth = s.real("WadeWaterDepth", 0.0f);
 	m_deepWaterDepth = s.real("DeepWaterDepth", 35.0f);
+	m_altCameraZoomOverride = s.real("AltCameraZoomOverride", 0.5f);
+	m_altCameraPitchOverride = s.real("AltCameraPitchOverride", 1.4f);
 	m_maxRetaliateDistance = s.real("MaxRetaliateDistance", 200.0f);
 	m_retaliateFriendsRadius = s.real("RetaliateFriendsRadius", 120.0f);
 	m_enableRepulsors = s.boolean("EnableRepulsors", FALSE);
@@ -132,4 +135,10 @@ void SageAIDataSettings::syncFromEngine()
 	m_rotateSkirmishBases = d.m_rotateSkirmishBases;
 	m_attackUsesLineOfSight = d.m_attackUsesLineOfSight;
 	m_aiCrushesInfantry = d.m_aiCrushesInfantry;
+	if (CC3CameraEngine::shouldUseDecoupledCamera())
+	{
+		// CC3 1.9 AIData ctor 0xA6CAD0 (+0xC0 AltCameraZoomOverride = 1.4f, +0xC4 AltCameraPitchOverride = 0.5f):
+		m_altCameraZoomOverride = 1.4f;
+		m_altCameraPitchOverride = 0.5f;
+	}
 }

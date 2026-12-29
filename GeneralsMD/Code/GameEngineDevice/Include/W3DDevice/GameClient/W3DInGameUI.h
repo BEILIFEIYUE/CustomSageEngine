@@ -36,8 +36,12 @@
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
+#include "Common/GlobalData.h"
+#include "Common/SageGame.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/View.h"
+#include "W3DDevice/GameClient/CC3View.h"
+#include "W3DDevice/GameClient/RA3View.h"
 #include "W3DDevice/GameClient/W3DView.h"
 #include "WW3D2/render2d.h"
 #include "WW3D2/rendobj.h"
@@ -73,7 +77,13 @@ protected:
 	{
 		if (dummy)
 			return NEW ViewDummy;
-		return W3DView::create();
+		if (TheGlobalData && TheGlobalData->m_ra3Only)
+		{
+			if (Sage::tiberiumGame())
+				return NEW CC3View;
+			return NEW RA3View;
+		}
+		return NEW W3DView;
 	}
 
 	virtual void drawSelectionRegion();			///< draw the selection region on screen

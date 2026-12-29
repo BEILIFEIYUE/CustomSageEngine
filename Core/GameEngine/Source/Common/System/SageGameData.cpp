@@ -254,10 +254,24 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			cam.valid = true;
 			cam.minHeight = v["DefaultCameraMinHeight"];
 			cam.maxHeight = v["DefaultCameraMaxHeight"];
-			cam.pitch = 90.0f - v["DefaultCameraPitchAngle"];
+			cam.rawPitch = v["DefaultCameraPitchAngle"];
+			cam.pitch = 90.0f - cam.rawPitch;
 			cam.yaw = get("DefaultCameraYawAngle", 0);
 			cam.scrollAmountCutoff = get("ScrollAmountCutoff", -1);
 			cam.adjustSpeed = get("CameraAdjustSpeed", -1);
+			// CC3 1.9 GlobalData FieldParse 0xA639E0 + ctor 0x5643E4 camera & scroll fields (E1 + E2):
+			cam.scrollSpeedScalar = get("DefaultCameraScrollSpeedScalar", 1.0f);
+			cam.heightMapSmoothnessScalar = get("DefaultCameraMapHeightSmoothnessScalar", 1.0f);
+			cam.scrollPitchMultiplier = get("ScrollPitchMultiplier", 0.15f);
+			cam.lockHeightDelta = get("CameraLockHeightDelta", 250.0f);
+			cam.terrainSampleRadiusForHeight = get("CameraTerrainSampleRadiusForHeight", 0.0f);
+			cam.easeFactor = get("CameraEaseFactor", 0.2f);
+			cam.horizontalScrollSpeedFactor = get("HorizontalScrollSpeedFactor", 1.0f);
+			cam.verticalScrollSpeedFactor = get("VerticalScrollSpeedFactor", 1.0f);
+			cam.screenEdgeScrollSpeedFactor = get("ScreenEdgeScrollSpeedFactor", 1.0f);
+			cam.screenEdgeScrollRampTime = get("ScreenEdgeScrollRampTime", 0.3f);
+			cam.keyboardScrollSpeedFactor = get("KeyboardScrollSpeedFactor", 1.0f);
+			cam.keyboardCameraRotateSpeed = get("KeyboardCameraRotateSpeed", 0.1f);
 			static const char *const SHAKES[6] = {"ShakeSubtleIntensity", "ShakeNormalIntensity", "ShakeStrongIntensity",
 			                                      "ShakeSevereIntensity", "ShakeCineExtremeIntensity", "ShakeCineInsaneIntensity"};
 			for (int i = 0; i < 6; ++i)

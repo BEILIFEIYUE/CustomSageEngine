@@ -4457,6 +4457,103 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare(val, w[4], (Real)atof(w[5].c_str())), text);
 		return;
 	}
+	// (Decoupled SAGE 2.0 / RA3 1.12 Camera Engine verification commands)
+	if (w[0] == "ra3camera" && w.size() >= 2)
+	{
+		Real args[8] = {};
+		Int numArgs = 0;
+		const char *strArg = nullptr;
+		ObjectID objArg = INVALID_ID;
+		if ((w[1] == "follow" || w[1] == "tether") && w.size() >= 3)
+		{
+			if (Object *uo = unitByName(w[2]))
+				objArg = uo->getID();
+			for (size_t ai = 3; ai < w.size() && numArgs < 8; ++ai)
+				args[numArgs++] = (Real)atof(w[ai].c_str());
+		}
+		else if (w[1] == "poly_name" && w.size() >= 3)
+		{
+			strArg = w[2].c_str();
+		}
+		else
+		{
+			for (size_t ai = 2; ai < w.size() && numArgs < 8; ++ai)
+				args[numArgs++] = (Real)atof(w[ai].c_str());
+		}
+		RA3CameraEngine::probeCommand(w[1].c_str(), args, numArgs, strArg, objArg);
+		return;
+	}
+	// expect ra3camera <metric> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "ra3camera")
+	{
+		const RA3CameraEngine::Diagnostics d = RA3CameraEngine::getDiagnostics();
+		const SageCameraSettings &scs = SageCameraSettings::get();
+		const SageAIDataSettings &ais = SageAIDataSettings::get();
+		Real val = 0.0f;
+		if (w[2] == "decoupled") val = d.m_decoupled ? 1.0f : 0.0f;
+		else if (w[2] == "has_ra3view") val = d.m_hasRA3View ? 1.0f : 0.0f;
+		else if (w[2] == "has_cc3view") val = d.m_hasCC3View ? 1.0f : 0.0f;
+		else if (w[2] == "settings_loaded") val = scs.isLoaded() ? 1.0f : 0.0f;
+		else if (w[2] == "cfg_min_h") val = scs.m_minHeight;
+		else if (w[2] == "cfg_max_h") val = scs.m_maxHeight;
+		else if (w[2] == "cfg_pitch_deg") val = scs.m_pitchAngle;
+		else if (w[2] == "cfg_yaw_deg") val = scs.m_yawAngle;
+		else if (w[2] == "cfg_scroll_scalar") val = scs.m_scrollSpeedScalar;
+		else if (w[2] == "cfg_smooth_scalar") val = scs.m_heightMapSmoothnessScalar;
+		else if (w[2] == "cfg_scroll_pitch_mult") val = scs.m_scrollPitchMultiplier;
+		else if (w[2] == "cfg_adjust_speed") val = scs.m_adjustSpeed;
+		else if (w[2] == "cfg_lock_delta") val = scs.m_lockHeightDelta;
+		else if (w[2] == "cfg_sample_radius") val = scs.m_terrainSampleRadiusForHeight;
+		else if (w[2] == "cfg_ease_factor") val = scs.m_easeFactor;
+		else if (w[2] == "cfg_max_shake") val = scs.m_maxShakeIntensity;
+		else if (w[2] == "cfg_max_shake_range") val = scs.m_maxShakeRange;
+		else if (w[2] == "cfg_horiz_scroll") val = scs.m_horizontalScrollSpeedFactor;
+		else if (w[2] == "cfg_vert_scroll") val = scs.m_verticalScrollSpeedFactor;
+		else if (w[2] == "cfg_edge_scroll") val = scs.m_screenEdgeScrollSpeedFactor;
+		else if (w[2] == "cfg_edge_ramp") val = scs.m_screenEdgeScrollRampTime;
+		else if (w[2] == "cfg_kbd_scroll") val = scs.m_keyboardScrollSpeedFactor;
+		else if (w[2] == "aidata_alt_zoom") val = ais.m_altCameraZoomOverride;
+		else if (w[2] == "aidata_alt_pitch") val = ais.m_altCameraPitchOverride;
+		else if (w[2] == "pos_x") val = d.m_pos.x;
+		else if (w[2] == "pos_y") val = d.m_pos.y;
+		else if (w[2] == "pos_z") val = d.m_pos.z;
+		else if (w[2] == "eye_x") val = d.m_eye.x;
+		else if (w[2] == "eye_y") val = d.m_eye.y;
+		else if (w[2] == "eye_z") val = d.m_eye.z;
+		else if (w[2] == "eye_pitch_deg") val = d.m_eyePitchDeg;
+		else if (w[2] == "offset_x") val = d.m_offset.x;
+		else if (w[2] == "offset_y") val = d.m_offset.y;
+		else if (w[2] == "offset_z") val = d.m_offset.z;
+		else if (w[2] == "zoom") val = d.m_zoom;
+		else if (w[2] == "height_wanted") val = d.m_heightWanted;
+		else if (w[2] == "height_cur") val = d.m_heightCur;
+		else if (w[2] == "terrain_pivot") val = d.m_terrainPivot;
+		else if (w[2] == "angle_deg") val = d.m_angleDeg;
+		else if (w[2] == "pitch_deg") val = d.m_pitchDeg;
+		else if (w[2] == "default_pitch_deg") val = d.m_defaultPitchDeg;
+		else if (w[2] == "fx_pitch") val = d.m_fxPitch;
+		else if (w[2] == "fov_deg") val = d.m_fovDeg;
+		else if (w[2] == "cam_hfov_deg") val = d.m_camHorizFovDeg;
+		else if (w[2] == "scroll_pitch_deg") val = d.m_scrollPitchDeg;
+		else if (w[2] == "alt_pitch") val = d.m_altPitch;
+		else if (w[2] == "alt_zoom") val = d.m_altZoom;
+		else if (w[2] == "smooth_ready") val = d.m_smoothReady ? 1.0f : 0.0f;
+		else if (w[2] == "smooth_at_pos") val = d.m_smoothAtPos;
+		else if (w[2] == "fivept_at_pos") val = d.m_fivePtAtPos;
+		else if (w[2] == "area_lo_x") val = d.m_areaLoX;
+		else if (w[2] == "area_hi_x") val = d.m_areaHiX;
+		else if (w[2] == "area_lo_y") val = d.m_areaLoY;
+		else if (w[2] == "area_hi_y") val = d.m_areaHiY;
+		else if (w[2] == "stop_x") val = d.m_stopX ? 1.0f : 0.0f;
+		else if (w[2] == "stop_y") val = d.m_stopY ? 1.0f : 0.0f;
+		else if (w[2] == "bookmark_zoom") val = d.m_bookmarkZoom;
+		else if (w[2] == "shake_intensity") val = d.m_shakeIntensity;
+		else if (w[2] == "scripted_active") val = d.m_scriptedActive ? 1.0f : 0.0f;
+		char text[180];
+		snprintf(text, sizeof(text), "ra3camera %s %.4f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
 	// (Phase 4 PathMusic & Audio Settings) pathmusic set <StateSet> | enable | disable | event <EventName>
 	if (w[0] == "pathmusic" && w.size() >= 2)
 	{
@@ -9925,6 +10022,7 @@ void RA3Game::reset()
 	RA3WeaponSounds::reset();
 	RA3VisualSettings6::reset();
 	RA3AudioSettings4::reset();
+	RA3CameraEngine::probeCommand("destroy", nullptr, 0);
 	RA3CampaignData5::onGameReset();
 	RAUChallenge::onGameReset();
 	RA3Commander::reset();
