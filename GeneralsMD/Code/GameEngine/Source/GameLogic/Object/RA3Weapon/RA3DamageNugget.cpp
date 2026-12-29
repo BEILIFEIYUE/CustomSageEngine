@@ -441,7 +441,7 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 	// (75B330: +60, +130, +48) what is said of it
 	damageInfo.in.m_underAttackEva = m_underAttackEva;
 	damageInfo.in.m_underAttackSilent = m_underAttackEva.isEmpty() && m_underAttackSilent;
-	damageInfo.in.m_ra3SubType = m_subType;
+	damageInfo.in.m_subType = m_subType;
 	const Bool bodyTells = m_notifyOnKill && creditID != INVALID_ID && RA3ActiveBody::ra3KillNoticeOn() && RA3ActiveBody::ra3Of(victim) != nullptr;
 	{
 		RA3ActiveBody::TellOfDeath tell(bodyTells ? creditID : INVALID_ID);
@@ -530,7 +530,7 @@ void RA3DamageNugget::killShooter(const RA3WeaponHitContext &hit) const
 	self.in.m_kill = TRUE;
 	self.in.m_underAttackEva = m_underAttackEva;
 	self.in.m_underAttackSilent = m_underAttackEva.isEmpty() && m_underAttackSilent;
-	self.in.m_ra3SubType = m_subType;
+	self.in.m_subType = m_subType;
 	RA3DamageWeaponScope weaponScope(hit.weapon);
 	RA3DamageHitScope shown(m_damageFXType);
 	shooter->attemptDamage(&self);

@@ -39,6 +39,7 @@
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "WW3D2/assetmgr.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "WW3D2/textureloader.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/PartitionManager.h"
@@ -147,18 +148,7 @@ void W3DShroud::init(WorldHeightMap *pMap, Real worldCellSizeX, Real worldCellSi
 		dstTextureWidth = m_numCellsX;
 		dstTextureHeight = m_numCellsY;
 
-		// OpenCNC (R11.4): Red Alert 3 mode draws a cell with SMOOTH_TEXELS texels each way, smoothed; GGC_RA3_SHROUD_TEXELS=<1..8>
-		// (1: a texel a cell, as before)
-		m_texelsPerCell = 1;
-		if (TheGlobalData && TheGlobalData->m_ra3Only)
-		{
-			const char *t = getenv("GGC_RA3_SHROUD_TEXELS");
-			m_texelsPerCell = t ? atoi(t) : SMOOTH_TEXELS;
-			if (m_texelsPerCell < 1)
-				m_texelsPerCell = 1;
-			if (m_texelsPerCell > 8)
-				m_texelsPerCell = 8;
-		}
+		m_texelsPerCell = W3DWorldExtension::get().getShroudTexelsPerCell(SMOOTH_TEXELS);
 		dstTextureWidth *= m_texelsPerCell;
 		dstTextureHeight *= m_texelsPerCell;
 
@@ -565,7 +555,12 @@ void W3DShroud::render(CameraClass *cam)
 		src[m_numCellsX*8+9]=(char)0xff;
 		src[m_numCellsX*8+7]=(char)0xff;
 
-		DummyTexture=WW3DAssetManager::Get_Instance()->Get_Texture("shroud1024.tga");
+		DummyTexture = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture("shroud1024.tga") : nullptr;
+		if (!DummyTexture)
+		{
+			delete [] src;
+			return;
+		}
 
 		Short *dataDest=(Short *)((char *)m_shroudData);	//offset to correct row of full sysmem shroud
 		Int pitchDest = m_numCellsX;
@@ -661,11 +656,10 @@ void W3DShroud::render(CameraClass *cam)
 	// OpenCNC (R7.8 (4)): the texture keeps what was copied into it; it is copied again only when the shroud has changed
 	// since (setShroudLevel, fillShroudData) or the texture is new (in a big Red Alert 3 map the copy of the whole shroud
 	// every drawn frame took 1-3 ms)
-	// (R11.4: GGC_RA3_SHROUD_DUMP, its frame come: written again, then dumped)
 	{
-		static const char *dumpAt = getenv("GGC_RA3_SHROUD_DUMP");
+		const Int dumpFrame = W3DWorldExtension::get().getShroudDumpFrame();
 		static Bool dumped = FALSE;
-		if (dumpAt && !dumped && TheGameLogic && (Int)TheGameLogic->getFrame() >= atoi(dumpAt))
+		if (dumpFrame >= 0 && !dumped && TheGameLogic && (Int)TheGameLogic->getFrame() >= dumpFrame)
 		{
 			dumped = TRUE;
 			m_dataChanged = TRUE;
@@ -738,13 +732,11 @@ void W3DShroud::render(CameraClass *cam)
 }
 
 //-----------------------------------------------------------------------------
-/// OpenCNC (R11.4): GGC_RA3_SHROUD_DUMP=<logic frame>: the shroud texture written then as <VK8_DUMP_DIR>\shroud.pgm (its
-/// green channel, 0..255), once: to look at the fog's edge
 void W3DShroud::dumpTexture(SurfaceClass *pDestSurface)
 {
-	static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+	const Int dumpFrame = W3DWorldExtension::get().getShroudDumpFrame();
 	static Bool done = FALSE;
-	if (!at || done || !pDestSurface || !TheGameLogic || (Int)TheGameLogic->getFrame() < atoi(at))
+	if (dumpFrame < 0 || done || !pDestSurface || !TheGameLogic || (Int)TheGameLogic->getFrame() < dumpFrame)
 		return;
 	done = TRUE;
 	const char *dir = getenv("VK8_DUMP_DIR");

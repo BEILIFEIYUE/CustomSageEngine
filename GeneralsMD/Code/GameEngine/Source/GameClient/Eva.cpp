@@ -39,8 +39,6 @@
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/BuildAssistant.h"
-#include "Common/SageAssetManager.h"
-#include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
 #include "Common/Upgrade.h"
 

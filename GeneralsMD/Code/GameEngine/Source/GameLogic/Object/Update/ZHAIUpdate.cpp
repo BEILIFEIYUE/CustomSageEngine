@@ -58,8 +58,6 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/ZHPathfinder.h"
-#include "Common/SageAssetManager.h"
-#include "GameLogic/SageFsm.h"
 #include <typeinfo>
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
 #include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
@@ -83,8 +81,6 @@
 #include "GameLogic/Weapon.h"
 #include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
 #include "Common/Radar.h"									// For TheRadar
-#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
-#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include <map>
 #include <cstring>	// (S-C1) strcmp
 
@@ -95,12 +91,6 @@
 // subclasses may want to override this, to use a subclass of AIStateMachine.
 AIStateMachine* ZHAIUpdateInterface::makeStateMachine()
 {
-	if (const SageFsm::GameTable *fsm = OpenCNCRules::fsmTable(getObject()))
-	{
-		const SageFsm::Site site = SageFsm::SITE_UNIT;
-		if (AIStateMachine *machine = SageFsm::makeMachine(fsm, site, getObject(), getAIUpdateModuleData()->m_stateMachineMode, "AIUpdateInterfaceMachine"))
-			return machine;
-	}
 	return newInstance(ZHAIStateMachine)( getObject(), "AIUpdateInterfaceMachine");
 }
 
@@ -2461,11 +2451,6 @@ void ZHAIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			privateMoveToAndEvacuateAndExit(&parms->m_pos, parms->m_cmdSource);
 			break;
 		case AICMD_IDLE:
-			// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36; 721AD0, E2) an object whose
-			// StrafeAreaUpdate has CANNOT_IDLE (the Final Squadron's planes) does not take "stop" from anyone: not done
-			// (RA3StrafeAreaUpdate::ra3IgnoresIdle). GGC_RA3_STRAFE_NOIDLE_OLD=1: done, as before
-			// (E251 12-14: R51-59 = R51E-95, E2: every command 5 is 54B0A0's or 7AF220's and goes 787500 -> the AI's vt+140 = 721AD0, the gate:
-			// ours here covers them all; no longer a STAND-IN)
 			privateIdle(parms->m_cmdSource);
 			break;
 		case AICMD_FOLLOW_WAYPOINT_PATH:
@@ -4202,11 +4187,6 @@ UnsignedInt ZHAIUpdateInterface::getMoodMatrixActionAdjustment( MoodMatrixAction
 	UnsignedInt moodMatrix = getMoodMatrixValue();
 	UnsignedInt returnVal = 0;
 
-	// (in a SAGE game: Red Alert 3's class goes by its stance)
-	if (TheGlobalData->m_ra3Only && action == MM_Action_Idle && moodMatrix != 0)
-		return MAA_Action_Ok;
-
-
 	if (moodMatrix & MM_Controller_Player)
 	{
 		// Player-controlled units can always do actions (from a mood perspective, at any rate)
@@ -4418,9 +4398,6 @@ Object* ZHAIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuri
 	UnsignedInt moodMatrixVal = getMoodMatrixValue();
 	if ((moodMatrixVal & MM_Controller_AI) && (moodMatrixVal & MM_Mood_Passive))
 	{
-		// (OpenCNC, Red Alert 3: HOLD_FIRE does not shoot back either)
-		if (TheGlobalData->m_ra3Only)
-			return nullptr;
 		BodyModuleInterface *bmi = obj->getBodyModule();
 		if (!bmi)
 			return nullptr;
@@ -4451,7 +4428,7 @@ Object* ZHAIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuri
 	// if we're called by AI, and are human controlled, then our AI will not
 	// allow us to pursue the target. therefore, we should ensure that we only
 	// look for targets that are already within attack range (as opposed to vision range).
-	if (!TheGlobalData->m_ra3Only && calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN)
+	if (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN)
 	{
 		flags |= AI::WITHIN_ATTACK_RANGE;
 	}

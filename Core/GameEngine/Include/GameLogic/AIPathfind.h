@@ -123,6 +123,24 @@ public:
 	virtual Bool pickLayer( const Coord3D *pos, PathfindLayerEnum &layer ) { return FALSE; }
 	/// ... the highest one that is not above it (TerrainLogic::getHighestLayerForDestination)
 	virtual Bool pickHighestLayer( const Coord3D *pos, PathfindLayerEnum &layer ) { return FALSE; }
+	static Pathfinder *create();
+	virtual Int getCustomPathfindWidthCells( const Object *obj ) const { return 0; }
+	virtual Bool hasBridgeNavLayers() const;
+	virtual Bool isCustomBridge( const Bridge *bridge ) const { return FALSE; }
+	virtual Bool anyCustomBridge() const { return FALSE; }
+	virtual Bool anyCustomBridgeCrossesLine( const Coord3D *from, const Coord3D *to ) const { return FALSE; }
+	virtual Bool refusesBridgeNavFallback() const { return FALSE; }
+	virtual Bool refusesBridgeNavPartial() const { return FALSE; }
+	virtual Bool forcesBridgeNavGridRoute() const { return FALSE; }
+	virtual Bool checkBridgeNavReach( const Object *obj, const PathfindLocoProps &set, const Coord3D *a, const Coord3D *b )
+	{
+		return gzNotedQuick( "NavMeshSystem bridges", set, a, b );
+	}
+	virtual void snapBridgeLegEnd( const Object *obj, Coord3D *pos ) { }
+	virtual Path *findBridgeLegPath( Object *obj, const PathfindLocoProps &locomotorSet, const Coord3D *from, const Coord3D *to ) { return nullptr; }
+	virtual void debugCellsOfTen( const Object *obj, ICoord2D &atCell, ICoord2D &toCell ) const;
+	virtual Bool debugUnitHoldsCell10( const Object *obj, Int x, Int y, Bool goal ) const;
+	virtual Bool debugBuildingHoldsCell10( const Object *obj, Int x, Int y ) const;
 	Pathfinder();
 	virtual ~Pathfinder() ;
 

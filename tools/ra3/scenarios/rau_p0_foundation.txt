@@ -21,7 +21,9 @@ timebase: 15
 # At frame 19 apoc has contacted vic (~frame 13) but 22-frame vehicle crush delay has not elapsed yet under new schema;
 # under old schema (GGC_RAU_CRUSH_SCHEMA_OLD=1), vic was crushed on contact (not vehicle-style) and is already dead.
 19: report apoc vic ft pp
-19: ifr4new GGC_RAU_CRUSH_SCHEMA_OLD expect vic alive
+# (199, 12-27) GGC_RAU_CRUSH_DELAY_OLD=1: the 0.5 s of a SquishCollide, which Uprising's has not got, as from 12-22 to 12-27
+19: ifr4new GGC_RAU_CRUSH_SCHEMA_OLD ifenv GGC_RAU_CRUSH_DELAY_OLD!=1 expect vic alive
+19: ifr4new GGC_RAU_CRUSH_SCHEMA_OLD ifenv GGC_RAU_CRUSH_DELAY_OLD=1 expect vic dead
 19: ifr4old GGC_RAU_CRUSH_SCHEMA_OLD expect vic dead
 60: report apoc vic ft pp
 60: expect vic dead

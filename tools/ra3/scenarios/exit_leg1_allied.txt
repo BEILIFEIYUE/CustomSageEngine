@@ -25,7 +25,9 @@ every 10: within 261 520 report rt
 178: rt move at 5357.96 1605.32
 180: rt move at 5340.74 1581.38
 184: rt move at 5368.57 1679.77
-187: ifr4new GGC_RA3_LEAVING93_OLD expect rt status IS_LEAVING_FACTORY
+# (12-27: off at 185 = +22, matching the original's 16235 - 16213 = +22)
+184: ifr4new GGC_RA3_LEAVING93_OLD expect rt status IS_LEAVING_FACTORY
+185: ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt nostatus IS_LEAVING_FACTORY
 188: ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt nostatus IS_LEAVING_FACTORY
 188: ifr4new GGC_RA3_LEAVING93_OLD ifr4old GGC_RA3_EXIT_LEG1_OLD expect rt status IS_LEAVING_FACTORY
 every 1: within 163 520 ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt distance at 5123.29 1990.44 > 150

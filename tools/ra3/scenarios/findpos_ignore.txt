@@ -21,7 +21,12 @@ faction: Soviet Allies
 180: spawn nh me NanoSwarmHiveEffect near start 0 -500 facing 0
 182: expect objects NanoSwarmHiveEffect = 1
 185: tb evacuate
-222: expect tb height < 10
+# (12-27, 200) it comes down, lets all out in one frame and is off again at once (7F3230, 811530: 2000, 108, 1002, E1): down at 204, high again at 222.
+# GGC_RA3_HELI_EVACUATE28_OLD=1: it stays down
+204: ifr4new GGC_RA3_HELI_EVACUATE28_OLD expect tb height < 10
+207: ifr4new GGC_RA3_HELI_EVACUATE28_OLD expect c1 outside
+222: ifr4new GGC_RA3_HELI_EVACUATE28_OLD expect tb height > 100
+222: ifr4old GGC_RA3_HELI_EVACUATE28_OLD expect tb height < 10
 222: ifr4new GGC_RA3_FINDPOS_IGNORE_OLD expect tb distance near start 0 -500 < 20
 222: ifr4old GGC_RA3_FINDPOS_IGNORE_OLD expect tb distance near start 0 -500 > 100
 240: expect tb passengers = 0

@@ -108,7 +108,7 @@ void W3DDebrisDraw::setModelName(AsciiString name, Color color, ShadowType t)
 		Int hexColor = 0;
 		if (color != 0)
 			hexColor = color | 0xFF000000;
-		m_renderObject = W3DDisplay::m_assetManager->Create_Render_Obj(name.str(), getDrawable()->getScale(), hexColor);
+		m_renderObject = W3DDisplay::m_assetManager ? W3DDisplay::m_assetManager->Create_Render_Obj(name.str(), getDrawable()->getScale(), hexColor) : nullptr;
 		DEBUG_ASSERTCRASH(m_renderObject, ("Debris model %s not found!",name.str()));
 		if (m_renderObject)
 		{
@@ -157,8 +157,8 @@ void W3DDebrisDraw::setAnimNames(AsciiString initial, AsciiString flying, AsciiS
 		m_anims[i] = nullptr;
 	}
 
-	m_anims[INITIAL] = initial.isEmpty() ? nullptr : W3DDisplay::m_assetManager->Get_HAnim(initial.str());
-	m_anims[FLYING] = flying.isEmpty() ? nullptr : W3DDisplay::m_assetManager->Get_HAnim(flying.str());
+	m_anims[INITIAL] = (initial.isEmpty() || !W3DDisplay::m_assetManager) ? nullptr : W3DDisplay::m_assetManager->Get_HAnim(initial.str());
+	m_anims[FLYING] = (flying.isEmpty() || !W3DDisplay::m_assetManager) ? nullptr : W3DDisplay::m_assetManager->Get_HAnim(flying.str());
 	if (stricmp(finalAnim.str(), "STOP") == 0)
 	{
 		m_finalStop = true;
@@ -168,7 +168,7 @@ void W3DDebrisDraw::setAnimNames(AsciiString initial, AsciiString flying, AsciiS
 	{
 		m_finalStop = false;
 	}
-	m_anims[FINAL] = finalAnim.isEmpty() ? nullptr : W3DDisplay::m_assetManager->Get_HAnim(finalAnim.str());
+	m_anims[FINAL] = (finalAnim.isEmpty() || !W3DDisplay::m_assetManager) ? nullptr : W3DDisplay::m_assetManager->Get_HAnim(finalAnim.str());
 	m_state = 0;
 	m_frames = 0;
 	m_fxFinal = finalFX;

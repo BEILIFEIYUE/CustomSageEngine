@@ -41,7 +41,12 @@ every 1: report ak
 225: expect ak status SURFACED
 230: ak stop
 231: expect ak height = -9
-231: expect ak status SURFACED
+# (12-27) as long as it is held up (45 frames), and not SUBMERGED: a change of locomotor leaves both alone (7A9750, 73AAE0, 744630, E1).
+# GGC_RA3_SEA_STATUS_KEEP_OLD=1: SUBMERGED from the stop on, where no gun for ships could hit it
+231: ifr4new GGC_RA3_SEA_STATUS_KEEP_OLD expect ak status SURFACED
+231: ifr4old GGC_RA3_SEA_STATUS_KEEP_OLD expect ak status SUBMERGED
+270: ifr4new GGC_RA3_SEA_STATUS_KEEP_OLD expect ak status SURFACED
+270: ifr4new GGC_RA3_SEA_STATUS_KEEP_OLD expect ak nostatus SUBMERGED
 275: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak status SUBMERGED
 400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -39.5673
 400: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40

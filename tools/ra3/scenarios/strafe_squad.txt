@@ -47,8 +47,8 @@ every 1: report a1 a2 a3
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 health = 380
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 health = 380
-370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 gone
-370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 gone
+# (12-27, 200: two lines gone, a2 and a3 thrown into the water and drowned) a Guardian is not thrown: its ShockwaveResistance 90 is more than the warhead's
+# ShockWaveAmount 50 (79C240, E1; the user, 12-20). What they have left: the lines at the end
 # (12-26: the five gone, one by one: 238, 243 three, 247; =1 of SELF_LAND: 238, 243 two, 244, 247; of STRAFE_FLIGHT too: the numbers of before, the last at 252 to 254)
 237: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 5
 238: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_SELF_LAND_OLD expect objects JapanFinalSquadronAircraft = 4

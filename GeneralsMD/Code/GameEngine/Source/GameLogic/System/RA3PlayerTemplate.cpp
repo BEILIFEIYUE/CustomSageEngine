@@ -242,7 +242,7 @@ Bool RA3PlayerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game,
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3PlayerTemplate::makeEngineFactions(SageAssetManager *mgr, EngineFactions &out)
+void RA3PlayerTemplate::makeEngineFactions(SageAssetManager *mgr, EngineFactions &out, Bool onlyKnown)
 {
 	if (!mgr || !ThePlayerTemplateStore || !TheNameKeyGenerator)
 		return;
@@ -287,6 +287,8 @@ void RA3PlayerTemplate::makeEngineFactions(SageAssetManager *mgr, EngineFactions
 
 		const std::string side = std::string(secondaryRau ? "RAU" : "") + a->instanceName();
 		const std::string name = "Faction" + side;
+		if (onlyKnown && !ThePlayerTemplateStore->findPlayerTemplate(TheNameKeyGenerator->nameToKey(name.c_str())))
+			continue;
 		UnicodeString displayName;
 		const std::string label = t.getString("DisplayNameToken");
 		if (!label.empty() && label != "GUI:NULL" && label != "NULL" && TheGameText)

@@ -100,6 +100,110 @@ RA3Pathfinder::RA3Pathfinder()
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ Pathfinder *Pathfinder::create()
+{
+	return RA3Pathfinder::create();
+}
+
+Bool Pathfinder::hasBridgeNavLayers() const
+{
+	const Bool on = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_ON") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_ON")[0] == '1';
+	if (on)
+		return TRUE;
+	const Bool off = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_OFF")[0] == '1';
+	return !off && OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS);
+}
+
+void Pathfinder::debugCellsOfTen( const Object *obj, ICoord2D &atCell, ICoord2D &toCell ) const
+{
+	RA3PathGrid::cellsOfTen( obj, atCell, toCell );
+}
+
+Bool Pathfinder::debugUnitHoldsCell10( const Object *obj, Int x, Int y, Bool goal ) const
+{
+	const PathfindCell *c = const_cast<Pathfinder *>( this )->getCell( obj->getLayer(), x, y );
+	return c != nullptr && (goal ? c->getGoalUnit() : c->getPosUnit()) == obj->getID();
+}
+
+Bool Pathfinder::debugBuildingHoldsCell10( const Object *obj, Int x, Int y ) const
+{
+	const PathfindCell *c = const_cast<Pathfinder *>( this )->getCell( obj->getLayer(), x, y );
+	return c != nullptr && c->getObstacleID() == obj->getID();
+}
+
+Bool RA3Pathfinder::isCustomBridge( const Bridge *bridge ) const
+{
+	return RA3Bridge::of( bridge ) != nullptr;
+}
+
+Bool RA3Pathfinder::anyCustomBridge() const
+{
+	return RA3Bridge::any();
+}
+
+Bool RA3Pathfinder::anyCustomBridgeCrossesLine( const Coord3D *from, const Coord3D *to ) const
+{
+	return RA3Bridge::anyCrossesLine( from, to );
+}
+
+Bool RA3Pathfinder::refusesBridgeNavFallback() const
+{
+	return GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF")[0] == '1';
+}
+
+Bool RA3Pathfinder::refusesBridgeNavPartial() const
+{
+	return GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVPARTIAL_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVPARTIAL_OFF")[0] == '1';
+}
+
+Bool RA3Pathfinder::forcesBridgeNavGridRoute() const
+{
+	return GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
+}
+
+Bool RA3Pathfinder::checkBridgeNavReach( const Object *obj, const PathfindLocoProps &set, const Coord3D *a, const Coord3D *b )
+{
+	if (ra3NavBridgeReachOn())
+		return ra3QuickReach( "navbridge", obj, set, a, b );
+	return gzNotedQuick( "NavMeshSystem bridges", set, a, b );
+}
+
+void RA3Pathfinder::snapBridgeLegEnd( const Object *obj, Coord3D *pos )
+{
+	const Bool legFitOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_LEGFIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_LEGFIT_OLD")[0] == '1';
+	if (!legFitOld && ra3PathfindWidthCells( obj ) != 0)
+		nearestStandableRA3( obj, pos );
+}
+
+Path *RA3Pathfinder::findBridgeLegPath( Object *obj, const PathfindLocoProps &locomotorSet, const Coord3D *from, const Coord3D *to )
+{
+	return findGridPathRA3( obj, locomotorSet, from, to );
+}
+
+Bool RA3Pathfinder::debugUnitHoldsCell10( const Object *obj, Int x, Int y, Bool goal ) const
+{
+	if (!ra3Claims10())
+	{
+		if (x < 0 || y < 0)
+			return FALSE;
+		const Int L = (Int)obj->getLayer() >= 2 ? (Int)obj->getLayer() : 1;
+		for (const RA3PathGrid::Claim *c = firstClaim( L, x / 2, y / 2, goal ? RA3PathGrid::CLAIM_GOAL : RA3PathGrid::CLAIM_POS ); c != nullptr; c = c->next)
+			if (c->obj == obj)
+				return TRUE;
+		return FALSE;
+	}
+	return Pathfinder::debugUnitHoldsCell10( obj, x, y, goal );
+}
+
+Bool RA3Pathfinder::debugBuildingHoldsCell10( const Object *obj, Int x, Int y ) const
+{
+	const RA3PathGrid::RA3Cell *c20 = !ra3Map10() && x >= 0 && y >= 0 ? ra3Cell( x / 2, y / 2 ) : nullptr;
+	if (c20 != nullptr)
+		return c20->owner == obj->getID();
+	return Pathfinder::debugBuildingHoldsCell10( obj, x, y );
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ Pathfinder *RA3Pathfinder::create()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only)

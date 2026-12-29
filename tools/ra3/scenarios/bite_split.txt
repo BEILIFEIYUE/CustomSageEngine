@@ -65,10 +65,11 @@ every 1: within 40 120 report c5 d5 t1 y1
 45: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c5 dead
 # t1 / y1: the Terror Drone
 30: y1 attack t1
-44: ifr4new GGC_RA3_BITE_SPLIT_OLD expect t1 modifier SPEED = 0   # (e248hk1: its leap at logic 46)
+# (12-27, 200) a frame later: it turns to its prey first, from where it stops (7F4650: AcceptableAimDelta), and leaps then: logic 47. Dead 8 after that, as before
+45: ifr4new GGC_RA3_BITE_SPLIT_OLD expect t1 modifier SPEED = 0   # (e248hk1: its leap at logic 46)
 44: ifr4old GGC_RA3_BITE_SPLIT_OLD expect t1 modifier SPEED = 1
-51: expect t1 alive
-52: ifr4new GGC_RA3_BITE_SPLIT_OLD expect t1 dead   # (e248hk1: the 0.5 s Damage from its leap, 46 + 7, delivered at 54; it lands at 52)
+52: expect t1 alive
+53: ifr4new GGC_RA3_BITE_SPLIT_OLD expect t1 dead   # (e248hk1: the 0.5 s Damage from its leap, 46 + 7, delivered at 54; it lands at 52)
 52: ifr4old GGC_RA3_BITE_SPLIT_OLD expect t1 alive
 59: ifr4old GGC_RA3_BITE_SPLIT_OLD expect t1 alive
 60: ifr4old GGC_RA3_BITE_SPLIT_OLD expect t1 dead   # (e248hk1, the HEAD: from its landing 52, dead at 62)

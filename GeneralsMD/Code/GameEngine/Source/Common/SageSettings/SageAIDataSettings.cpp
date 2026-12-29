@@ -99,3 +99,37 @@ void SageAIDataSettings::applyToEngine() const
 	d.m_attackUsesLineOfSight = m_attackUsesLineOfSight;
 	d.m_aiCrushesInfantry = m_aiCrushesInfantry;
 }
+
+void SageAIDataSettings::syncFromEngine()
+{
+	if (m_loaded || !TheAI || !TheAI->getAiData())
+		return;
+	const TAiData &d = *TheAI->getAiData();
+	m_structureSeconds = d.m_structureSeconds;
+	m_teamSeconds = d.m_teamSeconds;
+	m_resourcesWealthy = d.m_resourcesWealthy;
+	m_resourcesPoor = d.m_resourcesPoor;
+	m_structuresWealthyMod = d.m_structuresWealthyMod;
+	m_teamWealthyMod = d.m_teamWealthyMod;
+	m_structuresPoorMod = d.m_structuresPoorMod;
+	m_teamPoorMod = d.m_teamPoorMod;
+	m_teamResourcesToBuild = d.m_teamResourcesToBuild;
+	m_guardChaseUnitFrames = d.m_guardChaseUnitFrames;
+	m_guardEnemyScanRate = d.m_guardEnemyScanRate;
+	m_guardEnemyReturnScanRate = d.m_guardEnemyReturnScanRate;
+	m_wallHeight = d.m_wallHeight;
+	m_skirmishGroupFudgeValue = d.m_skirmishGroupFudgeValue;
+	m_maxRecruitDistance = d.m_maxRecruitDistance;
+	m_repulsedDistance = d.m_repulsedDistance;
+	m_minDistanceForGroup = d.m_minDistanceForGroup;
+	m_rebuildDelaySeconds = d.m_rebuildDelaySeconds;
+	m_supplyCenterSafeRadius = d.m_supplyCenterSafeRadius;
+	m_aiDozerBoredRadiusModifier = d.m_aiDozerBoredRadiusModifier;
+	m_maxRetaliateDistance = d.m_maxRetaliateDistance;
+	m_retaliateFriendsRadius = d.m_retaliateFriendsRadius;
+	m_enableRepulsors = d.m_enableRepulsors;
+	m_forceSkirmishAI = d.m_forceSkirmishAI;
+	m_rotateSkirmishBases = d.m_rotateSkirmishBases;
+	m_attackUsesLineOfSight = d.m_attackUsesLineOfSight;
+	m_aiCrushesInfantry = d.m_aiCrushesInfantry;
+}

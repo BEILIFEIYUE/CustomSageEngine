@@ -147,6 +147,7 @@ private:
 	UpdateSleepTime nextWake() const;
 	Bool addFold(const AsciiString &name, const RA3AttributeModifier *d, Int frames);
 	void healthLayer(const RA3AttributeModifier *d, Bool on);
+	void armorForgets(const RA3AttributeModifier *d);		///< (4ED0EA) what is on its way to it does not count any more
 	void flatHealthLayer(const RA3AttributeModifier *d, Bool on);
 	void putOwn(const RA3AttributeModifier *d, Bool on);
 	Bool dropLayer(size_t i);					///< TRUE: that was its last, it is out of the list

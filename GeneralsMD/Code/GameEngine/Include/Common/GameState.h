@@ -176,6 +176,7 @@ public:
 
 	// snapshot interaction
 	void addPostProcessSnapshot( Snapshot *snapshot );					///< add snapshot to post process load
+	void addSnapshotBlock( AsciiString blockName, Snapshot *snapshot, SnapshotType which );
 
 	// manipulating files
 	Bool doesSaveGameExist( AsciiString filename );							///< does the save file exist
@@ -224,7 +225,6 @@ private:
 	};
 	typedef std::list< SnapshotBlock > SnapshotBlockList;
 	typedef SnapshotBlockList::iterator SnapshotBlockListIterator;
-	void addSnapshotBlock( AsciiString blockName, Snapshot *snapshot, SnapshotType which );
 	SnapshotBlock *findBlockInfoByToken( AsciiString token, SnapshotType which );
 
 	SnapshotBlockList m_snapshotBlockList[SNAPSHOT_MAX];	///< list of snapshot blocks of save file data

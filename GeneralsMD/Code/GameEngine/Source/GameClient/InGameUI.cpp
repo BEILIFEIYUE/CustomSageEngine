@@ -2485,6 +2485,47 @@ void InGameUI::endAreaSelectHint( const GameMessage *msg )
 void InGameUI::createMoveHint( const GameMessage *msg )
 {
 	Int i;
+	const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && !(tactModesOld != nullptr && tactModesOld[0] == '1'))
+	{
+		if (!msg || msg->getArgumentCount() <= 0)
+			return;
+		ObjectID srcID = INVALID_ID;
+		Coord3D loc = {0.0f, 0.0f, 0.0f};
+		Bool hasLoc = FALSE;
+		for (Int a = 0; a < msg->getArgumentCount(); ++a)
+		{
+			if (srcID == INVALID_ID && msg->getArgumentDataType(a) == ARGUMENTDATATYPE_OBJECTID)
+				srcID = msg->getArgument(a)->objectID;
+			else if (!hasLoc && msg->getArgumentDataType(a) == ARGUMENTDATATYPE_LOCATION)
+			{
+				loc = msg->getArgument(a)->location;
+				hasLoc = TRUE;
+			}
+		}
+		if (!hasLoc)
+			return;
+		if (srcID != INVALID_ID)
+		{
+			for (i = 0; i < MAX_MOVE_HINTS; i++)
+				if (m_moveHint[i].sourceID == srcID && m_moveHint[i].frame != 0)
+					expireHint(MOVE_HINT, i);
+		}
+		if (getSelectCount() == 1)
+		{
+			Drawable *draw = getFirstSelectedDrawable();
+			Object *obj = draw ? draw->getObject() : nullptr;
+			if (obj && obj->isKindOf(KINDOF_IMMOBILE))
+				return;
+		}
+		m_moveHint[m_nextMoveHint].sourceID = srcID;
+		m_moveHint[m_nextMoveHint].frame = TheGameClient->getFrame();
+		m_moveHint[m_nextMoveHint].pos = loc;
+		m_nextMoveHint++;
+		if (m_nextMoveHint == InGameUI::MAX_MOVE_HINTS)
+			m_nextMoveHint = 0;
+		return;
+	}
 
 	// first, remove any existing move hint for this source if present
 	for( i = 0; i < MAX_MOVE_HINTS; i++ )

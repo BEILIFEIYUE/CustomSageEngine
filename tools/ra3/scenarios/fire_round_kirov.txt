@@ -30,7 +30,8 @@ every 3: report kv pp
 267: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1
 271: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 2   # (E253: the second at t 270, e253wd4)
 268: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1   # (E232, e232kk1 f: the first at logic 255, the second at 270)
-268: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv distance at 1453.83 1983.94 < 0.05   # (e192ca1: the bomb dropped from 1453.83, 0.443 ahead: 1454.3; =1 from 1451.83)
+# (199, 12-27) not where it is at 268 (1453.83 1983.94 on 12-07: it flies straight at the plant now, and sets off a frame's step slower): that the bomb falls from where
+# this frame's move put it is the shotlag's
 268: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
 268: ifr4old GGC_RA3_FIRE_ROUND_OLD expect kv shotlag > 1.9
 330: ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01

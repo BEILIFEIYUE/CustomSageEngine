@@ -109,11 +109,13 @@ public:
 	void bindFromSageBinary(const Sage::BinaryOCLItem &item);
 	void addOwnedNugget(RA3OCNugget *nugget);
 	void laterObjects(std::vector<AsciiString> &out) const;
+	void retireAll();	///< every list is empty till it is read again (a map with other data); their nuggets are kept till the end
 
 private:
 	typedef std::map<NameKeyType, RA3ObjectCreationList, std::less<NameKeyType>> OCLMap;
 	OCLMap m_ocls;
 	std::vector<RA3OCNugget *> m_ownedNuggets;
+	std::vector<RA3OCNugget *> m_retiredNuggets;	///< retireAll's
 };
 
 extern RA3ObjectCreationListStore *TheRA3ObjectCreationListStore;

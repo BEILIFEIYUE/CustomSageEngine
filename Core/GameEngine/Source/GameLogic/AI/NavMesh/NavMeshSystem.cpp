@@ -7,7 +7,6 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
 
-#include "GameLogic/RA3Bridge.h"
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h"
 
 #include "Common/Debug.h"
@@ -16,7 +15,7 @@
 #include "Common/ThingTemplate.h"
 
 #include "GameLogic/AI.h"
-#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
@@ -70,11 +69,7 @@ namespace
 	// layers in the mesh, the fallback and the route)
 	Bool navLayerOn()
 	{
-		const Bool on = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_ON") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_ON")[0] == '1';
-		if (on)
-			return TRUE;
-		const Bool off = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVLAYER_OFF")[0] == '1';
-		return !off && OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS);
+		return TheAI != nullptr && TheAI->pathfinder() != nullptr && TheAI->pathfinder()->hasBridgeNavLayers();
 	}
 	const float NAVMESH_LAYER_STEP = 10.0f;
 	// a layer's polygons' Detour height (y); 0 or the ground: the ground's
@@ -87,13 +82,14 @@ namespace
 	{
 		return y < NAVMESH_LAYER_STEP * 0.5f ? 0 : (Int)((y + NAVMESH_LAYER_STEP * 0.5f) / NAVMESH_LAYER_STEP);
 	}
-	// the layer if it is a Red Alert 3 bridge's (with item 7 on), else 0
-	Int ra3BridgeLayer(Int layer)
+	// the layer if it is a custom bridge's (with navLayerOn()), else 0
+	Int bridgeLayer(Int layer)
 	{
 		if (layer <= LAYER_GROUND || layer > LAYER_LAST || TheTerrainLogic == nullptr || !navLayerOn())
 			return 0;
+		const Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
 		for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext())
-			if (RA3Bridge::of(b) && (Int)b->getLayer() == layer)
+			if (pf != nullptr && pf->isCustomBridge(b) && (Int)b->getLayer() == layer)
 				return layer;
 		return 0;
 	}
@@ -155,12 +151,8 @@ namespace
 	{
 		if (obj == nullptr)
 			return 0;
-		// (rules 4) Red Alert 3's width in cells (RA3Pathfinder::ra3PathfindWidthCells; 5 at most, as on the grid): the
-		// mesh eroded by (w - 1) / 2. Its widths are even (the unit on a cell corner), which a mesh of cell centres
-		// cannot have: a 4-wide one gets the 3-wide one's mesh (one cell, not two, from obstacles), so that a 4-cell gap
-		// (a Hammer in a gap of 50) is open as on the grid; a 3-cell gap is open on the mesh too (the grid's path
-		// following then has its 4)
-		if (const Int w = RA3Pathfinder::ra3PathfindWidthCells(obj))
+		const Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+		if (const Int w = pf != nullptr ? pf->getCustomPathfindWidthCells(obj) : 0)
 			return min((min(w, 5) - 1) / 2, (Int)NavMeshSystem::SIZE_CLASSES - 1);
 		Real diameter = 2 * obj->getGeometryInfo().getBoundingCircleRadius();
 		if (diameter > PATHFIND_CELL_SIZE_F && diameter < 2.0f * PATHFIND_CELL_SIZE_F)
@@ -173,10 +165,9 @@ namespace
 	}
 }
 
-// (bridges item 7) the ground, or a Red Alert 3 bridge's layer (GGC_RA3_BRIDGE_NAVLAYER_OFF=1: the ground only)
 Bool NavMeshSystem::layerServed(Int layer)
 {
-	return layer == LAYER_GROUND || ra3BridgeLayer(layer) != 0;
+	return layer == LAYER_GROUND || bridgeLayer(layer) != 0;
 }
 
 // (C3) which polygons the object may use, by the surfaces its locomotors take: land, water, both; -1: neither (cliffs,
@@ -327,8 +318,8 @@ void NavMeshSystem::reset()
 	m_buildFailures = 0;
 	for (Int i = 0; i < OUTCOME_COUNT; ++i)
 		m_outcomes[i] = 0;
-	for (Int i = 0; i < RA3_ROUTE_MAX_BRIDGES; ++i)
-		m_ra3LegBlockedUntil[i] = 0;
+	for (Int i = 0; i < ROUTE_MAX_BRIDGES; ++i)
+		m_legBlockedUntil[i] = 0;
 	for (Int i = 0; i < 3; ++i)
 		m_attack[i] = 0;
 }
@@ -564,10 +555,11 @@ Int NavMeshSystem::buildBridgeTiles(Int tx, Int ty, Int sizeClass)
 	const float margin = 3.0f * (float)PATHFIND_CELL_SIZE;
 	Int polys = 0;
 	std::set<Int> done;
+	const Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
 	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext())
 	{
 		const Int layer = (Int)b->getLayer();
-		if (!RA3Bridge::of(b) || layer <= LAYER_GROUND || layer > LAYER_LAST || done.count(layer) != 0)
+		if (pf == nullptr || !pf->isCustomBridge(b) || layer <= LAYER_GROUND || layer > LAYER_LAST || done.count(layer) != 0)
 			continue;
 		const Region2D *r = b->getBounds();
 		if (r->hi.x + margin < tx * tileWorld || r->lo.x - margin >= (tx + 1) * tileWorld
@@ -615,8 +607,7 @@ void NavMeshSystem::buildIfNeeded()
 		params.orig[2] = 0.0f;
 		params.tileWidth = tileWorld;
 		params.tileHeight = tileWorld;
-		// (bridges item 7: the deck tiles, on a map with a Red Alert 3 bridge)
-		params.maxTiles = tilesX * tilesY + (navLayerOn() && TheTerrainLogic != nullptr && RA3Bridge::any() ? 256 : 0);
+		params.maxTiles = tilesX * tilesY + (navLayerOn() && TheTerrainLogic != nullptr && pf->anyCustomBridge() ? 256 : 0);
 		params.maxPolys = 4096;		// per tile
 
 		for (Int c = 0; c < SIZE_CLASSES; ++c)
@@ -778,13 +769,9 @@ void NavMeshSystem::linkOptimized(Path *path)
 	path->markOptimized();
 }
 
-/// whether the unit gets from a to b by the zones: 6AF940 on Red Alert 3's (GGC_RA3_NAVBRIDGE_REACH_OLD=1, and Command & Conquer 3's
-/// games: Zero Hour's zones, which are not made in a SAGE game)
 static Bool bridgeReach( const Object *obj, const PathfindLocoProps &set, const Coord3D *a, const Coord3D *b )
 {
-	if (RA3Pathfinder::ra3NavBridgeReachOn())
-		return RA3Pathfinder::get()->ra3QuickReach( "navbridge", obj, set, a, b );
-	return TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", set, a, b);
+	return TheAI->pathfinder()->checkBridgeNavReach( obj, set, a, b );
 }
 
 Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coord3D *to, Bool *toNearest)
@@ -793,17 +780,13 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		*toNearest = FALSE;
 	if (!m_built)
 		return nullptr;
-	// OpenCNC (Red Alert 3, bridges, commit 3): the navmesh has no bridge layer yet (commit 7): a query whose start, goal
-	// or the line between them is on a Red Alert 3 bridge's quadrangle is the old pathfinder's (nullptr: the callers ask
-	// the grid, as after every miss; they already do when the unit or the goal is on a bridge's layer).
-	// GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1: not (the navmesh's path, over the water or round)
-	const Bool s_bridgeFallbackOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVFALLBACK_OFF")[0] == '1';
-	// (bridges item 7) the mesh has the bridges' layers: no fallback, no bridge route (GGC_RA3_BRIDGE_NAVLAYER_OFF=1: both)
-	const Bool layered = navLayerOn() && TheTerrainLogic != nullptr && RA3Bridge::any();
-	if (!layered && !s_bridgeFallbackOff && TheTerrainLogic != nullptr && RA3Bridge::anyCrossesLine(from, to))
+	Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+	const Bool s_bridgeFallbackOff = pf != nullptr && pf->refusesBridgeNavFallback();
+	const Bool layered = navLayerOn() && TheTerrainLogic != nullptr && pf != nullptr && pf->anyCustomBridge();
+	if (!layered && !s_bridgeFallbackOff && TheTerrainLogic != nullptr && pf != nullptr && pf->anyCustomBridgeCrossesLine(from, to))
 		return nullptr;
-	const Int startLayer = layered && obj != nullptr ? ra3BridgeLayer((Int)obj->getLayer()) : 0;
-	const Int endLayer = layered ? ra3BridgeLayer((Int)TheTerrainLogic->getLayerForDestination(to)) : 0;
+	const Int startLayer = layered && obj != nullptr ? bridgeLayer((Int)obj->getLayer()) : 0;
+	const Int endLayer = layered ? bridgeLayer((Int)TheTerrainLogic->getLayerForDestination(to)) : 0;
 
 	const Int sizeClass = sizeClassOf(obj);
 	const Int kind = kindOf(obj);
@@ -908,10 +891,10 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	// bridge between them, or the grid cannot reach it either) the navmesh's nearest point, as before. Only maps with a
 	// Red Alert 3 bridge (Generals' never). GGC_RA3_BRIDGE_NAVPARTIAL_OFF=1: none of this (the nearest point);
 	// GGC_RA3_BRIDGE_NAVROUTE_OFF=1: the grid the whole way whenever the zones say it may be reached
-	const Bool s_bridgePartialOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVPARTIAL_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVPARTIAL_OFF")[0] == '1';
-	const Bool s_bridgeRouteOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
-	if ((unreachable || farGoal) && !layered && !s_bridgePartialOff && TheTerrainLogic != nullptr && RA3Bridge::any()
-		&& obj != nullptr && obj->getAI() != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr
+	const Bool s_bridgePartialOff = pf != nullptr && pf->refusesBridgeNavPartial();
+	const Bool s_bridgeRouteOff = pf != nullptr && pf->forcesBridgeNavGridRoute();
+	if ((unreachable || farGoal) && !layered && !s_bridgePartialOff && TheTerrainLogic != nullptr && pf != nullptr && pf->anyCustomBridge()
+		&& obj != nullptr && obj->getAI() != nullptr
 		&& bridgeReach(obj, obj->getAI()->getPathfindLocoProps(), from, to))
 	{
 		Path *route = nullptr;
@@ -921,7 +904,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 			++m_outcomesKind[kind][OUTCOME_BRIDGE_GRID];
 			return nullptr;
 		}
-		if (findPathOverRA3Bridge(obj, from, to, sizeClass, kind, startArea, m_impl->componentOf(sizeClass, kind, endPoly),
+		if (findPathOverBridge(obj, from, to, sizeClass, kind, startArea, m_impl->componentOf(sizeClass, kind, endPoly),
 			toNearest, &route) != 0)
 		{
 			const Outcome o = route != nullptr ? OUTCOME_BRIDGE_ROUTE : OUTCOME_BRIDGE_GRID;
@@ -1102,11 +1085,14 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 // far end to the goal when that is in the goal's area (else more bridges to go: *toNearest, and the unit asks again
 // there). Returns 0 when no route of bridges joins the two areas; 1 with *path the route, or nullptr when a leg was not
 // found (the grid the whole way)
-Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from, const Coord3D *to, Int sizeClass,
+Int NavMeshSystem::findPathOverBridge(const Object *obj, const Coord3D *from, const Coord3D *to, Int sizeClass,
 	Int kind, Int startArea, Int endArea, Bool *toNearest, Path **path)
 {
 	*path = nullptr;
 	if (startArea < 0 || endArea < 0 || startArea == endArea)
+		return 0;
+	Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
+	if (pf == nullptr)
 		return 0;
 	dtNavMeshQuery *query = m_impl->query[sizeClass];
 	if (query == nullptr)
@@ -1125,11 +1111,11 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 	Int ordinal = -1;
 	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr && spanCount < MAX_SPANS; b = b->getNext())
 	{
-		if (!RA3Bridge::of(b))
+		if (!pf->isCustomBridge(b))
 			continue;
 		++ordinal;
 		// (its grid leg found nothing a little while ago)
-		if (ordinal < RA3_ROUTE_MAX_BRIDGES && m_ra3LegBlockedUntil[ordinal] > frameNow)
+		if (ordinal < ROUTE_MAX_BRIDGES && m_legBlockedUntil[ordinal] > frameNow)
 			continue;
 		BridgeInfo info;
 		b->getBridgeInfo(&info);
@@ -1245,7 +1231,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 			route->appendNode(n->getPosition(), n->getLayer());
 	};
 	// (a budget of grid legs a frame, so that many units asking at once do not make one long frame)
-	enum { RA3_ROUTE_LEGS_PER_FRAME = 4 };
+	enum { ROUTE_LEGS_PER_FRAME = 4 };
 	static UnsignedInt s_legFrame = 0;
 	static Int s_legs = 0;
 	if (frameNow != s_legFrame)
@@ -1253,7 +1239,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 		s_legFrame = frameNow;
 		s_legs = 0;
 	}
-	if (s_legs + bridges > RA3_ROUTE_LEGS_PER_FRAME)
+	if (s_legs + bridges > ROUTE_LEGS_PER_FRAME)
 	{
 		deleteInstance(route);
 		return 0;
@@ -1325,28 +1311,21 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 				break;
 			}
 		}
-		// (rules 4, P0-4 aitransport, 2026-11-06) with Red Alert 3's widths (RA3Pathfinder::ra3PathfindWidthCells: even, the
-		// unit on a cell corner) the far point, 2 cells beyond the bridge's end, may not take the unit's footprint, and the
-		// grid's search gives nothing for a goal it cannot stand on (checkDestination): a conscript never got a leg over
-		// bridge 7 and went to the navmesh's nearest point. The leg goes to the nearest point there that takes it
-		// (RA3Pathfinder::nearestStandableRA3). GGC_RA3_BRIDGE_LEGFIT_OLD=1: the far point as it is, as before
-		const Bool legFitOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_LEGFIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_LEGFIT_OLD")[0] == '1';
 		Coord3D farAt = fars[i];
-		if (!legFitOld && RA3Pathfinder::ra3PathfindWidthCells(obj) != 0)
-			RA3Pathfinder::get()->nearestStandableRA3(obj, &farAt);
+		pf->snapBridgeLegEnd(obj, &farAt);
 		// (only a leg the grid's zones join: a search that finds nothing searches its whole area)
 		Path *over = nullptr;
 		if (bridgeReach(obj, locos, &at, &farAt))
 		{
 			++s_legs;
-			over = RA3Pathfinder::get()->findGridPathRA3(const_cast<Object *>(obj), locos, &at, &farAt);
+			over = pf->findBridgeLegPath(const_cast<Object *>(obj), locos, &at, &farAt);
 		}
 		if (over == nullptr || over->getFirstNode() == nullptr)
 		{
 			// (left out for 10 s)
 			if (over != nullptr || bridgeReach(obj, locos, &at, &farAt))
-				if (ordinals[i] >= 0 && ordinals[i] < RA3_ROUTE_MAX_BRIDGES)
-					m_ra3LegBlockedUntil[ordinals[i]] = frameNow + 10 * LOGICFRAMES_PER_SECOND;
+				if (ordinals[i] >= 0 && ordinals[i] < ROUTE_MAX_BRIDGES)
+					m_legBlockedUntil[ordinals[i]] = frameNow + 10 * LOGICFRAMES_PER_SECOND;
 			if (s_routeLog)
 				fprintf(stderr, "[navbridge] f%u %u from %.0f %.0f to %.0f %.0f: no grid path over the bridge %.0f %.0f - %.0f %.0f\n",
 					TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)obj->getID(), from->x, from->y, to->x, to->y,

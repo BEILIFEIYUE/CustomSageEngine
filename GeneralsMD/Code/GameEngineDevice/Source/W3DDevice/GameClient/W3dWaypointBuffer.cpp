@@ -101,10 +101,11 @@ W3DWaypointBuffer::W3DWaypointBuffer()
 {
 	// OpenCNC (R10.11): Red Alert 3's data has no SCMNode (its rally point's line is drawn without the pucks: the user's
 	// issue 14, the game crashed drawing a rally point)
-	m_waypointNodeRobj = WW3DAssetManager::Get_Instance()->Create_Render_Obj( "SCMNode" );
+	WW3DAssetManager *am = WW3DAssetManager::Get_Instance();
+	m_waypointNodeRobj = am ? am->Create_Render_Obj( "SCMNode" ) : nullptr;
 	m_line = new SegmentedLineClass;
 
-	m_texture = WW3DAssetManager::Get_Instance()->Get_Texture( "EXLaser.tga" );
+	m_texture = am ? am->Get_Texture( "EXLaser.tga" ) : nullptr;
 
 
   setDefaultLineStyle();
@@ -155,7 +156,7 @@ static void renderDashedLine(SegmentedLineClass *line, Vector3 *points, Int numP
 
 static void renderRallyLine(SegmentedLineClass *line, Vector3 *points, Int numPoints, RenderInfoClass &rinfo)
 {
-	if (!TheGlobalData->m_ra3Only || numPoints < 2)
+	if (!W3DWorldExtension::get().drawsDashedRallyLines() || numPoints < 2)
 	{
 		line->Set_Points( numPoints, points );
 		line->Render( rinfo );
@@ -227,7 +228,7 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 
 
 
-	if( TheInGameUI->isInWaypointMode() )
+	if( TheInGameUI->isInWaypointMode() && !W3DWorldExtension::get().drawsOrderFeedback() )
 	{
 		//Create a default light environment with no lights and only full ambient.
 		//@todo: Fix later by copying default scene light environment from W3DScene.cpp.

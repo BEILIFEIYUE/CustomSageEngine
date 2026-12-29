@@ -33,6 +33,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/EngineExtension.h"
 #include "Common/GameLOD.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameClient/GameClient.h"
@@ -338,14 +339,7 @@ void GameLODManager::init()
 	OptionPreferences optionPref;
 
 	StaticGameLODLevel userSetDetail=(StaticGameLODLevel)optionPref.getStaticGameDetail();
-	// OpenCNC (R7.7): Red Alert 3 mode has its own (its options screen's graphics preset, Options.ini RA3StaticGameLOD;
-	// the most detail when it has none), not Zero Hour's
-	if (TheGlobalData->m_ra3Only)
-	{
-		const AsciiString ra3Detail = optionPref["RA3StaticGameLOD"];
-		const Int index = ra3Detail.isEmpty() ? (Int)STATIC_GAME_LOD_UNKNOWN : getStaticGameLODIndex(ra3Detail);
-		userSetDetail = index == STATIC_GAME_LOD_UNKNOWN ? STATIC_GAME_LOD_VERY_HIGH : (StaticGameLODLevel)index;
-	}
+	EngineExtension::get().overrideStaticLODChoice(optionPref, *this, userSetDetail);
 
 	m_idealDetailLevel=(StaticGameLODLevel)optionPref.getIdealStaticGameDetail();
 
@@ -406,26 +400,8 @@ void GameLODManager::init()
 		}
 	}
 
-	if (userSetDetail == STATIC_GAME_LOD_CUSTOM && TheGlobalData->m_ra3Only)
+	if (userSetDetail == STATIC_GAME_LOD_CUSTOM && EngineExtension::get().applyCustomStaticLODOptions(optionPref, *this))
 	{
-		// OpenCNC (R7.7): Red Alert 3 mode's custom level: its options screen's details (Options.ini RA3TextureQuality
-		// 0 .. 2, RA3ShadowDetail 0 off .. 2 volumes, RA3WaterDetail, RA3ShaderDetail, RA3AnimationDetail 0 / 1,
-		// RA3VfxDetail 0 .. 2: the particle cap of Low .. High)
-		const AsciiString texture = optionPref["RA3TextureQuality"], shadows = optionPref["RA3ShadowDetail"];
-		const AsciiString water = optionPref["RA3WaterDetail"], shader = optionPref["RA3ShaderDetail"];
-		const AsciiString animation = optionPref["RA3AnimationDetail"], vfx = optionPref["RA3VfxDetail"];
-		const Int textureQuality = texture.isEmpty() ? 2 : atoi(texture.str());
-		const Int shadowDetail = shadows.isEmpty() ? 2 : atoi(shadows.str());
-		const Int vfxDetail = vfx.isEmpty() ? 2 : atoi(vfx.str());
-		TheWritableGlobalData->m_textureReductionFactor = 2 - (textureQuality < 0 ? 0 : (textureQuality > 2 ? 2 : textureQuality));
-		TheWritableGlobalData->m_useShadowVolumes = shadowDetail >= 2;
-		TheWritableGlobalData->m_useShadowDecals = shadowDetail >= 1;
-		TheWritableGlobalData->m_showSoftWaterEdge = water.isEmpty() || atoi(water.str()) != 0;
-		TheWritableGlobalData->m_useHeatEffects = shader.isEmpty() || atoi(shader.str()) != 0;
-		TheWritableGlobalData->m_useDrawModuleLOD = !(animation.isEmpty() || atoi(animation.str()) != 0);
-		TheWritableGlobalData->m_useTreeSway = !TheWritableGlobalData->m_useDrawModuleLOD;
-		TheWritableGlobalData->m_maxParticleCount =
-			m_staticGameLODInfo[vfxDetail <= 0 ? STATIC_GAME_LOD_LOW : (vfxDetail == 1 ? STATIC_GAME_LOD_MEDIUM : STATIC_GAME_LOD_HIGH)].m_maxParticleCount;
 	}
 	else if (userSetDetail == STATIC_GAME_LOD_CUSTOM)
 	{
@@ -652,10 +628,8 @@ void GameLODManager::applyStaticLODLevel(StaticGameLODLevel level)
 
 		TheWritableGlobalData->m_useCloudMap=lodInfo->m_useCloudMap;
 		TheWritableGlobalData->m_useLightMap=lodInfo->m_useLightMap;
-		if (TheGlobalData->m_ra3Only)
+		if (!EngineExtension::get().usesTerrainCloudAndLightMaps())
 		{
-			// OpenCNC: the cloud shadows and the ground noise use Zero Hour's textures (TSCloudMed.tga,
-			// TSNoiseUrb.tga), which Red Alert 3 mode does not have (missing textures tint the terrain)
 			TheWritableGlobalData->m_useCloudMap=FALSE;
 			TheWritableGlobalData->m_useLightMap=FALSE;
 		}

@@ -774,8 +774,9 @@ void W3DGhostObject::xfer( Xfer *xfer )
 				xfer->xferUnsignedInt( &color );
 
 				// create the render object
-				renderObject = W3DDisplay::m_assetManager->Create_Render_Obj( name.str(), scale, color );
-				disableUVAnimations(renderObject);
+				renderObject = W3DDisplay::m_assetManager ? W3DDisplay::m_assetManager->Create_Render_Obj( name.str(), scale, color ) : nullptr;
+				if (renderObject)
+					disableUVAnimations(renderObject);
 
 				// we're loading, allocate new snapshot
 				objectSnapshot = NEW W3DRenderObjectSnapshot( renderObject, &m_drawableInfo, FALSE );

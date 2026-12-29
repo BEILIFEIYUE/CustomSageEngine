@@ -38,8 +38,10 @@
 #include "Common/Money.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
 #include "Common/RA3Player.h"
 #include "Common/RA3Tutorial.h"
+#include "Common/GameUtility.h"
 #include "Common/SageAssetManager.h"
 #include "Common/Team.h"
 #include "GameClient/Eva.h"
@@ -54,6 +56,7 @@
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3AIData.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3PlayerTemplate.h"
 #include "GameLogic/RA3PlayerTechManager.h"
@@ -163,16 +166,38 @@ Bool condHasPower(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
+Bool condParityMoreOn()
+{
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
+		&& isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COND_PARITY_OLD"));
+}
+
+Bool opParityMoreOn()
+{
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
+		&& isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD"));
+}
+
 /// 0x588910: one of them plays that faction: the template itself is compared (his +36, +40)
 Bool condFaction(const RA3ScriptCondition *c)
 {
 	const AsciiString &faction = text(c, 1);
+	const char *wanted = faction.str();
+	if (condParityMoreOn() && _strnicmp(wanted, "PlayerTemplate:", 15) == 0)
+		wanted += 15;
 	for (Player *p : Lent::players(text(c, 0)))
 	{
 		const RA3PlayerTechManager *own = RA3Player::techManagerOf(p);
 		const RA3PlayerTemplate *plays = own != nullptr ? own->getPlayerTemplate() : nullptr;
-		if ((plays != nullptr ? plays->getSide() : p->getSide()).compareNoCase(faction.str()) == 0)
+		if ((plays != nullptr ? plays->getSide() : p->getSide()).compareNoCase(wanted) == 0)
 			return TRUE;
+		if (condParityMoreOn())
+		{
+			if (plays != nullptr && plays->getRawName().compareNoCase(wanted) == 0)
+				return TRUE;
+			if (p->getPlayerTemplate() != nullptr && p->getPlayerTemplate()->getName().compareNoCase(wanted) == 0)
+				return TRUE;
+		}
 	}
 	return FALSE;
 }
@@ -500,9 +525,11 @@ void opLockCamera(const RA3ScriptAction *a) { Lent::lockCamera(yes(a, 0)); }
 /// 0x590B20: for each of them who sits here: the camera hangs on the unit, comes at once if it is to, and only follows farther away than so much
 void opPlayerCameraTether(const RA3ScriptAction *a)
 {
+	const Player *watched = opParityMoreOn() ? rts::getObservedOrLocalPlayer() : nullptr;
 	for (const Player *p : Lent::players(text(a, 0)))
 	{
-		const Object *unit = p->isLocalPlayer() ? Lent::unitOrRemains(text(a, 1)) : nullptr;
+		const Bool here = opParityMoreOn() ? (p == watched) : p->isLocalPlayer();
+		const Object *unit = here ? Lent::unitOrRemains(text(a, 1)) : nullptr;
 		if (unit == nullptr || TheTacticalView == nullptr)
 			continue;
 		TheTacticalView->setCameraLock(unit->getID());

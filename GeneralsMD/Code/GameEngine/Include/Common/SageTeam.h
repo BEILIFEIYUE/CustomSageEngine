@@ -17,14 +17,13 @@
 */
 
 // FILE: SageTeam.h
-// Desc: the teams of a SAGE 2.0 game that are not Red Alert 3's yet (RA3Team.h): Command & Conquer 3's, those of a map with Generals'
-// scripts, and Red Alert 3's with GGC_RA3_TEAM_STATE_OLD=1 or GGC_RA3_TEAM_TARGET_OLD=1. Each asks as it runs whose way it goes
+// Desc: fallback SAGE 2.0 teams when GGC_*_OLD=1 or a map uses ScriptEngine without RA3Team / CC3Team, on neutral Team / TeamPrototype
 
 #pragma once
 
-#include "Common/ZHTeam.h"
+#include "Common/Team.h"
 
-class SageTeam : public ZHTeam
+class SageTeam : public Team
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageTeam, "SageTeamPool" )
 
@@ -37,7 +36,7 @@ public:
 	virtual void runScript( const AsciiString &name ) override;
 };
 
-class SageTeamPrototype : public ZHTeamPrototype
+class SageTeamPrototype : public TeamPrototype
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageTeamPrototype, "SageTeamPrototypePool" )
 

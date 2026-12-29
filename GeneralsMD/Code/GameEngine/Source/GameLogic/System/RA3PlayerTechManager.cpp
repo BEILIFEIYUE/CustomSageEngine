@@ -135,6 +135,9 @@ void RA3PlayerTechManager::init(const RA3PlayerTemplate *tmpl)
 		m_techPoints = m_rankTechPointsGiven = points;
 	else
 		firstRank();
+	if (getenv("GGC_RA3_MAP_DATA_LOG"))
+		fprintf(stderr, "[ra3mapdata] player of %s: %d protocol points, %u per second\n", tmpl->getEngineName().str(), m_techPoints,
+		        tmpl->getTechRankPointsPerSecond());
 }
 
 //-------------------------------------------------------------------------------------------------

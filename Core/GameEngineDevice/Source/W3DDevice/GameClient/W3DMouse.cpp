@@ -175,6 +175,8 @@ Bool W3DMouse::loadGfxCursorTextures(MouseCursor cursor)
 		return TRUE;	//no texture for this cursor or texture already loaded
 
 	WW3DAssetManager *am=WW3DAssetManager::Get_Instance();
+	if (!am)
+		return FALSE;
 	Int animFrames=m_cursorInfo[cursor].numFrames;
 
 	if (!animFrames)

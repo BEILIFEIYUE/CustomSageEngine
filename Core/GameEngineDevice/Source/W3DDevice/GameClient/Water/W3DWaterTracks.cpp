@@ -236,7 +236,7 @@ void WaterTracksObj::init( Real width, Real length, const Vector2 &start, const 
 		m_fadeMs = 1000;		//time for wave to fade out after it stops on beach
 	}
 
-	m_stageZeroTexture=WW3DAssetManager::Get_Instance()->Get_Texture(texturename);
+	m_stageZeroTexture = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture(texturename) : nullptr;
 }
 
 //=============================================================================
@@ -271,7 +271,7 @@ void WaterTracksObj::init( Real width, const Vector2 &start, const Vector2 &end,
 	m_totalMs=m_waveDir.Length()/m_initialVelocity;
 	m_fadeMs = 3000;		//time for wave to fade out after it stops on beach
 
-	m_stageZeroTexture=WW3DAssetManager::Get_Instance()->Get_Texture(texturename);
+	m_stageZeroTexture = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture(texturename) : nullptr;
 }
 
 //=============================================================================

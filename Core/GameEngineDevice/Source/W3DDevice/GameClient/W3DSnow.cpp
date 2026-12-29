@@ -129,7 +129,7 @@ Bool W3DSnowManager::ReAcquireResources()
 		}
 	}
 
-	m_snowTexture = WW3DAssetManager::Get_Instance()->Get_Texture(TheWeatherSetting->m_snowTexture.str());
+	m_snowTexture = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture(TheWeatherSetting->m_snowTexture.str()) : nullptr;
 
 	m_dwBase = SNOW_BUFFER_SIZE;
 	m_dwDiscard = SNOW_BUFFER_SIZE;
@@ -146,7 +146,7 @@ void W3DSnowManager::updateIniSettings()
 	if (m_snowTexture && stricmp(m_snowTexture->Get_Texture_Name(),TheWeatherSetting->m_snowTexture.str()) != 0)
 	{
 		REF_PTR_RELEASE(m_snowTexture);
-		m_snowTexture = WW3DAssetManager::Get_Instance()->Get_Texture(TheWeatherSetting->m_snowTexture.str());
+		m_snowTexture = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture(TheWeatherSetting->m_snowTexture.str()) : nullptr;
 	}
 }
 

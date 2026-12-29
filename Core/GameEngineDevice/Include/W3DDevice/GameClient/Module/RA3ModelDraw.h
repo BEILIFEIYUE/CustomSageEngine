@@ -167,6 +167,10 @@ public:
 	static void renderPlacementGrid(CameraClass *camera);
 	/// (R10.15) the radius cursor of what is aimed (RA3AimCursor) on the ground under the mouse
 	static void renderRadiusCursor(CameraClass *camera);
+	/// builds an RA3Render::View (`outView`) from `camera` for external scene passes
+	static void buildRenderView(CameraClass *camera, void *outView);
+	/// visits every non-obscured Drawable whose RA3ModelDraw was visible in the current render frame
+	static void forEachVisibleDrawable(void (*fn)(const Drawable *draw, void *userData), void *userData);
 	/// the models in view this frame that cast shadows, into the shadow map: `view` is an
 	/// RA3Render::View from the sun (RA3Shadows, before the terrain and the models are drawn)
 	static void renderShadowCasters(const void *view);

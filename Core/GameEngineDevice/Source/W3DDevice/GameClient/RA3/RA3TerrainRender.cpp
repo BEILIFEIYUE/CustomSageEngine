@@ -570,7 +570,7 @@ bool visible(const RA3Render::Mat &vp, const float lo[3], const float hi[3])
 }
 
 
-bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection);
+bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection, float waterLevel = 200.0f);
 
 /// the chunk at (cx, cy) when a view sees it (built the first time it is seen), else null
 Chunk *seenChunk(WorldHeightMap *map, int cx, int cy, const RA3Render::Mat &viewProj, unsigned &built)
@@ -684,10 +684,10 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 	return drawView(map, view, false);
 }
 
-void drawReflection(const RA3Render::View &view)
+void drawReflection(const RA3Render::View &view, float waterLevel)
 {
 	if (g.map && !g.failed && !g.chunks.empty() && !RA3Scripts::terrainHidden())
-		drawView(g.map, view, true);
+		drawView(g.map, view, true, waterLevel);
 }
 
 namespace
@@ -944,9 +944,8 @@ void drawDecals(const RA3Render::View &view)
 	}
 }
 
-bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
+bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection, float waterLevel)
 {
-	static const float WATER_LEVEL = 200;
 	RA3Render::EffectDraw fx;
 	if (!fx.begin("Terrain", "TerrainTile", view, true))
 	{
@@ -972,7 +971,7 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 		for (int cx = 0; cx < g.chunksX; ++cx)
 		{
 			const Chunk *c = seenChunk(map, cx, cy, view.viewProj, built);
-			if (!c || (reflection && c->hi[2] < WATER_LEVEL))
+			if (!c || (reflection && c->hi[2] < waterLevel))
 				continue;
 			pointLightsOf(fx, *c);
 			if (fx.draw(ATTRIBUTES, 5, sizeof(Vertex), c->vertexBuffer, c->vertexCount, c->indexBuffer, c->indexCount, 2))

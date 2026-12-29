@@ -2,11 +2,13 @@
 -- playtest 12-09 issues 3, 4, 36, 10): as the scenario tools/ra3/scenarios/ui_look4.txt sets it up (without graphics; what the drawing
 -- takes, read back by game.object(id): healthBar, hoverWhite, flash, ore):
 --   (3) hovered with no order's cursor: white for one's own yard (as before), the neutral hotel "h1", oil derrick "od", the map's
---   observation post "tp" (never seen: in the fog) and the ore node "ne" (Q3); not for the enemy's power plant "ep";
+--   observation post "tp" (never seen: in the fog), the ore node "ne" (Q3) and the enemy's power plant "ep" (test29-1-p40: an enemy's
+--   vehicle white too, what can be attacked red: r52_result_C, R52-52; not so with GGC_RA3_HOVER_ENEMY_OLD=1);
 --   (36) the health bars' HealthBarTemplate Lengths: the yard and the prospector's outpost "op" the same (both structures: Q36-1), the
 --   engineer's shorter than the miner's, the miner's shorter than the yard's, the MCV's longer than the miner's;
---   (4) the hotel selected by the scenario (its "select h1" line at 600): its flash at its peak 0.25 (the colour times 1.25) within a
---   few frames, gone again within 12 (Q4: about 0.13 s at the peak, 0.13 s back; the frames logged);
+--   (4) the hotel selected by the scenario (its "select h1" line at 600): its flash at its peak 0.5 (52E80B, 52E8BA, E2: the
+--   colour times 1 + SelectionFlashSaturationFactor = 1.5, on the screen 1.5 ^ (1 / 2.2) = 1.2: the 21 to 24 % of Q4) within a few frames,
+--   gone again within 12 (Q4: about 0.13 s at the peak, 0.13 s back; the frames logged);
 --   (10) the Allied miner "m2" loading at the ore node "ne": the ore left goes down in many small steps (250 / 30 = 8 a frame), not at
 --   once by 250 at the delivery's end; then 250 less than it started.
 -- With the switches =1 (o: tests/game/uilook4old.lua sets UILOOK4_OLD): only one's own yard white; every healthBar 0 (the old
@@ -49,12 +51,12 @@ local steps = {
       end
       return scenario.unit("m2") ~= nil
     end, 120 },
-  { "(3) hovered: one's own and the neutral ones white, the enemy's not" .. (OLD and " (o: one's own only)" or ""), function()
+  { "(3) hovered: one's own, the neutral ones and the enemy's white" .. (OLD and " (o: one's own only)" or ""), function()
       memo.log = hoverRow()
       scenario.log("ui_look4: hover " .. memo.log)
       local own, enemy = field("cy", "hoverWhite"), field("ep", "hoverWhite")
       local neutral = { field("h1", "hoverWhite"), field("od", "hoverWhite"), field("tp", "hoverWhite"), field("ne", "hoverWhite") }
-      if own ~= true or enemy ~= false then
+      if own ~= true or enemy ~= (not OLD) then
         return false
       end
       for _, v in ipairs(neutral) do
@@ -84,7 +86,7 @@ local steps = {
         local v = memo.flash[t]
         if v then
           list[#list + 1] = string.format("%d:%.3f", t - SELECT_AT, v)
-          if v > 0.24 then
+          if v > 0.49 then
             at = at + 1
           end
           if v > peak then
@@ -100,7 +102,7 @@ local steps = {
       if OLD then
         return peak == 0
       end
-      return math.abs(peak - 0.25) < 0.01 and at >= 1 and at <= 6 and last ~= nil and last <= 12
+      return math.abs(peak - 0.5) < 0.01 and at >= 1 and at <= 6 and last ~= nil and last <= 12
     end, 700 },   -- (it waits for frame SELECT_AT + 24)
   { "(10) the ore node's ore left down step by step while the miner loads, then 250 less" .. (OLD and " (o: 250 at once)" or ""), function()
       local o = obj("ne")

@@ -101,7 +101,7 @@ protected:
 	virtual Display *createGameDisplay() override { return NEW W3DDisplay; }
 
 	/// factory for creating TheInGameUI
-	virtual InGameUI *createInGameUI() override { return NEW W3DInGameUI; }
+	virtual InGameUI *createInGameUI() override;
 
 	/// factory for creating the window manager
 	virtual GameWindowManager *createWindowManager() override { return NEW W3DGameWindowManager; }

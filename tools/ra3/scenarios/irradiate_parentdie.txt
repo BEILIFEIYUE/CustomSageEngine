@@ -11,7 +11,8 @@ timebase: 15
 messages: on
 faction: Soviet Japan
 0: anchor at 1520 1980
-0: spawn v1 me SovietAntiVehicleVehicleTech1 near start 300 300 facing 0
+# (12-27) at 300 200 and sent south: 300 300 is on a cliff's foot, where the tank could not move
+0: spawn v1 me SovietAntiVehicleVehicleTech1 near start 300 200 facing 0
 0: everyone stance HOLD_FIRE
 1: rankpoints 720
 2: protocol PlayerTech_Soviet_CrushPuppies
@@ -23,11 +24,13 @@ every 5: report v1 dd
 15: expect objects IrradiatedTargetDamageDealer = 1
 15: find dd IrradiatedTargetDamageDealer near v1 0 0
 15: expect v1 status IRRADIATED
-20: v1 move near v1 0 200
+20: v1 move near v1 0 -200
 30: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD expect dd facing = 0
-30: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect dd facing = 89
+30: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect dd facing < -80
 40: v1 kill
-40: expect dd alive
+# (12-27) in the same frame (the original, f30181: 1059 dies, its dealer is killed, the field is made: 73BB10, 7A9CBE, E3; DEFERRED R51TE-15)
+40: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD expect dd dead
+40: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect dd alive
 41: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD expect dd dead
 41: ifr4old GGC_RA3_ATTACH_FLAGS2_OLD expect dd alive
 50: ifr4new GGC_RA3_ATTACH_FLAGS2_OLD expect objects DesolatorField_IrradiatedTargetDeath = 1

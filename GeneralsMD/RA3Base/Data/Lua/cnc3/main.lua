@@ -48,9 +48,13 @@ local function check()
     replaying = game.replay() ~= nil
     shell.stop()
     if not ui.screen("tacticalhud") then
-      local okHud, tactical = pcall(require, "hud.tactical")
+      local useCc3Hud = not game.ruleSwitch or game.ruleSwitch("GGC_CC3_TACTICAL_HUD_OLD")
+      local hudModule = useCc3Hud and "cnc3.tactical" or "hud.tactical"
+      local okHud, tactical = pcall(require, hudModule)
       if okHud and tactical then
         ui.show("tacticalhud", nil, tactical)
+      else
+        print("cnc3.main: failed to load " .. hudModule .. ": " .. tostring(tactical))
       end
     end
     if not ui.screen("tacticalhud") and ui.screen("notificationpopup") == nil then

@@ -42,6 +42,7 @@ public:
 	};
 	Real m_maxUpdateRangeCap = 0.0f;
 	std::vector<Entry> m_entries;
+	mutable Real m_cachedMaxRangeSq = -1.0f;
 
 	RA3AnimationSoundClientBehaviorModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -63,4 +64,7 @@ public:
 	/// Returns TRUE if `draw` has at least one RA3AnimationSoundClientBehavior module attached.
 	static Bool notifyAnimationFrames(const Drawable *draw, UnsignedInt animId, const ModelConditionFlags &now,
 		Real fromFrame, Real toFrame, Bool wrapped);
+
+	/// Triggers notifyAnimationFrames using the first defined entry's animId and required ModelConditionFlags (scenario test helper).
+	static Bool triggerFirstEntryForTest(const Drawable *draw, Real fromFrame, Real toFrame);
 };

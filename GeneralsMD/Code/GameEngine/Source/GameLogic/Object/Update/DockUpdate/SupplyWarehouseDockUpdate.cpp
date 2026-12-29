@@ -44,7 +44,6 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 {
 	m_startingBoxesData = 1;
 	m_deleteWhenEmpty = FALSE;
-	m_cc3BoxValue = 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -56,7 +55,6 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 	{
 		{ "StartingBoxes", INI::parseInt, nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_startingBoxesData ) },
 		{ "DeleteWhenEmpty", INI::parseBool, nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_deleteWhenEmpty ) },
-		{ "CC3BoxValue", INI::parseInt, nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_cc3BoxValue ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -106,8 +104,6 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 	SupplyTruckAIInterface *ai = docker->getAIUpdateInterface()->getSupplyTruckAIInterface();
 	if( ai && ai->gainOneBox( m_boxesStored ) )
 	{
-		if( md->m_cc3BoxValue > 0 )
-			ai->addCargoValue( md->m_cc3BoxValue );
 		if( m_boxesStored == 0 && md->m_deleteWhenEmpty )
 		{
 			TheGameLogic->destroyObject( getObject() );
@@ -122,8 +118,6 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 			}
 		}
 
-		if( md->m_cc3BoxValue > 0 && ai->getNumberBoxes() >= ai->getMaxBoxes() )
-			return FALSE;
 		return TRUE;
 	}
 	else

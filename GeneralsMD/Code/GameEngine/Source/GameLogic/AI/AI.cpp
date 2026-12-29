@@ -41,17 +41,13 @@
 
 #include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
-#include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3Orders.h"	// (AI timing package) the AI players' waiting orders
-#include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/Weapon.h"
-#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 extern void addIcon(const Coord3D *pos, Real width, Int numFramesDuration, RGBColor color);
 
@@ -310,7 +306,7 @@ AI *TheAI = nullptr;
 AI::AI()
 {
 	m_aiData = NEW TAiData;
-	m_pathfinder = RA3Pathfinder::create();
+	m_pathfinder = Pathfinder::create();
 	m_nextFormationID = NO_FORMATION_ID;
 }
 

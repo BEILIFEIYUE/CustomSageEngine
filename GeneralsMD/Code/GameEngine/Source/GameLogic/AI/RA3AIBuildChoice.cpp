@@ -29,6 +29,8 @@
 
 #include "Common/BuildAssistant.h"
 #include "Common/Energy.h"
+#include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3BuildAssistant.h"
@@ -245,14 +247,18 @@ Real RA3AIBuild::thingScore( const BuildEntry &e, const Producer &p )
 		return 0.0f;
 	if (m_noIncome && !hasKind( t, "SKIRMISH_AI_CAN_BUILD_DURING_EMERGENCY_NO_INCOME" ))
 		return worth[t] = 0.0f;
-	// (89FCA0, 894220) the campaign's rebuilding: only where one of that kind stood before
+	// (89FCA0, 894220 -> 894020, E1) the campaign's rebuilding: only where one of that kind stood before
 	if (m_ai.m_useRebuildSystem && (t->isKindOf( KINDOF_STRUCTURE ) || (unpacksOf( t ).building && RA3AI::skaiOf( t ).blockIfCannotRebuild)))
 	{
+		const char *rebOld = GGC_LOGIC_ENV("GGC_RA3_AI_REBUILD_PLACE_OLD");
+		const Bool reb112 = !Sage::tiberiumGame() && !(rebOld != nullptr && rebOld[0] == '1');
 		const ThingTemplate *building = standingOf( t );
 		const Bool core = !t->isKindOf( KINDOF_STRUCTURE );
+		const UnsignedInt opts = PLACE_BY_AI | (reb112 && core ? RA3BuildAssistant::PLACE_ANYWHERE : 0);
 		Int room = (Int)std::count_if( m_ai.m_rebuildSlots.begin(), m_ai.m_rebuildSlots.end(), [&]( const RA3AIPlayer::RebuildSlot &s ) {
-			return s.liveId == INVALID_ID && s.tmpl == building && (core || !TheTerrainLogic->isCliffCell( s.pos.x, s.pos.y )) &&
-				RA3BuildAssistant::placeCode( s.pos, building, s.angle, PLACE_BY_AI, at, player() ) == 0; } );
+			return s.liveId == INVALID_ID && s.tmpl == building &&
+				(core || !(reb112 ? TheTerrainLogic->isNoBuildCell( s.pos.x, s.pos.y ) : TheTerrainLogic->isCliffCell( s.pos.x, s.pos.y ))) &&
+				RA3BuildAssistant::placeCode( s.pos, building, s.angle, opts, at, player() ) == 0; } );
 		if (core)		// (894020) one place for each of them there is
 			for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_UNPACKING_UNITS ))
 				if (const Object *o = TheGameLogic->findObjectByID( id ))
@@ -272,7 +278,7 @@ Real RA3AIBuild::thingScore( const BuildEntry &e, const Producer &p )
 	return known != worth.end() ? known->second : worth[t] = worthOf( e );
 }
 
-/// (8ADA60, 8B5D50) (our construction yard researches in one queue, its first: only that one is asked)
+/// (8B6DD0 -> 8ADA60, 8B5D50) (our construction yard researches in one queue, its first: only that one is asked)
 Real RA3AIBuild::upgradeScore( const BuildEntry &e, const Producer &p )
 {
 	const RA3UpgradeTemplate *u = e.upgrade;
@@ -284,11 +290,19 @@ Real RA3AIBuild::upgradeScore( const BuildEntry &e, const Producer &p )
 	const Bool ofPlayer = u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER;
 	const Bool there = ofPlayer ? RA3Player::of( me )->hasRA3UpgradeComplete( u ) || RA3Player::of( me )->hasRA3UpgradeInProduction( u )
 		: RA3ObjectExtension::hasUpgrade( at, u ) || pu->isRA3UpgradeInQueue( u );
-	if (there || !u->allows( at ) || pu->canQueueRA3Upgrade( u ) != CANMAKE_OK)
-		return 0.0f;		// (8B6DD0: this producer's answer, not kept)
+	if (there || !u->allows( at ))
+		return 0.0f;		// (8ADA60 -> 4D8C80 -> 779470: not cached)
+	const char *cacheOld = GGC_LOGIC_ENV("GGC_RA3_AI_UPGRADE_CACHE_OLD");
+	const Bool cache112 = !Sage::tiberiumGame() && !(cacheOld != nullptr && cacheOld[0] == '1');
+	if (!cache112 && pu->canQueueRA3Upgrade( u ) != CANMAKE_OK)
+		return 0.0f;
 	std::map<const void *, Real> &worth = m_worth[e.heuristic];
 	const auto known = worth.find( u );
-	return known != worth.end() ? known->second : worth[u] = m_noIncome ? 0.0f : worthOf( e );
+	if (known != worth.end())
+		return known->second;
+	if (m_noIncome || pu->canQueueRA3Upgrade( u ) != CANMAKE_OK)
+		return worth[u] = 0.0f;		// (8B5D50)
+	return worth[u] = worthOf( e );
 }
 
 //-------------------------------------------------------------------------------------------------

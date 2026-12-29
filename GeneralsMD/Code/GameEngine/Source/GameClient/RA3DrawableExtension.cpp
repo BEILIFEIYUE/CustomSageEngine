@@ -26,6 +26,7 @@
 #include <cmath>
 #include "WWMath/DetMath.h"
 
+#include "GameClient/CC3DrawableExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
 
 #include "Common/DrawModule.h"
@@ -69,6 +70,8 @@
 #include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
+#include "GameLogic/Module/RA3SupplyTruckAIUpdate.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/CC3Stealth.h"
 #include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
@@ -82,7 +85,9 @@
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3ObjectStatuses.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/Weapon.h"
 #include "WW3D2/ww3d.h"
 
@@ -109,6 +114,8 @@ RA3DrawableExtension::DynamicsQuery RA3DrawableExtension::s_dynamicsQuery = null
 {
 	if (!always && !(TheGlobalData != nullptr && TheGlobalData->m_ra3Only) && (tt == nullptr || tt->getExtension() == nullptr))
 		return nullptr;
+	if (CC3DrawableExtension::selectionFeedbackOn())
+		return NEW CC3DrawableExtension(draw);
 	return NEW RA3DrawableExtension(draw);
 }
 
@@ -462,7 +469,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 		now.set(MODELCONDITION_AFFECTED_BY_EMP);
 	// three more the original sets with an object's state, for the model states only: PARALYZED with the disabled type
 	// USER_PARALYZED, that is with status 145 (RA3 0x007AE860 / 0x00745A50; CC3 1.9 0x005F494B / 0x005F4CB0); UNDERPOWERED
-	// while low power or manual power-off disables a building (RA3 0x00841E40; CC3 1.9 0x0049C13F / 0x00605823);
+	// while low power or manual power-off disables a building (RA3 0x00841E40, 0x007C2E80: showsLowPower; CC3 1.9 0x0049C13F / 0x00605823);
 	// INSIDE_GARRISON while it is in one (RA3 0x00802AD0 / 0x00802B20; CC3 1.9 0x00589602 / 0x00589662)
 	if (obj && (Sage::isRedAlert3Family() || (TheGlobalData->m_ra3Only && RA3GameObjectTemplate::cc3KindOfModelCondOn())))
 	{
@@ -472,8 +479,10 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 		if (RA3WeaponStatuses::isOn(obj, USER_PARALYZED) ||
 		    (!Sage::isRedAlert3Family() && RA3GameObjectTemplate::cc3KindOfModelCondOn() && RA3ObjectExtension::isUserParalyzed(obj)))
 			now.set(MODELCONDITION_PARALYZED);
-		if ((obj->isKindOf(KINDOF_POWERED) && obj->isDisabledByType(DISABLED_UNDERPOWERED)) ||
-		    (!Sage::isRedAlert3Family() && RA3GameObjectTemplate::cc3KindOfModelCondOn() && RA3WeaponStatuses::isOn(obj, USER_POWERED_DOWN)))
+		if (Sage::isRedAlert3Family()
+		    ? RA3ObjectExtension::showsLowPower(obj)
+		    : ((obj->isKindOf(KINDOF_POWERED) && obj->isDisabledByType(DISABLED_UNDERPOWERED)) ||
+		       (RA3GameObjectTemplate::cc3KindOfModelCondOn() && RA3WeaponStatuses::isOn(obj, USER_POWERED_DOWN))))
 			now.set(MODELCONDITION_UNDERPOWERED);
 		if (RA3WeaponStatuses::isOn(obj, INSIDE_GARRISON))
 			now.set(MODELCONDITION_INSIDE_GARRISON);

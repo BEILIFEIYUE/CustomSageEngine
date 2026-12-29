@@ -52,6 +52,7 @@ static void drawFramerateBar();
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GameLOD.h"
+#include "Common/SageGame.h"
 #include "Common/DrawModule.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -474,8 +475,13 @@ W3DDisplay::~W3DDisplay()
 	Debug_Statistics::Shutdown_Statistics();
 	if (!TheGlobalData->m_headless)
 		W3DShaderManager::shutdown();
-	m_assetManager->Free_Assets();
-	delete m_assetManager;
+	W3DFontLibrary::releaseAllFontChars();
+	if (m_assetManager)
+	{
+		m_assetManager->Free_Assets();
+		delete m_assetManager;
+		m_assetManager = nullptr;
+	}
 	if (!TheGlobalData->m_headless)
 		WW3D::Shutdown();
 	WWMath::Shutdown();
@@ -575,7 +581,7 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 		// TheSuperHackers @tweak Font point sizes are scaled from the resolution, so every glyph
 		// cached for the old resolution is now dead weight. Discard the current glyphs and start
 		// with a clean slate.
-		WW3DAssetManager::Get_Instance()->Free_All_FontChars_Glyph_Caches();
+		W3DFontLibrary::freeAllGlyphCaches();
 
 		return TRUE;
 	}
@@ -1085,11 +1091,15 @@ void W3DDisplay::init()
 
 	}
 
-	// create a new asset manager
-	m_assetManager = NEW W3DAssetManager;
-	m_assetManager->Register_Prototype_Loader(&_ParticleEmitterLoader );
-	m_assetManager->Register_Prototype_Loader(&_AggregateLoader);
-	m_assetManager->Set_WW3D_Load_On_Demand( true );
+	// create a new asset manager (Zero Hour, or GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD=1)
+	const char *assetMgrSplitOld = GGC_LOGIC_ENV("GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD");
+	if (!(TheGlobalData && TheGlobalData->m_ra3Only && !(assetMgrSplitOld != nullptr && assetMgrSplitOld[0] == '1')))
+	{
+		m_assetManager = NEW W3DAssetManager;
+		m_assetManager->Register_Prototype_Loader(&_ParticleEmitterLoader );
+		m_assetManager->Register_Prototype_Loader(&_AggregateLoader);
+		m_assetManager->Set_WW3D_Load_On_Demand( true );
+	}
 
 	if (!TheGlobalData->m_headless)
 	{
@@ -1269,7 +1279,7 @@ void W3DDisplay::reset()
 
 	// TheSuperHackers @tweak Discard the current glyphs and start with a clean slate.
 	// This can reduce the memory overhead from glyphs that are no longer needed from here on.
-	WW3DAssetManager::Get_Instance()->Free_All_FontChars_Glyph_Caches();
+	W3DFontLibrary::freeAllGlyphCaches();
 
 	// Remove all render objects.
 
@@ -1291,7 +1301,8 @@ void W3DDisplay::reset()
 
 	// release any unused assets from W3D
 	/// @todo really need that "scene abstraction", having this stuff in the display is icky
-	m_assetManager->Release_Unused_Assets();
+	if (m_assetManager)
+		m_assetManager->Release_Unused_Assets();
 
 	if (TheWritableGlobalData)
 		TheWritableGlobalData->m_drawSkyBox =0;
@@ -2374,9 +2385,7 @@ AGAIN:
 				if (numRenderTargetPolygons || numRenderTargetVertices)
 					Debug_Statistics::Record_Gfx_Polys_And_Vertices(numRenderTargetPolygons,numRenderTargetVertices,ShaderClass::_PresetOpaqueShader);
 
-				// In RA3 mode (m_ra3Only), the front end has no shell map: once a mission exits or clears,
-				// keep the cleared black backbuffer behind front-end menu fades instead of drawing stale 3D terrain.
-				const Bool drawWorld = !TheGlobalData->m_ra3Only ||
+				const Bool drawWorld = W3DWorldExtension::get().hasFrontEndShellMap() ||
 					(TheGameLogic && !TheGameLogic->isClearingGameData() &&
 					 TheGameLogic->isInGame() &&
 					 (!TheGameLogic->isInShellGame() || TheGlobalData->m_shellMapOn));
@@ -2538,8 +2547,9 @@ void W3DDisplay::renderLetterBox(UnsignedInt currentTime)
 			TheTacticalView->setOrigin(0, height);
 #else
 			Int barH = (Int)((m_height - (9.0f / 16.0f * m_width)) * 0.5f);
-			if (TheGlobalData && TheGlobalData->m_ra3Only && barH < (Int)(m_height * 0.12f))
-				barH = (Int)(m_height * 0.12f);
+			const Real minBarFrac = W3DWorldExtension::get().minLetterBoxFraction();
+			if (minBarFrac > 0.0f && barH < (Int)(m_height * minBarFrac))
+				barH = (Int)(m_height * minBarFrac);
 			if (barH > 0)
 			{
 				drawFillRect( 0, 0, m_width, barH, lbcolor );
@@ -2563,12 +2573,13 @@ void W3DDisplay::renderLetterBox(UnsignedInt currentTime)
 				TheTacticalView->setOrigin(0, height);
 #else
 				Int barH = (Int)((m_height - (9.0f / 16.0f * m_width)) * 0.5f);
-				if (TheGlobalData && TheGlobalData->m_ra3Only && barH < (Int)(m_height * 0.12f))
-					barH = (Int)(m_height * 0.12f);
+				const Real minBarFrac = W3DWorldExtension::get().minLetterBoxFraction();
+				if (minBarFrac > 0.0f && barH < (Int)(m_height * minBarFrac))
+					barH = (Int)(m_height * minBarFrac);
 				if (barH > 0)
 				{
 					drawFillRect( 0, 0, m_width, barH, lbcolor );
-					if (TheGlobalData && TheGlobalData->m_ra3Only)
+					if (W3DWorldExtension::get().fadesBottomLetterBoxBar())
 						drawFillRect( 0, m_height - barH, m_width, m_height, lbcolor );
 				}
 #endif
@@ -3189,8 +3200,8 @@ void W3DDisplay::drawImage( const Image *image, Int startX, Int startY,
 	TextureClass *tex = nullptr;
 	if (BitIsSet(image->getStatus(), IMAGE_STATUS_RAW_TEXTURE))
 		tex = (TextureClass *)(image->getRawTextureData());
-	else
-		tex = WW3DAssetManager::Get_Instance()->Get_Texture(image->getFilename().str(), MIP_LEVELS_1);
+	else if (WW3DAssetManager *am = WW3DAssetManager::Get_Instance())
+		tex = am->Get_Texture(image->getFilename().str(), MIP_LEVELS_1);
 
 	Bool grayscale = (mode == DRAW_IMAGE_GRAYSCALE);
 	setup2DRenderState(tex, mode, grayscale);

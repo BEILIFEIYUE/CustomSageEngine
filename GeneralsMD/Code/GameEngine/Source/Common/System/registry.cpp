@@ -32,6 +32,7 @@
 // find nothing.  In a 32-bit build the flag changes nothing.
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/EngineExtension.h"
 #include "Common/Registry.h"
 #include "Common/GlobalData.h"
 
@@ -176,13 +177,9 @@ Bool GetUnsignedIntFromRegistry(AsciiString path, AsciiString key, UnsignedInt& 
 
 AsciiString GetRegistryLanguage()
 {
-	// OpenCNC: in Red Alert 3 mode the language is the one of the Red Alert 3 data (-ra3lang)
-	if (TheGlobalData && TheGlobalData->m_ra3Only)
-	{
-		AsciiString lang = TheGlobalData->m_ra3Language;
-		lang.toLower();
-		return lang.startsWith("chinese") ? AsciiString("chinese") : AsciiString("english");
-	}
+	AsciiString overrideLang;
+	if (EngineExtension::get().overrideLanguage(overrideLang))
+		return overrideLang;
 
 	static Bool cached = FALSE;
 	// NOTE: static causes a memory leak, but we have to keep it because the value is cached.

@@ -32,6 +32,7 @@
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3Options.h"
+#include "GameClient/RA3OrderFeedback.h"
 #include "GameClient/RA3Plan.h"
 
 #include "Common/ActionManager.h"
@@ -954,12 +955,18 @@ int gObject(lua_State *L)
 	}
 	setString(L, "displayName", shown.str());
 	{
-		const std::string &img = (transformed && hasObjHelp && !objHelp.buttonImageTransformed.empty())
+		const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+		const bool cc3Hud = Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1');
+		std::string img = (transformed && hasObjHelp && !objHelp.buttonImageTransformed.empty())
 			? objHelp.buttonImageTransformed : std::string(RA3GameObjectTemplate::of(o->getTemplate()).getButtonImageName().str());
+		if (cc3Hud && img.empty() && hasObjHelp)
+			img = !objHelp.buttonImage.empty() ? objHelp.buttonImage : objHelp.selectPortrait;
 		if (!img.empty())
 			setString(L, "image", img.c_str());
-		const std::string &port = (transformed && hasObjHelp && !objHelp.selectPortraitTransformed.empty())
+		std::string port = (transformed && hasObjHelp && !objHelp.selectPortraitTransformed.empty())
 			? objHelp.selectPortraitTransformed : std::string(RA3GameObjectTemplate::of(o->getTemplate()).getPortraitName().str());
+		if (cc3Hud && port.empty() && hasObjHelp)
+			port = !objHelp.selectPortrait.empty() ? objHelp.selectPortrait : objHelp.buttonImage;
 		if (!port.empty())
 			setString(L, "portrait", port.c_str());
 		if (hasObjHelp)
@@ -1313,6 +1320,20 @@ int gCommands(lua_State *L)
 				setString(L, "queue", RA3GameObjectTemplate::of(t).getQueueType().str());
 			if (!RA3GameObjectTemplate::of(t).getButtonImageName().isEmpty())
 				setString(L, "image", RA3GameObjectTemplate::of(t).getButtonImageName().str());
+			else
+			{
+				const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+				if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
+				{
+					RA3UIData::ObjectHelp th;
+					if (RA3UIData::objectHelp(t->getName().str(), th))
+					{
+						const std::string &bimg = !th.buttonImage.empty() ? th.buttonImage : th.selectPortrait;
+						if (!bimg.empty())
+							setString(L, "image", bimg.c_str());
+					}
+				}
+			}
 		}
 		else
 		{
@@ -1321,8 +1342,22 @@ int gCommands(lua_State *L)
 			{
 				// (an upgrade: its button's image, from its LogicCommand's button)
 				RA3UIData::Command rc;
+				bool setUpgImg = false;
 				if (RA3UIData::command(cbCmd, rc) && !rc.states.empty() && !rc.states[0].image.empty())
+				{
 					setString(L, "image", rc.states[0].image.c_str());
+					setUpgImg = true;
+				}
+				if (!setUpgImg && u)
+				{
+					const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+					if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
+					{
+						RA3UIData::UpgradeHelp uh;
+						if (RA3UIData::upgradeHelp(u->getUpgradeName().str(), uh) && !uh.iconImage.empty())
+							setString(L, "image", uh.iconImage.c_str());
+					}
+				}
 				// OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
 				// time (seconds)
 				if (!rc.states.empty())
@@ -1486,16 +1521,28 @@ int gPick(lua_State *L)
 		// ray crosses it
 		Real seaZ = 0;
 		Bool sea = FALSE;
-		if (TheTerrainLogic && TheTerrainLogic->isUnderwater(w.x, w.y, &seaZ) && seaZ > w.z)
+		if (TheTerrainLogic && TheTerrainLogic->isUnderwater(w.x, w.y, &seaZ))
 		{
-			Coord3D s;
-			Real there = 0;
-			if (TheTacticalView->screenToWorldAtZ(&p, &s, seaZ) != PlaneClass::NO_INTERSECTION &&
-			    TheTerrainLogic->isUnderwater(s.x, s.y, &there) && there > TheTerrainLogic->getGroundHeight(s.x, s.y))
+			if (seaZ > w.z)
 			{
-				w = s;
-				w.z = there;
-				sea = TRUE;
+				Coord3D s;
+				Real there = 0;
+				if (TheTacticalView->screenToWorldAtZ(&p, &s, seaZ) != PlaneClass::NO_INTERSECTION &&
+				    TheTerrainLogic->isUnderwater(s.x, s.y, &there) && there > TheTerrainLogic->getGroundHeight(s.x, s.y))
+				{
+					w = s;
+					w.z = there;
+					sea = TRUE;
+				}
+			}
+			else
+			{
+				const char *waterOld = GGC_LOGIC_ENV("GGC_RA3_SCREEN_TO_TERRAIN_WATER_OLD");
+				if (RA3Pathfinder::ra3Rules4Game() && !(waterOld != nullptr && waterOld[0] == '1') &&
+				    fabsf(w.z - seaZ) <= 0.05f)
+				{
+					sea = TRUE;
+				}
 			}
 		}
 		setNumber(L, "x", w.x);
@@ -1565,6 +1612,22 @@ int gTemplate(lua_State *L)
 		RA3UIData::ObjectHelp help;
 		if (RA3UIData::objectHelp(t->getName().str(), help))
 		{
+			const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+			if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
+			{
+				if (RA3GameObjectTemplate::of(t).getButtonImageName().isEmpty())
+				{
+					const std::string &bimg = !help.buttonImage.empty() ? help.buttonImage : help.selectPortrait;
+					if (!bimg.empty())
+						setString(L, "image", bimg.c_str());
+				}
+				if (RA3GameObjectTemplate::of(t).getPortraitName().isEmpty())
+				{
+					const std::string &pimg = !help.selectPortrait.empty() ? help.selectPortrait : help.buttonImage;
+					if (!pimg.empty())
+						setString(L, "portrait", pimg.c_str());
+				}
+			}
 			if (!help.typeDescription.empty())
 				setString(L, "typeDescription", help.typeDescription.c_str());
 			if (!help.description.empty())
@@ -1610,8 +1673,14 @@ int gTemplate(lua_State *L)
 					RA3UIData::UpgradeHelp uh;
 					lua_createtable(L, 0, 3);
 					setString(L, "name", engine.c_str());
-					if (RA3UIData::upgradeHelp(uname.c_str(), uh) && !uh.displayName.empty())
-						setString(L, "key", uh.displayName.c_str());
+					if (RA3UIData::upgradeHelp(uname.c_str(), uh))
+					{
+						if (!uh.displayName.empty())
+							setString(L, "key", uh.displayName.c_str());
+						const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+						if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1') && !uh.iconImage.empty())
+							setString(L, "image", uh.iconImage.c_str());
+					}
 					setBool(L, "met", me && u && RA3Player::of(me)->hasRA3UpgradeComplete(u));
 					lua_rawseti(L, -2, ++dn);
 				}
@@ -4220,9 +4289,15 @@ int gAbilities(lua_State *L)
 			}
 			// OpenCNC (E121 11-30, BTN-1; r43_result_A-cont 8-1, R43A-12, E1) an Unpack / AssembleStructure button places a building:
 			// which (RA3SpecialAbilityUpdate::placedBuilding: the first STRUCTURE it becomes / puts up)
-			if (sp && (c.kind == "Unpack" || c.kind == "AssembleStructure"))
+			const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+			const bool cc3UnpackCheck = Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1');
+			if (sp && (c.kind == "Unpack" || c.kind == "AssembleStructure" || cc3UnpackCheck))
 				if (const ThingTemplate *tt = RA3SpecialAbilityUpdate::placedBuilding(o, sp))
+				{
 					setString(L, "place", tt->getName().str());
+					if (cc3UnpackCheck && c.kind != "Unpack" && c.kind != "AssembleStructure")
+						setString(L, "kind", "Unpack");
+				}
 			const Int state = RA3ToggleAbilityUpdate::stateOf(o, sp);
 			if (state >= 0)
 				setInteger(L, "state", state + 1);
@@ -5818,12 +5893,19 @@ int gCommandMode(lua_State *L)
 		lua_pushnil(L);
 		return 1;
 	}
+	const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const bool tactModes = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+		!(tactModesOld != nullptr && tactModesOld[0] == '1');
 	if (!lua_isnoneornil(L, 1))
 	{
 		const char *name = luaL_checkstring(L, 1);
 		const Bool on = lua_toboolean(L, 2) != 0;
 		if (!strcmp(name, "forceAttack"))
+		{
 			TheInGameUI->setForceAttackMode(on);
+			if (tactModes && RA3InGameUI::get())
+				RA3InGameUI::get()->setModalForceAttackMode((on && lua_toboolean(L, 3) != 0) ? TRUE : FALSE);
+		}
 		else if (!strcmp(name, "waypoint"))
 		{
 			// (S3-1) Red Alert 3's waypoint mode is its queue mode (the order chain); the old way: Generals' waypoints
@@ -5842,12 +5924,17 @@ int gCommandMode(lua_State *L)
 			if (RA3InGameUI::cursorChainOn())
 				RA3InGameUI::get()->setReverseMoveMode(on);
 		}
+		else if (tactModes && !strcmp(name, "rallyPoint"))
+		{
+			if (RA3InGameUI::cursorChainOn())
+				RA3InGameUI::get()->setPlaceRallyPointMode(on);
+		}
 		else
 			return luaL_error(L, "no such command mode: %s", name);
 		if (RA3InGameUI::cursorChainOn())
 			RA3InGameUI::get()->refreshWorldCursor();
 	}
-	lua_createtable(L, 0, 5);
+	lua_createtable(L, 0, 6);
 	setBool(L, "forceAttack", TheInGameUI->isInForceAttackMode() != FALSE);
 	setBool(L, "waypoint", (RA3Plan::chainMode() ? RA3Plan::queueing() : TheInGameUI->isInWaypointMode()) != FALSE);
 	setBool(L, "forceMove", TheInGameUI->isInForceMoveToMode() != FALSE);
@@ -5855,6 +5942,8 @@ int gCommandMode(lua_State *L)
 	{
 		setBool(L, "attackMove", TheInGameUI->isInAttackMoveToMode() != FALSE);
 		setBool(L, "reverseMove", RA3InGameUI::get()->isInReverseMoveMode() != FALSE);
+		if (tactModes)
+			setBool(L, "rallyPoint", RA3InGameUI::get()->isInPlaceRallyPointMode() != FALSE);
 	}
 	return 1;
 }
@@ -6254,7 +6343,11 @@ int cCancelPower(lua_State *L)
 int cRally(lua_State *L)
 {
 	NEED_OBJECT(o, 1);
-	RA3Commands::postRallyPoint(o, orderPlace(luaL_checknumber(L, 2), luaL_checknumber(L, 3)));
+	const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const bool tactModes = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+		!(tactModesOld != nullptr && tactModesOld[0] == '1');
+	const Object *under = (tactModes && !lua_isnoneornil(L, 4)) ? objectArg(L, 4) : nullptr;
+	RA3Commands::postRallyPoint(o, orderPlace(luaL_checknumber(L, 2), luaL_checknumber(L, 3)), under);
 	return posted(L);
 }
 
@@ -8876,6 +8969,17 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		lua_pushboolean(L, on ? 1 : 0);
 		return 1;
 	}},
+	{"tacticalCmdModes", [](lua_State *L) -> int {
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+			!(v != nullptr && v[0] == '1');
+		lua_pushboolean(L, on ? 1 : 0);
+		return 1;
+	}},
+	{"useAlternateMouse", [](lua_State *L) -> int {
+		lua_pushboolean(L, (!TheGlobalData || TheGlobalData->m_useAlternateMouse != FALSE) ? 1 : 0);
+		return 1;
+	}},
 	{"ghostRallyRefinementGrid", [](lua_State *L) -> int {
 		lua_pushboolean(L, ghostRallyRefinementGridOn() ? 1 : 0);
 		return 1;
@@ -8947,6 +9051,37 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	}},
 	{"dragTolerance", [](lua_State *L) -> int {
 		lua_pushinteger(L, (TheMouse && TheMouse->m_dragTolerance > 0) ? static_cast<lua_Integer>(TheMouse->m_dragTolerance) : 25);
+		return 1;
+	}},
+	{"ww3dAssetMgrState", [](lua_State *L) -> int {
+		const char *splitOld = GGC_LOGIC_ENV("GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD");
+		const bool splitActive = TheGlobalData && TheGlobalData->m_ra3Only && !(splitOld != nullptr && splitOld[0] == '1');
+		const bool sageUI = TheInGameUI && TheInGameUI->isModernDeviceInGameUI();
+		const bool assetMgrNull = TheDisplay && !TheDisplay->hasLegacyWW3DAssetManager();
+		lua_createtable(L, 0, 3);
+		setBool(L, "splitActive", splitActive);
+		setBool(L, "sageInGameUI", sageUI);
+		setBool(L, "ww3dAssetMgrNull", assetMgrNull);
+		return 1;
+	}},
+	{"orderFeedbackState", [](lua_State *L) -> int {
+		const RA3OrderFeedback::DestinationMarkerState &mk = RA3OrderFeedback::destinationMarker();
+		lua_createtable(L, 0, 10);
+		setBool(L, "enabled", RA3OrderFeedback::orderFeedbackOn() != FALSE);
+		setBool(L, "markerActive", mk.active != FALSE);
+		setInteger(L, "markerType", mk.type);
+		setInteger(L, "markerSpawnCount", static_cast<lua_Integer>(mk.spawnCount));
+		setNumber(L, "markerAgeSec", RA3OrderFeedback::destinationMarkerAgeSeconds());
+		lua_createtable(L, 0, 3);
+		setNumber(L, "x", mk.pos.x);
+		setNumber(L, "y", mk.pos.y);
+		setNumber(L, "z", mk.pos.z);
+		lua_setfield(L, -2, "markerPos");
+		setInteger(L, "activeLineCount", static_cast<lua_Integer>(RA3OrderFeedback::activeLines().size()));
+		setInteger(L, "fadingLineCount", static_cast<lua_Integer>(RA3OrderFeedback::fadingLines().size() + RA3OrderFeedback::pendingNewLines().size()));
+		setInteger(L, "activeDecalCount", static_cast<lua_Integer>(RA3OrderFeedback::activeNodeDecals().size()));
+		setInteger(L, "totalLinesSpawned", static_cast<lua_Integer>(RA3OrderFeedback::totalLinesSpawned()));
+		setInteger(L, "lastLineType", RA3OrderFeedback::lastLineType());
 		return 1;
 	}},
 	{"clearTutorialReturn", gClearTutorialReturn},

@@ -127,12 +127,41 @@ std::string stringAt(const Asset &a, uint32_t slot)
 	return std::string(reinterpret_cast<const char *>(a.data) + at, len);
 }
 
+bool cc3TacticalHudOn()
+{
+	const char *v = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+	return Sage::tiberiumGame() && !(v && v[0] == '1');
+}
+
+bool buttonStateFromToken(const Sage::TokenObject &st, RA3UIData::Button &out)
+{
+	if (!st.valid())
+		return false;
+	const Asset *img = st.getRef("Image");
+	if (!img)
+		if (const uint32_t imgId = st.getId("Image"))
+		{
+			img = findAsset("PackedTextureImage", imgId);
+			if (!img)
+				img = findAsset("OnDemandTextureImage", imgId);
+		}
+	if (img && img->instanceName())
+		out.image = img->instanceName();
+	out.title = st.getString("Title");
+	out.description = st.getString("Description");
+	out.typeDescription = st.getString("TypeDescription");
+	return true;
+}
+
 /// a ButtonSingleStateData's state
 bool stateData(const Asset *a, RA3UIData::Button &out)
 {
 	if (!a || !a->data || a->size < BUTTON_STATE + 28)
 		return false;
-	if (const Asset *image = refAsset(*a, BUTTON_STATE, "PackedTextureImage"))
+	const Asset *image = refAsset(*a, BUTTON_STATE, "PackedTextureImage");
+	if (!image && cc3TacticalHudOn())
+		image = refAsset(*a, BUTTON_STATE, "OnDemandTextureImage");
+	if (image)
 		out.image = image->instanceName();
 	out.title = stringAt(*a, BUTTON_STATE + 4);
 	out.description = stringAt(*a, BUTTON_STATE + 12);
@@ -178,6 +207,43 @@ bool RA3UIData::powerButton(const char *power, Button &out, int *targets, std::v
 	const std::string stripped = Sage::stripDefinitionPrefix(power);
 	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(stripped.c_str()));
 	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
+	if ((!button || !button->data || button->size < POWER_DATA + 4) && cc3TacticalHudOn())
+	{
+		SageAssetManager *mgr = SageAssetManager::active();
+		const uint32_t wantId = Sage::instanceHash(stripped.c_str());
+		for (const Asset *store : mgr ? mgr->database().all(Sage::hash("PlayerPowerButtonTemplateStore")) : std::vector<const Asset *>())
+		{
+			if (!store || !store->data)
+				continue;
+			for (const Sage::TokenObject &elem : Sage::TokenObject::root(*store).list("Templates"))
+			{
+				if (elem.getId("id") != wantId)
+					continue;
+				if (targets)
+				{
+					if (elem.isType("MultipleTargetsTargetedPlayerPowerButtonTemplateData"))
+						*targets = elem.getInt("TargetCount", 1);
+					else if (!elem.isType("PlayerPowerButtonTemplateData"))
+						*targets = 1;
+				}
+				if (elem.isType("MultiplePowersTargetedPlayerPowerButtonTemplateData"))
+				{
+					std::vector<std::string> names;
+					for (uint32_t id : elem.ids("AdditionalSpecialPowerTemplate"))
+						if (const Asset *sp = findAsset("SpecialPowerTemplate", id))
+							names.push_back(Sage::definitionPrefix() + sp->instanceName());
+					if (!names.empty())
+					{
+						if (targets)
+							*targets = static_cast<int>(names.size());
+						if (steps)
+							*steps = names;
+					}
+				}
+				return buttonStateFromToken(elem.object("State"), out);
+			}
+		}
+	}
 	if (!button || !button->data || button->size < POWER_DATA + 4)
 		return false;
 	const uint32_t data = button->u32(POWER_DATA);
@@ -240,6 +306,26 @@ bool RA3UIData::powerTargetMarker(const char *power, std::string &object, uint32
 	const std::string stripped = Sage::stripDefinitionPrefix(power);
 	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(stripped.c_str()));
 	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
+	if ((!button || !button->data || button->size < POWER_DATA + 4) && cc3TacticalHudOn())
+	{
+		SageAssetManager *mgr = SageAssetManager::active();
+		const uint32_t wantId = Sage::instanceHash(stripped.c_str());
+		for (const Asset *store : mgr ? mgr->database().all(Sage::hash("PlayerPowerButtonTemplateStore")) : std::vector<const Asset *>())
+		{
+			if (!store || !store->data)
+				continue;
+			for (const Sage::TokenObject &elem : Sage::TokenObject::root(*store).list("Templates"))
+			{
+				if (elem.getId("id") != wantId)
+					continue;
+				if (!elem.isType("MultipleTargetsTargetedPlayerPowerButtonTemplateData"))
+					return false;
+				if (const Asset *go = findAsset("GameObject", elem.getId("TargetMarkerTemplate")))
+					object = go->instanceName();
+				return !object.empty();
+			}
+		}
+	}
 	if (!button || !button->data || button->size < POWER_DATA + 4)
 		return false;
 	const uint32_t data = button->u32(POWER_DATA);
@@ -607,6 +693,31 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 	const std::map<uint32_t, uint32_t> &all = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", buttons, made);
 	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(cmdInstanceId);
 	const Asset *button = it != all.end() ? findAsset("UnitAbilityButtonTemplate", it->second) : nullptr;
+	if ((!button || !button->data || button->size < 12) && cc3TacticalHudOn())
+	{
+		SageAssetManager *mgr = SageAssetManager::active();
+		for (const Asset *store : mgr ? mgr->database().all(Sage::hash("UnitAbilityButtonTemplateStore")) : std::vector<const Asset *>())
+		{
+			if (!store || !store->data)
+				continue;
+			for (const Sage::TokenObject &elem : Sage::TokenObject::root(*store).list("Templates"))
+			{
+				if (elem.getId("Id") != cmdInstanceId)
+					continue;
+				static const char *const CC3_KINDS[] = {
+					"TargetedSpecialPower", "SpecialPower", "SingleState", "Evacuate", "ObjectUpgrade",
+					"PlayerUpgrade", "BuildWall", "MultiplePowersTargetedSpecialPower", "Stance", "ProductionQueue"
+				};
+				for (const char *k : CC3_KINDS)
+					if (elem.isType((std::string(k) + "UnitAbilityButtonTemplateData").c_str()))
+						out.kind = k;
+				RA3UIData::Button b;
+				if (buttonStateFromToken(elem.object("State"), b))
+					out.states.push_back(b);
+				return true;
+			}
+		}
+	}
 	const uint32_t data = button && button->data && button->size >= 12 ? button->u32(8) : 0;
 	if (!data || static_cast<uint64_t>(data) + 8 > button->size)
 		return true;
@@ -770,6 +881,11 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		h->displayName = t.getString("DisplayName");
 		h->typeDescription = t.getString("TypeDescription");
 		h->description = t.getString("Description");
+		if (cc3TacticalHudOn())
+		{
+			h->buttonImage = t.getString("ButtonImage");
+			h->selectPortrait = t.getString("SelectPortrait");
+		}
 		h->displayNameTransformed = t.getString("DisplayNameTransformed");
 		h->typeDescriptionTransformed = t.getString("TypeDescriptionTransformed");
 		h->descriptionTransformed = t.getString("DescriptionTransformed");
@@ -1001,6 +1117,15 @@ bool RA3UIData::upgradeHelp(const char *upgrade, UpgradeHelp &out)
 			out.evaStarted = ut->getLocalPlayerProductionStartedEvaEvent().str();
 			out.evaOnHold = ut->getLocalPlayerBuildOnHoldEvaEvent().str();
 			out.evaCancelled = ut->getLocalPlayerBuildCancelledEvaEvent().str();
+			if (cc3TacticalHudOn())
+			{
+				Sage::ScopedGame sgUpg(wantGame);
+				SageAssetManager *mgrUpg = SageAssetManager::active();
+				const std::string rawUpg = Sage::stripDefinitionPrefix(upgrade);
+				if (const Asset *ua = mgrUpg ? mgrUpg->find("UpgradeTemplate", rawUpg.c_str()) : nullptr)
+					if (ua->data)
+						out.iconImage = Sage::TokenObject::root(*ua).getString("IconImage");
+			}
 			return true;
 		}
 	}
@@ -1017,6 +1142,8 @@ bool RA3UIData::upgradeHelp(const char *upgrade, UpgradeHelp &out)
 	out.description = t.getString("Description");
 	out.typeDescription = t.getString("TypeDescription");
 	out.acquireHint = t.getString("AcquireHint");
+	if (cc3TacticalHudOn())
+		out.iconImage = t.getString("IconImage");
 	auto evaRef = [&](const char *field) -> std::string
 	{
 		const Asset *ev = t.getRef(field);

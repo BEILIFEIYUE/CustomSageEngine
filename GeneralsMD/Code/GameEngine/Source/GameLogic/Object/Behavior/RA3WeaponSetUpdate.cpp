@@ -109,7 +109,8 @@ RA3WeaponSetUpdate::RA3WeaponSetUpdate( Thing *thing, const ModuleData *moduleDa
 {
 	const RA3GameLogic *game = RA3GameLogic::get();
 	m_runsWeapons = game != nullptr && game->weaponSetsRun() && RA3ObjectExtension::claimWeapons( getObject() );
-	setWakeFrame( getObject(), m_runsWeapons ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER );
+	if ( !m_runsWeapons || !RA3ObjectExtension::looksWhenMade() )		// (79A2D0, E2: no frame)
+		setWakeFrame( getObject(), m_runsWeapons ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER );
 }
 
 //-------------------------------------------------------------------------------------------------

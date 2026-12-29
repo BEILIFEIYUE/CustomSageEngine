@@ -48,8 +48,12 @@ messages: on
 1400: expect vi height < 8
 1400: expect vi distance near a2 0 0 < 80
 1400: expect vi health = 350
-1400: expect ap height < 8
-1400: expect ap distance near af 0 0 < 120
+# (199, 12-27) Its victim dead, the Apollo stays where it is: ReturnToBaseWhenVictimDead is filled in and never read (1.12, all its code searched, E2; RA3JetAIUpdate::notifyVictimIsDead),
+# and it has rounds left. GGC_RA3_VICTIM_DEAD_RETURN_OLD=1: home, as was expected here
+1400: ifr4old GGC_RA3_VICTIM_DEAD_RETURN_OLD expect ap height < 8
+1400: ifr4old GGC_RA3_VICTIM_DEAD_RETURN_OLD expect ap distance near af 0 0 < 120
+1400: ifr4new GGC_RA3_VICTIM_DEAD_RETURN_OLD expect ap height > 100
+1400: ifr4new GGC_RA3_VICTIM_DEAD_RETURN_OLD expect ap shots = 25
 1450: measure vi
 1451: vi attack wf
 1500: expect vi height > 100
@@ -57,6 +61,9 @@ messages: on
 1750: expect vi distance near a2 0 0 < 80
 2000: expect vi shots >= 2
 # (orig test21 R2: 90 rounds in 268 logic frames, hovering at range (E3); from its pad they go at +32..+299 of the
-# order: for tw, 761.7 from af, about +59..+326, 760..1027 here (E2). Ours fires slower: red until that is fixed)
-1050: expect ap shots >= 90
+# order: for tw, 761.7 from af, about +59..+326, 760..1027 here (E2).) (199, 12-27) tw has 500 health and a round takes 20 of it, so 25 of them do here,
+# not 90: at the original's pace, 3 frames a round (90 in 268), from about 765 on, 75 frames
+800: expect tw alive
+850: expect tw dead
+1050: expect ap shots = 25
 2001: quit

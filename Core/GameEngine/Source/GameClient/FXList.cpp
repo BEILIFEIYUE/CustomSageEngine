@@ -39,7 +39,6 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
-#include "Common/SageAssetStream.h"
 #include "Common/ThingTemplate.h"
 #include "Common/ThingFactory.h"
 

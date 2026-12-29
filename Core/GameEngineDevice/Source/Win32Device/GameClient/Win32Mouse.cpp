@@ -36,11 +36,11 @@
 #include <vector>
 
 #include "Common/Debug.h"
+#include "Common/EngineExtension.h"
 #include "Common/File.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
 #include "Common/LocalFileSystem.h"
-#include "Common/SageAssetDatabase.h"
 #include "GameClient/GameClient.h"
 #include "Win32Device/GameClient/Win32Mouse.h"
 #include "WinMain.h"
@@ -405,131 +405,10 @@ void Win32Mouse::initCursorResources()
 					}
 				}
 
-				// OpenCNC (R10.1): Red Alert 3's and Uprising's cursors are loose files in Data\Data\Cursors (Data\Cursors
-				// from the Data folder, where the retail executable runs); CC3 and Kane's Wrath keep theirs in
-				// Data\Cursors, RetailExe\<ver>\Data\Cursors, and inside Misc.big (data\cursors\*.ani / *.cur)
-				if (!loaded && TheGlobalData->m_ra3Only)
+				if (!loaded)
 				{
-					std::string baseTex = m_cursorInfo[cursor].textureName.str();
-					if (baseTex.size() > 4)
-					{
-						const char *tail = baseTex.c_str() + baseTex.size() - 4;
-						if (_stricmp(tail, ".cur") == 0 || _stricmp(tail, ".ani") == 0)
-							baseTex.resize(baseTex.size() - 4);
-					}
-
-					const AsciiString *gameDirs[] = { &TheGlobalData->m_ra3GameDir, &TheGlobalData->m_rauGameDir };
-					for (const AsciiString *gameDir : gameDirs)
-					{
-						if (loaded || gameDir->isEmpty())
-							continue;
-						std::vector<std::string> folders = { "\\Data\\Data\\Cursors\\", "\\Data\\Cursors\\" };
-						std::string retailSearch = std::string(gameDir->str()) + "\\RetailExe\\*";
-						WIN32_FIND_DATAA fd;
-						HANDLE hFind = FindFirstFileA(retailSearch.c_str(), &fd);
-						if (hFind != INVALID_HANDLE_VALUE)
-						{
-							std::vector<std::string> vers;
-							do
-							{
-								if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
-								    strcmp(fd.cFileName, ".") != 0 && strcmp(fd.cFileName, "..") != 0)
-								{
-									vers.push_back(fd.cFileName);
-								}
-							} while (FindNextFileA(hFind, &fd));
-							FindClose(hFind);
-							std::sort(vers.begin(), vers.end(), std::greater<std::string>());
-							for (const std::string &ver : vers)
-								folders.push_back("\\RetailExe\\" + ver + "\\Data\\Cursors\\");
-						}
-						for (const std::string &folder : folders)
-						{
-							if (loaded)
-								break;
-							for (const char *ext : { ".ani", ".cur" })
-							{
-								AsciiString fname;
-								if (m_cursorInfo[cursor].numDirections > 1)
-									fname.format("%s%s%s%d%s", gameDir->str(), folder.c_str(), baseTex.c_str(), direction, ext);
-								else
-									fname.format("%s%s%s%s", gameDir->str(), folder.c_str(), baseTex.c_str(), ext);
-								char path[_MAX_PATH * 2];
-								strlcpy(path, fname.str(), ARRAY_SIZE(path));
-								for (char *c = path; *c; ++c)
-									if (*c == '/')
-										*c = '\\';
-								wchar_t wpath[_MAX_PATH * 2];
-								if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, ARRAY_SIZE(wpath)) > 0 &&
-								    GetFileAttributesW(wpath) != INVALID_FILE_ATTRIBUTES)
-								{
-									cursorResources[cursor][direction] = LoadCursorFromFileW(wpath);
-									loaded = cursorResources[cursor][direction] != nullptr;
-									if (loaded)
-										break;
-								}
-								if (TheLocalFileSystem->doesFileExist(path))
-								{
-									cursorResources[cursor][direction] = LoadCursorFromFileA(path);
-									loaded = cursorResources[cursor][direction] != nullptr;
-									if (loaded)
-										break;
-								}
-							}
-						}
-					}
-
-					// Fallback to BIG archive cursors (data\cursors\<name>.ani / .cur in Misc.big)
-					if (!loaded && TheFileSystem)
-					{
-						char tempDir[_MAX_PATH] = {};
-						const DWORD tlen = GetTempPathA(ARRAY_SIZE(tempDir), tempDir);
-						if (tlen > 0 && tlen < ARRAY_SIZE(tempDir) - 32)
-						{
-							std::string cacheDir = std::string(tempDir) + "OpenCNC_Cursors";
-							CreateDirectoryA(cacheDir.c_str(), nullptr);
-							for (const char *ext : { ".ani", ".cur" })
-							{
-								AsciiString vpath, leaf;
-								if (m_cursorInfo[cursor].numDirections > 1)
-								{
-									leaf.format("%s%d%s", baseTex.c_str(), direction, ext);
-									vpath.format("data\\cursors\\%s", leaf.str());
-								}
-								else
-								{
-									leaf.format("%s%s", baseTex.c_str(), ext);
-									vpath.format("data\\cursors\\%s", leaf.str());
-								}
-								File *f = TheFileSystem->openFile(vpath.str(), File::READ | File::BINARY);
-								if (!f)
-									continue;
-								const Int sz = f->size();
-								std::vector<uint8_t> bytes(sz > 0 ? static_cast<size_t>(sz) : 1);
-								const bool ok = sz > 0 && f->read(bytes.data(), sz) == sz;
-								f->close();
-								if (!ok)
-									continue;
-								if (Sage::isRefPack(bytes.data(), bytes.size()))
-								{
-									std::vector<uint8_t> plain;
-									std::string err;
-									if (Sage::refPackDecompress(bytes.data(), bytes.size(), plain, err))
-										bytes.swap(plain);
-								}
-								std::string outPath = cacheDir + "\\" + leaf.str();
-								if (FILE *wf = fopen(outPath.c_str(), "wb"))
-								{
-									fwrite(bytes.data(), 1, bytes.size(), wf);
-									fclose(wf);
-									cursorResources[cursor][direction] = LoadCursorFromFileA(outPath.c_str());
-									loaded = cursorResources[cursor][direction] != nullptr;
-									if (loaded)
-										break;
-								}
-							}
-						}
-					}
+					cursorResources[cursor][direction] = static_cast<HCURSOR>(EngineExtension::get().loadFallbackCursor(m_cursorInfo[cursor], direction));
+					loaded = cursorResources[cursor][direction] != nullptr;
 				}
 
 				if (!loaded)
@@ -539,8 +418,6 @@ void Win32Mouse::initCursorResources()
 		}
 //		SetCursor(cursorResources[cursor][m_directionFrame]);
 	}
-	// OpenCNC (R10.1): what Red Alert 3 mode found
-	if (TheGlobalData->m_ra3Only)
 	{
 		Int wanted = 0, loaded = 0;
 		for (Int cursor = FIRST_CURSOR; cursor < Mouse::getCursorCount(); cursor++)
@@ -550,7 +427,7 @@ void Win32Mouse::initCursorResources()
 					++wanted;
 					loaded += cursorResources[cursor][direction] != nullptr;
 				}
-		fprintf(stderr, "[ra3game] cursors: %d of %d loaded\n", loaded, wanted);
+		EngineExtension::get().logLoadedCursors(loaded, wanted);
 	}
 }
 

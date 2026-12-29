@@ -6491,6 +6491,22 @@ static void viewOf(CameraClass *camera, RA3Render::View &view)
 	view.time = s_time;
 }
 
+void RA3ModelDraw::buildRenderView(CameraClass *camera, void *outView)
+{
+	if (camera && outView)
+		viewOf(camera, *static_cast<RA3Render::View *>(outView));
+}
+
+void RA3ModelDraw::forEachVisibleDrawable(void (*fn)(const Drawable *draw, void *userData), void *userData)
+{
+	if (!fn)
+		return;
+	const UnsignedInt frame = s_frame;
+	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+		if (d->m_visibleFrame == frame && !d->m_obscured && d->getDrawable() != nullptr)
+			fn(d->getDrawable(), userData);
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3ModelDraw::applyPostEffects()
 {

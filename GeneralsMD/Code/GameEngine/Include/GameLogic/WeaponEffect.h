@@ -89,7 +89,6 @@ class Object;
 class WeaponTemplate;
 class WeaponBonus;
 struct Coord3D;
-namespace Sage { struct BinaryWeaponEffectSpec; }
 
 /// one landing shot
 struct WeaponHit
@@ -149,7 +148,7 @@ public:
 	/// parses a filter from the rest of the INI line (kept, like the effects, until deleteAll())
 	static const WeaponObjectFilter *parseFilter(INI *ini);
 	/// builds a filter from a space-separated string (kept until deleteAll())
-	static const WeaponObjectFilter *createFilterFromSageString(const char *text);
+	static const WeaponObjectFilter *createFilterFromString(const char *text);
 	/// effect is kept until deleteAll()
 	static void keep(WeaponEffect *effect);
 	/// frees every parsed effect and filter (WeaponStore teardown)

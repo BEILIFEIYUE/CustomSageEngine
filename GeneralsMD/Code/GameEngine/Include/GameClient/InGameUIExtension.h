@@ -58,6 +58,7 @@ public:
 	virtual void onMouseMade() { }			///< Mouse.ini is read, no cursor is loaded yet
 	virtual void onEvaMade() { }
 	virtual void onClientUpdate() { }		///< each client frame
+	virtual void onOrderMessage( const GameMessage *msg ) { }	///< outgoing client order message on HintSpyTranslator
 
 	// ---- the selection
 	/// the one that is selected and under the mouse for draw (itself, or what it is a part of)
@@ -100,4 +101,8 @@ public:
 	virtual void rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &points ) const { }
 	virtual Bool runsControlBar() const { return TRUE; }					///< FALSE: Zero Hour's control bar is kept (its commands, who is watched), not updated
 	virtual void onControlBarMade() { }									///< made again
+	virtual Bool usesRadarWindow() const { return TRUE; }
+	virtual Bool announcesRadarEvents() const { return TRUE; }
+	virtual Bool usesEngineWindowManager() const { return TRUE; }
+	virtual Bool usesEngineShell() const { return TRUE; }
 };

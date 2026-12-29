@@ -27,6 +27,8 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "Common/SageGame.h"
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -84,7 +86,8 @@ void RA3SpiderHoleUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3SpiderHoleUpdate::RA3SpiderHoleUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	if (!RA3ObjectExtension::looksWhenMade())		// (7109D0, E2: no frame)
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -184,9 +187,18 @@ static Bool stopsWhenStunned()
 	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_STUN_OLD"));
 }
 
+/// (Uprising 7235A0, 7EFF20, E2) the cold's freeze is a type of its own there, 12, not 1: it does nothing under that, and does not end it.
+/// GGC_RAU_HOLE_FROZEN_OLD=1: as in Red Alert 3, where it is type 1 as well
+static Bool frozenByCold(const Object *obj)
+{
+	return Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_HOLE_FROZEN_OLD")) && RA3SecondaryDamageTracker::isFrozen(obj);
+}
+
 /// (703C50, E2: type 1 alone) it goes on while it is frozen by its own scan; under an EMP (a Rocket Angel's whip) or any other kind it does nothing
 DisabledMaskType RA3SpiderHoleUpdate::getDisabledTypesToProcess() const
 {
+	if (stopsWhenStunned() && frozenByCold(getObject()))
+		return DISABLEDMASK_NONE;
 	return stopsWhenStunned() ? MAKE_DISABLED_MASK(RA3ObjectExtension::userParalyzed()) : DISABLEDMASK_ALL;
 }
 

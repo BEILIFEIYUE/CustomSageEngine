@@ -360,7 +360,8 @@ Player *findCoOpAllyAIPlayer()
 		}
 	}
 	if (Player *p2 = resolvePlayer(AsciiString("Player_2")))
-		if (p2 != local && p2->getPlayerType() == PLAYER_COMPUTER)
+		if (p2 != local && p2->getPlayerType() == PLAYER_COMPUTER
+			&& (!coopNoStandInOn() || !local || !p2->getDefaultTeam() || local->getRelationship(p2->getDefaultTeam()) == ALLIES))
 			return p2;
 	return nullptr;
 }
@@ -494,7 +495,7 @@ void queueCoOpAIProductionForNewlyAllowedUnit(Player *aiPlayer, const ThingTempl
 
 void dispatchCoOpAIUnitsNow(Bool forceReissue)
 {
-	if (!TheGameLogic)
+	if (!TheGameLogic || (coopNoStandInOn() && RA3AI::mapAIOn()))
 		return;
 	MapScriptState &st = state();
 	Player *allyAI = findCoOpAllyAIPlayer();
@@ -597,7 +598,7 @@ void dispatchCoOpAIUnitsNow(Bool forceReissue)
 
 void updateCoOpAI()
 {
-	if (!TheGameLogic)
+	if (!TheGameLogic || (coopNoStandInOn() && RA3AI::mapAIOn()))
 		return;
 	MapScriptState &st = state();
 	if (st.aiMakeBasePlayers.empty() && st.coopOrder.empty() && !st.coopHotSpotActive)

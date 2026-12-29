@@ -201,7 +201,11 @@ local steps = {
           return false
         end
         memo.a2 = { x = p.x, y = p.y }
-        ui.input.click(sx, sy)
+        if game.tacticalCmdModes and game.tacticalCmdModes() then
+          ui.input.rightClick(sx, sy)
+        else
+          ui.input.click(sx, sy)
+        end
         ui.input.move(10, 10)
         return false
       end

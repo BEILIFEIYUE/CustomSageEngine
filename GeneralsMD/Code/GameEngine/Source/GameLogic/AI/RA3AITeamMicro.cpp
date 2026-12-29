@@ -46,6 +46,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
@@ -58,6 +59,7 @@
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3TargetRecord.h"
 #include "GameLogic/RA3Visibility.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
@@ -71,8 +73,12 @@
 
 using namespace RA3GlobalSettings1C;
 
+namespace RA3WeaponReach { Bool ofAny( const Object *obj, const Object *target, Bool riders ); }	// RA3FsmTable.cpp
+
 namespace
 {
+
+Bool microStep112( const char *old ) { return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'); }
 
 /// (8A4A20) a team's states
 enum { ALPHA_STRIKE, RETREAT, COMBAT, CLEANUP, SIEGE, GATHER, OPEN_TARGET, HARVEST, IDLE, DEMOLISH_WALL };
@@ -115,7 +121,9 @@ Real speedOf( const Object *o )
 Real rangeOf( const Object *o )
 {
 	const Weapon *w = o->getCurrentWeapon();
-	return w ? w->getAttackRange(o) : 0.0f;
+	if (w == nullptr)
+		return 0.0f;
+	return microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_OWNER_REACH_OLD")) ? RA3Weapon::orNone(w).getReachOfOwner(o) : w->getAttackRange(o);
 }
 
 Bool canAttack( const Object *o, Object *target, Bool standing )
@@ -124,12 +132,16 @@ Bool canAttack( const Object *o, Object *target, Bool standing )
 	return can == ATTACKRESULT_POSSIBLE || (!standing && can == ATTACKRESULT_POSSIBLE_AFTER_MOVING);
 }
 
-/// (6DAD00) how much of its health the secondary damage in it comes to
+/// (6DAD00 -> 6D5BF0) how much of its base max health the secondary damage in it comes to
 Real secondaryPart( const Object *o )
 {
 	const RA3SecondaryDamageTracker *tracker = RA3SecondaryDamageTracker::of(o);
 	const BodyModuleInterface *body = o->getBodyModule();
-	return tracker && body && body->getMaxHealth() > 0.0f ? tracker->getAmount() / body->getMaxHealth() : 0.0f;
+	if (tracker == nullptr || body == nullptr)
+		return 0.0f;
+	const RA3ActiveBody *ra3Body = microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_SECONDARY_RAW_MAX_OLD")) ? RA3ActiveBody::ra3Of(o) : nullptr;
+	const Real maxHealth = ra3Body != nullptr ? ra3Body->getDataMaxHealth() : body->getMaxHealth();
+	return maxHealth > 0.0f ? tracker->getAmount() / maxHealth : 0.0f;
 }
 
 /// (8CDF20, 8CE480) it fires, or aims, at something with a weapon that takes long to lock on: let be
@@ -140,9 +152,16 @@ Bool lockedOn( const Object *o )
 		w->ra3MachineStateNow() != RA3Weapon::STATE_READY;
 }
 
-/// (888850) one of its weapons reaches one of them
+/// (888850 -> 6F7E20) one of its own weapons reaches one of them (legal target too)
 Bool reachesOneOf( const Object *o, const std::vector<Object *> &units )
 {
+	if (microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_REACH_LEGAL_OLD")))
+	{
+		for (const Object *unit : units)
+			if (RA3WeaponReach::ofAny(o, unit, FALSE))
+				return TRUE;
+		return FALSE;
+	}
 	for (Int slot = 0; slot < o->getWeaponSlotCount(); ++slot)
 		if (const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot)))
 			for (const Object *unit : units)
@@ -201,23 +220,38 @@ Bool RA3AIPlayer::dealsWith( const TeamMicro &ms, const Object *o ) const
 	return ms.target == INVALID_ID || !hasKind(o, defense) || !o->isDisabled();
 }
 
+/// (6DDA90, E1) active locomotor has LOCOMOTORSURFACE_AIR (bit 8)
+static Bool hasAirLocomotorNow( const Object *o )
+{
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(o);
+	const RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
+	return loco != nullptr && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+}
+
 /// (8826E0) one more than 35 above a member that does not fire up cliffs: only with a way there
 static Bool canGoFor( Object *member, const Object *o )
 {
+	const Bool go112 = microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_CAN_GO_FOR_OLD"));
 	const RA3AI::SkAIInfo &info = RA3AI::skaiOf(member->getTemplate());
-	if (!info.present || info.canFireUpCliffs || member->isAirborneTarget() || o->isAirborneTarget() ||
-	    o->getPosition()->z - member->getPosition()->z <= 35.0f || member->getAI() == nullptr)
+	if (!info.present || info.canFireUpCliffs ||
+	    (go112 ? (hasAirLocomotorNow(member) || hasAirLocomotorNow(o)) : (member->isAirborneTarget() || o->isAirborneTarget())) ||
+	    o->getPosition()->z - member->getPosition()->z <= 35.0f)
 		return TRUE;
+	if (member->getAI() == nullptr)
+		return go112 ? FALSE : TRUE;
 	RA3Pathfinder *paths = RA3Pathfinder::get();
-	return paths == nullptr || paths->ra3QuickReach("aimicro", member, member->getAI()->getPathfindLocoProps(), member->getPosition(), o->getPosition());
+	return paths == nullptr || paths->ra3QuickReach("aimicro", member, member->getAI()->getPathfindLocoProps(), member->getPosition(), o->getPosition(),
+		go112 ? o->getID() : INVALID_ID);
 }
 
 /// (8886D0) a member may pick it up, get into it or do something to it
 Bool RA3AIPlayer::canDealWith( const std::vector<Object *> &members, Object *o ) const
 {
 	static const Int spared = RA3WeaponStatuses::statusIndex("SKIRMISH_AI_DO_NOT_ATTACK"), crate = RA3GameObjectTemplate::kindOfBit("CRATE");
+	const Bool go112 = microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_CAN_GO_FOR_OLD"));
 	return !RA3WeaponStatuses::isOn(o, spared) && std::any_of(members.begin(), members.end(), [&](Object *m) {
-		return (hasKind(o, crate) && !m->isAirborneTarget()) || TheActionManager->canEnterObject(m, o, CMD_FROM_PLAYER, CHECK_CAPACITY) || damageRate(m, o) > 0.0f;
+		return (hasKind(o, crate) && !(go112 ? hasAirLocomotorNow(m) : m->isAirborneTarget())) ||
+			TheActionManager->canEnterObject(m, o, CMD_FROM_PLAYER, CHECK_CAPACITY) || damageRate(m, o) > 0.0f;
 	});
 }
 
@@ -396,8 +430,11 @@ Bool RA3AIPlayer::hasNothingToDo( const TeamMicro &ms, const RA3AI::MicroDef &mi
 	if (standsIdle(unit) || state == 16 || state == 77 || state == 1011)
 		return TRUE;
 	const auto still = ms.still.find(unit->getID());
+	const Real moved2 = microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_STILL_FLAT_OLD"))
+		? flat2(still != ms.still.end() ? still->second.pos : *unit->getPosition(), *unit->getPosition())
+		: space2(still != ms.still.end() ? still->second.pos : *unit->getPosition(), *unit->getPosition());
 	return (ms.state == GATHER || ms.state == HARVEST || ms.state == IDLE) && still != ms.still.end() && still->second.stood > micro.unitIdleTime &&
-		space2(still->second.pos, *unit->getPosition()) <= square(micro.unitIdleDistance);
+		moved2 <= square(micro.unitIdleDistance);
 }
 
 /// (8B77F0) how long each has not got farther than MaxUnitIdleDistanceChange, while it gathers, harvests or has nothing to do
@@ -483,7 +520,8 @@ void RA3AIPlayer::findFree( MicroLook &look )
 		ms.idle.push_back(id);
 		const RA3Weapon *w = RA3Weapon::of(m->getCurrentWeapon());
 		if (w != nullptr && !w->getTemplate()->isRA3ProjectileSelf())
-			ms.maxIdleRange = std::max(ms.maxIdleRange, w->getAttackRange(m));
+			ms.maxIdleRange = std::max(ms.maxIdleRange,
+				microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_OWNER_REACH_OLD")) ? w->getReachOfOwner(m) : w->getAttackRange(m));
 	}
 }
 
@@ -582,7 +620,15 @@ Bool RA3AIPlayer::sendAt( Team &team, const RA3AI::MicroDef &micro, Object *unit
 		}
 	const UnsignedInt keep = framesOf(GameLogicRandomValueReal(micro.keepTargetMin, micro.keepTargetMax));
 	ms.assigned[id] = {target->getID(), TheGameLogic->getFrame() + keep, FALSE};
-	const Object *at = unit->getAI()->getGoalObject() ? unit->getAI()->getGoalObject() : unit->getAI()->getCurrentVictim();
+	const Object *at = nullptr;
+	if (microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_SEND_AT_GIVEN_OLD")))
+	{
+		// (8C5850 -> 6DDC10 -> 8266D0(..., 1), E1) only an explicitly commanded target counts as already at it
+		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(unit);
+		at = (ra3Ai != nullptr && ra3Ai->ra3TargetRecord() != nullptr) ? ra3Ai->ra3TargetRecord()->given(TRUE) : unit->getAI()->getGoalObject();
+	}
+	else
+		at = unit->getAI()->getGoalObject() ? unit->getAI()->getGoalObject() : unit->getAI()->getCurrentVictim();
 	const std::vector<ObjectID> one(1, id);
 	if (micro.crush && mayCrush && wouldCrush(unit, target, damageRate(unit, target), micro.crushPreference))
 	{

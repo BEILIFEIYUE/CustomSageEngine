@@ -25,6 +25,8 @@
 
 #include "Common/Team.h"
 
+class AIPlayer;
+
 class RA3Team : public Team
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3Team, "RA3TeamPool" )
@@ -72,6 +74,14 @@ public:
 	/// they have target. GGC_RA3_TEAM_TARGET_OLD=1: Generals'
 	static Bool targetsOwnWay();
 
+protected:
+	RA3Team( TeamPrototype *proto, TeamID id, Bool takeSlot );
+
+	static AIPlayer *makerOf( const Team *team );
+	static void giveEventList( const Team *team );
+	static Bool seesEnemy( const Team *team );
+	static Bool isIdle( const Team *team, Bool &anyone );
+
 private:
 	enum { PLACES = 32 };
 	void takePlace();
@@ -79,10 +89,7 @@ private:
 
 	static void begin( Team *team );
 	static void runCreated( Team *team );
-	static void giveEventList( const Team *team );
 	static void countDown( Team *team );
-	static Bool seesEnemy( const Team *team );
-	static Bool isIdle( const Team *team, Bool &anyone );
 };
 
 class RA3TeamPrototype : public TeamPrototype

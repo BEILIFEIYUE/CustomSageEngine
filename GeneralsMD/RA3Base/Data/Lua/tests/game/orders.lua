@@ -124,7 +124,7 @@ local steps = {
         memo.tgHealth = unit("tg").health
       end
       local t = unit("tg")
-      return worldClick("faClick", t.x, t.y, t.z + 8)
+      return worldClick("faClick", t.x, t.y, t.z + 8, game.tacticalCmdModes and game.tacticalCmdModes())
     end, 60 },
   { "the Guardian shoots its own peacekeeper (force attack), the mode off again", function()
       local t = unit("tg")
@@ -179,7 +179,7 @@ local steps = {
       if not memo.reverseTo then
         memo.reverseTo = { x = g.x + 260, y = g.y, z = g.z, angle = g.angle }
       end
-      return worldClick("rmClick", memo.reverseTo.x, memo.reverseTo.y, memo.reverseTo.z)
+      return worldClick("rmClick", memo.reverseTo.x, memo.reverseTo.y, memo.reverseTo.z, game.tacticalCmdModes and game.tacticalCmdModes())
     end, 60 },
   { "it drives backwards there, still facing the same way", function()
       local g = unit("gt")
@@ -217,7 +217,8 @@ local steps = {
   { "two right clicks on the ground: two waypoints", function()
       local p = unit("pk")
       if not memo.wp then
-        memo.wp = { { x = p.x - 120, y = p.y - 60 }, { x = p.x - 120, y = p.y - 200 }, z = p.z }
+        -- (12-27: the second one north of the first; 200 south of him is a building of the map, where no one can go)
+        memo.wp = { { x = p.x - 120, y = p.y - 60 }, { x = p.x - 20, y = p.y + 60 }, z = p.z }
       end
       if not worldClick("wp1", memo.wp[1].x, memo.wp[1].y, memo.wp.z, true) then
         return false
@@ -253,7 +254,7 @@ local steps = {
           error("not aiming a force move: " .. tostring(aim.what()))
         end
       end
-      return worldClick("fmClick", memo.fm.x, memo.fm.y, memo.fm.z)
+      return worldClick("fmClick", memo.fm.x, memo.fm.y, memo.fm.z, game.tacticalCmdModes and game.tacticalCmdModes())
     end, 60 },
   { "it goes there, the mode off", function()
       local p = unit("pk")

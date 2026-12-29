@@ -49,6 +49,14 @@ Bool drawsASide()
 	return Sage::isRedAlert3Family() && !Sage::isUprisingData() && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
+/// (Uprising's 6F3880, 86A090, E2) the beam's end is on the ground or on the water, whichever is higher: it hurts what floats. GGC_RAU_SWEEP_SURFACE_OLD=1:
+/// on the bed of the sea
+Bool endsOnWater()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_SWEEP_SURFACE_OLD");
+	return rauSweepLaserOn() && Sage::isUprisingData() && !(old && old[0] == '1');
+}
+
 /// SWEEP_SPARK (display only). GGC_RA3_SWEEP_SPARK_OLD=1: no SweepFXList is shown
 Bool showsSparks()
 {
@@ -215,7 +223,7 @@ UpdateSleepTime RA3SweepingLaserStateModule::update()
 		{
 			Real sea = 0.0f;
 			pt.z = TheTerrainLogic->getGroundHeight(pt.x, pt.y);
-			if (d->m_followTerrain && TheTerrainLogic->isUnderwater(pt.x, pt.y, &sea) && sea > pt.z)
+			if ((d->m_followTerrain || endsOnWater()) && TheTerrainLogic->isUnderwater(pt.x, pt.y, &sea) && sea > pt.z)
 				pt.z = sea;
 		}
 		TheWeaponStore->handleProjectileDetonation(d->m_sweepWeapon, obj, &pt, WeaponBonusConditionFlags());

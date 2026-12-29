@@ -63,7 +63,6 @@ void W3DScorch::clearAllScorches()
 void W3DScorch::invalidateBuffers()
 {
 	m_needBufferRecompute = true;
-	m_sageDirty = true;
 	m_curNumScorchVertices = 0;
 	m_curNumScorchIndices = 0;
 }
@@ -118,14 +117,6 @@ Bool W3DScorch::isDuplicate(const TScorch& scorch) const
 
 void W3DScorch::drawScorches(WorldHeightMap& map, CameraClass* camera)
 {
-	// OpenCNC (1.1): a SAGE game's scorches are drawn with its own texture (drawSageScorches); the engine's EXScorch01.tga
-	// is not there (the missing texture's magenta squares)
-	if (TheGlobalData->m_ra3Only)
-	{
-		if (camera)
-			drawSageScorches(map, camera);
-		return;
-	}
 	updateScorches(map);
 	if (m_curNumScorchIndices == 0)
 	{

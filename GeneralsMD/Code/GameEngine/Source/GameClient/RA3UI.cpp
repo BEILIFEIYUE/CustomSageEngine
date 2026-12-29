@@ -1668,7 +1668,16 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 		if (!TheMouse || !TheGlobalData || !TheGlobalData->m_ra3Apt.isEmpty())
 			return;
 		const bool inCutsceneLetterbox = TheGameLogic && TheGameLogic->isInGame() && RA3Tutorial::state().letterbox;
-		const bool modalOpen = m_player->root("igm_pausemenu") != nullptr
+		const char *cc3HudOld = GGC_LOGIC_ENV("GGC_CC3_TACTICAL_HUD_OLD");
+		const bool cc3ModalOpen = Sage::tiberiumGame() && !(cc3HudOld != nullptr && cc3HudOld[0] == '1') && (
+			m_player->root("tacticalpausedialog") != nullptr
+			|| m_player->root("options") != nullptr
+			|| m_player->root("saveload") != nullptr
+			|| m_player->root("yesnodialog") != nullptr
+			|| m_player->root("tacticalobjectivesdialog") != nullptr
+			|| m_player->root("tacticalplayerstatusdialog") != nullptr);
+		const bool modalOpen = cc3ModalOpen
+			|| m_player->root("igm_pausemenu") != nullptr
 			|| m_player->root("feg_m_optionssettings") != nullptr
 			|| m_player->root("feg_m_messagebox") != nullptr
 			|| m_player->root("endgame") != nullptr

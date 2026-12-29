@@ -48,6 +48,7 @@
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/Common/W3DRadar.h"
 #include "W3DDevice/Common/RA3Radar.h"
+#include "W3DDevice/Common/CC3Radar.h"
 #include "Common/SageW3D.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
@@ -64,7 +65,11 @@
 W3DRadar *W3DRadar::create()
 {
 	if( TheGlobalData && TheGlobalData->m_ra3Only )
+	{
+		if( CC3Radar::radarOn() )
+			return NEW CC3Radar;
 		return NEW RA3Radar;
+	}
 	return NEW W3DRadar;
 }
 

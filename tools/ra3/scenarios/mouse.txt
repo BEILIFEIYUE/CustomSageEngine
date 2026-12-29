@@ -1,14 +1,15 @@
 # Orders with the real mouse (R10.1): Data/Lua/tests/game/mouse.lua clicks as Windows sends it (messages posted to the
 # game's window, a press and its release frames apart and a pixel or two off): a left click selects the tank, a right
 # click on open ground moves it, dragging with the right button moves the view (no order), a right click on an ore node
-# moves it there, a right click on the enemy's power plant makes it attack it. This file only sets it up: a Guardian tank
+# gives no order (nobody can stand in it), a right click on the enemy's power plant makes it attack it. This file only sets it up: a Guardian tank
 # on land by the local player's yard (the yard stands in the sea), next to an ore node, and an enemy power plant out of
 # its reach (nobody plays the enemy).
 # Windowed, the frame rate limited (a frame is a person's 33 ms): -win -ra3skirmish map_mp_2_feasel1.
 
 faction: Allies Soviet
 0: find cy AlliedConstructionYard near start 0 0
-0: spawn t1 me AlliedAntiVehicleVehicleTech1 near cy 350 350 facing 0
+# (12-27) 100 further west: 350 350 is on a cliff's foot, where it could not move
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near cy 250 350 facing 0
 0: find ore OreNode near cy 375 200
 0: spawn ep enemy SovietPowerPlant near cy 350 750 facing 90
 0: lua tests.game.mouse

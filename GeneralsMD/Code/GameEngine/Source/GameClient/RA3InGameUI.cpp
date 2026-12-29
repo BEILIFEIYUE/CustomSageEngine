@@ -48,11 +48,13 @@
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/LookAtXlat.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Eva.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3InGameUI.h"
 #include "GameClient/RA3MouseCursors.h"
+#include "GameClient/RA3OrderFeedback.h"
 #include "GameClient/RA3Lan.h"
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3UI.h"
@@ -226,7 +228,7 @@ void RA3InGameUI::refreshWorldCursor()
 	}
 
 	if (selCurFix && hintType == GameMessage::MSG_DO_MOVETO_HINT &&
-	    !TheInGameUI->isInAttackMoveToMode() && !TheInGameUI->isInForceMoveToMode() && !m_reverseMoveMode)
+	    !TheInGameUI->isInAttackMoveToMode() && !TheInGameUI->isInForceMoveToMode() && !m_reverseMoveMode && !m_placeRallyPointMode)
 	{
 		if (effDraw && CanSelectDrawable(effDraw, FALSE) && effObj && effObj->isLocallyControlled() && !effObj->isKindOf(KINDOF_MINE))
 		{
@@ -716,8 +718,14 @@ void RA3InGameUI::onClientUpdate()
 		++m_textFrame;
 	}
 	RA3Lan::update();
+	RA3OrderFeedback::update();
 	RA3Scripts::makeAskedSave();
 	RA3SavedGames::loadAsked();
+}
+
+void RA3InGameUI::onOrderMessage( const GameMessage *msg )
+{
+	RA3OrderFeedback::onClientOrderMessage( msg );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -811,6 +819,10 @@ Int RA3InGameUI::matchingKind( const Object *obj ) const
 /// away is the mixer's own (MilesAudioManager::getEffectiveVolume). GGC_RA3_SOUND_QUIET_OLD=1: it is begun
 Bool RA3InGameUI::soundIsTooQuiet( const AudioEventRTS *event, Real distance ) const
 {
+	// Used only in GGC_RA3_AUDIO_ENGINE_OLD=1 rollback mode; default decoupled RA3AudioManager
+	// runs native 0x509BB0 / 0x50EE40 perceptual gating directly without SoundManager.
+	if (RA3AudioEngine::isActive())
+		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SOUND_QUIET_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return FALSE;

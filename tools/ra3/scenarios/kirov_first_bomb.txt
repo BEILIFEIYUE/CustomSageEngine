@@ -34,20 +34,22 @@ every 3: report kv pp kv2 sg
 # ([blindfire] f254, flat 98.22; "falls from" in the same frame), dropped from where the move put it (FIRE_ROUND: shotlag 0). A shot
 # shows in the measurement one frame later (its count at t 253, its frame t 252). FIRE_ROUND_OLD=1 (the turret before the move): a
 # frame later (logic 255; e232kk1 f)
-251: expect kv distance pp > 100
-251: expect kv shots = 0
-252: expect kv distance pp < 100
-253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1
-253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 252
-253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
-253: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1   # (as before: an empty shot, the weapon's shot counted but no bomb falls; e232kk2 o)
+# (199, 12-27) all of (a) a frame later than on 12-12: it begins to move with one step of its acceleration, not two, so it is 2.0 further back; 100.0 off at t 252, 98.0 at 253.
+# The rule, and what it is from, are the same: the bomb falls in the frame that brings it within 100 (t24: 101.00 -> 99.00, E3)
+252: expect kv distance pp >= 100
+252: expect kv shots = 0
+253: expect kv distance pp < 100
+254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1
+254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 253
+254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
+254: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1   # (as before: an empty shot, the weapon's shot counted but no bomb falls; e232kk2 o)
 # the sentry gun (a small target, the same rule: its middle, not its sphere; the same way in: the same frames, e232kk1)
-251: expect kv2 distance sg > 100
-251: expect kv2 shots = 0
-252: expect kv2 distance sg < 100
-253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
-253: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shotframe = 252
-253: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
+252: expect kv2 distance sg >= 100
+252: expect kv2 shots = 0
+253: expect kv2 distance sg < 100
+254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
+254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shotframe = 253
+254: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
 # the first bomb (97.7 off, gone off at t 274) hurts nothing: the plant whole until the second goes off (t 288, e232kk1)
 286: ifr4new GGC_RA3_BOMB_FALL_OLD expect pp health = 1000   # (=1: the bombs home on it)
 # (c) the next one a reload (12-15) + FiringDuration (2) later: a shot counted a frame on: one at t 266 (to logic 267, F + 13), two at t 270 (to logic 271, F + 17); e232kk1: logic
@@ -71,9 +73,10 @@ every 3: report kv pp kv2 sg
 # (f) a later bomb kills the Conscript out of the plant: +100 (the 5th, logic 317 + 22 = 339: t 337; t24's Conscript died at 6380 = the
 # 5th's 6358 + 22)
 336: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience < 1601
-338: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience < 1601
+# (from bomb to bomb 14 to 17 frames, drawn, 22 down: the 5th, the first at 253, goes off at 331 to 343)
+330: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience < 1601
 337: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience >= 1601
-339: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience >= 1601
+344: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience >= 1601
 360: measure kv report
 360: measure kv2 report
 451: quit

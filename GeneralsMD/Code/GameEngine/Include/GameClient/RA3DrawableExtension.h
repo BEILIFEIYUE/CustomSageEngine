@@ -185,9 +185,13 @@ public:
 	virtual Bool showsNothingOver() const override;
 	virtual Bool hidesConstructPercent() const override;
 
-private:
+protected:
 
 	explicit RA3DrawableExtension(Drawable *draw) : m_drawable(draw) {}
+	Drawable *getDrawable() const { return m_drawable; }
+
+private:
+
 	static DrawableExtension *createFor(Drawable *draw, const ThingTemplate *tt, Bool always);
 	static void kick(Drawable *draw, Real amount, Real angle);	///< the suspension's, from that way (absolute)
 

@@ -25,24 +25,27 @@
 #include "Common/LogicSwitch.h"
 #include "Common/PerfStats.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3OrderFeedback.h"
 #include "GameClient/RA3Plan.h"
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Scripts.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
+#include "W3DDevice/GameClient/CC3World.h"
 #include "W3DDevice/GameClient/Module/RA3LaserDraw.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3AptRender.h"
 #include "W3DDevice/GameClient/RA3/RA3ModelPreview.h"
+#include "W3DDevice/GameClient/RA3/RA3OrderFeedbackRender.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Shadows.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 #include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
+#include "W3DDevice/GameClient/RA3World.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
-#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/rinfo.h"
@@ -146,145 +149,239 @@ static float groundHeight(float x, float y)
 extern Int g_fineHeightScope;	// (TerrainLogic.cpp: > 0 while isUnderwater reads the ground)
 
 //-------------------------------------------------------------------------------------------------
-class RA3World : public W3DWorldExtension
+void RA3World::beginLogicalLoad(DataChunkInput &file) const
 {
-public:
-	virtual void beginLogicalLoad(DataChunkInput &file) const override
-	{
-		RA3Scripts::beginLogicalMapLoad();
-		file.registerParser("PlayerScriptsList", AsciiString::TheEmptyString, RA3Scripts::ParseTopLevelPlayerScriptsChunk );
-		file.registerParser("LibraryMapLists", AsciiString::TheEmptyString, RA3Scripts::ParseLibraryMapListsChunk );
-		file.registerParser("MissionObjectives", AsciiString::TheEmptyString, RA3Scripts::ParseMissionObjectivesChunk );
-		file.registerParser("MissionHotSpots", AsciiString::TheEmptyString, RA3Scripts::ParseMissionHotSpotsChunk );
-		file.registerParser("NamedCameras", AsciiString::TheEmptyString, RA3Scripts::ParseNamedCamerasChunk );
-	}
-	virtual void finishLogicalLoad() const override { RA3Scripts::finishLogicalMapLoad(); }
-	virtual void beginLoad(DataChunkInput &file) const override
-	{
-		// OpenCNC: a Red Alert 3 map's environment textures (RA3/RA3Terrain.h)
-		RA3Terrain::reset();
-		RA3TerrainRender::reset();
-		RA3Particles::reset();
-		RA3WaterRender::reset();
-		RA3Shadows::reset();
-		file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
-		file.registerParser( "PostEffectsChunk", AsciiString::TheEmptyString, ParseRA3PostEffectsChunk );
-	}
-	virtual void onMapBorders(const std::vector<IRegion2D> &borders) const override { RA3Scripts::setMapBorders(borders); }
-	virtual Bool hasMapTextures() const override { return TRUE; }
-	/// the pictures are in the map's atlas (W3DDevice/GameClient/RA3/RA3Terrain.h)
-	virtual Bool readMapTexture(const AsciiString &name, Int size, std::vector<uint8_t> &pixels) const override
-	{
-		return RA3Terrain::texturePixels(name.str(), size, pixels);
-	}
-	/// (P-E PF-11, above) only inside TerrainLogic::isUnderwater's ground height (85A780 / 85A7E0)
-	virtual Bool readsFineHeights() const override
-	{
-		if (!RA3Pathfinder::ra3Rules4Game() || g_fineHeightScope <= 0)
-			return FALSE;
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_FINE_OLD");
-		return !(old != nullptr && old[0] == '1');
-	}
+	RA3Scripts::beginLogicalMapLoad();
+	file.registerParser("PlayerScriptsList", AsciiString::TheEmptyString, RA3Scripts::ParseTopLevelPlayerScriptsChunk );
+	file.registerParser("LibraryMapLists", AsciiString::TheEmptyString, RA3Scripts::ParseLibraryMapListsChunk );
+	file.registerParser("MissionObjectives", AsciiString::TheEmptyString, RA3Scripts::ParseMissionObjectivesChunk );
+	file.registerParser("MissionHotSpots", AsciiString::TheEmptyString, RA3Scripts::ParseMissionHotSpotsChunk );
+	file.registerParser("NamedCameras", AsciiString::TheEmptyString, RA3Scripts::ParseNamedCamerasChunk );
+}
 
-	/// OpenCNC (R11): as its HDR frame target (GGC_RA3_HDR_OLD=1: the window's format with the screen's colours, as before)
-	virtual Bool usesFloatScene() const override { return !(getenv("GGC_RA3_HDR_OLD") && getenv("GGC_RA3_HDR_OLD")[0] == '1'); }
+void RA3World::finishLogicalLoad() const
+{
+	RA3Scripts::finishLogicalMapLoad();
+}
 
-	virtual void beforeTerrain(RenderInfoClass &rinfo, W3DShroud *shroud, Bool textured) const override
-	{
-		// the effects darken with the shroud themselves (Terrain.Shroud): the engine's shroud texture, laid as the engine's shroud
-		// pass lays it (ShroudTextureShader)
-		unsigned long long shroudTexture = 0;
-		float shroudUV[4] = {1, 1, 0, 0};
-		if (shroud && rinfo.Additional_Pass_Count() && shroud->getShroudTexture() &&
-		    shroud->getTextureWidth() > 0 && shroud->getTextureHeight() > 0)
-		{
-			const Real cellW = shroud->getTextureCellWidth(), cellH = shroud->getTextureCellHeight();
-			shroudUV[0] = 1.0f / (cellW * shroud->getTextureWidth());
-			shroudUV[1] = 1.0f / (cellH * shroud->getTextureHeight());
-			shroudUV[2] = -shroud->getDrawOriginX() + cellW;
-			shroudUV[3] = -shroud->getDrawOriginY() + cellH;
-			shroudTexture = RA3Render::engineTexture(shroud->getShroudTexture());
-		}
-		RA3Render::setShroud(shroudTexture, shroudUV);
+void RA3World::beginLoad(DataChunkInput &file) const
+{
+	// OpenCNC: a Red Alert 3 map's environment textures (RA3/RA3Terrain.h)
+	RA3Terrain::reset();
+	RA3TerrainRender::reset();
+	RA3Particles::reset();
+	RA3WaterRender::reset();
+	RA3Shadows::reset();
+	RA3OrderFeedbackRender::reset();
+	file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
+	file.registerParser( "PostEffectsChunk", AsciiString::TheEmptyString, ParseRA3PostEffectsChunk );
+}
 
-		// the sun's shadows (RA3/RA3Shadows.h): the terrain and the models in view draw their depth from the sun into the shadow
-		// map before they are drawn; the effects take it
-		if (textured)
-		{
-			PerfStats::PartScope perf(PerfStats::PART_SHADOWS);	// (R7.8 (4) -perfReport)
-			RA3Shadows::render(&rinfo.Camera, groundHeight);
-		}
-	}
-	/// with the game's own terrain shader (RA3/RA3TerrainRender.h): its tiles, blends, normal maps and lights
-	virtual Bool drawTerrain(WorldHeightMap *map, CameraClass &camera) const override
-	{
-		PerfStats::PartScope perf(PerfStats::PART_TERRAIN);
-		return RA3TerrainRender::draw(map, &camera);
-	}
-	/// the map's water areas, with the game's water effect
-	virtual Bool drawWater(CameraClass &camera) const override
-	{
-		PerfStats::PartScope perf(PerfStats::PART_WATER);	// (R7.8 (4) -perfReport)
-		return RA3WaterRender::draw(&camera);
-	}
-	virtual void drawOpaque(CameraClass &camera) const override
-	{
-		PerfStats::PartScope perf(PerfStats::PART_MODELS);	// (R7.8 (4) -perfReport)
-		RA3ModelDraw::renderPass(&camera, RA3ModelDraw::RENDER_OPAQUE);
-	}
-	virtual void drawBlended(CameraClass &camera, Bool wholeScene) const override
-	{
-		// (R10.12) the placement grid on the ground and the sea, under the building being placed
-		// (R10.15) and the radius cursor of a power being aimed, under the mouse
-		if (wholeScene)
-		{
-			RA3ModelDraw::renderPlacementGrid(&camera);
-			RA3ModelDraw::renderRadiusCursor(&camera);
-		}
-		// the models' blended parts, before the sorted translucent polygons drawn over them
-		{
-			PerfStats::PartScope perf(PerfStats::PART_BLENDED);
-			RA3ModelDraw::renderPass(&camera, RA3ModelDraw::RENDER_BLENDED);
-		}
-		// and the particles (GPU particles: client only), their beams and tracers (R5.3)
-		if (wholeScene)
-		{
-			PerfStats::PartScope perf(PerfStats::PART_PARTICLES);	// (with the beams and tracers)
-			RA3Particles::render(&camera);
-			RA3LaserDraw::renderAll(&camera);
-			RA3TracerDraw::renderAll(&camera);
-		}
-	}
-	virtual void drawOverAll(Int width, Int height) const override { RA3ModelPreview::render(width, height); }	///< (-ra3view) the model preview
-	virtual void drawInterface(Int width, Int height) const override { RA3AptRender::draw(width, height); }	///< the interface movies (R7.3, R7.7)
+void RA3World::onMapBorders(const std::vector<IRegion2D> &borders) const
+{
+	RA3Scripts::setMapBorders(borders);
+}
 
-	/// GGC_RA3_GHOSTS_OLD=1: none, the building itself drawn in the fog as before (R10.10)
-	virtual ClientGhostSnapshot *captureGhost(Drawable *draw, Int playerIndex) const override
+Bool RA3World::hasMapTextures() const
+{
+	return TRUE;
+}
+
+Bool RA3World::readMapTexture(const AsciiString &name, Int size, std::vector<uint8_t> &pixels) const
+{
+	return RA3Terrain::texturePixels(name.str(), size, pixels);
+}
+
+Bool RA3World::readsFineHeights() const
+{
+	if (!RA3Pathfinder::ra3Rules4Game() || g_fineHeightScope <= 0)
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_FINE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3World::usesFloatScene() const
+{
+	return !(getenv("GGC_RA3_HDR_OLD") && getenv("GGC_RA3_HDR_OLD")[0] == '1');
+}
+
+void RA3World::beforeTerrain(RenderInfoClass &rinfo, W3DShroud *shroud, Bool textured) const
+{
+	// the effects darken with the shroud themselves (Terrain.Shroud): the engine's shroud texture, laid as the engine's shroud
+	// pass lays it (ShroudTextureShader)
+	unsigned long long shroudTexture = 0;
+	float shroudUV[4] = {1, 1, 0, 0};
+	if (shroud && rinfo.Additional_Pass_Count() && shroud->getShroudTexture() &&
+	    shroud->getTextureWidth() > 0 && shroud->getTextureHeight() > 0)
 	{
-		const Bool old = GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD")[0] == '1';
-		return old ? nullptr : RA3GhostSnapshot::capture(draw, playerIndex);
+		const Real cellW = shroud->getTextureCellWidth(), cellH = shroud->getTextureCellHeight();
+		shroudUV[0] = 1.0f / (cellW * shroud->getTextureWidth());
+		shroudUV[1] = 1.0f / (cellH * shroud->getTextureHeight());
+		shroudUV[2] = -shroud->getDrawOriginX() + cellW;
+		shroudUV[3] = -shroud->getDrawOriginY() + cellH;
+		shroudTexture = RA3Render::engineTexture(shroud->getShroudTexture());
 	}
-	virtual void styleDragBox(Real &width, UnsignedInt &color) const override
+	RA3Render::setShroud(shroudTexture, shroudUV);
+
+	// the sun's shadows (RA3/RA3Shadows.h): the terrain and the models in view draw their depth from the sun into the shadow
+	// map before they are drawn; the effects take it
+	if (textured)
 	{
-		if (!RA3TacticalUIData::tacticalUIDataOn() || !RA3TacticalUIData::dragSelection().valid)
-			return;
-		width = RA3TacticalUIData::dragSelection().boxEdgeWidth;
-		color = RA3TacticalUIData::dragSelection().boxColorARGB;
+		PerfStats::PartScope perf(PerfStats::PART_SHADOWS);	// (R7.8 (4) -perfReport)
+		RA3Shadows::render(&rinfo.Camera, groundHeight);
 	}
-	virtual AsciiString getMoveHintModel() const override
+}
+
+Bool RA3World::drawTerrain(WorldHeightMap *map, CameraClass &camera) const
+{
+	PerfStats::PartScope perf(PerfStats::PART_TERRAIN);
+	return RA3TerrainRender::draw(map, &camera);
+}
+
+Bool RA3World::drawWater(CameraClass &camera) const
+{
+	PerfStats::PartScope perf(PerfStats::PART_WATER);	// (R7.8 (4) -perfReport)
+	return RA3WaterRender::draw(&camera);
+}
+
+void RA3World::drawOpaque(CameraClass &camera) const
+{
+	PerfStats::PartScope perf(PerfStats::PART_MODELS);	// (R7.8 (4) -perfReport)
+	RA3ModelDraw::renderPass(&camera, RA3ModelDraw::RENDER_OPAQUE);
+}
+
+void RA3World::drawBlended(CameraClass &camera, Bool wholeScene) const
+{
+	// (R10.12) the placement grid on the ground and the sea, under the building being placed
+	// (R10.15) and the radius cursor of a power being aimed, under the mouse
+	if (wholeScene)
 	{
-		if (!RA3TacticalUIData::tacticalUIDataOn() || !RA3TacticalUIData::destinationMarker().valid)
-			return AsciiString::TheEmptyString;
-		return AsciiString(RA3TacticalUIData::destinationMarker().defaultRender.model.c_str());
+		RA3ModelDraw::renderPlacementGrid(&camera);
+		RA3ModelDraw::renderRadiusCursor(&camera);
 	}
-	/// (R11.3) the planning mode's (GameClient/RA3Plan.h; how the original draws a plan has not been checked). (S3-1) The orders kept
-	/// in the logic's chains, planned or queued, whenever there are any
-	virtual void getPlannedLines(std::vector<std::vector<Coord3D> > &lines) const override
+	// the models' blended parts, before the sorted translucent polygons drawn over them
 	{
-		if (RA3Plan::planning() || RA3Plan::executing() || RA3Plan::chainMode())
-			RA3Plan::lines(lines);
+		PerfStats::PartScope perf(PerfStats::PART_BLENDED);
+		RA3ModelDraw::renderPass(&camera, RA3ModelDraw::RENDER_BLENDED);
 	}
-};
+	// and the particles (GPU particles: client only), their beams and tracers (R5.3)
+	if (wholeScene)
+	{
+		PerfStats::PartScope perf(PerfStats::PART_PARTICLES);	// (with the beams and tracers)
+		RA3Particles::render(&camera);
+		RA3LaserDraw::renderAll(&camera);
+		RA3TracerDraw::renderAll(&camera);
+		RA3OrderFeedbackRender::render(&camera);
+	}
+}
+
+void RA3World::drawOutlines(CameraClass &camera) const
+{
+	RA3ModelDraw::renderOutlines(&camera);
+}
+
+void RA3World::drawOverAll(Int width, Int height) const
+{
+	RA3ModelPreview::render(width, height);
+}
+
+void RA3World::drawInterface(Int width, Int height) const
+{
+	RA3AptRender::draw(width, height);
+}
+
+ClientGhostSnapshot *RA3World::captureGhost(Drawable *draw, Int playerIndex) const
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD")[0] == '1';
+	return old ? nullptr : RA3GhostSnapshot::capture(draw, playerIndex);
+}
+
+void RA3World::styleDragBox(Real &width, UnsignedInt &color) const
+{
+	if (!RA3TacticalUIData::tacticalUIDataOn() || !RA3TacticalUIData::dragSelection().valid)
+		return;
+	width = RA3TacticalUIData::dragSelection().boxEdgeWidth;
+	color = RA3TacticalUIData::dragSelection().boxColorARGB;
+}
+
+AsciiString RA3World::getMoveHintModel() const
+{
+	if (!RA3TacticalUIData::tacticalUIDataOn() || !RA3TacticalUIData::destinationMarker().valid)
+		return AsciiString::TheEmptyString;
+	return AsciiString(RA3TacticalUIData::destinationMarker().defaultRender.model.c_str());
+}
+
+void RA3World::getPlannedLines(std::vector<std::vector<Coord3D> > &lines) const
+{
+	if (RA3OrderFeedback::orderFeedbackOn())
+		return;
+	if (RA3Plan::planning() || RA3Plan::executing() || RA3Plan::chainMode())
+		RA3Plan::lines(lines);
+}
+
+Bool RA3World::skipsFallbackUnicodeFontForOwnCJK() const
+{
+	return TRUE;
+}
+
+Bool RA3World::hasFrontEndShellMap() const
+{
+	return FALSE;
+}
+
+Real RA3World::minLetterBoxFraction() const
+{
+	return 0.12f;
+}
+
+Bool RA3World::fadesBottomLetterBoxBar() const
+{
+	return TRUE;
+}
+
+Bool RA3World::drawsTerrainBibs() const
+{
+	return FALSE;
+}
+
+Bool RA3World::createsDrawablesForNonW3DProps() const
+{
+	return TRUE;
+}
+
+Int RA3World::getShroudTexelsPerCell(Int smoothDefault) const
+{
+	const char *t = getenv("GGC_RA3_SHROUD_TEXELS");
+	Int texels = t ? atoi(t) : smoothDefault;
+	if (texels < 1)
+		texels = 1;
+	if (texels > 8)
+		texels = 8;
+	return texels;
+}
+
+Int RA3World::getShroudDumpFrame() const
+{
+	static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+	return at ? atoi(at) : -1;
+}
+
+Bool RA3World::drawsDashedRallyLines() const
+{
+	return TRUE;
+}
+
+Bool RA3World::drawsOrderFeedback() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LINE_DASH_OLD");
+	return RA3OrderFeedback::orderFeedbackOn() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3World::picksWaterSurface() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCREEN_TO_TERRAIN_WATER_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
 
 //-------------------------------------------------------------------------------------------------
 /// -ra3view's model preview runs without a Red Alert 3 game too
@@ -292,6 +389,11 @@ class ZeroHourWorld : public W3DWorldExtension
 {
 public:
 	virtual void drawOverAll(Int width, Int height) const override { RA3ModelPreview::render(width, height); }
+	virtual Int getShroudDumpFrame() const override
+	{
+		static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+		return at ? atoi(at) : -1;
+	}
 };
 
 W3DWorldExtension &W3DWorldExtension::get()
@@ -299,6 +401,10 @@ W3DWorldExtension &W3DWorldExtension::get()
 	static ZeroHourWorld s_zeroHour;
 	static RA3World s_ra3;
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		if (CC3World::isActive())
+			return CC3World::instance();
 		return s_ra3;
+	}
 	return s_zeroHour;
 }

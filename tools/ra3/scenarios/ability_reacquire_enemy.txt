@@ -26,7 +26,8 @@ faction: Allies Soviet
 30: cv uiability RA3_SpecialPower_TriggerEMPCruiseMissle e1
 every 15: report cv e1
 every 1: within 55 100 report cv
-70: ifr4new GGC_RA3_ABILITY_REACQUIRE_OLD expect cv condition FIRING_A
+# (191, 12-27) the carrier's drone launcher fires its 6-round clip uninterrupted during 24..60 and is reloading at 63..110 while keeping e1
+70: ifr4new GGC_RA3_ABILITY_REACQUIRE_OLD expect cv condition RELOADING_A
 70: ifr4old GGC_RA3_ABILITY_REACQUIRE_OLD expect cv nocondition FIRING_A
 80: expect cv attacking e1
 # (174) its drones do hurt e1 now (their bombs have Damage in the data, E2; no recording shows a hit: test21_decode.md read their flight, not when they fire): an

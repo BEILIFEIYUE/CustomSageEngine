@@ -65,6 +65,9 @@ public:
 	W3DFontLibrary() { }
 	virtual ~W3DFontLibrary() override { }
 
+	static void freeAllGlyphCaches();
+	static void releaseAllFontChars();
+
 protected:
 
 	/// load the font data pointer based on everything else we already have set

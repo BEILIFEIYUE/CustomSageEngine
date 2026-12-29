@@ -47,13 +47,15 @@ players: 1
 140: expect d layer ground
 160: report c h f d
 200: report c h f d
-300: expect f distance at 1490.7 3468.3 < 60
+# (199, 12-27) The low bridge 2, its deck 10 over the water, keeps ships back while it stands (test13_bridge_decode.md, T7, E3; GGC_RA3_BRIDGE_CLEARANCE, 40): the Bullfrog goes round
+# another way, the Dreadnought stops before it. Those that pass under the high one: bridge_cross_new
+300: expect f distance at 1490.7 3468.3 > 300
 300: expect f layer ground
 450: expect c distance at 2000 3700 < 30
 450: ifenv GGC_RULES_ON!=physics,fsm expect c layer ground
 450: expect h distance at 2020.6 3737 < 30
 450: expect h layer ground
-450: expect d distance at 2205.2 3328.6 < 80
+450: expect d distance at 2205.2 3328.6 > 300
 450: expect d layer ground
 450: report c h f d
 460: quit

@@ -39,8 +39,8 @@ protected:
 	virtual void deleteResources() override;
 	virtual void loadMapPicture( TerrainLogic *terrain ) override;
 	virtual Bool drawOwnLook( const ICoord2D &ul, const ICoord2D &lr ) override;
+	virtual void ra3PlacePicture( TerrainLogic *terrain );
 	void releaseArt();
-	void ra3PlacePicture( TerrainLogic *terrain );
 	const Sage::Asset *borderPicture() const;	///< the map's own picture (RadarTerrainImage) for what is played in now
 	void ra3MakePicture( Int w, Int h, const std::vector<UnsignedInt> &argb, const char *what );
 

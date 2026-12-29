@@ -48,7 +48,6 @@
 #include "Common/Xfer.h"
 #include "GameClient/RA3Commander.h"
 #include "GameClient/RA3Eva.h"
-#include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
@@ -484,12 +483,17 @@ std::vector<RA3AIPlayer *> &RA3AIPlayer::livePlayers()
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::onUnitProduced( Object *factory, Object *unit )
 {
-	// (Phase 2: 0x008568C0 -> SkirmishAI::onUnitCreated) Units produced by an AI factory automatically join its recruitable pool
+	// (84D460 -> 890BF0 -> 88E8B0, E1) paused AI ignores production callbacks, and does not write AIUpdate::m_isRecruitable
+	const char *prodOld = GGC_LOGIC_ENV("GGC_RA3_AI_UNIT_PRODUCED_OLD");
+	const Bool prod112 = Sage::isRedAlert3Family() && !(prodOld != nullptr && prodOld[0] == '1');
+	if (prod112 && m_paused)
+		return;
 	if (factory && unit && RA3AI::campaignSkirmishAINew() && m_campaignMode)
 	{
 		m_recruitableUnits.insert(unit->getID());
-		if (AIUpdateInterface *ai = unit->getAI())
-			ai->setIsRecruitable(TRUE);
+		if (!prod112)
+			if (AIUpdateInterface *ai = unit->getAI())
+				ai->setIsRecruitable(TRUE);
 	}
 	if (m_build && unit)
 		m_build->noteBuilt(unit->getTemplate());
@@ -548,17 +552,27 @@ void RA3AIPlayer::noteKill( const Object *killer, const Object *victim )
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::onStructureProduced( Object *factory, Object *structure )
 {
-	if (m_build && structure)
+	const char *rebOld = GGC_LOGIC_ENV("GGC_RA3_AI_REBUILD_SCAN_OLD");
+	const Bool reb112 = Sage::isRedAlert3Family() && !(rebOld != nullptr && rebOld[0] == '1');
+	if ((!reb112 || !m_paused) && m_build && structure)	// (890C20, E1: m_paused gates BuildManager notice only)
 		m_build->noteBuilt(structure->getTemplate());
 	if (structure && m_useRebuildSystem && RA3AI::campaignSkirmishAINew())
 	{
+		// (8D8880 -> 88BBD0, E1: runs regardless of m_paused, strict < 0.5f across all matching empty slots)
+		const Coord3D &pos = *structure->getPosition();
 		for (RebuildSlot &slot : m_rebuildSlots)
-			if (slot.liveId == INVALID_ID && RA3AI::same(slot.tmpl, structure->getTemplate()) &&
-			    distance2(slot.pos, *structure->getPosition()) <= 80.0f * 80.0f)
+			if (slot.liveId == INVALID_ID && RA3AI::same(slot.tmpl, structure->getTemplate()))
 			{
-				slot.liveId = structure->getID();
-				slot.lostFrame = 0;
-				break;
+				const Real d2 = reb112
+					? (slot.pos.x - pos.x) * (slot.pos.x - pos.x) + (slot.pos.y - pos.y) * (slot.pos.y - pos.y) + (slot.pos.z - pos.z) * (slot.pos.z - pos.z)
+					: distance2(slot.pos, pos);
+				if (reb112 ? (d2 < 0.5f) : (d2 <= 80.0f * 80.0f))
+				{
+					slot.liveId = structure->getID();
+					slot.lostFrame = 0;
+					if (!reb112)
+						break;
+				}
 			}
 	}
 }
@@ -892,7 +906,7 @@ void RA3AIPlayer::choosePersonality()
 				asset = RA3AI::find("AIPersonalityDefinition", wanted.str()).asset();
 			if (asset)
 				asset = RA3AI::personalityForSide(asset, side.str());
-			else
+			if (!asset)
 			{
 				// one of the side's, at random (the logic's random numbers: the same on every machine)
 				std::vector<const Sage::Asset *> mine = RA3AI::skirmishPersonalities(side.str());
@@ -1257,11 +1271,13 @@ UnsignedInt RA3AIPlayer::nextTick( UnsignedInt now, UnsignedInt every ) const
 static const Object *baseToAskFrom( Int player )
 {
 	const Int yard = RA3GameObjectTemplate::kindOfBit("CONSTRUCTION_YARD");
+	const char *offOld = GGC_LOGIC_ENV("GGC_RA3_AI_MAIN_BLDG_OFFMAP_OLD");
+	const Bool skipOffMap = Sage::isRedAlert3Family() && !(offOld != nullptr && offOld[0] == '1');
 	const Object *best = nullptr;
 	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(player, 10))		// (STRUCTURES)
 	{
 		const Object *o = TheGameLogic->findObjectByID(id);
-		if (o == nullptr || o->isEffectivelyDead())
+		if (o == nullptr || o->isEffectivelyDead() || (skipOffMap && o->isOffMap()))
 			continue;
 		if (RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(yard))
 			return o;
@@ -3382,25 +3398,42 @@ void RA3AIPlayer::scanRebuildSystem()
 {
 	if (!RA3AI::campaignSkirmishAINew() || !TheGameLogic || !m_player)
 		return;
-	if (RA3Scripts::recheckedOn())
+	const char *rebOld = GGC_LOGIC_ENV("GGC_RA3_AI_REBUILD_SCAN_OLD");
+	const Bool reb112 = Sage::isRedAlert3Family() && !(rebOld != nullptr && rebOld[0] == '1');
+	if (reb112)
+	{
+		// (584130 -> 8C3590 -> 8B1D20, E1) only when rebuild system is on, preserving existing destroyed slots
+		if (!m_useRebuildSystem)
+			return;
+	}
+	else if (RA3Scripts::recheckedOn())
 		m_rebuildSlots.clear();		// (0x8B17E0) what was lost before is forgotten
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
-		if (o->isEffectivelyDead() || o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_STRUCTURE) ||
-		    (!RA3AI::skirmishTeamOn() && (RA3WallPiece::of(o) || o->isKindOf(KINDOF_TECH_BUILDING))))	// (8B17E0, E1) every structure
+		if (o->isEffectivelyDead() || (reb112 && o->isOffMap()) || o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_STRUCTURE) ||
+		    (!RA3AI::skirmishTeamOn() && (RA3WallPiece::of(o) || o->isKindOf(KINDOF_TECH_BUILDING))))	// (8B1D20, E1) every on-map structure
 			continue;
+		const Coord3D &pos = *o->getPosition();
 		Bool exists = FALSE;
 		for (RebuildSlot &s : m_rebuildSlots)
-			if (s.liveId == o->getID() ||
-			    (RA3AI::same(s.tmpl, o->getTemplate()) && distance2(s.pos, *o->getPosition()) <= 40.0f * 40.0f))
+		{
+			const Real d2 = reb112
+				? (s.pos.x - pos.x) * (s.pos.x - pos.x) + (s.pos.y - pos.y) * (s.pos.y - pos.y) + (s.pos.z - pos.z) * (s.pos.z - pos.z)
+				: distance2(s.pos, pos);
+			if ((reb112 ? FALSE : (s.liveId == o->getID())) ||
+			    (RA3AI::same(s.tmpl, o->getTemplate()) && (reb112 ? (d2 < 0.5f) : (d2 <= 40.0f * 40.0f))))
 			{
-				s.liveId = o->getID();
-				s.lostFrame = 0;
+				if (!reb112)
+				{
+					s.liveId = o->getID();
+					s.lostFrame = 0;
+				}
 				exists = TRUE;
 				break;
 			}
+		}
 		if (!exists)
-			m_rebuildSlots.push_back({o->getTemplate(), *o->getPosition(), o->getOrientation(), o->getID(), 0});
+			m_rebuildSlots.push_back({o->getTemplate(), pos, o->getOrientation(), o->getID(), 0});
 	}
 }
 
