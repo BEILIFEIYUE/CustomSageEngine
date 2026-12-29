@@ -50,6 +50,8 @@ void SageAIDataSettings::load(SageAssetManager *mgr)
 	m_aiDozerBoredRadiusModifier = s.real("AIDozerBoredRadiusModifier", 2.0f);
 	m_wadeWaterDepth = s.real("WadeWaterDepth", 0.0f);
 	m_deepWaterDepth = s.real("DeepWaterDepth", 35.0f);
+	m_altCameraZoomOverride = s.real("AltCameraZoomOverride", 0.5f);
+	m_altCameraPitchOverride = s.real("AltCameraPitchOverride", 1.4f);
 	m_maxRetaliateDistance = s.real("MaxRetaliateDistance", 200.0f);
 	m_retaliateFriendsRadius = s.real("RetaliateFriendsRadius", 120.0f);
 	m_enableRepulsors = s.boolean("EnableRepulsors", FALSE);

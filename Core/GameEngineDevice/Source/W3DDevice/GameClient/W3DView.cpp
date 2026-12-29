@@ -215,7 +215,6 @@ void W3DView::setHeight(Int height)
 	m_cameraAreaConstraintsValid = false;
 	m_recalcCamera = true;
 	m_lastScreenToTerrainValid = false;
-	applyFieldOfView();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -236,7 +235,6 @@ void W3DView::setWidth(Int width)
 	//we want to maintain the same scale, so we'll need to adjust the fov.
 	//default W3D fov for full-screen is 50 degrees.
 	m_3DCamera->Set_View_Plane((Real)width/(Real)TheDisplay->getWidth()*DEG_TO_RADF(50.0f),-1);
-	applyFieldOfView();
 
 	m_cameraAreaConstraintsValid = false;
 	m_recalcCamera = true;
@@ -280,7 +278,7 @@ void W3DView::buildCameraPosition( Vector3& sourcePos, Vector3& targetPos )
 
 	// TheSuperHackers @info The default pitch affects the look-at distance to the target.
 	// This is strange math which would need special attention when changed.
-	const Real defaultPitch = getDefaultPitch();
+	const Real defaultPitch = ViewDefaultPitchRadians;
 	sourcePos.Z = getCameraOffsetZ();
 	sourcePos.Y = -(sourcePos.Z / tan(defaultPitch));
 	sourcePos.X = -(sourcePos.Y * tan(ViewDefaultYawRadians));
@@ -541,9 +539,6 @@ void W3DView::calcCameraAreaConstraints()
 	// and twiddle the camera if needed
 	if (TheTerrainLogic)
 	{
-		if (!canConstrainCamera())
-			return;
-
 		Region3D mapRegion;
 		TheTerrainLogic->getExtent( &mapRegion );
 
@@ -561,30 +556,16 @@ void W3DView::calcCameraAreaConstraints()
 		offset = std::min(offset, (mapRegion.hi.x - mapRegion.lo.x) / 2);
 		offset = std::min(offset, (mapRegion.hi.y - mapRegion.lo.y) / 2);
 
-		measureCameraArea(mapRegion);
-
 		// Revert the 3D camera transform.
 		m_3DCamera->Set_Transform(prevCameraTransform);
 
-		constrainCameraArea(mapRegion, offset);
+		m_cameraAreaConstraints.lo.x = mapRegion.lo.x + offset;
+		m_cameraAreaConstraints.hi.x = mapRegion.hi.x - offset;
+		m_cameraAreaConstraints.lo.y = mapRegion.lo.y + offset;
+		m_cameraAreaConstraints.hi.y = mapRegion.hi.y - offset;
 
 		m_cameraAreaConstraintsValid = true;
 	}
-}
-
-//-------------------------------------------------------------------------------------------------
-Real W3DView::getDefaultPitch() const
-{
-	return ViewDefaultPitchRadians;
-}
-
-//-------------------------------------------------------------------------------------------------
-void W3DView::constrainCameraArea(const Region3D &mapRegion, Real offset)
-{
-	m_cameraAreaConstraints.lo.x = mapRegion.lo.x + offset;
-	m_cameraAreaConstraints.hi.x = mapRegion.hi.x - offset;
-	m_cameraAreaConstraints.lo.y = mapRegion.lo.y + offset;
-	m_cameraAreaConstraints.hi.y = mapRegion.hi.y - offset;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -834,7 +815,7 @@ void W3DView::updateCameraClipPlanes(const Matrix3D &transform)
 		}
 	}
 
-	m_3DCamera->Set_Clip_Planes(NearZ, getFarClip(farZ));
+	m_3DCamera->Set_Clip_Planes(NearZ, farZ);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1506,8 +1487,8 @@ void W3DView::update()
 							Real ratio = 1.0f - snapThreshSqr/curDistSqr;
 
 							// move halfway there.
-							curpos.x += dx*ratio*getTetherEase();
-							curpos.y += dy*ratio*getTetherEase();
+							curpos.x += dx*ratio*0.5f;
+							curpos.y += dy*ratio*0.5f;
 						}
 						else
 						{
@@ -1533,7 +1514,7 @@ void W3DView::update()
 				if (m_lockType == LOCK_FOLLOW)
 				{
 					// camera follow objects if they are flying
-					if (turnsWithAircraft() && cameraLockObj->isUsingAirborneLocomotor() && cameraLockObj->isAboveTerrainOrWater())
+					if (cameraLockObj->isUsingAirborneLocomotor() && cameraLockObj->isAboveTerrainOrWater())
 					{
 						Matrix3D camXForm;
 						Real idealZRot = cameraLockObj->getOrientation() - M_PI_2;
@@ -1553,12 +1534,10 @@ void W3DView::update()
 						}
 					}
 				}
-				const Bool atOnce = m_snapImmediate;
 				if (m_snapImmediate)
 					m_snapImmediate = FALSE;
 
 				m_pos.z = objpos.z;
-				onLockedTo(objpos, atOnce);
 				didScriptedMovement = true;
 				m_recalcCamera = true;
 			}
@@ -1683,7 +1662,7 @@ void W3DView::update()
 		return; // don't draw - makes it faster :) jba.
 	}
 
-	if (isKeptOnMap(didScriptedMovement))
+	if (!didScriptedMovement)
 	{
 		updateCameraAreaConstraints();
 	}
@@ -1704,7 +1683,7 @@ void W3DView::update()
 
 	// render all of the visible Drawables
 	/// @todo this needs to use a real region partition or something
-	drawDrawablesIn( axisAlignedRegion );
+	TheGameClient->iterateDrawablesInRegion( &axisAlignedRegion, drawDrawable, nullptr );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1756,20 +1735,6 @@ void W3DView::getAxisAlignedViewRegion(Region3D &axisAlignedRegion)
 	axisAlignedRegion.lo.y -= (DRAWABLE_OVERSCAN + m_guardBandBias.y + 60.0f );
 	axisAlignedRegion.hi.x += (DRAWABLE_OVERSCAN + m_guardBandBias.x);
 	axisAlignedRegion.hi.y += (DRAWABLE_OVERSCAN + m_guardBandBias.y);
-
-	widenViewRegion(mapExtent, axisAlignedRegion);
-}
-
-//-------------------------------------------------------------------------------------------------
-void W3DView::renderScene()
-{
-	W3DDisplay::m_3DScene->doRender( m_3DCamera );
-}
-
-//-------------------------------------------------------------------------------------------------
-void W3DView::drawDrawablesIn(Region3D &region)
-{
-	TheGameClient->iterateDrawablesInRegion( &region, drawDrawable, nullptr );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1917,7 +1882,7 @@ void W3DView::draw()
 		W3DDisplay::m_3DScene->setCustomPassMode(customScenePassMode);
 		if (m_isWireFrameEnabled)
 			W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_CLEAR_LINE);
-		renderScene();
+		W3DDisplay::m_3DScene->doRender( m_3DCamera );
 		W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_DISABLE);
 		m_isWireFrameEnabled = m_nextWireFrameEnabled;
 	}
@@ -2562,12 +2527,6 @@ Drawable *W3DView::pickDrawable( const ICoord2D *screen, Bool forceAttack, PickT
 
 	if( W3DDisplay::m_3DScene->castRay( raytest, false, (Int)pickType ) )
 		renderObj = raytest.CollidedRenderObj;
-
-	// what is drawn without a W3D render object: the nearest hit wins
-	Real otherFraction = 1.0f;
-	if( Drawable *other = pickOther( rayStart, rayEnd, pickType, otherFraction ) )
-		if( renderObj == nullptr || otherFraction < result.Fraction )
-			return other;
 
 	// for right now there is no drawable data in a render object which is			 	// if we've found a render object, return our drawable associated with it,
 

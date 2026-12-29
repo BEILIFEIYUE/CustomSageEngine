@@ -21,13 +21,39 @@
 ## 当前状态（2026-12-29）
 
 - **将军**：64 位、Vulkan，可以玩；test1、6v6、6v6m2、test1x、6v6x 回放 0 差。
-- **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
+- **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎、战术摄像机引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
 - **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
 - **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制与 WaterShader 水面已接；每一包没做的部分写在各自的条目里。
 - **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则，开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
+
+## 2026-12-29：拆分绝命时刻与红警 3 战术摄像机并按 1.12 IDA 重构红警 3 摄像机引擎（分支 skirmishai-split）
+
+- **现象**：此前 `RA3View` 直接继承自绝命时刻 `W3DView`（`W3DView.h` / `W3DView.cpp` 内残留约 16 处为红警 3 临时改出的 `virtual` 钩子和 `W3DView::create()`，`W3DDisplay.cpp` 也把主视图硬强转为 `(W3DView *)getFirstView()`），不仅没有做到结构真分离，红警 3 运行时摄像机也大量沿用将军旧公式和 E3 近似值：水面抬高仍用 `water + 10.0f` 猜测而缺少原版 `4x4` 平滑高度图、缺少 `1.642665` 相机偏移几何与 `0.0f` 增量俯仰（`[-36°, +36°]`）、缺少拉近镜头时的俯仰压平（`ScrollPitchMultiplier = 0.2`）、滚轮缩放时仍走将军 `movePivotToGround` 产生地面横向漂移、缺少 `"AltCamera"` 触发区 `0.08` 渐变覆盖、书签存取未保存期望离地高度 `heightAboveGround`、`resetCamera` 未走四元数球面插值，且 2D 震屏继承了将军超过上限重置为 `3.0` 的旧缺陷。
+- **原因**：对照红警 3 1.12 IDA（`0xC0B2E8` 战术视图虚表、`0xC0A1F8` 地图相机配置虚表、`0xCE1360` `Settings_Camera`、`0xCE0CA8` `AIData`）核清原版摄像机全套契约：
+  1. **相机配置与偏移几何（`0x5B7140..0x5B7280`、`0x5BCB90`、`0x51CA20`）**：从二进制 `Settings_Camera`（`MinHeight=350`、`MaxHeight=550`、`PitchAngle=52.5°`、`YawAngle=0°`、`DefaultScrollSpeedScalar=1.0`、`DefaultHeightMapSmoothnessScalar=1.0`、`ScrollPitchMultiplier=0.2`、`CameraAdjustSpeed=0.3`、`CameraLockHeightDelta=350`、`CameraTerrainSampleRadiusForHeight=1.0`、`CameraEaseFactor=0.2`、`MaxShakeIntensity=10.0`、`MaxShakeRange=150.0`）读取基准，再叠加地图 `WorldInfo`（`cameraMinHeight`、`cameraMaxHeight`、`cameraPitchAngle`、`cameraYawAngle`、`cameraScrollSpeedScalar`）覆盖；当四元组不为将军旧值 `(37.5, 0.0, 120.0, 300.0)` 时启用新几何（`0x5B7280`），把默认 `52.5°` 俯角直接烘焙进 `m_cameraOffset`（长度 `maxHeight * 1.642665`，默认 `(0, -550.0, +716.768)`），`m_pitch` 改为以 `0.0f` 为中心、限幅 `[-0.62831855, +0.62831855]`（`±36°`）的增量角。
+  2. **4x4 平滑相机高度图与水面高度（`0x5ECE20`、`0x540860`、`0x522AB0`、`0x85B9D0`、`0x5C2930`）**：地图初始化时按 `4x4` 地形格（`40.0` 世界单位）取 `0x85B9D0` `max(groundHeight, waterZ)`（经 `cameraGroundMinHeight` / `cameraGroundMaxHeight` 夹紧）最大值，再做八邻域迭代坡度松弛（正交落差 `0.6 * cellSize * smoothness`、对角 `1.4` 倍），运行时由 `0x522AB0` 双三角分片插值采样；`cameraMapHeightSmoothnessScalar == 0` 时退回 `0x5C2930` 半径 `1.0` 的五点取最大，彻底去掉旧的 `water + 10.0f` 近似。
+  3. **拉近压平俯角、无横向漂移缩放、跟随/拴绳与 AltCamera 区域（`0x5C3000`、`0x5EAE20`、`0x5E8F40`、`0x5EB7D0`）**：`0x5C3000` 按当前离地高度在 `[minHeight, maxHeight]` 的归一化位置计算 `m_scrollPitchOffset = (1 - t) * ScrollPitchMultiplier`，在 `0x5E8F40` 绕 `(+1, 0, 0)` 旋转 `getPitch() + m_scrollPitchOffset`（拉近至 `350` 时相机俯角从 `52.5°` 压平到 `41.04°`）；`0x5EB7D0` 以 `CameraAdjustSpeed = 0.3`（步长阈值 `0.0001`）收敛 `m_zoom` 而不横向移动地面焦点；`LOCK_FOLLOW` 以 `0.05` 爬升追随系数和 `CameraLockHeightDelta = 350` 抬高追随且永不随飞行器自动转偏航，`LOCK_TETHER` 用 `CameraEaseFactor = 0.2`；进出地图 `"AltCamera"` 触发区时以 `0.08` 速率（最小步长 `0.01`）同步渐变到二进制 `AIData` 的 `AltCameraPitchOverride = 1.4`（放大水平偏移）与 `AltCameraZoomOverride = 0.5`。
+  4. **边界与多边形约束、滚屏、书签、回正与震屏（`0x5DF7C0`、`0x5EB2F0`、`0x5BCC50`、`0x5BCDE0`、`0x85CAE0`、`0x5C30A0`、`0x5EC230`、`0x523810`、`0x51CA60`、`0x5ECF00`、`0x5C3980`、`0x5C42B0`、`0x5C35A0`）**：`0x5DF7C0` 以屏幕中心与 `95%` 底边投射到 `z = m_terrainHeightAtPivot` 平面计算四边内缩（黑边电影模式下豁免）；多边形相机约束带 `0.1` 向内微推、`0.4` 沿边滑移及滚屏/定点 `0.25 * (eye - pivot)` 前瞻偏移；`scrollBy`（`0x5EC230`）按 `scrollSpeedScalar * m_zoom^2` 缩放并在夹边前计入脚本滚屏距离；书签 `getLocation` / `setLocation`（`0x523810` / `0x51CA60`）直接存取期望离地高度 `heightAboveGround`；`resetCamera`（`0x5ECF00` + `0x5C3980`）走四元数球面插值回正；2D 震屏（`0x5C42B0`）封顶在 `MaxShakeIntensity = 10.0` 并按 `0.75` 逐步衰减。
+  5. **原版行为核记**：`0x5ECA50`（`lookAt`）瞬移焦点时只更新 `m_terrainHeightAtPivot` 并重算矩阵，不立即重置 `m_zoom`，跨高低地形跳转后由后续帧 `0x5EB7D0` 按 `0.3` 速率平滑爬升至目标离地高度；已按 1.12 原样复刻。
+- **修改**：
+  - 在 `proposed.txt` 登记回退开关 `GGC_RA3_CAMERA_ENGINE_OLD`（未设走 1.12 解耦摄像机，设 `=1` 在 `RA3View` 内部回退到拆分前 `HEAD` 行为；CC3 / 凯恩之怒保持 `!Sage::tiberiumGame()` 原路径不变）。
+  - `Core/GameEngine/Include/GameClient/View.h`、`Core/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp`：在中性基类 `View` 上新增 `get3DCamera()` 与 `updateCameraMovements()` 虚接口，消除 `W3DDisplay.cpp` 与 `isInView` 对 `W3DView` 的向下强转。
+  - `Core/GameEngineDevice/Include/W3DDevice/GameClient/W3DView.h`、`W3DView.cpp`：删净此前为红警 3 暴露的约 16 处 `virtual` 钩子与 `W3DView::create()`，恢复为 100% 纯绝命时刻实现（0 处红警/SAGE 2.0 头文件或分支）。
+  - `GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/SageInGameUI.h`、`W3DInGameUI.h`：非无头模式下按 `TheGlobalData->m_ra3Only` 直接创建独立 `RA3View`，仅将军模式创建 `W3DView`。
+  - **五款 SAGE 2.0 游戏的摄像机分流边界**：视图类层面上，只要处于 `m_ra3Only`（红警 3、起义时刻、CC3 泰伯利亚之战、凯恩之怒、CC4 泰伯利亚的黄昏全部五款 SAGE 2.0 游戏），`SageInGameUI` 与 `W3DInGameUI` 统一创建独立的 `RA3View`，均不再触碰绝命时刻专用的 `W3DView`；内部摄像机算法层面上，`RA3CameraEngine::shouldUseDecoupledCamera()` 按 `!Sage::tiberiumGame()` 分组——红警 3、起义时刻（含 `-raugame` 双载）与 CC4（含 `-cc4game` 双载）启用本次按红警 3 `1.12` IDA 重构的摄像机引擎，而 CC3 与凯恩之怒（`Sage::tiberiumGame() == true`）在尚未对 `cnc3_1.9.analysis.exe.i64` 单独核实 CC3 `1.9` 摄像机虚表与常数前，继续在 `RA3View` 内部走拆分前的回退摄像机分支（`decoupled = 0`），保持其既有视角行为不变。
+  - `GeneralsMD/Code/GameEngine/Include/Common/SageSettings/SageCameraSettings.h`、`SageCameraSettings.cpp`、`SageAIDataSettings.h`、`SageAIDataSettings.cpp`：补齐 `DefaultScrollSpeedScalar`、`DefaultHeightMapSmoothnessScalar`、`ScrollPitchMultiplier`、`CameraTerrainSampleRadiusForHeight` 及 `AltCameraZoomOverride`（`0.5`）、`AltCameraPitchOverride`（`1.4`）二进制字段导入，并暴露 `RA3CameraEngine` 开关判定与确定性探针接口。
+  - `Core/GameEngineDevice/Include/W3DDevice/GameClient/RA3View.h`、`Source/W3DDevice/GameClient/RA3View.cpp`：改为直接继承 `public View, public SubsystemInterface`（0 处 `W3DView` 继承或头文件依赖），完整实现 1.12 IDA 摄像机引擎与 `GGC_RA3_CAMERA_ENGINE_OLD=1` 回退路径。
+  - `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`、`tools/ra3/scenarios/ra3_camera_decouple_matrix.txt`：接入 `ra3camera` / `expect ra3camera` 探针与覆盖 12 组 1.12 摄像机契约的正反矩阵场景。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 64 位 `xmake -y` 编译 0 错误，`verify-pe.py` 34 个 PE32+ 镜像通过，`ggc_memory_test`（`kPoolSizeCount == 1235` 不变）、`wwmath_test`（`57955 checks, 0 failed`）、`detmath_check` 全过；全部修改 C++/场景文件纯 ASCII 且保留原 `CRLF` 行尾（`BareLF=0`），`StateMachine.cpp` 未动，存档 `View::xfer` 版本 1 格式不变。
+  - **必过将军 5 个回放（`zh_replays.sh`）**：`test1`（100/100）、`6v6`（180/180）、`6v6m2`（181/181）、`test1x`（100/100）、`6v6x`（180/180）全部 `0 differ`，**`Generals replays: 0 bad`**。
+  - **摄像机无头正反矩阵（`ra3_camera_decouple_matrix`）**：`d1` 档 `97 passed, 0 failed`、`d2` 档 `97 passed, 0 failed` 且 `logic crc` 逐帧 100% 一致，`o` 档（`GGC_RA3_CAMERA_ENGINE_OLD=1`）`55 passed, 0 failed`。
+  - **5 组 `-win` Vulkan 窗口实机冒烟**：红警 3 `SageInGameUI` `d` 档（`7/7` 全过，实机拉近俯角压平至 `41.04°`）、红警 3 `SageInGameUI` `o` 档（`3/3` 全过）、红警 3 `W3DInGameUI` 全旧开关档（`3/3` 全过）、CC3 窗口实机（`2/2` 全过，`has_ra3view=1` 且 `decoupled=0` 保持原相机不变）、绝命时刻窗口实机回放（`W3DView` 正常渲染推进 CRC 检查点）。
+  - **跨游戏无头回归**：红警 3 `-ra3luatest`（`tests/ui 24/24`、`self-tests 66/66`）、`playtest19_parity`（`25/25`）、`ra3_audio_decouple_matrix`（`85/85`）、起义时刻 `rau_futuretank`（`19/19`）、CC3 `cc3_squads`（`11/11`）全部 0 失败。
 
 ## 2026-12-29：合并 main 到 skirmishai-split：实机音效修复与战术命令反馈渲染、地图阵营数据合流
 

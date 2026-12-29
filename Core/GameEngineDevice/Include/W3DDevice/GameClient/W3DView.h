@@ -223,7 +223,7 @@ public:
 	virtual Bool screenToTerrain( const ICoord2D *screen, Coord3D *world ) override;
 	virtual PlaneClass::IntersectionResType screenToWorldAtZ( const ICoord2D *screen, Coord3D *world, Real z ) override;
 
-	CameraClass *get3DCamera() const { return m_3DCamera; }
+	virtual CameraClass *get3DCamera() const override { return m_3DCamera; }
 
 	virtual Coord3D get3DCameraPosition() const override; ///< Returns the actual camera position
 	virtual Coord3D get3DCameraDirection() const override; ///< Returns the actual camera view direction
@@ -245,26 +245,12 @@ public:
 	virtual void setFadeParameters(Int fadeFrames, Int direction) override;
 	virtual void set3DWireFrameMode(Bool enable) override;	///<enables custom wireframe rendering of 3D viewport
 
-	Bool updateCameraMovements();
+	virtual Bool updateCameraMovements() override;
 	virtual void forceCameraAreaConstraintRecalc() override { m_cameraAreaConstraintsValid = false; }
 
 	virtual void setGuardBandBias( const Coord2D *gb ) override { m_guardBandBias.x = gb->x; m_guardBandBias.y = gb->y; }
 
-	static W3DView *create();		///< OpenCNC: the current game's
-
 protected:
-
-	// OpenCNC: what a game changes of the view; Zero Hour's here
-	virtual void applyFieldOfView() { }						///< the view's size has changed
-	virtual Real getDefaultPitch() const;					///< the pitch the camera's height is over the ground at
-	virtual Bool canConstrainCamera() const { return TRUE; }
-	virtual void measureCameraArea(const Region3D &mapRegion) { }	///< with the camera where the constraints are asked
-	virtual void constrainCameraArea(const Region3D &mapRegion, Real offset);	///< m_cameraAreaConstraints
-	virtual void widenViewRegion(const Region3D &mapExtent, Region3D &region) { }	///< getAxisAlignedViewRegion's
-	virtual void drawDrawablesIn(Region3D &region);
-	virtual void renderScene();
-	virtual Drawable *pickOther(const Vector3 &rayStart, const Vector3 &rayEnd, PickType pickType, Real &fraction) { return nullptr; }
-
 
 	CameraClass *m_3DCamera;												///< camera representation for 3D scene
 	CameraClass *m_2DCamera;												///< camera for UI overlayed on top of 3D scene
@@ -313,14 +299,9 @@ protected:
 	Bool m_recalcCameraConstraintsAfterScrolling; ///< Recalculates the camera area constraints after the user has moved the camera
 	Bool m_recalcCamera; ///< Recalculates the camera transform in the next render update
 
-	virtual Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize = TERRAIN_SAMPLE_SIZE) const;
+	Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize = TERRAIN_SAMPLE_SIZE) const;
 	Real getCameraOffsetZ() const;
-	virtual Real getTetherEase() const { return 0.5f; }	///< how much of the way a tethered camera goes a frame
-	virtual void onLockedTo(const Coord3D &pos, Bool atOnce) {}	///< the camera has moved with the object it is locked to
-	virtual Bool turnsWithAircraft() const { return TRUE; }	///< the one it follows
-	virtual Bool isKeptOnMap(Bool scriptedMovement) const { return !scriptedMovement; }
-	virtual Real getFarClip(Real farZ) const { return farZ; }
-	Real m_followFactor = -1.0f;	///< how much of the way to the object it follows it goes a frame; below 0: it starts
+	Real m_followFactor = -1.0f;
 	Real getDesiredHeight(Real x, Real y) const;
 	Real getDesiredZoom(Real x, Real y) const;
 	Real getMaxHeight(Real x, Real y) const;

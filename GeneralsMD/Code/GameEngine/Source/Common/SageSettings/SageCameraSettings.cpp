@@ -6,7 +6,22 @@
 
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageGame.h"
 #include "Common/SageSettings/SageSettingsSource.h"
+#include "GameLogic/RA3Pathfinder.h"
+
+namespace RA3CameraEngine
+{
+Bool shouldUseDecoupledCamera()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || Sage::tiberiumGame())
+		return FALSE;
+	if (!RA3Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMERA_ENGINE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+}
 
 SageCameraSettings &SageCameraSettings::get()
 {
@@ -30,7 +45,10 @@ void SageCameraSettings::load(SageAssetManager *mgr)
 	const Real pitch = s.real("DefaultPitchAngle", 0.0f);
 	m_pitchAngle = old != nullptr && old[0] == '1' ? 90.0f - pitch : pitch;
 	m_yawAngle = s.real("DefaultYawAngle", 0.0f);
+	m_scrollSpeedScalar = s.real("DefaultScrollSpeedScalar", 1.0f);
+	m_heightMapSmoothnessScalar = s.real("DefaultHeightMapSmoothnessScalar", 1.0f);
 	m_scrollAmountCutoff = s.real("ScrollAmountCutoff", 0.0f);
+	m_scrollPitchMultiplier = s.real("ScrollPitchMultiplier", 0.2f);
 	m_adjustSpeed = s.real("CameraAdjustSpeed", 0.0f);
 	static const char *const SHAKES[6] = { "ShakeSubtleIntensity", "ShakeNormalIntensity", "ShakeStrongIntensity",
 		"ShakeSevereIntensity", "ShakeCineExtremeIntensity", "ShakeCineInsaneIntensity" };
@@ -39,6 +57,7 @@ void SageCameraSettings::load(SageAssetManager *mgr)
 	m_maxShakeIntensity = s.real("MaxShakeIntensity", 0.0f);
 	m_maxShakeRange = s.real("MaxShakeRange", 0.0f);
 	m_lockHeightDelta = s.real("CameraLockHeightDelta", -1.0f);
+	m_terrainSampleRadiusForHeight = s.real("CameraTerrainSampleRadiusForHeight", 1.0f);
 	m_easeFactor = s.real("CameraEaseFactor", -1.0f);
 }
 

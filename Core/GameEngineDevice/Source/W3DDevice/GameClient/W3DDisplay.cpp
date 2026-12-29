@@ -2105,8 +2105,9 @@ void W3DDisplay::update()
 	if (!freezeTime && TheScriptEngine->isTimeFast())
 	{
 		/// @todo: I'm assuming the first view is our main 3D view.
-		W3DView *primaryW3DView=(W3DView *)getFirstView();
-		primaryW3DView->updateCameraMovements();  // Update camera motion effects.
+		View *primaryView = getFirstView();
+		if (primaryView)
+			primaryView->updateCameraMovements();  // Update camera motion effects.
 		return;
 	}
 
@@ -2285,7 +2286,7 @@ AGAIN:
 	Bool freezeTime = TheFramePacer->isTimeFrozen() || TheFramePacer->isGameHalted();
 
 	/// @todo: I'm assuming the first view is our main 3D view.
-	W3DView *primaryW3DView=(W3DView *)getFirstView();
+	View *primaryView = getFirstView();
 
 	if (!freezeTime && TheScriptEngine->isTimeFast())
 	{
@@ -2303,10 +2304,10 @@ AGAIN:
 			//update the shroud surface here since it may be needed by reflections
 			if (TheTerrainRenderObject->getMap())	//make sure a valid map is loaded into terrain.
 			{
-				if (TheTerrainRenderObject->getShroud())
+				if (TheTerrainRenderObject->getShroud() && primaryView && primaryView->get3DCamera())
 				{
 					PerfStats::PartScope perfShroud(PerfStats::PART_SHROUD);
-					TheTerrainRenderObject->getShroud()->render(primaryW3DView->get3DCamera());
+					TheTerrainRenderObject->getShroud()->render(primaryView->get3DCamera());
 				}
 			}
 		}
@@ -2342,8 +2343,8 @@ AGAIN:
 				TheParticleSystemManager->DRAW();
 			}
 
-			if (TheWaterRenderObj && TheGlobalData->m_waterType == 2)
-				TheWaterRenderObj->updateRenderTargetTextures(primaryW3DView->get3DCamera());	//do a render into each texture
+			if (TheWaterRenderObj && TheGlobalData->m_waterType == 2 && primaryView && primaryView->get3DCamera())
+				TheWaterRenderObj->updateRenderTargetTextures(primaryView->get3DCamera());	//do a render into each texture
 
 			//Can't render into textures while rendering to screen so these textures need to be updated
 			//before we enter main rendering loop.

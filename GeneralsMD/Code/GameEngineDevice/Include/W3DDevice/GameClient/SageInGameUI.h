@@ -28,7 +28,7 @@
 
 #include "GameClient/InGameUI.h"
 #include "GameClient/View.h"
-#include "W3DDevice/GameClient/W3DView.h"
+#include "W3DDevice/GameClient/RA3View.h"
 
 class SageInGameUI : public InGameUI
 {
@@ -49,7 +49,7 @@ protected:
 	{
 		if (dummy)
 			return NEW ViewDummy;
-		return W3DView::create();
+		return NEW RA3View;
 	}
 
 	void drawSelectionRegion();
