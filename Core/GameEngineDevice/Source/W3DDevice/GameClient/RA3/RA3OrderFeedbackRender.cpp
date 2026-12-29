@@ -108,13 +108,21 @@ void renderDestinationMarker(const RA3Render::View &view)
 	if (!model)
 		return;
 
-	const double nowSec = RA3Render::clientSeconds();
-	if (mk.spawnCount != s_lastMarkerSpawnCount)
+	float ageSec = 0.0f;
+	if (RA3OrderFeedback::orderLineFadeOn())
 	{
-		s_lastMarkerSpawnCount = mk.spawnCount;
-		s_lastMarkerSpawnSec = nowSec - static_cast<double>(RA3OrderFeedback::destinationMarkerAgeSeconds());
+		ageSec = std::max(0.0f, std::min(1.5f, RA3OrderFeedback::destinationMarkerAgeSeconds()));
 	}
-	const float ageSec = static_cast<float>(std::max(0.0, std::min(1.5, nowSec - s_lastMarkerSpawnSec)));
+	else
+	{
+		const double nowSec = RA3Render::clientSeconds();
+		if (mk.spawnCount != s_lastMarkerSpawnCount)
+		{
+			s_lastMarkerSpawnCount = mk.spawnCount;
+			s_lastMarkerSpawnSec = nowSec - static_cast<double>(RA3OrderFeedback::destinationMarkerAgeSeconds());
+		}
+		ageSec = static_cast<float>(std::max(0.0, std::min(1.5, nowSec - s_lastMarkerSpawnSec)));
+	}
 
 	const std::vector<const Sage::W3DAnimationData *> anims = RA3Render::animationsFor(*model);
 	const Sage::W3DAnimationData *anim = anims.empty() ? nullptr : anims[0];

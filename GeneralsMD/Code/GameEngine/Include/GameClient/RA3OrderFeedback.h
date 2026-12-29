@@ -77,6 +77,7 @@ struct DestinationMarkerState
 	Coord3D pos = {0.0f, 0.0f, 0.0f};
 	UnsignedInt spawnClientFrame = 0;
 	UnsignedInt spawnCount = 0;
+	Real ageSeconds = 0.0f;
 };
 
 /// 32-byte retail streak record (0x005F0C80 / 0x005FC330 / 0x005EA080)
@@ -98,6 +99,9 @@ struct OrderNodeDecal
 
 /// True in RA3 1.12 / Uprising 1.0 unless GGC_RA3_ORDER_FEEDBACK_RENDER_OLD=1
 Bool orderFeedbackOn();
+
+/// True unless GGC_RA3_ORDER_LINE_FADE_OLD=1 (real client dt stepping for 0x005EA080 / 0x005EA110 / 0x00A846E0)
+Bool orderLineFadeOn();
 
 /// Clear all client order feedback state (map load / game reset)
 void reset();
