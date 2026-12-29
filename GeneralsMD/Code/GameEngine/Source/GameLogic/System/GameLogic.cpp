@@ -1483,10 +1483,12 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	DEBUG_ASSERTCRASH(m_frame == 0, ("framecounter expected to be 0 here"));
 
+	// (the map's own data first: it can make the templates anew, which the map.ini overrides)
+	m_extension->beforeMapLoad( TheGlobalData->m_mapName );
+
 	// before loading the map, load the map.ini file in the same directory.
 	loadMapINI( TheGlobalData->m_mapName );
 
-	m_extension->beforeMapLoad( TheGlobalData->m_mapName );
 	// load a map
 	TheTerrainLogic->loadMap( TheGlobalData->m_mapName, false );
 	m_extension->afterMapLoad( TheGlobalData->m_mapName );

@@ -572,6 +572,17 @@ void RA3LocomotorTemplateStore::clearAll()
 	for (TemplateMap::iterator it = m_templates.begin(); it != m_templates.end(); ++it)
 		deleteInstance( it->second );
 	m_templates.clear();
+	for (RA3LocomotorTemplate *retired : m_retired)
+		deleteInstance( retired );
+	m_retired.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LocomotorTemplateStore::retireAll()
+{
+	for (TemplateMap::iterator it = m_templates.begin(); it != m_templates.end(); ++it)
+		m_retired.push_back( it->second );
+	m_templates.clear();
 }
 
 //-------------------------------------------------------------------------------------------------

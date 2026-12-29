@@ -479,6 +479,8 @@ public:
 	void createAndForceFireTempWeapon(const WeaponTemplate* w, const Object *source, Object *target);
 	void createAndForceFireTempWeapon(const WeaponTemplate* w, const Object *source, const Coord3D* pos);
 	void bindFromSageBinary(const Sage::BinaryWeaponItem &item);
+	/// the veteran projectiles named so far (ra3VetProjectileNames) are forgotten: the weapons are read anew
+	static void forgetVetProjectileNames();
 
 	/// the delayed damage just set is one nugget's alone (its DelayTimeSeconds); fired: RA3WeaponHitContext::firedWeapon
 	void ra3SetLastDelayedNugget(const RA3WeaponEffectNugget *nugget, const RA3WeaponTemplate *fired)

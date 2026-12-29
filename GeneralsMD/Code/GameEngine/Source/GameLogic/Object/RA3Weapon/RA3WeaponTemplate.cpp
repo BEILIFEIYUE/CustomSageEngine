@@ -228,6 +228,7 @@ static std::vector<AsciiString> &ra3VetNames()
 	return names;
 }
 const std::vector<AsciiString> &RA3WeaponTemplate::ra3VetProjectileNames() { return ra3VetNames(); }
+void RA3WeaponTemplateStore::forgetVetProjectileNames() { ra3VetNames().clear(); }
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R5.10): the projectiles of a weapon of several (RA3Projectile), each launched at the place its

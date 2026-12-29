@@ -115,8 +115,8 @@ private:
 	std::vector<Int> m_conditionsExclude;
 	mutable std::vector<const ThingTemplate *> m_includeTemplates;
 	mutable std::vector<const ThingTemplate *> m_excludeTemplates;
-	mutable Bool m_includeTemplatesResolved;
-	mutable Bool m_excludeTemplatesResolved;
+	mutable UnsignedInt m_includeTemplatesResolved;	///< the templates' generation they were found in (ThingFactory::friend_getGeneration); 0: not yet
+	mutable UnsignedInt m_excludeTemplatesResolved;	///< the same
 	std::vector<Int> m_ra3Include;
 	std::vector<Int> m_ra3Exclude;
 	Bool m_ra3KindsKnown;

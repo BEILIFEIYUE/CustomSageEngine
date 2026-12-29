@@ -523,6 +523,31 @@ void SageAssetManager::unloadMapStreams()
 	}
 }
 
+UnsignedInt SageAssetManager::mapDataSignature(std::string *names) const
+{
+	if (m_db.streamCount() <= m_gameStreams)
+		return 0;
+	// (what the importer makes the engine's definitions from; not the art, nor what is read anew for each map)
+	static const char *const types[] = {
+		"GameObject", "WeaponTemplate", "ArmorTemplate", "LocomotorTemplate", "ObjectCreationList", "UpgradeTemplate",
+		"SpecialPowerTemplate", "AttributeModifier", "ObjectFilterAsset", "ExperienceLevelTemplate", "LogicCommand",
+		"LogicCommandSet", "InvisibilityTemplate", "PlayerTech"
+	};
+	UnsignedInt sig = 0;
+	for (const char *type : types)
+	{
+		const std::vector<const Sage::Asset *> changed = m_db.replacedAfter(m_gameStreams, Sage::hash(type));
+		for (const Sage::Asset *a : changed)
+		{
+			for (UnsignedInt v : { a->typeId, a->instanceId, a->instanceHash })
+				sig = (sig ^ v) * 16777619u + 1;
+			if (names)
+				*names += std::string(names->empty() ? "" : " ") + a->name;
+		}
+	}
+	return sig;
+}
+
 void SageAssetManager::onMapAssetsGoing(MapAssetsGoing f)
 {
 	if (f && std::find(m_mapAssetsGoing.begin(), m_mapAssetsGoing.end(), f) == m_mapAssetsGoing.end())

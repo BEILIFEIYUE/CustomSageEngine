@@ -76,6 +76,25 @@ void ThingFactory::freeDatabase()
 
 	m_templateHashMap.clear();
 
+	for (ThingTemplate *tmpl : m_retired)
+		deleteInstance(tmpl);
+	m_retired.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void ThingFactory::retireTemplates( UnsignedShort firstID )
+{
+	++m_generation;
+	// (the list has the newest first: its IDs go down)
+	while (m_firstTemplate && m_firstTemplate->getTemplateID() >= firstID)
+	{
+		ThingTemplate *tmpl = m_firstTemplate;
+		m_firstTemplate = tmpl->friend_getNextTemplate();
+		tmpl->friend_setNextTemplate(nullptr);
+		m_templateHashMap.erase(tmpl->getName());
+		m_retired.push_back(tmpl);
+	}
+	m_nextTemplateID = m_firstTemplate ? static_cast<UnsignedShort>(m_firstTemplate->getTemplateID() + 1) : 1;
 }
 
 //-------------------------------------------------------------------------------------------------

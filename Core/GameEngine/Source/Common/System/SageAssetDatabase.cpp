@@ -767,6 +767,29 @@ bool AssetDatabase::replacesOlder(const Asset &a) const
 	return false;
 }
 
+std::vector<const Asset *> AssetDatabase::replacedAfter(size_t count, uint32_t typeId) const
+{
+	// what the earlier streams have (the last of a name; a linked entry has the content hash of what it is linked to)
+	std::map<uint32_t, uint32_t> before;
+	for (size_t si = 0; si < count && si < m_streams.size(); ++si)
+		for (size_t i = 0; i < m_streams[si]->getAssetCount(); ++i)
+		{
+			const Asset &a = m_streams[si]->getAsset(i);
+			if (a.typeId == typeId)
+				before[a.instanceId] = a.instanceHash;
+		}
+	std::vector<const Asset *> out;
+	if (count >= m_streams.size())
+		return out;
+	for (const std::pair<const uint32_t, uint32_t> &b : before)
+	{
+		const Asset *now = newest(typeId, b.first);
+		if (now && now->instanceHash != b.second)
+			out.push_back(now);
+	}
+	return out;
+}
+
 std::string cdataPath(const Asset &a)
 {
 	std::string dir = a.stream ? a.stream->getName() : std::string("data\\static.manifest");
