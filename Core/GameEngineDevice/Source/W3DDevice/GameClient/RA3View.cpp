@@ -3259,14 +3259,40 @@ Bool RA3View::screenToTerrain(const ICoord2D *screen, Coord3D *world)
 	CastResultStruct result;
 	RayCollisionTestClass raytest(lineseg, &result);
 
+	const Bool pickWaterSurface = W3DWorldExtension::get().picksWaterSurface();
+
 	Vector3 intersection(0.0f, 0.0f, 0.0f);
 	Bool hasIntersection = FALSE;
 	if (TheTerrainRenderObject->Cast_Ray(raytest))
 	{
 		intersection = result.ContactPoint;
 		hasIntersection = TRUE;
+
+		// RA3 1.12 0x005ED4A0 -> 0x0085A780 + 0x008601E0 (E1): when the terrain hit lies underwater,
+		// intersect [rayStart, terrainHit] with the water surface plane before checking bridges.
+		Real waterZ = 0.0f;
+		if (pickWaterSurface && TheTerrainLogic &&
+		    TheTerrainLogic->isUnderwater(intersection.X, intersection.Y, &waterZ))
+		{
+			const Real dz = intersection.Z - rayStart.Z;
+			if (dz != 0.0f)
+			{
+				const Real t = (waterZ - rayStart.Z) / dz;
+				if (t >= 0.0f && t <= 1.0f)
+				{
+					const Real wx = rayStart.X + (intersection.X - rayStart.X) * t;
+					const Real wy = rayStart.Y + (intersection.Y - rayStart.Y) * t;
+					Real hitWaterZ = 0.0f;
+					if (TheTerrainLogic->isUnderwater(wx, wy, &hitWaterZ))
+					{
+						intersection.Set(wx, wy, hitWaterZ);
+					}
+				}
+			}
+		}
 	}
 
+	// Pick bridges (0x005ED4A0 -> 0x0085FE30 E1: bridge above terrain/water wins).
 	if (TheTerrainLogic)
 	{
 		Vector3 bridgePt;

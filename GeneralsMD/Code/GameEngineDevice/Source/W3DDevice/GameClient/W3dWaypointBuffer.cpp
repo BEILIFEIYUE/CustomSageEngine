@@ -228,7 +228,7 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 
 
 
-	if( TheInGameUI->isInWaypointMode() )
+	if( TheInGameUI->isInWaypointMode() && !W3DWorldExtension::get().drawsOrderFeedback() )
 	{
 		//Create a default light environment with no lights and only full ambient.
 		//@todo: Fix later by copying default scene light environment from W3DScene.cpp.

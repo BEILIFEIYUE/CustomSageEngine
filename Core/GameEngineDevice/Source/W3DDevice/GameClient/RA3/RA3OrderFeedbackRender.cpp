@@ -28,6 +28,7 @@
 
 #include "W3DDevice/GameClient/RA3/RA3OrderFeedbackRender.h"
 
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3GlobalSettings1C.h"
@@ -66,6 +67,12 @@ static const RA3Render::Attribute STREAK_ATTRS[] = {
 /// Smooth client animation clock for active destination marker (reset per spawnCount)
 UnsignedInt s_lastMarkerSpawnCount = 0;
 double s_lastMarkerSpawnSec = 0.0;
+
+bool orderLineDashOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LINE_DASH_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
 
 unsigned packMarkerColorRGB(const float c[3])
 {
@@ -263,8 +270,8 @@ void renderNodeDecalList(const RA3Render::View &view, const RA3GlobalSettings1C:
 	}
 }
 
-/// 0x005DACC0 + 0x005BF9E0 + 0x009A8D90 + 0x005FC660 + 0x005EA080 (E1):
-/// LineRenderers rawShader = 6 ("AdditiveNoDepthTest"), width = ls.width,
+/// 0x005DACC0 + 0x009B0F50 (RAU 0x009C4AF0) + 0x005BF9E0 + 0x009A8D90 + 0x005FC660 + 0x005EA080 (E1/E2):
+/// LineRenderers rawShader = 6 (dword_D0786C[6] = "AlphaNoDepthTest"), width = ls.width,
 /// tileCount = length / ls.textureTileSize, vScrollRate = ls.vOffsetRate / sec.
 void renderOrderLinesAndDecals(const RA3Render::View &view)
 {
@@ -294,6 +301,7 @@ void renderOrderLinesAndDecals(const RA3Render::View &view)
 	if (fading.empty() && pending.empty() && active.empty())
 		return;
 
+	const bool dashOn = orderLineDashOn();
 	const double nowSec = RA3Render::clientSeconds();
 	static std::vector<StreakVertex> verts;
 	static std::vector<uint32_t> indices;
@@ -329,9 +337,12 @@ void renderOrderLinesAndDecals(const RA3Render::View &view)
 
 				float corners[4][3];
 				buildCameraRibbonQuad(a, b, ls.width, view.eye, corners);
-				const float v0 = -vScroll;
-				const float v1 = v0 + dist / tileSize;
+				// 0x005F0C80 + 0x005FC330 + 0x009A8D90 (E1): point 0 is target (V = vScroll), point 1 is start (V = vScroll + dist / tileSize)
+				const float v0 = dashOn ? (vScroll + dist / tileSize) : (-vScroll);
+				const float v1 = dashOn ? vScroll : (v0 + dist / tileSize);
 				const float uvs[4][2] = {{0.0f, v0}, {1.0f, v0}, {1.0f, v1}, {0.0f, v1}};
+				// 0x009A5DD0 + 0x005BF9E0 (E1): streak RGB defaults to 1.0f and +24 sets vertex alpha for AlphaNoDepthTest
+				const float rgb = dashOn ? 1.0f : alpha;
 
 				const uint32_t base = static_cast<uint32_t>(verts.size());
 				for (int c = 0; c < 4; ++c)
@@ -342,10 +353,9 @@ void renderOrderLinesAndDecals(const RA3Render::View &view)
 					sv.position[2] = corners[c][2];
 					sv.uv[0] = uvs[c][0];
 					sv.uv[1] = uvs[c][1];
-					// AdditiveNoDepthTest (SrcBlend=One, DestBlend=One): premultiply RGB by alpha for smooth fade
-					sv.color[0] = alpha;
-					sv.color[1] = alpha;
-					sv.color[2] = alpha;
+					sv.color[0] = rgb;
+					sv.color[1] = rgb;
+					sv.color[2] = rgb;
 					sv.color[3] = alpha;
 					verts.push_back(sv);
 				}
@@ -368,8 +378,8 @@ void renderOrderLinesAndDecals(const RA3Render::View &view)
 		RA3Render::View lineView = view;
 		lineView.time = RA3Render::effectTime();
 		RA3Render::EffectDraw fx;
-		// 0x005DACC0: v2[1] = 6 -> RA3_FXSHADER_ADDITIVE_NO_DEPTH_TEST ("AdditiveNoDepthTest")
-		if (!fx.begin("LineRenderers", "AdditiveNoDepthTest", lineView))
+		// 0x005DACC0 + 0x009B0F50 (E1/E2): v2[1] = 6 -> dword_D0786C[6] = "AlphaNoDepthTest"
+		if (!fx.begin("LineRenderers", dashOn ? "AlphaNoDepthTest" : "AdditiveNoDepthTest", lineView))
 			continue;
 		fx.setMatrix("Projection", view.viewProj, 4);
 		fx.texture("WW3D.MiscTexture", vkTex);
