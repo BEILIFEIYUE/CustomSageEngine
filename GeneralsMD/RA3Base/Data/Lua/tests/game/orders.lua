@@ -124,7 +124,7 @@ local steps = {
         memo.tgHealth = unit("tg").health
       end
       local t = unit("tg")
-      return worldClick("faClick", t.x, t.y, t.z + 8)
+      return worldClick("faClick", t.x, t.y, t.z + 8, game.tacticalCmdModes and game.tacticalCmdModes())
     end, 60 },
   { "the Guardian shoots its own peacekeeper (force attack), the mode off again", function()
       local t = unit("tg")
@@ -179,7 +179,7 @@ local steps = {
       if not memo.reverseTo then
         memo.reverseTo = { x = g.x + 260, y = g.y, z = g.z, angle = g.angle }
       end
-      return worldClick("rmClick", memo.reverseTo.x, memo.reverseTo.y, memo.reverseTo.z)
+      return worldClick("rmClick", memo.reverseTo.x, memo.reverseTo.y, memo.reverseTo.z, game.tacticalCmdModes and game.tacticalCmdModes())
     end, 60 },
   { "it drives backwards there, still facing the same way", function()
       local g = unit("gt")
@@ -254,7 +254,7 @@ local steps = {
           error("not aiming a force move: " .. tostring(aim.what()))
         end
       end
-      return worldClick("fmClick", memo.fm.x, memo.fm.y, memo.fm.z)
+      return worldClick("fmClick", memo.fm.x, memo.fm.y, memo.fm.z, game.tacticalCmdModes and game.tacticalCmdModes())
     end, 60 },
   { "it goes there, the mode off", function()
       local p = unit("pk")

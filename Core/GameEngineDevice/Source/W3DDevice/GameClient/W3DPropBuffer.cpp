@@ -157,7 +157,7 @@ Int W3DPropBuffer::addPropType(const AsciiString &modelName)
 		return 0;
 	}
 
-	m_propTypes[m_numPropTypes].m_robj = WW3DAssetManager::Get_Instance()->Create_Render_Obj(modelName.str());
+	m_propTypes[m_numPropTypes].m_robj = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Create_Render_Obj(modelName.str()) : nullptr;
 	if (m_propTypes[m_numPropTypes].m_robj==nullptr) {
 		DEBUG_CRASH(("Unable to find model for prop %s", modelName.str()));
 		return -1;

@@ -26,8 +26,11 @@
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/RA3OrderFeedback.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -101,6 +104,8 @@ std::map<Int, Int> s_modes;
 UnsignedInt s_nextOrder = 1;
 const std::vector<ObjectID> *s_carrying = nullptr;
 UnsignedInt s_carryingOrder = 0;	///< (IDA round 14) the order s_carrying is for
+UnsignedInt s_pendingFeedbackOrder = 0;
+std::vector<ObjectID> s_pendingFeedbackUnits;
 
 Bool oldWay()
 {
@@ -493,6 +498,12 @@ void carryOut(UnsignedInt orderId, const std::vector<ObjectID> &ids)
 		deleteInstance(msg);
 	s_carrying = was;
 	s_carryingOrder = wasOrder;
+	if (RA3OrderFeedback::orderFeedbackOn())
+	{
+		s_pendingFeedbackOrder = orderId;
+		s_pendingFeedbackUnits = ids;
+		RA3OrderChain::flushOrderFeedback();
+	}
 }
 
 /// (81D5E0's end, E1) an ability's order whose unit was told to use it: over when it is not at it any more, nor at the one chained to it, and its AI was
@@ -1088,7 +1099,14 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, const std::vec
 		if (first.empty())
 			return TRUE;
 		if (type != GameMessage::MSG_RA3_POWER && (mode == 0 || first.size() == selected))
+		{
+			if (RA3OrderFeedback::orderFeedbackOn())
+			{
+				s_pendingFeedbackOrder = number;
+				s_pendingFeedbackUnits = first;
+			}
 			return FALSE;		// all that is selected: carried out as the message itself
+		}
 		carryOut(number, first);
 		firstLook(number, first);
 		return TRUE;
@@ -1353,6 +1371,238 @@ void RA3OrderChain::xferCRC(Xfer *xfer)
 }
 
 //-------------------------------------------------------------------------------------------------
+namespace
+{
+
+Bool isNearZeroPoint(const Coord3D &p)
+{
+	return fabsf(p.x) <= 1.1920929e-7f && fabsf(p.y) <= 1.1920929e-7f && fabsf(p.z) <= 1.1920929e-7f;
+}
+
+Coord3D surfaceClampedIfFlat(const Coord3D &in)
+{
+	Coord3D out = in;
+	if (TheTerrainLogic && fabsf(out.z) <= 1.1920929e-7f)
+	{
+		Real wz = TheTerrainLogic->getGroundHeight(out.x, out.y);
+		Real seaZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater(out.x, out.y, &seaZ) && seaZ > wz)
+			wz = seaZ;
+		out.z = wz;
+	}
+	return out;
+}
+
+Bool orderUsesSlotTarget(GameMessage::Type t)
+{
+	// 0x005F0C80 vtbl+0x34 (E1): true for Move, MoveWithOrientation, Enter, SpecialPower
+	switch (t)
+	{
+		case GameMessage::MSG_DO_MOVETO:
+		case GameMessage::MSG_DO_ATTACKMOVETO:
+		case GameMessage::MSG_DO_FORCEMOVETO:
+		case GameMessage::MSG_RA3_REVERSE_MOVE:
+		case GameMessage::MSG_RA3_MOVE_FACING:
+		case GameMessage::MSG_ENTER:
+		case GameMessage::MSG_RA3_POWER:
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
+Bool orderIsAttackLine(const Order &ord)
+{
+	// 0x005F0C80 vtbl+0x2C || vtbl+0x30 (E1): TargetAttackLine (5) for AttackObject, AttackMove, attack-drag
+	const GameMessage *m = ord.msg;
+	if (!m)
+		return FALSE;
+	const GameMessage::Type t = m->getType();
+	if (t == GameMessage::MSG_DO_ATTACK_OBJECT || t == GameMessage::MSG_DO_FORCE_ATTACK_OBJECT ||
+	    t == GameMessage::MSG_DO_ATTACKMOVETO)
+		return TRUE;
+	if (t == GameMessage::MSG_RA3_MOVE_FACING &&
+	    m->getArgumentCount() > 4 && m->getArgumentDataType(4) == ARGUMENTDATATYPE_BOOLEAN &&
+	    m->getArgument(4)->boolean)
+		return TRUE;
+	return FALSE;
+}
+
+Coord3D resolveOrderTargetForUnit(const Order &ord, ObjectID uid, const Coord3D &baseTarget)
+{
+	Coord3D tgt = baseTarget;
+	if (ord.msg && orderUsesSlotTarget(ord.msg->getType()))
+	{
+		std::map<ObjectID, Coord3D>::const_iterator sit = ord.slots.find(uid);
+		if (sit != ord.slots.end())
+			tgt = sit->second;
+		else
+		{
+			std::map<ObjectID, Coord3D>::const_iterator fit = ord.formation.find(uid);
+			if (fit != ord.formation.end())
+				tgt = fit->second;
+		}
+	}
+	return surfaceClampedIfFlat(tgt);
+}
+
+} // namespace
+
+Bool RA3OrderChain::hasPendingOrderFeedback()
+{
+	return s_pendingFeedbackOrder != 0 && RA3OrderFeedback::orderFeedbackOn();
+}
+
+void RA3OrderChain::flushOrderFeedback()
+{
+	const UnsignedInt orderId = s_pendingFeedbackOrder;
+	std::vector<ObjectID> startedIds;
+	startedIds.swap(s_pendingFeedbackUnits);
+	s_pendingFeedbackOrder = 0;
+	if (orderId == 0 || !RA3OrderFeedback::orderFeedbackOn() || !TheGameLogic)
+		return;
+	const std::map<UnsignedInt, Order>::const_iterator o = s_orders.find(orderId);
+	if (o == s_orders.end() || o->second.gathers || !o->second.msg)
+		return;
+	Coord3D baseTarget = {0.0f, 0.0f, 0.0f};
+	if (!placeOf(o->second, baseTarget) || isNearZeroPoint(baseTarget))
+		return;
+
+	const Int lineType = orderIsAttackLine(o->second)
+		? RA3OrderFeedback::LINE_TARGET_ATTACK
+		: RA3OrderFeedback::LINE_EXECUTING;
+	const std::vector<ObjectID> &units = startedIds.empty() ? o->second.participants : startedIds;
+	std::vector<RA3OrderFeedback::OrderLineSegment> segs;
+	for (ObjectID uid : units)
+	{
+		// 0x005F0C80 (E1): Id_isLocal && hasDrawable && !KINDOF_IMMOBILE (+192 & 0x10 == 0)
+		const Object *obj = TheGameLogic->findObjectByID(uid);
+		if (!obj || obj->isEffectivelyDead() || !obj->isLocallyControlled() ||
+		    obj->getDrawable() == nullptr || obj->isKindOf(KINDOF_IMMOBILE))
+			continue;
+		const Coord3D unitTarget = resolveOrderTargetForUnit(o->second, uid, baseTarget);
+		Coord3D startPos;
+		const std::map<ObjectID, Chain>::const_iterator c = s_chains.find(uid);
+		if (c != s_chains.end() && !isNearZeroPoint(c->second.from))
+			startPos = surfaceClampedIfFlat(c->second.from);
+		else
+			startPos = *obj->getDrawable()->getPosition();
+		RA3OrderFeedback::OrderLineSegment seg;
+		seg.lineType = lineType;
+		seg.alpha = 1.0f;
+		seg.target = unitTarget;
+		seg.start = startPos;
+		segs.push_back(seg);
+	}
+	if (!segs.empty())
+		RA3OrderFeedback::emitOrderLines(segs);
+}
+
+void RA3OrderChain::buildVisualChainForObject(const Object *obj,
+                                              std::vector<RA3OrderFeedback::OrderLineSegment> &outLines,
+                                              std::vector<RA3OrderFeedback::OrderNodeDecal> &outDecals)
+{
+	// 0x005FC330 (E1): construct active chain streak segments and node decals for Queue / Planning mode
+	if (!obj || !TheGameLogic)
+		return;
+	const std::map<ObjectID, Chain>::const_iterator c = s_chains.find(obj->getID());
+	if (c == s_chains.end() || c->second.orders.empty())
+		return;
+
+	const Bool fromZero = isNearZeroPoint(c->second.from);
+	Coord3D cur = !fromZero
+		? surfaceClampedIfFlat(c->second.from)
+		: (obj->getDrawable() ? *obj->getDrawable()->getPosition() : *obj->getPosition());
+	Bool skipDecal = fromZero;
+	Int lineType = RA3OrderFeedback::LINE_EXECUTING;
+	const UnsignedInt loopStart = c->second.loop;
+	const UnsignedInt loopPlanned = c->second.loopPlanned;
+	UnsignedInt activeLoopId = 0;
+	const Int activeCount = c->second.active();
+	Int stepIndex = 0;
+
+	for (size_t idx = 0; idx < c->second.orders.size(); ++idx, ++stepIndex)
+	{
+		if ((Int)idx == activeCount)
+		{
+			activeLoopId = 0;
+			lineType = RA3OrderFeedback::LINE_PENDING;
+		}
+		const UnsignedInt ordId = c->second.orders[idx];
+		if (ordId == 0)
+			continue;
+		if (ordId == loopStart && loopStart != 0)
+		{
+			lineType = RA3OrderFeedback::LINE_PATROL;
+			activeLoopId = loopStart;
+		}
+		else if (ordId == loopPlanned && loopPlanned != 0)
+		{
+			lineType = RA3OrderFeedback::LINE_PATROL_PENDING;
+			activeLoopId = loopPlanned;
+		}
+
+		const std::map<UnsignedInt, Order>::const_iterator o = s_orders.find(ordId);
+		if (o == s_orders.end())
+			continue;
+		Coord3D nextPos = {0.0f, 0.0f, 0.0f};
+		if (o->second.gathers)
+		{
+			if (activeLoopId == 0)
+				continue;
+			const std::map<UnsignedInt, Order>::const_iterator lo = s_orders.find(activeLoopId);
+			if (lo == s_orders.end() || !placeOf(lo->second, nextPos))
+				continue;
+			nextPos = resolveOrderTargetForUnit(lo->second, obj->getID(), nextPos);
+		}
+		else
+		{
+			if (!placeOf(o->second, nextPos))
+				continue;
+			nextPos = resolveOrderTargetForUnit(o->second, obj->getID(), nextPos);
+		}
+
+		if (fabsf(nextPos.x - cur.x) > 1e-4f || fabsf(nextPos.y - cur.y) > 1e-4f || fabsf(nextPos.z - cur.z) > 1e-4f)
+		{
+			RA3OrderFeedback::OrderLineSegment seg;
+			seg.lineType = lineType;
+			seg.alpha = 1.0f;
+			seg.target = nextPos;
+			seg.start = cur;
+			outLines.push_back(seg);
+			if (!skipDecal)
+			{
+				RA3OrderFeedback::OrderNodeDecal dec;
+				dec.pos = cur;
+				dec.decalType = (lineType != 0 || stepIndex != 0)
+					? (lineType == RA3OrderFeedback::LINE_PATROL ? RA3OrderFeedback::NODE_PATROL_NODE : RA3OrderFeedback::NODE_PENDING_NODE)
+					: RA3OrderFeedback::NODE_PENDING_START;
+				dec.alpha = 1.0f;
+				outDecals.push_back(dec);
+			}
+			skipDecal = FALSE;
+			cur = nextPos;
+		}
+	}
+}
+
+void RA3OrderChain::collectChainedObjectIDs(Int playerIndex, std::vector<ObjectID> &out)
+{
+	out.clear();
+	if (!TheGameLogic)
+		return;
+	for (std::map<ObjectID, Chain>::const_iterator c = s_chains.begin(); c != s_chains.end(); ++c)
+	{
+		if (c->second.orders.empty())
+			continue;
+		const Object *obj = TheGameLogic->findObjectByID(c->first);
+		if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() &&
+		    obj->getControllingPlayer()->getPlayerIndex() == playerIndex)
+			out.push_back(c->first);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3OrderChain::reset()
 {
 	for (std::map<UnsignedInt, Order>::iterator o = s_orders.begin(); o != s_orders.end(); ++o)
@@ -1362,5 +1612,8 @@ void RA3OrderChain::reset()
 	s_modes.clear();
 	s_nextOrder = 1;
 	s_carrying = nullptr;
+	s_carryingOrder = 0;
+	s_pendingFeedbackOrder = 0;
+	s_pendingFeedbackUnits.clear();
 	RA3GroupOrders::reset();
 }

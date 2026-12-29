@@ -25,6 +25,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/PerfStats.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3OrderFeedback.h"
 #include "GameClient/RA3Plan.h"
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -36,6 +37,7 @@
 #include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3AptRender.h"
 #include "W3DDevice/GameClient/RA3/RA3ModelPreview.h"
+#include "W3DDevice/GameClient/RA3/RA3OrderFeedbackRender.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Shadows.h"
@@ -170,6 +172,7 @@ void RA3World::beginLoad(DataChunkInput &file) const
 	RA3Particles::reset();
 	RA3WaterRender::reset();
 	RA3Shadows::reset();
+	RA3OrderFeedbackRender::reset();
 	file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
 	file.registerParser( "PostEffectsChunk", AsciiString::TheEmptyString, ParseRA3PostEffectsChunk );
 }
@@ -268,6 +271,7 @@ void RA3World::drawBlended(CameraClass &camera, Bool wholeScene) const
 		RA3Particles::render(&camera);
 		RA3LaserDraw::renderAll(&camera);
 		RA3TracerDraw::renderAll(&camera);
+		RA3OrderFeedbackRender::render(&camera);
 	}
 }
 
@@ -309,6 +313,8 @@ AsciiString RA3World::getMoveHintModel() const
 
 void RA3World::getPlannedLines(std::vector<std::vector<Coord3D> > &lines) const
 {
+	if (RA3OrderFeedback::orderFeedbackOn())
+		return;
 	if (RA3Plan::planning() || RA3Plan::executing() || RA3Plan::chainMode())
 		RA3Plan::lines(lines);
 }

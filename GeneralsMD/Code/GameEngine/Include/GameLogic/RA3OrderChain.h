@@ -63,6 +63,7 @@ class Object;
 class Player;
 class RA3SpecialPowerModule;
 class Xfer;
+namespace RA3OrderFeedback { struct OrderLineSegment; struct OrderNodeDecal; }
 
 namespace RA3OrderChain
 {
@@ -128,6 +129,14 @@ struct ChainView
 	std::vector<Bool> placePlanned;
 };
 void chainsOf(Int playerIndex, std::vector<ChainView> &out);
+
+/// Read-only client visual hooks for OrdersManager (0x005F0C80, 0x005FC330, 0-CRC)
+Bool hasPendingOrderFeedback();
+void flushOrderFeedback();
+void buildVisualChainForObject(const Object *obj,
+                               std::vector<RA3OrderFeedback::OrderLineSegment> &outLines,
+                               std::vector<RA3OrderFeedback::OrderNodeDecal> &outDecals);
+void collectChainedObjectIDs(Int playerIndex, std::vector<ObjectID> &out);
 
 /// (S3-1) GameLogic::getCRC: the chains and the order modes (nothing when there are none)
 void xferCRC(Xfer *xfer);

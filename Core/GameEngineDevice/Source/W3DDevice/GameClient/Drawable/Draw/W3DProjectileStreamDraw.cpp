@@ -91,7 +91,7 @@ W3DProjectileStreamDraw::~W3DProjectileStreamDraw()
 W3DProjectileStreamDraw::W3DProjectileStreamDraw( Thing *thing, const ModuleData* moduleData ) : DrawModule( thing, moduleData )
 {
 	const W3DProjectileStreamDrawModuleData* d = getW3DProjectileStreamDrawModuleData();
-	m_texture = WW3DAssetManager::Get_Instance()->Get_Texture( d->m_textureName.str() );
+	m_texture = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture( d->m_textureName.str() ) : nullptr;
 	for( Int index = 0; index < MAX_PROJECTILE_STREAM; index++ )
 		m_allLines[index] = nullptr;
 	m_linesValid = 0;

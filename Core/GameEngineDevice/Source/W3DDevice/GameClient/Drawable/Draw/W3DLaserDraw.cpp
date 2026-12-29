@@ -121,7 +121,7 @@ W3DLaserDraw::W3DLaserDraw( Thing *thing, const ModuleData* moduleData ) :
 
 	const W3DLaserDrawModuleData *data = getW3DLaserDrawModuleData();
 
-	m_texture = WW3DAssetManager::Get_Instance()->Get_Texture( data->m_textureName.str() );
+	m_texture = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture( data->m_textureName.str() ) : nullptr;
 	if (m_texture)
 	{
 		if (!m_texture->Is_Initialized())

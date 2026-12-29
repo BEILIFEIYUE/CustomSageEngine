@@ -58,6 +58,7 @@ public:
 	virtual void onMouseMade() { }			///< Mouse.ini is read, no cursor is loaded yet
 	virtual void onEvaMade() { }
 	virtual void onClientUpdate() { }		///< each client frame
+	virtual void onOrderMessage( const GameMessage *msg ) { }	///< outgoing client order message on HintSpyTranslator
 
 	// ---- the selection
 	/// the one that is selected and under the mouse for draw (itself, or what it is a part of)

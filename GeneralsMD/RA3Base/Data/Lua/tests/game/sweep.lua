@@ -173,16 +173,17 @@ local function action(what, fn)
 end
 
 local function aimAt(what)
-  -- an aimed order: the next left click; a force attack at the enemy's tank, the rest on the ground
+  -- an aimed order: right-click in tacticalCmdModes (retail 1.12), else legacy left-click
   if not aim.what() then
     return
   end
+  local right = (game.tacticalCmdModes and game.tacticalCmdModes()) == true
   local eu = object("eu")
   if what == "forceAttackButton" and eu then
-    clickWorld(eu.x, eu.y, eu.z + 10)
+    clickWorld(eu.x, eu.y, eu.z + 10, right)
   else
     local x, y, z = near(110, 70)
-    clickWorld(x, y, z)
+    clickWorld(x, y, z, right)
   end
 end
 

@@ -8145,6 +8145,33 @@ static void remakeDefinitions(const std::string &map)
 		say("map data: %s", changed.c_str());
 }
 
+/** A map can have factions of its own too (the first and ninth Allied, the first two Soviet missions, three lessons: how many
+	secret protocol points a player gets). 1.12 puts a map's asset into the object the game's was made into (4A6320; a
+	PlayerTemplate: 83C460) and the game's back when the map goes (4A66B0), so all that point at it have the map's. Here the
+	same: the engine's factions and Red Alert 3's are filled anew in their places, before the map's players are made */
+static void updateFactions()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_DATA_OLD");
+	if ((old && old[0] == '1') || !Sage::isRedAlert3Family() || !TheThingFactory)
+		return;
+	for (SageAssetManager *mgr : { TheSageAssetManager, Sage::isDualRauMode() ? TheRauAssetManager : nullptr })
+	{
+		if (mgr == nullptr)
+			continue;
+		Sage::ScopedGame sg(mgr->game());
+		RA3PlayerTemplate::EngineFactions made;
+		RA3PlayerTemplate::makeEngineFactions(mgr, made, TRUE);
+		if (TheRA3PlayerTemplateStore)
+			TheRA3PlayerTemplateStore->loadFromAssetManager(mgr);
+		Sage::ImportOptions opt = importOptions(mgr);
+		std::set<std::string> done;
+		for (const std::vector<std::string> *list : { &made.startingBuildings, &made.spellBooks })
+			for (const std::string &name : *list)
+				if (!TheThingFactory->findTemplate(Sage::objectName(name).c_str(), FALSE))
+					importOne(name, opt, done, false, mgr);
+	}
+}
+
 /// (a test aid) GGC_RA3_MAP_DATA_LOG=1: what the map changes, and once the map is ready the engine's objects and weapons with the
 /// values such changes are mostly about: two logs can be compared
 static void logDefinitions()
@@ -8162,6 +8189,14 @@ static void logDefinitions()
 		fprintf(stderr, "[ra3mapdata] object %s cost %d time %.3f vision %.1f health %.1f modules %d\n", tt->getName().str(),
 		        (int)go.getResourceInfo().getBuildCost(), go.getResourceInfo().getBuildTime(), go.getVisionInfo().getVisionRange(),
 		        health, (int)modules.getCount());
+	}
+	for (Int i = 0; TheRA3PlayerTemplateStore && i < TheRA3PlayerTemplateStore->getPlayerTemplateCount(); ++i)
+	{
+		const RA3PlayerTemplate *f = TheRA3PlayerTemplateStore->getNthPlayerTemplate(i);
+		const PlayerTemplate *pt = ThePlayerTemplateStore->findPlayerTemplate(f->getEngineNameKey());
+		fprintf(stderr, "[ra3mapdata] faction %s points %u per second %u money %u building %s engine %s color %06x\n", f->getEngineName().str(),
+		        f->getInitialTechPoints(), f->getTechRankPointsPerSecond(), f->getDefaultStartingMoney(), f->getStartingBuilding().str(),
+		        pt ? pt->getStartingBuilding().str() : "-", pt ? (unsigned)pt->getPreferredColor()->getAsInt() & 0xffffff : 0);
 	}
 	if (TheWeaponStore)
 		say("map data: %d weapons without their projectile", (int)TheWeaponStore->countUnresolvedProjectiles());
@@ -8359,6 +8394,7 @@ void RA3Game::loadMapAssets(const AsciiString &loadedMap)
 			say("map audio: %u events imported, %u overridden from %s", added, overridden, folder.str());
 	}
 	remakeDefinitions(folder.str());
+	updateFactions();
 }
 
 void RA3Game::prepareMap(const AsciiString &mapName)

@@ -32,6 +32,7 @@
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3Options.h"
+#include "GameClient/RA3OrderFeedback.h"
 #include "GameClient/RA3Plan.h"
 
 #include "Common/ActionManager.h"
@@ -5880,12 +5881,19 @@ int gCommandMode(lua_State *L)
 		lua_pushnil(L);
 		return 1;
 	}
+	const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const bool tactModes = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+		!(tactModesOld != nullptr && tactModesOld[0] == '1');
 	if (!lua_isnoneornil(L, 1))
 	{
 		const char *name = luaL_checkstring(L, 1);
 		const Bool on = lua_toboolean(L, 2) != 0;
 		if (!strcmp(name, "forceAttack"))
+		{
 			TheInGameUI->setForceAttackMode(on);
+			if (tactModes && RA3InGameUI::get())
+				RA3InGameUI::get()->setModalForceAttackMode((on && lua_toboolean(L, 3) != 0) ? TRUE : FALSE);
+		}
 		else if (!strcmp(name, "waypoint"))
 		{
 			// (S3-1) Red Alert 3's waypoint mode is its queue mode (the order chain); the old way: Generals' waypoints
@@ -5904,12 +5912,17 @@ int gCommandMode(lua_State *L)
 			if (RA3InGameUI::cursorChainOn())
 				RA3InGameUI::get()->setReverseMoveMode(on);
 		}
+		else if (tactModes && !strcmp(name, "rallyPoint"))
+		{
+			if (RA3InGameUI::cursorChainOn())
+				RA3InGameUI::get()->setPlaceRallyPointMode(on);
+		}
 		else
 			return luaL_error(L, "no such command mode: %s", name);
 		if (RA3InGameUI::cursorChainOn())
 			RA3InGameUI::get()->refreshWorldCursor();
 	}
-	lua_createtable(L, 0, 5);
+	lua_createtable(L, 0, 6);
 	setBool(L, "forceAttack", TheInGameUI->isInForceAttackMode() != FALSE);
 	setBool(L, "waypoint", (RA3Plan::chainMode() ? RA3Plan::queueing() : TheInGameUI->isInWaypointMode()) != FALSE);
 	setBool(L, "forceMove", TheInGameUI->isInForceMoveToMode() != FALSE);
@@ -5917,6 +5930,8 @@ int gCommandMode(lua_State *L)
 	{
 		setBool(L, "attackMove", TheInGameUI->isInAttackMoveToMode() != FALSE);
 		setBool(L, "reverseMove", RA3InGameUI::get()->isInReverseMoveMode() != FALSE);
+		if (tactModes)
+			setBool(L, "rallyPoint", RA3InGameUI::get()->isInPlaceRallyPointMode() != FALSE);
 	}
 	return 1;
 }
@@ -6316,7 +6331,11 @@ int cCancelPower(lua_State *L)
 int cRally(lua_State *L)
 {
 	NEED_OBJECT(o, 1);
-	RA3Commands::postRallyPoint(o, orderPlace(luaL_checknumber(L, 2), luaL_checknumber(L, 3)));
+	const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const bool tactModes = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+		!(tactModesOld != nullptr && tactModesOld[0] == '1');
+	const Object *under = (tactModes && !lua_isnoneornil(L, 4)) ? objectArg(L, 4) : nullptr;
+	RA3Commands::postRallyPoint(o, orderPlace(luaL_checknumber(L, 2), luaL_checknumber(L, 3)), under);
 	return posted(L);
 }
 
@@ -8938,6 +8957,17 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		lua_pushboolean(L, on ? 1 : 0);
 		return 1;
 	}},
+	{"tacticalCmdModes", [](lua_State *L) -> int {
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+			!(v != nullptr && v[0] == '1');
+		lua_pushboolean(L, on ? 1 : 0);
+		return 1;
+	}},
+	{"useAlternateMouse", [](lua_State *L) -> int {
+		lua_pushboolean(L, (!TheGlobalData || TheGlobalData->m_useAlternateMouse != FALSE) ? 1 : 0);
+		return 1;
+	}},
 	{"ghostRallyRefinementGrid", [](lua_State *L) -> int {
 		lua_pushboolean(L, ghostRallyRefinementGridOn() ? 1 : 0);
 		return 1;
@@ -9009,6 +9039,37 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	}},
 	{"dragTolerance", [](lua_State *L) -> int {
 		lua_pushinteger(L, (TheMouse && TheMouse->m_dragTolerance > 0) ? static_cast<lua_Integer>(TheMouse->m_dragTolerance) : 25);
+		return 1;
+	}},
+	{"ww3dAssetMgrState", [](lua_State *L) -> int {
+		const char *splitOld = GGC_LOGIC_ENV("GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD");
+		const bool splitActive = TheGlobalData && TheGlobalData->m_ra3Only && !(splitOld != nullptr && splitOld[0] == '1');
+		const bool sageUI = TheInGameUI && TheInGameUI->isModernDeviceInGameUI();
+		const bool assetMgrNull = TheDisplay && !TheDisplay->hasLegacyWW3DAssetManager();
+		lua_createtable(L, 0, 3);
+		setBool(L, "splitActive", splitActive);
+		setBool(L, "sageInGameUI", sageUI);
+		setBool(L, "ww3dAssetMgrNull", assetMgrNull);
+		return 1;
+	}},
+	{"orderFeedbackState", [](lua_State *L) -> int {
+		const RA3OrderFeedback::DestinationMarkerState &mk = RA3OrderFeedback::destinationMarker();
+		lua_createtable(L, 0, 10);
+		setBool(L, "enabled", RA3OrderFeedback::orderFeedbackOn() != FALSE);
+		setBool(L, "markerActive", mk.active != FALSE);
+		setInteger(L, "markerType", mk.type);
+		setInteger(L, "markerSpawnCount", static_cast<lua_Integer>(mk.spawnCount));
+		setNumber(L, "markerAgeSec", RA3OrderFeedback::destinationMarkerAgeSeconds());
+		lua_createtable(L, 0, 3);
+		setNumber(L, "x", mk.pos.x);
+		setNumber(L, "y", mk.pos.y);
+		setNumber(L, "z", mk.pos.z);
+		lua_setfield(L, -2, "markerPos");
+		setInteger(L, "activeLineCount", static_cast<lua_Integer>(RA3OrderFeedback::activeLines().size()));
+		setInteger(L, "fadingLineCount", static_cast<lua_Integer>(RA3OrderFeedback::fadingLines().size() + RA3OrderFeedback::pendingNewLines().size()));
+		setInteger(L, "activeDecalCount", static_cast<lua_Integer>(RA3OrderFeedback::activeNodeDecals().size()));
+		setInteger(L, "totalLinesSpawned", static_cast<lua_Integer>(RA3OrderFeedback::totalLinesSpawned()));
+		setInteger(L, "lastLineType", RA3OrderFeedback::lastLineType());
 		return 1;
 	}},
 	{"clearTutorialReturn", gClearTutorialReturn},

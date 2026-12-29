@@ -102,7 +102,14 @@ local function setUp()
     if not x then
       return
     end
-    if aim.what() and game.ruleSwitch and not game.ruleSwitch("GGC_RA3_RADAR_AIM_PAN_OLD") then
+    if aim.what() and game.tacticalCmdModes and game.tacticalCmdModes() then
+      if aim.isOrderMode and aim.isOrderMode() then
+        aim.cancel()
+      else
+        aim.at(x, y)
+        return
+      end
+    elseif aim.what() and game.ruleSwitch and not game.ruleSwitch("GGC_RA3_RADAR_AIM_PAN_OLD") then
       aim.at(x, y)
       return
     end
@@ -120,14 +127,32 @@ local function setUp()
     if not x then
       return
     end
+    if aim.what() and game.tacticalCmdModes and game.tacticalCmdModes() then
+      if aim.isOrderMode and aim.isOrderMode() then
+        aim.at(x, y)
+      else
+        aim.cancel()
+      end
+      return
+    end
     local ids = {}
+    local rallyIds = {}
     for _, id in ipairs(game.selection()) do
       local o = game.object(id)
-      if o and o.owner == game.localPlayer() and not o.structure then
-        ids[#ids + 1] = id
+      if o and o.owner == game.localPlayer() then
+        if not o.structure then
+          ids[#ids + 1] = id
+        elseif o.rallies then
+          rallyIds[#rallyIds + 1] = id
+        end
       end
     end
     if #ids == 0 then
+      if #rallyIds > 0 and game.tacticalCmdModes and game.tacticalCmdModes() then
+        for _, bid in ipairs(rallyIds) do
+          game.rally(bid, x, y)
+        end
+      end
       return
     end
     -- (R10.11) on a building's mark that they may get into (an engineer: a tech building to take, in the fog too;

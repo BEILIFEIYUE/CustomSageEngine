@@ -145,6 +145,10 @@ void TextureBaseClass::Invalidate_Old_Unused_Textures(unsigned invalidation_time
 	// Zero the texture apply count in this function because this is called every frame...(this wasn't in E&B main branch KJM)
 	TexturesAppliedPerFrame=0;
 
+	if (!WW3DAssetManager::Get_Instance()) {
+		return;
+	}
+
 	unsigned synctime=WW3D::Get_Sync_Time();
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
 	// Loop through all the textures in the manager
@@ -408,6 +412,7 @@ void TextureBaseClass::Set_HSV_Shift(const Vector3 &hsv_shift)
 */
 int TextureBaseClass::_Get_Total_Locked_Surface_Size()
 {
+	if (!WW3DAssetManager::Get_Instance()) return 0;
 	int total_locked_surface_size=0;
 
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
@@ -430,6 +435,7 @@ int TextureBaseClass::_Get_Total_Locked_Surface_Size()
 */
 int TextureBaseClass::_Get_Total_Texture_Size()
 {
+	if (!WW3DAssetManager::Get_Instance()) return 0;
 	int total_texture_size=0;
 
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
@@ -452,6 +458,7 @@ int TextureBaseClass::_Get_Total_Texture_Size()
 */
 int TextureBaseClass::_Get_Total_Lightmap_Texture_Size()
 {
+	if (!WW3DAssetManager::Get_Instance()) return 0;
 	int total_texture_size=0;
 
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
@@ -475,6 +482,7 @@ int TextureBaseClass::_Get_Total_Lightmap_Texture_Size()
 */
 int TextureBaseClass::_Get_Total_Procedural_Texture_Size()
 {
+	if (!WW3DAssetManager::Get_Instance()) return 0;
 	int total_texture_size=0;
 
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
@@ -497,6 +505,7 @@ int TextureBaseClass::_Get_Total_Procedural_Texture_Size()
 */
 int TextureBaseClass::_Get_Total_Texture_Count()
 {
+	if (!WW3DAssetManager::Get_Instance()) return 0;
 	int texture_count=0;
 
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
@@ -518,6 +527,7 @@ int TextureBaseClass::_Get_Total_Texture_Count()
 */
 int TextureBaseClass::_Get_Total_Lightmap_Texture_Count()
 {
+	if (!WW3DAssetManager::Get_Instance()) return 0;
 	int texture_count=0;
 
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
@@ -539,6 +549,7 @@ int TextureBaseClass::_Get_Total_Lightmap_Texture_Count()
 */
 int TextureBaseClass::_Get_Total_Procedural_Texture_Count()
 {
+	if (!WW3DAssetManager::Get_Instance()) return 0;
 	int texture_count=0;
 
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
@@ -561,6 +572,7 @@ int TextureBaseClass::_Get_Total_Procedural_Texture_Count()
 */
 int TextureBaseClass::_Get_Total_Locked_Surface_Count()
 {
+	if (!WW3DAssetManager::Get_Instance()) return 0;
 	int texture_count=0;
 
 	HashTemplateIterator<StringClass,TextureClass*> ite(WW3DAssetManager::Get_Instance()->Texture_Hash());
@@ -1135,20 +1147,23 @@ TextureClass* Load_Texture(ChunkLoadClass & cload)
 					break;
 			}
 
-			newtex = WW3DAssetManager::Get_Instance()->Get_Texture (name, mipcount, format);
+			newtex = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture (name, mipcount, format) : nullptr;
 
-			if (no_lod)
+			if (newtex)
 			{
-				newtex->Get_Filter().Set_Mip_Mapping(TextureFilterClass::FILTER_TYPE_NONE);
+				if (no_lod)
+				{
+					newtex->Get_Filter().Set_Mip_Mapping(TextureFilterClass::FILTER_TYPE_NONE);
+				}
+				bool u_clamp = ((texinfo.Attributes & W3DTEXTURE_CLAMP_U) != 0);
+				newtex->Get_Filter().Set_U_Addr_Mode(u_clamp ? TextureFilterClass::TEXTURE_ADDRESS_CLAMP : TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
+				bool v_clamp = ((texinfo.Attributes & W3DTEXTURE_CLAMP_V) != 0);
+				newtex->Get_Filter().Set_V_Addr_Mode(v_clamp ? TextureFilterClass::TEXTURE_ADDRESS_CLAMP : TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
 			}
-			bool u_clamp = ((texinfo.Attributes & W3DTEXTURE_CLAMP_U) != 0);
-			newtex->Get_Filter().Set_U_Addr_Mode(u_clamp ? TextureFilterClass::TEXTURE_ADDRESS_CLAMP : TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
-			bool v_clamp = ((texinfo.Attributes & W3DTEXTURE_CLAMP_V) != 0);
-			newtex->Get_Filter().Set_V_Addr_Mode(v_clamp ? TextureFilterClass::TEXTURE_ADDRESS_CLAMP : TextureFilterClass::TEXTURE_ADDRESS_REPEAT);
 
 		} else
 		{
-			newtex = WW3DAssetManager::Get_Instance()->Get_Texture(name);
+			newtex = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture(name) : nullptr;
 		}
 
 		WWASSERT(newtex);

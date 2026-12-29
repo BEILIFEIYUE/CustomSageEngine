@@ -217,7 +217,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		// Particles with the same properties will now be batched onto a single texture surface before being drawn.
 		// If a different particle type appears before the batch is filled, the previous batch will be drawn first.
 		RefCountPtr<TextureClass> texture;
-		texture.Assign_No_Add_Ref(W3DDisplay::m_assetManager->Get_Texture(sys->getParticleTypeName().str()));
+		texture.Assign_No_Add_Ref(W3DDisplay::m_assetManager ? W3DDisplay::m_assetManager->Get_Texture(sys->getParticleTypeName().str()) : nullptr);
 
 		const Bool canBatch = sys->isUsingParticles();
 		const Bool batchDone = finishedBatch(*sys, texture);

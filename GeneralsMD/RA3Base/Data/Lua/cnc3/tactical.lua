@@ -323,8 +323,12 @@ local function attachRadar(stage, skinFn)
     local wx, wy = radarToWorld(ui.mouse())
     if not wx then return end
     if aim.what() then
-      aim.at(wx, wy)
-      return
+      if game.tacticalCmdModes and game.tacticalCmdModes() and aim.isOrderMode and aim.isOrderMode() then
+        aim.cancel()
+      else
+        aim.at(wx, wy)
+        return
+      end
     end
     radarState.dragging = true
     game.lookAt(wx, wy)
@@ -338,14 +342,34 @@ local function attachRadar(stage, skinFn)
   surface:on("rightClick", function()
     local wx, wy = radarToWorld(ui.mouse())
     if not wx then return end
+    if aim.what() and game.tacticalCmdModes and game.tacticalCmdModes() then
+      if aim.isOrderMode and aim.isOrderMode() then
+        aim.at(wx, wy)
+      else
+        aim.cancel()
+      end
+      return
+    end
     local ids = {}
+    local rallyIds = {}
     for _, id in ipairs(game.selection() or {}) do
       local o = game.object(id)
-      if o and o.owner == game.localPlayer() and not o.structure then
-        ids[#ids + 1] = id
+      if o and o.owner == game.localPlayer() then
+        if not o.structure then
+          ids[#ids + 1] = id
+        elseif o.rallies then
+          rallyIds[#rallyIds + 1] = id
+        end
       end
     end
-    if #ids == 0 then return end
+    if #ids == 0 then
+      if #rallyIds > 0 and game.tacticalCmdModes and game.tacticalCmdModes() then
+        for _, bid in ipairs(rallyIds) do
+          game.rally(bid, wx, wy)
+        end
+      end
+      return
+    end
     local target = radarEnterable(ids, wx, wy)
     if target then
       local enter = {}
@@ -610,16 +634,45 @@ end
 
 local setCommandMode
 
+local function modeRmbScrollAllowed()
+  return game ~= nil and game.uiInputCamLetterbox ~= nil and game.uiInputCamLetterbox() == true
+end
+
+local function modeRmbDragExceeded(rd, x, y)
+  if not rd then
+    return false
+  end
+  local tol = (game and game.dragTolerance and game.dragTolerance()) or 25
+  local dx, dy = x - rd.x, y - rd.y
+  return dx * dx + dy * dy > tol * tol
+end
+
 local function modeCaptureInput(event, x, y)
   if not modeState or not modeState.mode then
     return false
   end
   if event == "move" then
+    if modeState.rightDown and modeRmbDragExceeded(modeState.rightDown, x, y) then
+      modeState.rightDown.dragged = true
+    end
     updateModeCursor(x, y)
     return false
-  elseif event == "press" or event == "rightPress" then
+  elseif event == "press" then
+    return true
+  elseif event == "rightPress" then
+    if modeRmbScrollAllowed() then
+      modeState.rightDown = { x = x, y = y, dragged = false }
+      return false
+    end
     return true
   elseif event == "rightRelease" then
+    if modeRmbScrollAllowed() then
+      local rd = modeState.rightDown
+      modeState.rightDown = nil
+      if not rd or rd.dragged or modeRmbDragExceeded(rd, x, y) then
+        return false
+      end
+    end
     setCommandMode(nil)
     return true
   elseif event == "release" then
@@ -1306,6 +1359,9 @@ function hud.onUpdate(screen, ms)
   selection.update(ms)
   updateRadar()
   updateTimers(ms)
+  if modeState and modeState.mode then
+    updateModeCursor(ui.mouse())
+  end
   if pausemenu.isOpen() or pausemenu.isStatusOpen() then
     helpbox.hide()
   else

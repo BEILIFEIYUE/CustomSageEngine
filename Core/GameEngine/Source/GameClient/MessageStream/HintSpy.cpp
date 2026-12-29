@@ -35,6 +35,7 @@
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/InGameUIExtension.h"
 /**
  * This message handler displays UI "hints" (ie: a rectangle for drag selection) based
  * upon the messages that pass through it.
@@ -115,7 +116,17 @@ GameMessageDisposition HintSpyTranslator::translateGameMessage(const GameMessage
 		case GameMessage::MSG_DO_ATTACKMOVETO:
 		case GameMessage::MSG_DO_FORCEMOVETO:
 		case GameMessage::MSG_ADD_WAYPOINT:
+			InGameUIExtension::get().onOrderMessage( msg );
 			TheInGameUI->createMoveHint( msg );
+			break;
+
+		//-----------------------------------------------------------------------------
+		case GameMessage::MSG_RA3_REVERSE_MOVE:
+		case GameMessage::MSG_RA3_MOVE_FACING:
+		case GameMessage::MSG_DO_SALVAGE:
+		case GameMessage::MSG_RA3_RALLY:
+		case GameMessage::MSG_SET_RALLY_POINT:
+			InGameUIExtension::get().onOrderMessage( msg );
 			break;
 
 		//-----------------------------------------------------------------------------

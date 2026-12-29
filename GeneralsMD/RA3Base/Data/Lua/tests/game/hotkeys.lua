@@ -518,7 +518,7 @@ local steps = {
         memo.rallyAt = { x = b.x + 220, y = b.y + 160, z = b.z }
       end
       if memo.rally == 2 then
-        if not worldClick("rallyClick", memo.rallyAt.x, memo.rallyAt.y, memo.rallyAt.z) then
+        if not worldClick("rallyClick", memo.rallyAt.x, memo.rallyAt.y, memo.rallyAt.z, game.tacticalCmdModes and game.tacticalCmdModes()) then
           return false
         end
         memo.rally = 3

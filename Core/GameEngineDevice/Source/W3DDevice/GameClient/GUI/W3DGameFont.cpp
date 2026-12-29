@@ -59,9 +59,37 @@
 #include <windows.h>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace
 {
+std::vector<FontCharsClass *> s_standaloneFontChars;
+
+FontCharsClass *getOrCreateFontChars(const char *name, int pointSize, bool isBold)
+{
+	if (WW3DAssetManager *am = WW3DAssetManager::Get_Instance())
+		return am->Get_FontChars(name, pointSize, isBold);
+
+	for (FontCharsClass *existing : s_standaloneFontChars)
+	{
+		if (existing->Is_Font(name, pointSize, isBold))
+		{
+			existing->Add_Ref();
+			return existing;
+		}
+	}
+
+	FontCharsClass *font = NEW_REF(FontCharsClass, ());
+	if (font->Initialize_GDI_Font(name, pointSize, isBold))
+	{
+		font->Add_Ref();
+		s_standaloneFontChars.push_back(font);
+		return font;
+	}
+
+	font->Release_Ref();
+	return nullptr;
+}
 /// (R10.7) whether a font (as GDI makes it from its name) has its own glyphs for Chinese, Japanese and Korean text:
 /// then the font draws them itself, not the language's Unicode font
 bool hasOwnCJK(const char *face, bool bold)
@@ -122,8 +150,8 @@ Bool W3DFontLibrary::loadFontData( GameFont *font )
 	const Int size = font->pointSize;
 	const Bool bold = font->bold;
 
-	// get the font data from the asset manager
-	FontCharsClass *fontChar = WW3DAssetManager::Get_Instance()->Get_FontChars( name, size, bold );
+	// get the font data from the asset manager (or standalone GDI glyph cache in SAGE 2.0)
+	FontCharsClass *fontChar = getOrCreateFontChars( name, size, bold != FALSE );
 
 	if( fontChar == nullptr )
 	{
@@ -139,7 +167,7 @@ Bool W3DFontLibrary::loadFontData( GameFont *font )
 	if (W3DWorldExtension::get().skipsFallbackUnicodeFontForOwnCJK() && hasOwnCJK(name, bold != FALSE))
 		return TRUE;
 	name = TheGlobalLanguageData ? TheGlobalLanguageData->m_unicodeFontName.str() : "Arial Unicode MS";
-	fontChar->AlternateUnicodeFont = WW3DAssetManager::Get_Instance()->Get_FontChars( name, size, bold );
+	fontChar->AlternateUnicodeFont = getOrCreateFontChars( name, size, bold != FALSE );
 
 	return TRUE;
 }
@@ -164,4 +192,21 @@ void W3DFontLibrary::releaseFontData( GameFont *font )
 }
 
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
+void W3DFontLibrary::freeAllGlyphCaches()
+{
+	if (WW3DAssetManager *am = WW3DAssetManager::Get_Instance())
+		am->Free_All_FontChars_Glyph_Caches();
+	for (FontCharsClass *f : s_standaloneFontChars)
+		f->Free_Glyph_Cache();
+}
+
+void W3DFontLibrary::releaseAllFontChars()
+{
+	while (!s_standaloneFontChars.empty())
+	{
+		FontCharsClass *f = s_standaloneFontChars.back();
+		s_standaloneFontChars.pop_back();
+		f->Release_Ref();
+	}
+}
 

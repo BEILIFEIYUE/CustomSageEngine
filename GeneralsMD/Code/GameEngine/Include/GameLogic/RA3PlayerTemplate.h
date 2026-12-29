@@ -83,8 +83,8 @@ public:
 	/** The engine's PlayerTemplates of a game's factions, in the order the lobby, the replays and network games number them:
 		* the name, the side, the colour, the starting building. All else is this class's; the engine's is there because
 		* everything finds a side by its number in ThePlayerTemplateStore. FactionAllies...; FactionRAUAllies... for the second
-		* data of the two at once (without its Civilian and Observer) */
-	static void makeEngineFactions(SageAssetManager *mgr, EngineFactions &out);
+		* data of the two at once (without its Civilian and Observer). onlyKnown: those there already, in their place */
+	static void makeEngineFactions(SageAssetManager *mgr, EngineFactions &out, Bool onlyKnown = FALSE);
 
 	const AsciiString &getEngineName() const { return m_engineName; }
 	const AsciiString &getRawName() const { return m_rawName; }

@@ -54,6 +54,7 @@
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3InGameUI.h"
 #include "GameClient/RA3MouseCursors.h"
+#include "GameClient/RA3OrderFeedback.h"
 #include "GameClient/RA3Lan.h"
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3UI.h"
@@ -227,7 +228,7 @@ void RA3InGameUI::refreshWorldCursor()
 	}
 
 	if (selCurFix && hintType == GameMessage::MSG_DO_MOVETO_HINT &&
-	    !TheInGameUI->isInAttackMoveToMode() && !TheInGameUI->isInForceMoveToMode() && !m_reverseMoveMode)
+	    !TheInGameUI->isInAttackMoveToMode() && !TheInGameUI->isInForceMoveToMode() && !m_reverseMoveMode && !m_placeRallyPointMode)
 	{
 		if (effDraw && CanSelectDrawable(effDraw, FALSE) && effObj && effObj->isLocallyControlled() && !effObj->isKindOf(KINDOF_MINE))
 		{
@@ -717,8 +718,14 @@ void RA3InGameUI::onClientUpdate()
 		++m_textFrame;
 	}
 	RA3Lan::update();
+	RA3OrderFeedback::update();
 	RA3Scripts::makeAskedSave();
 	RA3SavedGames::loadAsked();
+}
+
+void RA3InGameUI::onOrderMessage( const GameMessage *msg )
+{
+	RA3OrderFeedback::onClientOrderMessage( msg );
 }
 
 //-------------------------------------------------------------------------------------------------

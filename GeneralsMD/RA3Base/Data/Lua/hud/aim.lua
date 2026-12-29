@@ -33,8 +33,16 @@ end
 -- (R11.3) the aim's click mode on or off
 local function mode(a, on)
   if a and a.mode and game and game.commandMode then
-    game.commandMode(a.mode, on)
+    game.commandMode(a.mode, on, a.orderMode == true)
   end
+end
+
+local function tacticalOrderModeOn()
+  return game ~= nil and game.tacticalCmdModes ~= nil and game.tacticalCmdModes() == true
+end
+
+local function useRightClickForOrders()
+  return not (game ~= nil and game.useAlternateMouse ~= nil and game.useAlternateMouse() == false)
 end
 
 local function lost()
@@ -75,6 +83,74 @@ local function input(event, x, y)
   if not a then
     return false
   end
+  if a.orderMode then
+    local rightExec = useRightClickForOrders()
+    if event == "move" then
+      if a.rightDown and rmbDragExceeded(a.rightDown, x, y) then
+        a.rightDown.dragged = true
+      end
+      return false
+    elseif rightExec then
+      -- Retail RA3 1.12 (0xAC55A0, 0xAC5760, 0xACE010): right-click executes and pops the one-shot
+      -- tactical order mode; left-click cancels the mode and falls through to normal selection.
+      if event == "press" then
+        aim.cancel()
+        return false
+      elseif event == "rightPress" then
+        if rmbScrollAllowed() then
+          a.rightDown = { x = x, y = y, dragged = false }
+          return false
+        end
+        return true
+      elseif event == "rightRelease" then
+        if rmbScrollAllowed() then
+          local rd = a.rightDown
+          a.rightDown = nil
+          if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+            return false
+          end
+        end
+        local at = game.pick(x, y)
+        finishPick()
+        if at and at.x and (not a.takes or a.takes(at)) then
+          a.fn(at.x, at.y, at)
+        end
+        return true
+      end
+      return false
+    else
+      -- Classic left-click orders (byte_CE2FEC == 1): left-click executes, right-click cancels.
+      if event == "press" then
+        return true
+      elseif event == "release" then
+        local at = game.pick(x, y)
+        finishPick()
+        if at and at.x and (not a.takes or a.takes(at)) then
+          a.fn(at.x, at.y, at)
+        end
+        return true
+      elseif event == "rightPress" then
+        if rmbScrollAllowed() then
+          a.rightDown = { x = x, y = y, dragged = false }
+          return false
+        end
+        aim.cancel()
+        return false
+      elseif event == "rightRelease" then
+        if rmbScrollAllowed() then
+          local rd = a.rightDown
+          a.rightDown = nil
+          if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+            return false
+          end
+          aim.cancel()
+          return false
+        end
+        return false
+      end
+      return false
+    end
+  end
   if event == "move" then
     if a.rightDown and rmbDragExceeded(a.rightDown, x, y) then
       a.rightDown.dragged = true
@@ -114,10 +190,19 @@ end
 
 function aim.start(what, fn, clickMode, step, at, onCancel)
   aim.cancel()
-  current = { what = what, fn = fn, mode = clickMode, onCancel = onCancel }
+  local isOrder = (clickMode ~= nil) and tacticalOrderModeOn()
+  current = { what = what, fn = fn, mode = clickMode, onCancel = onCancel, orderMode = isOrder }
   ui.capture(input, lost)
-  cursor(what, step, at)
+  if isOrder then
+    cursor(nil)
+  else
+    cursor(what, step, at)
+  end
   mode(current, true)
+end
+
+function aim.isOrderMode()
+  return current ~= nil and current.orderMode == true
 end
 
 -- what is aimed goes only where takes(picked) says so

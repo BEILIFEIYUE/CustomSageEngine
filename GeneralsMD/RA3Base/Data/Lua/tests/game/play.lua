@@ -429,7 +429,11 @@ add({
         end
         local sx, sy = game.toScreen(tx, ty)
         if sx and over(nil, sx, sy) then
-          ui.input.click(sx, sy)
+          if game.tacticalCmdModes and game.tacticalCmdModes() then
+            ui.input.rightClick(sx, sy)
+          else
+            ui.input.click(sx, sy)
+          end
           memo.attackMoved = true
         end
         return false
