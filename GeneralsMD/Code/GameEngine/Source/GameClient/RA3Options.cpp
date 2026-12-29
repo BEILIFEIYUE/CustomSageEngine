@@ -27,6 +27,7 @@
 #include "Common/GameLOD.h"
 #include "Common/GlobalData.h"
 #include "Common/OptionPreferences.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "Common/version.h"
 #include "GameClient/Display.h"
 #include "GameClient/GameClient.h"
@@ -245,10 +246,16 @@ void applyVolume(const std::string &id, int v)
 	}
 	else if (id == "AUDIO_VOICE_LEVEL")
 		TheAudio->setVolume(f, static_cast<AudioAffect>(AudioAffect_Speech | AudioAffect_SystemSetting));
+	else if (id == "AUDIO_AMBIENT_LEVEL" && RA3AudioEngine::isActive())
+		RA3AudioEngine::setSubmixVolume(AVS_AMBIENT, f, TRUE);
+	else if (id == "AUDIO_MOVIE_LEVEL" && RA3AudioEngine::isActive())
+		RA3AudioEngine::setSubmixVolume(AVS_MOVIE, f, TRUE);
 }
 
 bool isVolume(const std::string &id)
 {
+	if (RA3AudioEngine::isActive() && (id == "AUDIO_AMBIENT_LEVEL" || id == "AUDIO_MOVIE_LEVEL"))
+		return true;
 	return id == "AUDIO_MUSIC_LEVEL" || id == "AUDIO_SOUNDFX_LEVEL" || id == "AUDIO_VOICE_LEVEL";
 }
 } // namespace
@@ -334,8 +341,18 @@ void RA3Options::begin()
 		addSlider("AUDIO_SOUNDFX_LEVEL", "audio", percent(sound2D > sound3D ? sound2D : sound3D));
 	}
 	addSlider("AUDIO_VOICE_LEVEL", "audio", percent(pref.getSpeechVolume()));
-	addSlider("AUDIO_AMBIENT_LEVEL", "audio", number(pref, "AmbientVolume", 100)).enabled = false;
-	addSlider("AUDIO_MOVIE_LEVEL", "audio", number(pref, "MovieVolume", 100)).enabled = false;
+	if (RA3AudioEngine::isActive())
+	{
+		const int defAmb = percent(SageAudioSettings::get().m_defaultAmbientVolume * 100.0f);
+		const int defMov = percent(SageAudioSettings::get().m_defaultMovieVolume * 100.0f);
+		addSlider("AUDIO_AMBIENT_LEVEL", "audio", number(pref, "AmbientVolume", defAmb));
+		addSlider("AUDIO_MOVIE_LEVEL", "audio", number(pref, "MovieVolume", defMov));
+	}
+	else
+	{
+		addSlider("AUDIO_AMBIENT_LEVEL", "audio", number(pref, "AmbientVolume", 100)).enabled = false;
+		addSlider("AUDIO_MOVIE_LEVEL", "audio", number(pref, "MovieVolume", 100)).enabled = false;
+	}
 	addCheck("AUDIO_HIGH_AQ", "audio", true).enabled = false;
 	addCheck("AUDIO_VOIP_ENABLE", "audio", false).enabled = false;
 	addSlider("AUDIO_VOIP_RECEIVE_LEVEL", "audio", 50).enabled = false;
@@ -454,6 +471,11 @@ void RA3Options::defaults(const std::string &group)
 		set("AUDIO_MUSIC_LEVEL", music);
 		set("AUDIO_SOUNDFX_LEVEL", sfx);
 		set("AUDIO_VOICE_LEVEL", voice);
+		if (RA3AudioEngine::isActive())
+		{
+			set("AUDIO_AMBIENT_LEVEL", percent(SageAudioSettings::get().m_defaultAmbientVolume * 100.0f));
+			set("AUDIO_MOVIE_LEVEL", percent(SageAudioSettings::get().m_defaultMovieVolume * 100.0f));
+		}
 	}
 	else if (group == "network")
 	{
@@ -575,6 +597,21 @@ void RA3Options::save()
 	{
 		text.format("%d", valueOf("AUDIO_VOICE_LEVEL"));
 		pref["VoiceVolume"] = text;
+	}
+	if (RA3AudioEngine::isActive())
+	{
+		if (changed("AUDIO_AMBIENT_LEVEL"))
+		{
+			text.format("%d", valueOf("AUDIO_AMBIENT_LEVEL"));
+			pref["AmbientVolume"] = text;
+		}
+		if (changed("AUDIO_MOVIE_LEVEL"))
+		{
+			text.format("%d", valueOf("AUDIO_MOVIE_LEVEL"));
+			pref["MovieVolume"] = text;
+		}
+		for (const char *id : {"AUDIO_AMBIENT_LEVEL", "AUDIO_MOVIE_LEVEL"})
+			applyVolume(id, valueOf(id));
 	}
 	for (const char *id : {"AUDIO_MUSIC_LEVEL", "AUDIO_SOUNDFX_LEVEL", "AUDIO_VOICE_LEVEL"})
 		applyVolume(id, valueOf(id));

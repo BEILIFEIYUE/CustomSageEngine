@@ -88,6 +88,7 @@
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/RA3AudioSettings4.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "Common/RA3CampaignData5.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameClient/View.h"
@@ -4211,6 +4212,247 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		char text[192];
 		snprintf(text, sizeof(text), "dynamicsp6 %s %s %.1f %s %s", w[2].c_str(), w[3].c_str(), val, w[4].c_str(), w[5].c_str());
+		expectResult(c, compare(val, w[4], (Real)atof(w[5].c_str())), text);
+		return;
+	}
+	// (Decoupled SAGE 2.0 Audio Engine verification commands)
+	// ra3audio camera <camX> <camY> <camZ> <lookX> <lookY> <lookZ> [<c0x> <c0y> <c1x> <c1y> <c2x> <c2y> <c3x> <c3y>]
+	// ra3audio clearcamera | submix <soundfx|voice|music|ambient|movie> <vol01>
+	// ra3audio synth <eventName> <typeMask:world|shrouded|ui> <loop:0|1> <ambient:0|1> <minRange> <maxRange> <vol> <minVol> [<offVolPct> <offMinPct>]
+	// ra3audio play <slot> <eventName> pos <x> <y> <z> | unit <name> | draw <name> | ui
+	// ra3audio stop <slot> | kill <slot> | animtest <unitName> <animHex> <fromFrame> <toFrame>
+	static std::map<std::string, AudioHandle> s_scnAudioSlots;
+	if (w[0] == "ra3audio" && w.size() >= 2)
+	{
+		if (w[1] == "clearcamera")
+		{
+			RA3AudioEngine::clearTestCameraOverride();
+			if (TheAudio)
+				TheAudio->update();
+		}
+		else if (w[1] == "resetSlots")
+		{
+			s_scnAudioSlots.clear();
+		}
+		else if (w[1] == "camera" && w.size() >= 8)
+		{
+			Coord3D cam = { (Real)atof(w[2].c_str()), (Real)atof(w[3].c_str()), (Real)atof(w[4].c_str()) };
+			Coord3D look = { (Real)atof(w[5].c_str()), (Real)atof(w[6].c_str()), (Real)atof(w[7].c_str()) };
+			Coord3D corners[4] = {};
+			Bool hasCorners = FALSE;
+			if (w.size() >= 16)
+			{
+				for (Int ci = 0; ci < 4; ++ci)
+				{
+					corners[ci].x = (Real)atof(w[8 + ci * 2].c_str());
+					corners[ci].y = (Real)atof(w[9 + ci * 2].c_str());
+					corners[ci].z = look.z;
+				}
+				hasCorners = TRUE;
+			}
+			RA3AudioEngine::setTestCameraOverride(cam, look, corners, hasCorners);
+			if (TheAudio)
+				TheAudio->update();
+		}
+		else if (w[1] == "submix" && w.size() >= 4)
+		{
+			const Real v = (Real)atof(w[3].c_str());
+			AudioVolumeSlider s = AVS_SOUNDFX;
+			if (w[2] == "voice") s = AVS_VOICE;
+			else if (w[2] == "music") s = AVS_MUSIC;
+			else if (w[2] == "ambient") s = AVS_AMBIENT;
+			else if (w[2] == "movie") s = AVS_MOVIE;
+			RA3AudioEngine::setSubmixVolume(s, v, TRUE);
+			if (TheAudio)
+				TheAudio->update();
+		}
+		else if (w[1] == "synth" && w.size() >= 10 && TheAudio)
+		{
+			AudioEventInfo *info = TheAudio->newAudioEventInfo(w[2].c_str());
+			if (info != nullptr)
+			{
+				info->m_audioName = w[2].c_str();
+				info->m_soundType = AT_SoundEffect;
+				AsciiString sampleClip("ScnSynthClip");
+				const AudioEventInfoHash &allInfos = TheAudio->getAllAudioEvents();
+				for (AudioEventInfoHash::const_iterator ait = allInfos.begin(); ait != allInfos.end(); ++ait)
+				{
+					if (ait->second != nullptr && ait->second != info && !ait->second->m_sounds.empty()
+						&& !ait->second->m_sounds[0].isEmpty())
+					{
+						sampleClip = ait->second->m_sounds[0];
+						break;
+					}
+				}
+				info->m_sounds.assign(1, sampleClip);
+				UnsignedInt tmask = ST_EVERYONE;
+				if (w[3].find("world") != std::string::npos) tmask |= ST_WORLD;
+				if (w[3].find("shrouded") != std::string::npos) tmask |= ST_SHROUDED;
+				if (w[3].find("ui") != std::string::npos) tmask |= ST_UI;
+				info->m_type = tmask;
+				const Bool loops = atoi(w[4].c_str()) != 0;
+				info->m_control = loops ? AC_LOOP : 0;
+				info->m_loopCount = loops ? 0 : 1;
+				info->m_isAmbientStream = atoi(w[5].c_str()) != 0 ? TRUE : FALSE;
+				info->m_submixSlider = info->m_isAmbientStream ? AVS_AMBIENT : AVS_SOUNDFX;
+				info->m_minDistance = (Real)atof(w[6].c_str());
+				info->m_maxDistance = (Real)atof(w[7].c_str());
+				info->m_volume = (Real)atof(w[8].c_str());
+				info->m_minVolume = (Real)atof(w[9].c_str());
+				if (w.size() >= 11)
+					info->m_zoomedInOffscreenVolumePercent = (Real)atof(w[10].c_str());
+				if (w.size() >= 12)
+					info->m_zoomedInOffscreenMinVolumePercent = (Real)atof(w[11].c_str());
+			}
+		}
+		else if (w[1] == "play" && w.size() >= 5 && TheAudio)
+		{
+			AudioEventRTS ev(w[3].c_str());
+			if (w[4] == "pos" && w.size() >= 8)
+			{
+				Coord3D p = { (Real)atof(w[5].c_str()), (Real)atof(w[6].c_str()), (Real)atof(w[7].c_str()) };
+				ev.setPosition(&p);
+			}
+			else if (w[4] == "unit" && w.size() >= 6)
+			{
+				if (Object *uo = unitByName(w[5]))
+					ev.setObjectID(uo->getID());
+			}
+			else if (w[4] == "draw" && w.size() >= 6)
+			{
+				if (Object *uo = unitByName(w[5]))
+					if (uo->getDrawable())
+						ev.setDrawableID(uo->getDrawable()->getID());
+			}
+			s_scnAudioSlots[w[2]] = TheAudio->addAudioEvent(&ev);
+		}
+		else if (w[1] == "stop" && w.size() >= 3 && TheAudio)
+		{
+			std::map<std::string, AudioHandle>::iterator it = s_scnAudioSlots.find(w[2]);
+			if (it != s_scnAudioSlots.end())
+			{
+				TheAudio->removeAudioEvent(it->second);
+				TheAudio->update();
+			}
+		}
+		else if (w[1] == "kill" && w.size() >= 3 && TheAudio)
+		{
+			std::map<std::string, AudioHandle>::iterator it = s_scnAudioSlots.find(w[2]);
+			if (it != s_scnAudioSlots.end())
+				TheAudio->killAudioEventImmediately(it->second);
+		}
+		else if (w[1] == "inaudible" && w.size() >= 4)
+		{
+			if (Object *uo = unitByName(w[2]))
+			{
+				RA3WeaponStatuses::setByData(uo, "INAUDIBLE", atoi(w[3].c_str()) != 0 ? TRUE : FALSE);
+				if (TheAudio)
+					TheAudio->update();
+			}
+		}
+		else if (w[1] == "hide" && w.size() >= 4)
+		{
+			if (Object *uo = unitByName(w[2]))
+			{
+				if (Drawable *dr = uo->getDrawable())
+					dr->setDrawableHidden(atoi(w[3].c_str()) != 0 ? TRUE : FALSE);
+				if (TheAudio)
+					TheAudio->update();
+			}
+		}
+		else if (w[1] == "animtest" && w.size() >= 6)
+		{
+			if (Object *uo = unitByName(w[2]))
+			{
+				if (Drawable *dr = uo->getDrawable())
+				{
+					const Real f0 = (Real)atof(w[4].c_str());
+					const Real f1 = (Real)atof(w[5].c_str());
+					if (w[3] == "first")
+						RA3AnimationSoundClientBehavior::triggerFirstEntryForTest(dr, f0, f1);
+					else
+						RA3AnimationSoundClientBehavior::notifyAnimationFrames(
+							dr, (UnsignedInt)strtoul(w[3].c_str(), nullptr, 16), dr->getModelConditionFlags(), f0, f1, FALSE);
+				}
+			}
+		}
+		else if (w[1] == "tick" && TheAudio)
+		{
+			const Int n = w.size() >= 3 ? std::max(1, atoi(w[2].c_str())) : 1;
+			for (Int ti = 0; ti < n; ++ti)
+				TheAudio->update();
+		}
+		return;
+	}
+	// expect ra3audio <metric> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "ra3audio")
+	{
+		const RA3AudioDiagnostics d = RA3AudioEngine::getDiagnostics();
+		const SageAudioSettings &sas = SageAudioSettings::get();
+		Real val = 0.0f;
+		if (w[2] == "decoupled") val = RA3AudioEngine::isActive() ? 1.0f : 0.0f;
+		else if (w[2] == "settings_loaded") val = sas.isLoaded() ? 1.0f : 0.0f;
+		else if (w[2] == "vol_to_gain_exp") val = sas.m_volumeToGainConversionFactor;
+		else if (w[2] == "min_vol_before_fade") val = sas.m_minVolumeBeforeFade;
+		else if (w[2] == "max_vol_before_fade") val = sas.m_maxVolumeBeforeFade;
+		else if (w[2] == "min_sample_vol") val = sas.m_minSampleVolume;
+		else if (w[2] == "pan_radius") val = sas.m_panRadiusScaleValue;
+		else if (w[2] == "pan_size") val = sas.m_panSize;
+		else if (w[2] == "fade_sec") val = sas.m_timeToFadeAudio;
+		else if (w[2] == "max_voices") val = (Real)sas.m_maxVoices;
+		else if (w[2] == "max_ambient_streams") val = (Real)sas.m_maximumAmbientStreams;
+		else if (w[2] == "vol_mic_x") val = d.m_volumeMicPos.x;
+		else if (w[2] == "vol_mic_y") val = d.m_volumeMicPos.y;
+		else if (w[2] == "vol_mic_z") val = d.m_volumeMicPos.z;
+		else if (w[2] == "pan_mic_x") val = d.m_panningMicPos.x;
+		else if (w[2] == "pan_mic_y") val = d.m_panningMicPos.y;
+		else if (w[2] == "pan_mic_z") val = d.m_panningMicPos.z;
+		else if (w[2] == "zoom_boost") val = d.m_zoomBoost;
+		else if (w[2] == "zoom_fade") val = d.m_zoomFade;
+		else if (w[2] == "min_edge") val = d.m_minGroundEdgeLength;
+		else if (w[2] == "active_voices") val = (Real)d.m_activeVoices;
+		else if (w[2] == "tracked_loops") val = (Real)d.m_trackedLoops;
+		else if (w[2] == "dormant_loops") val = (Real)d.m_dormantLoops;
+		else if (w[2] == "ambient_reg") val = (Real)d.m_registeredAmbientStreams;
+		else if (w[2] == "ambient_playing") val = (Real)d.m_playingAmbientStreams;
+		else if (w[2] == "culled_add") val = (Real)d.m_culledOnAddCount;
+		else if (w[2] == "culled_inflight") val = (Real)d.m_culledInFlightCount;
+		else if (w[2] == "culled_shroud") val = (Real)d.m_shroudCulledCount;
+		else if (w[2] == "loop_wakes") val = (Real)d.m_loopWakeCount;
+		else if (w[2] == "loop_sleeps") val = (Real)d.m_loopSleepCount;
+		else if (w[2] == "anim_played") val = (Real)d.m_animSoundPlayedCount;
+		else if (w[2] == "anim_culled") val = (Real)d.m_animSoundCulledCount;
+		char text[160];
+		snprintf(text, sizeof(text), "ra3audio %s %.4f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// expect ra3audiovoice <slotOrEvent> <field> <op> <val>
+	if (w[0] == "expect" && w.size() >= 6 && w[1] == "ra3audiovoice")
+	{
+		RA3AudioVoiceSnapshot snap;
+		std::map<std::string, AudioHandle>::const_iterator sit = s_scnAudioSlots.find(w[2]);
+		if (sit != s_scnAudioSlots.end())
+			RA3AudioEngine::getVoiceSnapshotByHandle(sit->second, snap);
+		else
+			RA3AudioEngine::getVoiceSnapshotByName(w[2].c_str(), snap);
+
+		Real val = 0.0f;
+		if (w[3] == "found") val = snap.m_found ? 1.0f : 0.0f;
+		else if (w[3] == "handle_valid") val = (sit != s_scnAudioSlots.end() && sit->second >= AHSV_FirstHandle) ? 1.0f : 0.0f;
+		else if (w[3] == "playing") val = snap.m_isPlaying ? 1.0f : 0.0f;
+		else if (w[3] == "dormant") val = snap.m_isDormantLoop ? 1.0f : 0.0f;
+		else if (w[3] == "ambient") val = snap.m_isAmbientStream ? 1.0f : 0.0f;
+		else if (w[3] == "gated") val = snap.m_isGatedQuiet ? 1.0f : 0.0f;
+		else if (w[3] == "shrouded") val = snap.m_isShroudCulled ? 1.0f : 0.0f;
+		else if (w[3] == "dist_factor") val = snap.m_distanceFactor;
+		else if (w[3] == "perc_vol") val = snap.m_perceptualVolume;
+		else if (w[3] == "fade") val = snap.m_fadeFactor;
+		else if (w[3] == "gain") val = snap.m_finalGain;
+		else if (w[3] == "pan") val = snap.m_pan;
+		else if (w[3] == "lpf_hz") val = snap.m_lowPassCutoffHz;
+		char text[180];
+		snprintf(text, sizeof(text), "ra3audiovoice %s %s %.4f %s %s", w[2].c_str(), w[3].c_str(), val, w[4].c_str(), w[5].c_str());
 		expectResult(c, compare(val, w[4], (Real)atof(w[5].c_str())), text);
 		return;
 	}
