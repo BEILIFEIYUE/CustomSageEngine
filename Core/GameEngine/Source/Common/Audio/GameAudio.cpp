@@ -52,6 +52,7 @@
 #include "Common/AudioRandomValue.h"
 #include "Common/AudioRequest.h"
 #include "Common/AudioSettings.h"
+#include "Common/EngineExtension.h"
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
 #include "Common/GameMusic.h"
@@ -977,7 +978,7 @@ AudioEventInfo *AudioManager::newAudioEventInfo( AsciiString audioName )
 {
 	AudioEventInfo *eventInfo = findAudioEventInfo(audioName);
 	if (eventInfo) {
-		if (!TheGlobalData || !TheGlobalData->m_ra3Only)
+		if (EngineExtension::get().assertsUniqueAudioEvents())
 			DEBUG_CRASH(("Requested add of '%s' multiple times. Is this intentional? - jkmcd", audioName.str()));
 		return eventInfo;
 	}

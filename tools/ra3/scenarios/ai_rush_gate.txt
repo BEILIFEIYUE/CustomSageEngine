@@ -18,5 +18,9 @@ faction: Japan Allies
 every 2: within 1001 9999 pa heal
 every 2: within 1001 9999 k1 heal
 990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
-1240: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4new GGC_RA3_AI_SEND_AT_GIVEN_OLD expect k5 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+# (2026-12-28, 8C5850 -> 6DDC10 -> 8266D0(..., 1), E1: only an explicitly given target skips 525; k1 gets 525 at f523 and stops firing at rifle range ~151 > Distance 100 while k5 and k4 bonzai)
+1240: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4new GGC_RA3_AI_SEND_AT_GIVEN_OLD expect k5 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1240: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4new GGC_RA3_AI_SEND_AT_GIVEN_OLD expect k1 ready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+1240: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD ifr4old GGC_RA3_AI_SEND_AT_GIVEN_OLD expect k1 notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
 1250: quit

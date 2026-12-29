@@ -63,6 +63,8 @@ every 60: report v4 bk h1 h2 h3
 # where the one before it went: whether the barracks dies is the draws' only; build's e3_mirv_walk asks the walk itself. The line: before (=1)
 390: ifr4old GGC_RA3_SCATTER_WALK_OLD ifr4old GGC_RA3_SCATTER_PLACE_OLD ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
 280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk health > 42.7
-280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 expect bk health < 42.9
+# (12-27, 200) of the days before TOGGLE_RELOAD too, as the line above: at 280 nothing has come down yet. (Seen on w24: the ten go step by step, none over 100, from
+# the barracks towards the V4, one of them hurts it: the draws')
+280: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 expect bk health < 42.9
 290: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD quit
 400: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD quit

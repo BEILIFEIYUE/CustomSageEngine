@@ -3,8 +3,10 @@
 # gives back what is paid for it (7993D0, the reason 9), not its price; one built and not put down: all of it (800). The right
 # click (hold on) holds one going (nothing more paid), a second one cancels it; the left click (resume / build) goes on with one
 # held, nothing more queued.
-# A: built 30 steps (paid ceil(800 x 19.999998 / 100) = 160), "cancel": 5000 again.
-# B: right click after 30 steps: held, 161 paid, the money stays; left click (build): goes on (steps paid again), held again,
+# (199, 12-27) The first step is paid in the frame the order is carried out in (t44y, E3: 723F50 and the first 70F440 both f27; r45_result_A, eight (b)), so there is one
+# more by each time below than was written here: 31 (166), not 30 (160)
+# A: built 31 steps (paid ceil(800 x 20.67 / 100) = 166), "cancel": 5000 again.
+# B: right click after 31 steps: held, 166 paid, the money stays; left click (build): goes on (steps paid again), held again,
 #    right click again: cancelled, 5000.
 # C: built (800 paid, 4200), not put down, cancelled: 800 back, 5000 (t43y f1839, the reason 9 with 800).
 # GGC_RA3_YARD_PAY_OLD=1 (ifr4old): 800 when it starts, 800 back; the right click on one held cancels it as before (the
@@ -18,24 +20,24 @@ faction: Allies Soviet
 0: money 5000
 # A
 2: ay build AlliedPowerPlant
-33: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4840
+33: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4834
 33: ifr4old GGC_RA3_YARD_PAY_OLD expect money = 4200
 33: ay cancel AlliedPowerPlant
 35: expect ay construct AlliedPowerPlant none
 35: expect money = 5000
 # B
 40: ay build AlliedPowerPlant
-71: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4840
+71: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4834
 71: ay hold AlliedPowerPlant
 73: expect ay construct AlliedPowerPlant held
-73: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4840
+73: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4834
 100: expect ay construct AlliedPowerPlant held
-100: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4840
+100: ifr4new GGC_RA3_YARD_PAY_OLD expect money = 4834
 100: ay build AlliedPowerPlant
 102: ifr4new GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant building
 # (the old way the left click queues: refused, its queue busy; still held)
 102: ifr4old GGC_RA3_YARD_PAY_OLD expect ay construct AlliedPowerPlant held
-110: ifr4new GGC_RA3_YARD_PAY_OLD expect money < 4840
+110: ifr4new GGC_RA3_YARD_PAY_OLD expect money < 4834
 120: ay hold AlliedPowerPlant
 122: expect ay construct AlliedPowerPlant held
 130: ay hold AlliedPowerPlant

@@ -69,9 +69,6 @@
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/SelectionXlat.h"
 
-#include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/RA3CollectState.h"
-#include "GameLogic/RA3Commands.h"
 #include "GameClient/Keyboard.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Locomotor.h"
@@ -280,31 +277,14 @@ static Bool isSystemMessage( const GameMessage *msg );
 
 enum{ DROPPED_MAX_PARTICLE_COUNT = 1000};
 
-/// (Red Alert 3, A8CF20, E1) one of the selection at least reaches the crate (A87170, asked as a move there asks it), and one, not
-/// of need the same, is the player's own, does not fly and is no clone
-static Bool canSelectionCollect( const Object *crate )
-{
-	Bool reaches = TRUE;
-	if (CommandXlatExtension::get().canReach(crate->getDrawable(), crate->getPosition(), reaches) && !reaches)
-		return FALSE;
-	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
-	for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
-	{
-		const Object *unit = *it ? (*it)->getObject() : nullptr;
-		if (unit && unit->isLocallyControlled() && !unit->isUsingAirborneLocomotor() && !RA3WeaponStatuses::isOn(unit, "CLONED"))
-			return TRUE;
-	}
-	return FALSE;
-}
-
 static Bool canSelectionSalvage( const Object *targetObj)
 {
 	if (!targetObj) {
 		return FALSE;
 	}
 
-	if (RA3Collect::on() && RA3Collect::isCrate(targetObj)) {
-		return canSelectionCollect(targetObj);
+	if (CommandXlatExtension::get().isCollectableCrate(targetObj)) {
+		return CommandXlatExtension::get().canSelectionCollectCrate(targetObj);
 	}
 
 	if (!targetObj->isSalvageCrate()) {
@@ -2236,7 +2216,7 @@ GameMessage::Type CommandTranslator::handleSalvageCommand( Object *obj, CommandE
 		if (type == DO_COMMAND) {
 			msg = TheMessageStream->appendMessage(msgType);
 			msg->appendLocationArgument(*obj->getPosition());
-			if (RA3Collect::on() && RA3Collect::isCrate(obj))
+			if (CommandXlatExtension::get().isCollectableCrate(obj))
 				msg->appendObjectIDArgument(obj->getID());
 			pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), msgType);
 		}
@@ -2407,27 +2387,15 @@ GameMessage::Type CommandTranslator::handlePickUpPrisonerCommand( Drawable *draw
 }
 #endif
 
-/// (B0F6D0: the keyboard's state & 0x230, A86000, 4D8630) with SHIFT it is for all the player's factories. GGC_RA3_RALLY_ALL_OLD=1: for the selected
-static Bool ralliesAll()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_ALL_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && TheKeyboard != nullptr && TheKeyboard->isShift();
-}
-
 GameMessage::Type CommandTranslator::handleSetRallyPointCommand( const Coord3D *pos, CommandEvaluateType type )
 {
 	GameMessage::Type msgType = GameMessage::MSG_SET_RALLY_POINT;
 
 	if (type == DO_COMMAND) {
-		const DrawableList *allSelectedDrawables = TheInGameUI->getAllSelectedDrawables();
-		if (ralliesAll())
-		{
-			for (const Drawable *draw : *allSelectedDrawables)
-				if (draw != nullptr && draw->getObject() != nullptr)
-					RA3Commands::postRallyPoint( draw->getObject(), *pos, nullptr, TRUE );
+		if (CommandXlatExtension::get().postRallyPointForSelection(pos))
 			return msgType;
-		}
 
+		const DrawableList *allSelectedDrawables = TheInGameUI->getAllSelectedDrawables();
 		for (DrawableList::const_iterator it = allSelectedDrawables->begin(); it != allSelectedDrawables->end(); ++it) {
 			Drawable *draw = (*it);
 			if (draw && draw->getObject()) {
@@ -2443,31 +2411,6 @@ GameMessage::Type CommandTranslator::handleSetRallyPointCommand( const Coord3D *
 	}
 
 	return msgType;
-}
-
-// OpenCNC (Red Alert 3's 514: B0EF20, 4F23E0, 4D84C0) the rally point put onto one of the selected factories: that one has none any more, the
-// others send there what they make. GGC_RA3_RALLY_CANCEL_OLD=1: nothing happens
-static Bool isRallyOnFactory( const Object *obj )
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_CANCEL_OLD");
-	return obj != nullptr && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && obj->getDrawable() != nullptr
-		&& obj->getDrawable()->isSelected()
-		&& TheInGameUI->canSelectedObjectsDoAction( InGameUI::ACTIONTYPE_SET_RALLY_POINT, nullptr, InGameUI::SELECTION_ALL, FALSE );
-}
-
-static GameMessage::Type rallyOnFactory( const Object *under, CommandTranslator::CommandEvaluateType type )
-{
-	if (type == CommandTranslator::DO_HINT)
-	{
-		GameMessage *hint = TheMessageStream->appendMessage( GameMessage::MSG_SET_RALLY_POINT_HINT );
-		hint->appendLocationArgument( *under->getPosition() );
-		return GameMessage::MSG_SET_RALLY_POINT_HINT;
-	}
-	if (type == CommandTranslator::DO_COMMAND)
-		for (const Drawable *draw : *TheInGameUI->getAllSelectedDrawables())
-			if (draw != nullptr && draw->getObject() != nullptr)
-				RA3Commands::postRallyPoint( draw->getObject(), *under->getPosition(), under, ralliesAll() );
-	return GameMessage::MSG_SET_RALLY_POINT;
 }
 
 GameMessage::Type CommandTranslator::handleInvalidShotCommand( const Coord3D *pos )
@@ -2768,9 +2711,9 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 	{
 		return handleSetRallyPointCommand( pos, type );
 	}
-	else if( draw && isRallyOnFactory( obj ) )
+	else if( GameMessage::Type rallyFactoryResult = GameMessage::MSG_INVALID; draw && CommandXlatExtension::get().tryRallyOnSelectedFactory( obj, type, rallyFactoryResult ) )
 	{
-		return rallyOnFactory( obj, type );
+		return rallyFactoryResult;
 	}
 	else if( draw && result == ATTACKRESULT_INVALID_SHOT )
 	{

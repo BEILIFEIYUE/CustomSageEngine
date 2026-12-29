@@ -78,4 +78,13 @@ public:
 	virtual void styleDragBox(Real &width, UnsignedInt &color) const { }
 	virtual AsciiString getMoveHintModel() const { return AsciiString::TheEmptyString; }	///< empty: the engine's
 	virtual void getPlannedLines(std::vector<std::vector<Coord3D> > &lines) const { }
+	virtual Bool skipsFallbackUnicodeFontForOwnCJK() const { return FALSE; }
+	virtual Bool hasFrontEndShellMap() const { return TRUE; }
+	virtual Real minLetterBoxFraction() const { return 0.0f; }
+	virtual Bool fadesBottomLetterBoxBar() const { return FALSE; }
+	virtual Bool drawsTerrainBibs() const { return TRUE; }
+	virtual Bool createsDrawablesForNonW3DProps() const { return FALSE; }
+	virtual Int getShroudTexelsPerCell(Int smoothDefault) const { return 1; }
+	virtual Int getShroudDumpFrame() const { return -1; }
+	virtual Bool drawsDashedRallyLines() const { return FALSE; }
 };

@@ -64,7 +64,6 @@
 #include "GameClient/View.h"
 #include "GameClient/Water.h"
 
-#include "GameLogic/RA3Pathfinder.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (rules 4, P-E PF-11)
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/W3DWorldExtension.h"
@@ -277,8 +276,8 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass()
 	m_roadBuffer = nullptr;
 #endif
 #if DO_SCORCH
-	m_scorches = NEW W3DScorch(true);
-	m_staticScorches = NEW W3DScorch(false);
+	m_scorches = W3DScorch::create(true);
+	m_staticScorches = W3DScorch::create(false);
 #else
 	m_scorches = NEW W3DScorchDummy;
 	m_staticScorches = NEW W3DScorchDummy;

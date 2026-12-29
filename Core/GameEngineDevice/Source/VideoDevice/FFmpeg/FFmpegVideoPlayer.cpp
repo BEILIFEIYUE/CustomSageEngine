@@ -33,6 +33,7 @@
 #include "Lib/BaseType.h"
 #include "VideoDevice/FFmpeg/FFmpegVideoPlayer.h"
 #include "Common/AudioAffect.h"
+#include "Common/EngineExtension.h"
 #include "Common/GameAudio.h"
 #include "Common/GameMemory.h"
 #include "Common/GlobalData.h"
@@ -281,45 +282,18 @@ VideoStreamInterface*	FFmpegVideoPlayer::open( AsciiString movieTitle )
 	}
 	else
 	{
-		stream = openSageMovie( movieTitle );
+		stream = openExternalMovie( movieTitle );
 	}
 
 	return stream;
 }
 
-//============================================================================
-// FFmpegVideoPlayer::openSageMovie -- OpenCNC: Red Alert 3 keeps its movies as loose
-// files, <game>\Data\Movies\<name>.vp6 (EA's VP6 container), and their sound in the
-// archives, data\movies\<name>.snd (<Language>MovieAudio.big, EA SCHl).
-//============================================================================
-
-VideoStreamInterface* FFmpegVideoPlayer::openSageMovie( const AsciiString &movieTitle )
+VideoStreamInterface* FFmpegVideoPlayer::openExternalMovie( const AsciiString &movieTitle )
 {
-	if ( movieTitle.isEmpty() || (TheGlobalData->m_ra3GameDir.isEmpty() && TheGlobalData->m_rauGameDir.isEmpty()) )
+	File *video = nullptr;
+	File *sound = nullptr;
+	if ( !EngineExtension::openExternalMovie( movieTitle, video, sound ) )
 		return nullptr;
-	char videoPath[ _MAX_PATH ] = "";
-	File* video = nullptr;
-	const AsciiString *gameDirs[] = { &TheGlobalData->m_ra3GameDir, &TheGlobalData->m_rauGameDir };
-	for ( const AsciiString *gameDir : gameDirs )
-	{
-		if ( gameDir->isEmpty() )
-			continue;
-		snprintf( videoPath, ARRAY_SIZE(videoPath), "%s\\Data\\Movies\\%s.vp6", gameDir->str(), movieTitle.str() );
-		video = TheFileSystem->openFile( videoPath, File::READ | File::BINARY );
-		if ( video != nullptr )
-			break;
-	}
-	if ( video == nullptr )
-	{
-		snprintf( videoPath, ARRAY_SIZE(videoPath), "data\\movies\\%s.vp6", movieTitle.str() );
-		video = TheFileSystem->openFile( videoPath, File::READ | File::BINARY );
-	}
-	if ( video == nullptr )
-		return nullptr;
-	char soundPath[ _MAX_PATH ];
-	snprintf( soundPath, ARRAY_SIZE(soundPath), "data\\movies\\%s.snd", movieTitle.str() );
-	File* sound = TheFileSystem->openFile( soundPath, File::READ | File::BINARY );
-	DEBUG_LOG(( "FFmpegVideoPlayer: Red Alert 3 movie %s%s", videoPath, sound ? " with its sound" : " (no sound)" ));
 	return createStream( video, sound );
 }
 

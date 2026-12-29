@@ -23,12 +23,12 @@
 #include "Common/UnitTrace.h"
 
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Pathfinder/Path.h"
 #include "GameLogic/Pathfinder/PathNode.h"
-#include "GameLogic/SageFsm.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -131,9 +131,8 @@ void aiAfterUpdate(const Object *obj, AIUpdateInterface *ai)
 		(UnsignedInt)ai->getCurrentStateID(), goalObj ? (UnsignedInt)goalObj->getID() : 0u, bits(g.x), bits(g.y), bits(g.z),
 		(Int)ai->getLastCommandSource(), ai->isWaitingForPath() ? 1 : 0, ai->getPath() ? 1 : 0, ai->isMoving() ? 1 : 0,
 		ai->isIdle() ? 1 : 0);
-	// (rules 4, F0) the state path of a SageFsm machine
 	char fsm[64];
-	if (SageFsm::describeObject(obj, fsm, sizeof(fsm)))
+	if (GameLogicExtension::current().describeObjectStateMachine(obj, fsm, sizeof(fsm)))
 		line(obj, "fsm", "path=%s", fsm);
 }
 

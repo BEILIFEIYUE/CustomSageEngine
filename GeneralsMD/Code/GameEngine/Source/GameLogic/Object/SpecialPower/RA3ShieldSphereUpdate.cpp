@@ -270,7 +270,10 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 	// to nothing, so ours is the same: settled. A move under way: held from the next frame, on after it
 	// is down (R51C-86-4: doLocomotor's gate). GGC_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
 	if (isYurikoReflectShield())
-		RA3WeaponStatuses::set(obj, "SHIELDED", on);
+	{
+		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_SHIELD_REFLECT_OLD")))
+			RA3WeaponStatuses::set(obj, "REFLECTING", on);	// (Uprising 0x7B17C0 / 0x76F830, E2: status 0xE1 = 225 REFLECTING)
+	}
 	else if (ra3ShieldImmobileOn())
 		RA3WeaponStatuses::set(obj, "IMMOBILE", on);
 }
@@ -301,6 +304,20 @@ void RA3ShieldSphereUpdate::down()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (Uprising 0x754C40, E2) with InitiallyActive it is up as its owner is made, no power asked: YurikoShieldProp's, which her maps' scripts put
+	* there for its ten seconds. Called from RA3ObjectExtension::initDone once the object has its ID, statuses and partition entry.
+	* GGC_RAU_SHIELD_BORN_OLD=1: it never goes up */
+void RA3ShieldSphereUpdate::applyOnBirth(Object *obj)
+{
+	if (!obj || !Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_SHIELD_BORN_OLD")))
+		return;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+		if (RA3ShieldSphereUpdate *s = dynamic_cast<RA3ShieldSphereUpdate *>(*m))
+			if (s->getRA3ShieldSphereUpdateModuleData()->m_ra3InitiallyActive && s->m_until == 0)
+				s->up();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Its special power (the ActivateModuleSpecialPower's): up for Duration */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *,
@@ -317,6 +334,16 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowe
 			return FALSE;
 		down();		// (78A050, E1: down first, then up anew; its power is ready a frame before it ends)
 	}
+	up();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ShieldSphereUpdate::up()
+{
+	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
+	Object *obj = getObject();
+	const Bool asOriginal = startsAsOriginal();
 	m_started = TheGameLogic->getFrame();
 	m_until = m_started + std::max<UnsignedInt>(d->m_duration, 1);
 	m_absorbed = 0.0f;
@@ -341,7 +368,6 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowe
 		ra3Scan();
 		setWakeFrame(obj, UPDATE_SLEEP(1));
 	}
-	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -458,19 +484,6 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E169 12-06, bomb47: claude_docs/pkg_bomb_1206.md 9; 772EB0 / 772C40, E1 + E2) TheShieldSphereManager's sweep of a
-	projectile (in the original each frame's collision part, for every projectile a weapon launched: its step since the frame before,
-	6DAB30 / 6E0030): the step against each shield that is up; one that goes into a sphere from outside, unless the shield lets an
-	ally's through (ALLOW_ALLIES_PROJECTTILE_GOTHROUGH; KindOf ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES not read: one object), is put
-	where it went in and goes off there. STAND-IN: the sphere's middle the owner's position (no PositionOffset), its radius ours
-	(getRadius), a step that starts inside not caught (6F5930's case not read); used by the falling bombs only (DumbProjectileBehavior) */
-// (E249 12-13, the third cycle's group 2 no. 20 L9: t50a s = r50_t50a_result_B R50TB-21, E3: the shield on in its frame; 1379, inside
-// the sphere as it went up, not caught, 1380-1384 caught) a step that starts inside not caught: the original's, settled
-// (the comment only); (E255 12-13, the fourth cycle's no. 5: R51-33 / R51TA-10 / R51TA-11, r51_result_C, r51_trace_a s, E2 + E3: t51a's
-// Athena 1376 stood still, the fit takes only its own z 210; R = 50 + 150 x (2000 - taken) / 2000) the middle (the owner's position, the
-// Athena's data has no PositionOffset) and the radius' rule (getRadius' ra3AbsorbOn way) are the original's too: settled (the
-// comment only; the falling bombs' sweep here is BOMB-9's ra3SweepShot's stand-in all the same)
-//-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::rauSurfaceHit(const Coord3D &from, const Coord3D &to, Coord3D &hit) const
 {
 	return ra3SegmentSphere(ra3Middle(), getRadius(), from, to, hit);
@@ -488,9 +501,12 @@ Bool RA3ShieldSphereUpdate::ra3EndsOnShield(const Object *target, const Coord3D 
 }
 
 //-------------------------------------------------------------------------------------------------
+/** GGC_RA3_SHIELD_SWEEP_OLD=1 only: the falling bombs' own test (RA3ProjectileUpdateOld.inl). The original has one sweep for every shot, a falling bomb's
+	* too (773080, 772EB0, 772C40; ra3SweepShots): the sphere's middle is its owner's place + PositionOffset, its radius goes down with what the shield has taken
+	* (getRadius), and one that starts inside is not caught (6F5930; E3: R50TB-21, R51TA-10) */
+//-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3SweepHit(const Object *projectile, const Coord3D &from, const Coord3D &to, Coord3D &hit)
 {
-	// OpenCNC (rules 4, E178 12-06, BOMB-9) every projectile's sweep instead (ra3FrameStart): this falling bombs' stand-in not used
 	if (ra3SweepOn())
 		return FALSE;
 	if (s_up.empty() || !projectile)
@@ -768,8 +784,20 @@ Bool RA3ShieldSphereUpdate::ra3RegisterShot(const Object *projectile)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (SYS-2 / BOMB-9: 78E560 / 6E0030 at segment 1's end, 773080 in segment 2, E1 + E2) every object's pose, once a frame (its stamp),
-	not an IMMOBILE one (STAND-IN: the original saves one in its birth frame and while TOPPLING; nothing here reads an immobile pose);
+/** (78E560, E1) not an IMMOBILE one's, unless it is TOPPLING (GGC_RA3_POSE_TOPPLING_OLD=1: not then either). 1.12 has it also in the frame an
+	* IMMOBILE one is made. That changes nothing: its speed (6FD340, the only reader) is how far it is from there, 0 as long as it stays, and what is
+	* moved topples */
+//-------------------------------------------------------------------------------------------------
+static Bool hasItsPoseSaved(const Object *obj, UnsignedInt now)
+{
+	if (obj->isKindOf(KINDOF_IMMOBILE) &&
+		!(RA3WeaponStatuses::isOn(obj, "TOPPLING") && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_POSE_TOPPLING_OLD"))))
+		return FALSE;
+	return !(RA3ObjectExtension::poseHasSaved(obj) && RA3ObjectExtension::poseStamp(obj) == now);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (SYS-2 / BOMB-9: 78E560 / 6E0030 at segment 1's end, 773080 in segment 2, E1 + E2) every object's pose, once a frame (its stamp);
 	then table A's gone owners out (772840, the last in their place); each shot in the table (a gone one out the same way, looked at
 	again): swept against the shields up (772EB0 / 772C40), or none up (772A30) */
 //-------------------------------------------------------------------------------------------------
@@ -778,7 +806,7 @@ void RA3ShieldSphereUpdate::ra3SavePoses(UnsignedInt now)
 	if (!ra3SweepOn() && !RA3MagneticEffectUpdate::ra3PullOn() && !RA3PhysicsBehavior::ra3NewUpdate())	// (6FD340: every speed is read from it)
 		return;
 	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
-		if (!o->isKindOf(KINDOF_IMMOBILE) && !(RA3ObjectExtension::poseHasSaved(o) && RA3ObjectExtension::poseStamp(o) == now))
+		if (hasItsPoseSaved(o, now))
 			RA3ObjectExtension::savePose(o, now);
 }
 
@@ -787,8 +815,7 @@ void RA3ShieldSphereUpdate::ra3SavePose(Object *obj, UnsignedInt now)
 {
 	if (!ra3SweepOn() && !RA3MagneticEffectUpdate::ra3PullOn() && !RA3PhysicsBehavior::ra3NewUpdate())
 		return;
-	const Bool hasThisFrames = RA3ObjectExtension::poseHasSaved(obj) && RA3ObjectExtension::poseStamp(obj) == now;
-	if (!obj->isKindOf(KINDOF_IMMOBILE) && !hasThisFrames)
+	if (hasItsPoseSaved(obj, now))
 		RA3ObjectExtension::savePose(obj, now);
 }
 

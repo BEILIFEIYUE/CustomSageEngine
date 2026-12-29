@@ -428,7 +428,9 @@ void RA3Player::gain( Player *player, UnsignedInt money, Bool playSound, Bool tr
 }
 
 //=============================================================================
-/// (84A0B0, E1) what lasts on him takes the building too. (842660, the red alert's part: RA3RedAlertManager works on all he has, new or not)
+/// (84A0B0, E1) what lasts on him takes the building too. (842660, the red alert's part: RA3RedAlertManager works on all he has, new or not.)
+/// The area effect of his threat level is a new unit's alone (83C6A0, called by 84D460; 552920 tells the two apart by KindOf STRUCTURE): a building has it only from
+/// the next change of the level on (83C530). GGC_RA3_THREAT_BUILDING_OLD=1: at once
 void RA3Player::onStructureCreated( Object *builder, Object *structure )
 {
 	Player::onStructureCreated( builder, structure );
@@ -436,8 +438,8 @@ void RA3Player::onStructureCreated( Object *builder, Object *structure )
 	if (m_ra3RedAlertManager)
 	{
 		m_ra3RedAlertManager->onStructureCreated( structure );		// (842660)
-		// (83C6A0, E1: called from 84D460 only) his threat level's modifier is for units. GGC_RA3_THREAT_BUILT_OLD=1: buildings had it too
-		if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_THREAT_BUILT_OLD" ) ))
+		// (83C6A0, E1: called from 84D460 only) his threat level's modifier is for units. GGC_RA3_THREAT_BUILT_OLD=1 / GGC_RA3_THREAT_BUILDING_OLD=1: buildings had it too
+		if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_THREAT_BUILT_OLD" ) ) || !isNew( GGC_LOGIC_ENV( "GGC_RA3_THREAT_BUILDING_OLD" ) ))
 			m_ra3RedAlertManager->onObjectCreated( structure );
 	}
 }

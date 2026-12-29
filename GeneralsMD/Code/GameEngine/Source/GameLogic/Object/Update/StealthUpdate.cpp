@@ -45,7 +45,6 @@
 #include "Common/Xfer.h"
 
 #include "GameClient/ControlBar.h"
-#include "GameLogic/Module/CC3KWBodyFilterExtensions.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
@@ -85,7 +84,6 @@ StealthUpdateModuleData::StealthUpdateModuleData()
     m_ownDetectionEvaEvent = EVA_Invalid;
     m_grantedBySpecialPower = FALSE;
     m_grantKeptOnCommands = FALSE;
-	m_cc3Camouflage = FALSE;
 }
 
 
@@ -119,8 +117,6 @@ void StealthUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "BlackMarketCheckDelay",				INI::parseDurationUnsignedInt,  nullptr, offsetof( StealthUpdateModuleData, m_blackMarketCheckFrames ) },
     { "GrantedBySpecialPower",        INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantedBySpecialPower ) },
     { "GrantKeptOnCommands",          INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantKeptOnCommands ) },
-	{ "CC3Camouflage",                INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_cc3Camouflage ) },
-	{ "KWRequiresUpgrade",            INI::parseAsciiStringVectorAppend, nullptr, offsetof( StealthUpdateModuleData, m_kwRequiredUpgrades ) },
 
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -336,20 +332,12 @@ Bool StealthUpdate::allowedToStealth( Object *stealthOwner ) const
 		}
 	}
 
-	// OpenCNC (multi-game 1.3.12): not while really damaged (Command & Conquer 3's stealth tank: REALLYDAMAGED); its body's
-	// damage state, not its model
-	if( (flags & STEALTH_NOT_WHILE_REALLY_DAMAGED) && self->getBodyModule()->getDamageState() >= BODY_REALLYDAMAGED )
-		return FALSE;
-
 	//We need all required status or else we fail
 	if( !self->getStatusBits().testForAll( data->m_requiredStatus ) )
 		return FALSE;
 
 	//If we have any forbidden statii, then fail
 	if( self->getStatusBits().testForAny( data->m_forbiddenStatus ) )
-		return FALSE;
-
-	if( m_framesGranted == 0 && !CC3KWBodyFilterExtensions::invisibilityRequiresUpgradesSatisfied( self, data->m_kwRequiredUpgrades ) )
 		return FALSE;
 
 	//Do a quick preliminary test to see if we are restricted by firing particular weapons and we fired a shot last frame or this frame.

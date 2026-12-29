@@ -32,40 +32,21 @@ timebase: 15
 40: ta move near ta 300 0   # (once both have fired a while)
 40: tb move near tb 300 0
 every 3: report sa ta sb tb
-150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 6
-150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 5
-150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 6
-150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shots = 5
-150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
-150: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 5
-150: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
-150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
-150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sb shots = 6
-150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 50
-150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 44
-150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 47
-150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 47
-150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 48
-150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 137
-150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sa shotframe = 47
-150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 47
-150: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 46
-150: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 50
-150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
-150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
-150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 49
-150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 45
-150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect sb shotframe = 137
-150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 533
-150: ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 536
-150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 533
-150: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect ta health > 536
+# (199, 12-27) The numbers of 12-07 to 12-12, 5 or 6 shots and the last at 44 to 50, were those of a chase that went on past its range: the Hammers stand from 102 on, and the
+# soldiers stop now where they reach (174 from middle to middle: the AK47's AttackRange 150 and the tank's own size) and fire on. The reloads are drawn, so no exact counts: both copies do the same
+48: expect sa shots >= 4
+48: expect sb shots >= 4
+100: expect sa distance ta > 200
+100: expect sb distance tb > 200
+150: expect sa distance ta < 176
+150: expect sb distance tb < 176
+150: expect sa distance ta > 160
+150: expect sb distance tb > 160
+150: expect sa shots >= 7
+150: expect sb shots >= 7
+150: expect sa shotframe > 120
+150: expect sb shotframe > 120
 150: expect ta health < 536.5
-150: expect tb health > 533
-150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect tb health < 534
-150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect tb health < 536.5
-150: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect tb health < 534
-150: ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect tb health < 534
 150: ifr4old GGC_RA3_FIRE_ROUND_OLD expect sa shots >= 1
 150: ifr4old GGC_RA3_FIRE_ROUND_OLD expect sb shots >= 1
 151: quit

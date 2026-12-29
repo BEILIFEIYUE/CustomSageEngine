@@ -34,6 +34,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3HeightDieUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3ShapeTest.h"
 #include "GameLogic/TerrainLogic.h"
@@ -83,7 +84,8 @@ void RA3HeightDieUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3HeightDieUpdate::RA3HeightDieUpdate( Thing *thing, const ModuleData *moduleData )
 	: UpdateModule( thing, moduleData )
 {
-	setWakeFrame( getObject(), UPDATE_SLEEP_FOREVER );
+	if (!ra3HeightDieOn() || !RA3ObjectExtension::looksWhenMade())		// (6F2090, E2: no frame)
+		setWakeFrame( getObject(), UPDATE_SLEEP_FOREVER );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -120,7 +122,7 @@ void RA3HeightDieUpdate::onObjectCreated()
 	{
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 	}
-	else if (ra3HeightDieOn())
+	else if (ra3HeightDieOn() && !RA3ObjectExtension::looksWhenMade())
 	{
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 	}

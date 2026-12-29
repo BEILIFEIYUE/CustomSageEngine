@@ -34,6 +34,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/PartitionManager.h"
 #include <algorithm>
 
@@ -71,8 +72,9 @@ RA3DamageDynamicsCollide::~RA3DamageDynamicsCollide() {}
 
 /** Uprising's 7E8CB0 (E2), only while its dynamics run, and not against another one whose do. With OnlyKillOwnerWhenTriggered it dies, by the nugget's
 	* types, and nothing else is hurt. Else what it hits, if it hits a thing: a SIMPLE_OBJECT_PROP that a contact would knock off (EnableDynamicsCollide, not
-	* bouncing yet) is killed by those types; any other takes the damage. Not here: its share of it, how hard it hits of MaxMagnitude (the rigid body's own
-	* number, the contact's +36, which ours has not: all of it); more than one nugget (the importer takes the first; a campaign map alone has four).
+	* bouncing yet) is killed by those types; any other takes the damage. All of it: its share, how much the contact changes the speed of MaxMagnitude, 10, is all but for a graze
+	* (RA3DynamicsUpdate.cpp's head). A _FlingableProp has two nuggets, 300 CRUSH and OnlyKillOwnerWhenTriggered, here in one: what it hits takes the first's,
+	* then it dies by the second. GGC_RAU_THROWN_HURTS_OLD=1: it only dies.
 	* GGC_RAU_DYNAMICS_DAMAGE_OLD=1: both hurt, and one thrown by a shock wave hurts what is round it */
 void RA3DamageDynamicsCollide::hitWith(const RA3DamageDynamicsCollideModuleData &nugget, Object *other)
 {
@@ -81,9 +83,19 @@ void RA3DamageDynamicsCollide::hitWith(const RA3DamageDynamicsCollideModuleData 
 		return;
 	if (nugget.m_killSelfOnImpact)
 	{
+		// (m_damageAmount is a nugget's without OnlyKillOwnerWhenTriggered: the importer)
+		if (nugget.m_damageAmount > 0.0f && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_THROWN_HURTS_OLD")))
+			hurts(nugget, other);
 		obj->kill(nugget.m_damageType, nugget.m_deathType);
 		return;
 	}
+	hurts(nugget, other);
+}
+
+/// (0x7E8D50) what it hits, if it hits a thing
+void RA3DamageDynamicsCollide::hurts(const RA3DamageDynamicsCollideModuleData &nugget, Object *other)
+{
+	Object *obj = getObject();
 	if (other == nullptr || other->isEffectivelyDead())
 		return;
 	static const Int s_bouncing = ModelConditionFlags::getSingleBitFromName("EXPLODED_BOUNCING");

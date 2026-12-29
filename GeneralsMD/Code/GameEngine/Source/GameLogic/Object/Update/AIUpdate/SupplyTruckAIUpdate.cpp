@@ -29,7 +29,6 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GlobalData.h"
-#include "GameLogic/SageAIStates.h"
 #include "Common/Player.h"
 #include "Common/ResourceGatheringManager.h"
 #include "Common/ThingTemplate.h"
@@ -68,9 +67,6 @@ enum {
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* SupplyTruckAIUpdate::makeStateMachine()
 {
-	// (Command & Conquer 3's and Kane's Wrath's harvester may still be this module: SageObjectImport.cpp)
-	if (TheGlobalData->m_ra3Only)
-		return newInstance(SageAIStateMachine)( getObject(), "SupplyTruckAIUpdateMachine", nullptr );
 	return newInstance(ZHAIStateMachine)( getObject(), "SupplyTruckAIUpdateMachine");
 }
 
@@ -82,9 +78,6 @@ SupplyTruckAIUpdate::SupplyTruckAIUpdate( Thing *thing, const ModuleData* module
 	m_numberBoxes = 0;
 	m_forcePending = FALSE;
 	m_forcedBusyPending = FALSE;
-	m_cc3Cargo = 0;
-	if( getSupplyTruckAIUpdateModuleData()->m_cc3StartsGathering )
-		m_forcePending = TRUE;
 	m_supplyTruckStateMachine = newInstance(SupplyTruckStateMachine)( getObject() );
 	m_supplyTruckStateMachine->initDefaultState();
 
@@ -225,20 +218,12 @@ UnsignedInt SupplyTruckAIUpdate::getActionDelayForDock( Object *dock )
 	static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*) dock->findUpdateModule( key_warehouseUpdate );
 	if (warehouseModule) {
-		// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 crystal's boxes in the harvester's time for a full one
-		const UnsignedInt cc3Time = getSupplyTruckAIUpdateModuleData()->m_cc3HarvestTime;
-		if (cc3Time > 0)
-		{
-			const Int full = warehouseModule->getStartingBoxes();
-			return full > 0 ? std::max<UnsignedInt>(1, (cc3Time + full / 2) / full) : cc3Time;
-		}
 		return getSupplyTruckAIUpdateModuleData()->m_warehouseDelay;
 	}
 	static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
 	SupplyCenterDockUpdate *centerModule = (SupplyCenterDockUpdate*) dock->findUpdateModule( key_centerUpdate );
 	if (centerModule) {
-		// OpenCNC (multi-game 1.4.1): docked at least the refinery's MinDockTime (Command & Conquer 3)
-		return std::max<UnsignedInt>( getSupplyTruckAIUpdateModuleData()->m_centerDelay, centerModule->getCC3MinDockTime() );
+		return getSupplyTruckAIUpdateModuleData()->m_centerDelay;
 	}
 
 	return 0;
@@ -280,7 +265,8 @@ void SupplyTruckAIUpdate::xfer( Xfer *xfer )
 	xfer->xferBool(&m_forcePending);
 	if( version >= 2 )
 	{
-		xfer->xferInt(&m_cc3Cargo);
+		Int unusedCargo = 0;
+		xfer->xferInt(&unusedCargo);
 	}
 
 }
@@ -535,18 +521,6 @@ StateReturnType SupplyTruckWantsToPickUpOrDeliverBoxesState::update()
 	}
 
 	Int numBoxes = update->getNumberBoxes();
-	// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 harvester not yet full goes on to the next crystal near it (of the
-	// same field) first
-	const Real nearRange = update->cc3HarvestNearRange();
-	if (numBoxes > 0 && nearRange > 0.0f && numBoxes < update->getMaxBoxes())
-	{
-		Object* nextCrystal = manager->findBestSupplyWarehouse( owner );
-		if( nextCrystal && ThePartitionManager->getDistanceSquared( owner, nextCrystal, FROM_CENTER_2D ) <= nearRange * nearRange )
-		{
-			ownerAI->aiDock( nextCrystal, CMD_FROM_AI );
-			return STATE_SUCCESS;
-		}
-	}
 	if (numBoxes > 0)
 	{
 		// want a center.

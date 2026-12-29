@@ -20,6 +20,8 @@ public:
 	Bool isLoaded() const { return m_loaded; }
 	/// into TheAI's TAiData (once TheAI is there)
 	void applyToEngine() const;
+	/// from TheAI's TAiData for SAGE 2.0 games whose AIData comes from Data\INI\AIData.ini (CC3, KW)
+	void syncFromEngine();
 
 	Real m_structureSeconds = 0.0f;
 	Real m_teamSeconds = 0.0f;					///< +8: 815790

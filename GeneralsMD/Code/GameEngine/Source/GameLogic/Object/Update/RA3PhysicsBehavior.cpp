@@ -306,6 +306,10 @@ RA3PhysicsBehavior::RA3PhysicsBehavior(Thing *thing, const ModuleData *moduleDat
 	m_flight = nullptr;
 	m_crushKillFrame = 0;
 	m_crushKiller = INVALID_ID;
+	// (70F01C, E2) asleep till something throws it: awake for its first frame alone it left a gap in the updates' list, which its last entry filled, so of two
+	// planes that ask in the same frame the later came first. GGC_RA3_FIRST_WAKE_OLD=1: awake for a frame
+	if (ra3NewUpdate() && RA3ObjectExtension::looksWhenMade())
+		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
 //-------------------------------------------------------------------------------------------------

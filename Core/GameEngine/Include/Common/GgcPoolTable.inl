@@ -1214,3 +1214,8 @@
 { "CC3SalvagerInfo", 16, 16 },
 { "CC3TiberiumFieldModBehavior", 32, 32 },
 { "CC3FloodUpdate", 16, 16 },
+{ "CC3TeamPool", 64, 32 },
+{ "CC3TeamPrototypePool", 128, 32 },
+{ "CC3EngineAIPlayer", 16, 16 },
+{ "CC3EngineSkirmishPlayer", 16, 16 },
+{ "CC3StealthUpdateOld", 256, 64 },

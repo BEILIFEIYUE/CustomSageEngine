@@ -18,10 +18,10 @@ timebase: 15
 10: everyone stance HOLD_FIRE
 12: cy kill
 18: expect objects JapanConstructionYard = 0
+# (12-27) the power itself needs the yard: SpecialPowerFinalSquadron_L1's GameDependency has RequiredObject JapanConstructionYard (SpecialPowerTemplates.xml),
+# so without one no plane comes at all, and 7C8BB0's case 14 (the book's own place) cannot be reached with it
+19: expect spellbook cannotuse RA3_SpecialPowerFinalSquadron_L1
 20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
-21: expect objects JapanFinalSquadronAircraft = 5
-21: find f1 JapanFinalSquadronAircraft near start 620 330
-21: ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 > 2900
-21: ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 < 1510
+25: expect objects JapanFinalSquadronAircraft = 0
 400: expect objects JapanFinalSquadronAircraft = 0
 405: quit

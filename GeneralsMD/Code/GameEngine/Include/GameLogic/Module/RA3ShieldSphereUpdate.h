@@ -76,7 +76,8 @@ public:
 	Real m_ra3DurationSeconds = -1.0f;	///< RA3DurationSeconds: Duration as the data holds it, seconds (below 0: not given)
 	Real m_ra3ScanFrequency = -1.0f;	///< RA3ScanFrequency: ScanFrequency, seconds (below 0: not given)
 	Coord3D m_ra3Offset = { 0.0f, 0.0f, 0.0f };	///< RA3PositionOffset: the sphere's middle from its owner's position (6F5C50)
-	Bool m_ra3InitiallyActive = FALSE;	///< RA3InitiallyActive: no reader (no data sets it: STAND-IN)
+	/// RA3InitiallyActive: (Uprising 0x754C40) up as soon as its owner is made. 1.12's (7245D0) only looks at itself each frame, not up, and none of its data has it
+	Bool m_ra3InitiallyActive = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -94,8 +95,8 @@ public:
 
 	/// whether a shield that is up takes this damage to the victim (Object::attemptDamage): then it is not done
 	static Bool absorbs(const Object *victim, const DamageInfo *damage);
-	/// OpenCNC (rules 4, E169 12-06, bomb47; 772EB0 / 772C40, E1 + E2) a projectile's step from -> to through a shield's sphere that is up,
-	/// from outside, the shield not letting it through: where it went in (hit); the last such shield of the list (as 772C40)
+	/// GGC_RA3_SHIELD_SWEEP_OLD=1 only (the falling bombs' then; every shot's by itself is ra3SweepShots): a projectile's step from -> to through a
+	/// shield's sphere that is up, from outside, the shield not letting it through: where it went in (hit); the last such shield of the list
 	static Bool ra3SweepHit(const Object *projectile, const Coord3D &from, const Coord3D &to, Coord3D &hit);
 	/// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) the shields and black hole armors package
 	static Bool ra3SweepOn();	///< rules 4 and GGC_RA3_SHIELD_SWEEP_OLD not 1 (BOMB-9 / SYS-2 / CONST-3)
@@ -131,6 +132,7 @@ public:
 	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3ShieldSphereUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
+	static void applyOnBirth(Object *obj);
 	virtual void onDelete() override;
 	/// OpenCNC (rules 4, E178 12-06, R44C-7: 78A160 runs for a disabled owner and drops its shield, E2)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
@@ -162,6 +164,7 @@ protected:
 private:
 	Bool takes(const Object *victim, const DamageInfo *damage) const;
 	void setStatus(Bool on);
+	void up();
 	void down();
 	// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md)
 	Real ra3Max() const;		///< 7245D0: MaxDamage, at least 1

@@ -126,7 +126,7 @@ UpdateSleepTime RA3MonitorConditionUpdate::update()
 	m_triggered = FALSE;
 	if (d->m_dumpOre)
 	{
-		// (723E30) its OCL at the object; its load emptied, its look with it (the last box: CARRYING off)
+		// (723E30) its OCL at the object; its last load thrown away, its look with it (loseOneBox: GGC_RA3_QUEUE_DOCK_OLD=1's box)
 		RA3ObjectCreationList::create(d->m_ocl, obj, nullptr);
 		AIUpdateInterface *ai = obj->getAIUpdateInterface();
 		if (SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr)

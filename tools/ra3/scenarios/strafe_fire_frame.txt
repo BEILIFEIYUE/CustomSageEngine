@@ -51,8 +51,7 @@ every 1: report a1 a2 a3
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 health = 380
 370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 health = 380
-370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 gone
-370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 gone
+# (191, 12-27) a2 and a3 live (their healths checked at 370 below, as strafe_chooser and strafe_squad)
 # (12-26) the claim itself, plane by plane, in what can be seen of it: C, it asks and is ATTACKING (799BD0); C+1; C+2, it fires, which for a plane that is its own shot is the
 # start of its flight there, HELD (790D80; t50e, E3: 10 of 10). GGC_RA3_STRAFE_FIRE_FRAME_OLD=1 (C+1) is read by the flight of before alone, GGC_RA3_STRAFE_FLIGHT_OLD=1
 211: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect fs#5 nocondition ATTACKING

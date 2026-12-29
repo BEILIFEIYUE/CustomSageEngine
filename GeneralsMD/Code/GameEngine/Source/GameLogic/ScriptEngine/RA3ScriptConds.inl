@@ -972,12 +972,21 @@ Bool condExcessPower(const RA3ScriptCondition *c)
 	return FALSE;
 }
 
-/// 0x589180
+/// 0x589180 -> 838E10 (E1): who has hit him, by the player's own record (83BCA0, at each hit on a living one of his): a hit that took nothing counts,
+/// and his own. GGC_RA3_PLAYER_ATTACKED_OLD=1: only those that hurt, and not a thing's hit on itself
 Bool condPlayerAttacked(const RA3ScriptCondition *c)
 {
 	const std::vector<Player *> attackers = playersOf(c, 1);
+	const Bool hisRecord = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PLAYER_ATTACKED_OLD"));
 	for (const Player *victim : playersOf(c, 0))
 	{
+		if (hisRecord)
+		{
+			for (const Player *attacker : attackers)
+				if (victim->getAttackedBy(attacker->getPlayerIndex()))
+					return TRUE;
+			continue;
+		}
 		const auto by = state().playerAttackedByPlayers.find(victim->getPlayerIndex());
 		if (by == state().playerAttackedByPlayers.end())
 			continue;

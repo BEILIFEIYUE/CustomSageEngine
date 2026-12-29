@@ -29,6 +29,7 @@
 #define SAGE_DAMAGE_ENTRY(name) DAMAGE_##name,
 #define SAGE_DEATH_ENTRY(name) DEATH_##name,
 #define SAGE_TURRET_ENTRY(number) TURRET_##number,
+#define SAGE_WEAPONSLOT_LOOKUP_ENTRY(number, idx) { "RA3_SLOT" #number, idx },
 #define SAGE_TURRETAI_ENTRY(name) TURRETAI_##name,
 #define SAGE_WEAPONSET_ENTRY(name) WEAPONSET_##name,
 #define SAGE_WEAPONSET_NAME(name) "RA3_" #name,			// (as the saved games and the importer's lines have them)
@@ -98,6 +99,17 @@
 	X(7) \
 	X(8) \
 	X(9)
+
+#define SAGE_WEAPONSLOTS(X) \
+	X(4, 3) \
+	X(5, 4) \
+	X(6, 5) \
+	X(7, 6) \
+	X(8, 7) \
+	X(9, 8) \
+	X(10, 9) \
+	X(11, 10) \
+	X(12, 11)
 
 //-------------------------------------------------------------------------------------------------
 /** WeaponSetType: a status the object's weapons depend on, each object's own (RA3WeaponStatuses: SUBMERGED, WEAPON_UPGRADED_01...);

@@ -1659,6 +1659,9 @@ WeaponStore::~WeaponStore()
 	}
 	m_weaponTemplateVector.clear();
 	m_weaponTemplateHashMap.clear();
+	for (WeaponTemplate *wt : m_retiredWeaponTemplates)
+		deleteInstance(wt);
+	m_retiredWeaponTemplates.clear();
 	WeaponEffect::deleteAll();
 }
 
@@ -1773,6 +1776,29 @@ WeaponTemplate *WeaponStore::newWeaponTemplate(AsciiString name)
 	m_weaponTemplateHashMap[wt->m_nameKey] = wt;
 
 	return wt;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int WeaponStore::countUnresolvedProjectiles() const
+{
+	Int count = 0;
+	for (const WeaponTemplate *wt : m_weaponTemplateVector)
+		if (wt->m_projectileName.isNotEmpty() && wt->m_projectileTmpl == nullptr)
+			++count;
+	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponStore::retireWeaponTemplates(size_t first)
+{
+	for (size_t i = first; i < m_weaponTemplateVector.size(); ++i)
+	{
+		WeaponTemplate *wt = m_weaponTemplateVector[i];
+		m_weaponTemplateHashMap.erase(wt->getNameKey());
+		m_retiredWeaponTemplates.push_back(wt);
+	}
+	if (first < m_weaponTemplateVector.size())
+		m_weaponTemplateVector.resize(first);
 }
 
 //-------------------------------------------------------------------------------------------------

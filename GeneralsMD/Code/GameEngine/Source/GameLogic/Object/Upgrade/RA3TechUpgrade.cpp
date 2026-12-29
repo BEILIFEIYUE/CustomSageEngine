@@ -22,6 +22,8 @@
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Game.h"
+#include "Common/RA3Player.h"
 #include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -74,20 +76,23 @@ Bool RA3TechUpgrade::ownSteps()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (78B1D1, 79B52F -> 4D5400, 6DE540, E1; Uprising 7A0520, E1) between players only his own. In a mission nobody asks whose it is but the ObjectFilter, and
-/// the data's eight all say ALLIES (4D93C0: himself too): an ally's as well. GGC_RA3_TECH_ALLY_OLD=1: only his own
+/// (78B1D1, 79B52F -> 4D5400, 6DE540, E1; Uprising 4DBCE0, 7A0520, 7A0631, E1 + E2) between players only his own. In a mission nobody asks whose it is
+/// but the ObjectFilter, and the data's eight all say ALLIES (4D93C0: himself too): an ally's as well. GGC_RA3_TECH_ALLY_OLD=1 / GGC_RA3_TECH_ALLIES_OLD=1: only his own
 static Bool techServes(const Object *obj, const Player *of)
 {
 	const Player *its = obj->getControllingPlayer();
 	if (its == of)
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_ALLY_OLD");
-	return its != nullptr && of != nullptr && Sage::isRedAlert3Family() && TheGameLogic->isInSinglePlayerGame() && !(old != nullptr && old[0] == '1') &&
-		of->getRelationship(obj->getTeam()) == ALLIES;
+	if (its == nullptr || of == nullptr || !Sage::isRedAlert3Family() ||
+	    !(TheGameLogic->isInSinglePlayerGame() || RA3Game::isTestMission()) ||
+	    !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TECH_ALLY_OLD")) ||
+	    !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TECH_ALLIES_OLD")))
+		return FALSE;
+	return of->getRelationship(obj->getTeam()) == ALLIES;
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (78B0C0, 79B450, E1) those of a player's within its reach, its ObjectFilter's: a ball about it, about the square's corners when it is
+/// (78B0C0, 79B450, E1) those of a player's within its reach, its ObjectFilter's (the data's: Rule ANY and the things it names): a ball about it, about the square's corners when it is
 /// RECTANGULAR; of those the ones inside the square, which turns with it
 std::vector<Object *> RA3TechUpgrade::reach(const Object *from, const Player *of, const std::vector<AsciiString> &things, Real radius, Bool rectangular, IterOrderType order)
 {

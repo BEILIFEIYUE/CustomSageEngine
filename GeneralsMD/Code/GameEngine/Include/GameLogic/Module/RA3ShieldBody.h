@@ -65,6 +65,7 @@ public:
 	static void notifyShieldStatusChanged(Object *obj);
 
 	Real getShield() const { return m_shield; }
+	Real getMaxShield() const { return getRA3ShieldBodyModuleData() ? getRA3ShieldBodyModuleData()->m_shieldAmount : 0.0f; }
 	Bool isShieldEnabled() const { return m_enabled; }
 
 	virtual void attemptDamage(DamageInfo *damageInfo) override;

@@ -22,8 +22,10 @@ faction: Allies Soviet
 40: expect h1 seen
 50: camera at 2898 3310
 60: s1 kill
-120: expect h1 unseen
-300: h1 kill
+# (12-27, 200) what the dog saw stays in sight UnlookPersistDuration, 10 s (UnitAISettings; 992DF0, 6234A0, E1): till 360 of these frames. It was asked at 120,
+# and the hotel destroyed at 300, in sight still
+370: expect h1 unseen
+380: h1 kill
 every 120: report op e1 h1
 380: shot fogghost_post
 400: expect op owner enemy

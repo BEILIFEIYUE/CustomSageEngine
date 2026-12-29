@@ -3,12 +3,12 @@
 # at it (7B78D0): 7AEDB0 gives it to his player and tells it to stop (command 5, source 2) while it has no pilot yet, so 787500 keeps that
 # one, over what was there; then 745A50 (5): it has a pilot, and its AI's next update (7D9F10) runs the stop. So it does not go on.
 # The switch at 1: told to stop at the snipe already. The lines hold both ways.
-# Not run yet: the frames are estimates (temp_draws: ordered at 30, the snipe is at 61).
+# (12-27, 200) on the flat grass: at -900 -900 the tank stood on a cliff's cell, no way out of it (696FC0, E1: 23_search.md, 23b), and nobody got to it
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
 timebase: 15
 0: anchor at 1520 1980
-0: spawn na me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn na me SovietCommandoTech1 near start -420 -300 facing 0
 0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near na 300 -150 facing 90
 0: spawn c me SovietAntiInfantryInfantry near na 300 100 facing 90
 0: everyone stance HOLD_FIRE

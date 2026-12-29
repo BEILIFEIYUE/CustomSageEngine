@@ -1,15 +1,8 @@
-# The skirmish AI's team micromanager, SIEGE (rules 4, package 8B: GGC_RA3_AI_MICRO_SIEGE_OLD; claude_docs/aicombat_los_1205.md,
-# r43_result_C 2-(c) 8A4A20 / 8CE480, R43C-3, E1 + E2): with hostiles in sight, no hostile attacking a member and SiegeWeaponBuffer x
-# the hostiles' longest range < the free members' longest, the state is SIEGE (4) before CLEANUP / GATHER, and the members that
-# outrange the hostiles attack the hostile nearest the team; =1: never SIEGE. A hard Soviet computer (4 V4 rockets and 8 Hammers
-# given) and 4 Peacekeepers that hold fire on the way of its first attack (GrowingAttacks_Land). Expectations: ours (cal3
-# e152calcmb3): SIEGE at t 2436 (GATHER =1), then OPEN_TARGET.
-# (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
-# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
-# RA3_AI_REPORT=<seconds>: the computer's operations and its teams' micromanager states; GGC_DIAG_AIMICRO=1: each team's update.
-# (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
-# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
-# at the first look (8C9290). The state a team was in is asked with teamseen, which its tactic keeps. GGC_RA3_AI_TEAM_MICRO_OLD=1: the lines of the old rules, at their own times.
+# The skirmish AI's team, SIEGE (8A4A20, 8CE480, E1): CanUseSiegeState, a hostile one in sight that has nobody in its reach, the operation's own target not in sight, and one of the
+# team's weapons reaches farther than SiegeWeaponBuffer times any of theirs. Old rules: GGC_RA3_AI_MICRO_SIEGE_OLD, only with GGC_RA3_AI_TEAM_MICRO_OLD=1.
+# (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
+# (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# Four V4 rockets and eight Hammers on their way to Peacekeepers far behind. At t 1200 four Guardians that hold their fire come before them, healed all the time.
 players: 2
 observe: on
 ai p2: hard 1SovietBalanced
@@ -26,18 +19,27 @@ faction: Soviet Allies
 0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 2020
 0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 2020
 0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 2020
-0: spawn k1 p3 AlliedAntiInfantryInfantry at 3440 1480 facing 180
-0: spawn k2 p3 AlliedAntiInfantryInfantry at 3440 1520 facing 180
-0: spawn k3 p3 AlliedAntiInfantryInfantry at 3440 1560 facing 180
-0: spawn k4 p3 AlliedAntiInfantryInfantry at 3440 1600 facing 180
-0: k1 stance HOLD_FIRE
-0: k2 stance HOLD_FIRE
-0: k3 stance HOLD_FIRE
-0: k4 stance HOLD_FIRE
-every 600: report v1 h1 k1
-3600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 teamseen OPEN_TARGET
-3600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 teamseen CLEANUP
-3600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 teamseen COMBAT
-5000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect v1 teamseen SIEGE
-5000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect v1 teamseen OPEN_TARGET
-5010: quit
+0: spawn k1 p3 AlliedAntiInfantryInfantry at 3900 1460 facing 180
+every 2: k1 heal
+0: spawn k2 p3 AlliedAntiInfantryInfantry at 3900 1500 facing 180
+every 2: k2 heal
+0: spawn k3 p3 AlliedAntiInfantryInfantry at 3900 1540 facing 180
+every 2: k3 heal
+0: spawn k4 p3 AlliedAntiInfantryInfantry at 3900 1580 facing 180
+every 2: k4 heal
+2400: spawn n1 p3 AlliedAntiVehicleVehicleTech1 at 3150 1470 facing 180
+2401: n1 stance HOLD_FIRE
+every 2: within 2401 99999 n1 heal
+2400: spawn n2 p3 AlliedAntiVehicleVehicleTech1 at 3150 1530 facing 180
+2401: n2 stance HOLD_FIRE
+every 2: within 2401 99999 n2 heal
+2400: spawn n3 p3 AlliedAntiVehicleVehicleTech1 at 3150 1590 facing 180
+2401: n3 stance HOLD_FIRE
+every 2: within 2401 99999 n3 heal
+2400: spawn n4 p3 AlliedAntiVehicleVehicleTech1 at 3150 1650 facing 180
+2401: n4 stance HOLD_FIRE
+every 2: within 2401 99999 n4 heal
+every 600: report v1 h1 n1
+2390: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 teamnotseen SIEGE
+2900: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 teamseen SIEGE
+2910: quit

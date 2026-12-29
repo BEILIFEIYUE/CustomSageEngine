@@ -145,6 +145,18 @@ RA3ObjectCreationListStore::~RA3ObjectCreationListStore()
 	for (RA3OCNugget *nugget : m_ownedNuggets)
 		delete nugget;
 	m_ownedNuggets.clear();
+	for (RA3OCNugget *nugget : m_retiredNuggets)
+		delete nugget;
+	m_retiredNuggets.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectCreationListStore::retireAll()
+{
+	for (OCLMap::iterator it = m_ocls.begin(); it != m_ocls.end(); ++it)
+		it->second.clear();
+	m_retiredNuggets.insert(m_retiredNuggets.end(), m_ownedNuggets.begin(), m_ownedNuggets.end());
+	m_ownedNuggets.clear();
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -127,11 +127,6 @@ public:
 	UnsignedInt m_centerDelay;
 	UnsignedInt m_warehouseDelay;
 	Real m_warehouseScanDistance;
-	Bool m_cc3StartsGathering;	///< OpenCNC (multi-game 1.4.1): a Command & Conquer 3 harvester goes to work by itself once made
-	/// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 harvester: a crystal's boxes take it this long (frames), and it
-	/// goes on to the next crystal within CC3HarvestNearRange before it goes back (0: as the engine's trucks, back with what it has)
-	UnsignedInt m_cc3HarvestTime;
-	Real m_cc3HarvestNearRange;
  	AudioEventRTS m_suppliesDepletedVoice;						///< Sound played when I take the last box.
 
 	SupplyTruckAIUpdateModuleData()
@@ -140,9 +135,6 @@ public:
 		m_centerDelay = 0;
 		m_warehouseDelay = 0;
 		m_warehouseScanDistance = 100;
-		m_cc3StartsGathering = FALSE;
-		m_cc3HarvestTime = 0;
-		m_cc3HarvestNearRange = 0.0f;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -156,9 +148,6 @@ public:
 			{ "SupplyWarehouseActionDelay", INI::parseDurationUnsignedInt, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_warehouseDelay ) },
 			{ "SupplyWarehouseScanDistance", INI::parseReal, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_warehouseScanDistance ) },
  			{ "SuppliesDepletedVoice", INI::parseAudioEventRTS, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_suppliesDepletedVoice) },
-			{ "CC3StartsGathering", INI::parseBool, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_cc3StartsGathering ) },
-			{ "CC3HarvestTime", INI::parseDurationUnsignedInt, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_cc3HarvestTime ) },
-			{ "CC3HarvestNearRange", INI::parseReal, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_cc3HarvestNearRange ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
     p.add(dataFieldParse);
@@ -191,12 +180,9 @@ public:
 	virtual ObjectID getPreferredDockID() const = 0;
 	virtual UnsignedInt getActionDelayForDock( Object *dock ) = 0;
 	virtual Int getUpgradedSupplyBoost() const = 0;
-
-	virtual void addCargoValue( Int /*value*/ ) {}
+	virtual void addCargoValue( Int /*value*/ ) { }
 	virtual Int takeCargoValue() { return 0; }
 	virtual Int getCargoValue() const { return 0; }
-	/// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 harvester fills up at the crystals within this of it first (0: no)
-	virtual Real cc3HarvestNearRange() const { return 0.0f; }
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -237,11 +223,6 @@ public:
 	virtual UnsignedInt getActionDelayForDock( Object *dock ) override;
 	virtual Int getUpgradedSupplyBoost() const override { return 0; }
 
-	virtual void addCargoValue( Int value ) override { m_cc3Cargo += value; }
-	virtual Int takeCargoValue() override { const Int v = m_cc3Cargo; m_cc3Cargo = 0; return v; }
-	virtual Int getCargoValue() const override { return m_cc3Cargo; }
-	virtual Real cc3HarvestNearRange() const override { return getSupplyTruckAIUpdateModuleData()->m_cc3HarvestNearRange; }
-
 	virtual UpdateSleepTime update() override;
 
 protected:
@@ -259,6 +240,5 @@ private:
 	Bool											m_forcedBusyPending;	// A supply truck can't tell the difference between Idle since
 																									// I'm between docking states, or a Stop command without help.
  	AudioEventRTS m_suppliesDepletedVoice;						///< Sound played when I take the last box.
-	Int												m_cc3Cargo;
 
 };

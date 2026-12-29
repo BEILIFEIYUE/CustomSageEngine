@@ -145,8 +145,8 @@ void RA3ObjectFilter::clear()
 	m_conditionsExclude.clear();
 	m_includeTemplates.clear();
 	m_excludeTemplates.clear();
-	m_includeTemplatesResolved = FALSE;
-	m_excludeTemplatesResolved = FALSE;
+	m_includeTemplatesResolved = 0;
+	m_excludeTemplatesResolved = 0;
 	m_ra3Include.clear();
 	m_ra3Exclude.clear();
 	m_ra3KindsKnown = TRUE;
@@ -447,9 +447,10 @@ Bool RA3ObjectFilter::includesThingTemplate(const ThingTemplate *tmpl) const
 	for (const AsciiString &t : m_includeThings)
 		if (sameFilterThingName(t, name))
 			return TRUE;
-	if (!m_includeTemplatesResolved && TheThingFactory)
+	if (TheThingFactory && m_includeTemplatesResolved != TheThingFactory->friend_getGeneration())
 	{
-		m_includeTemplatesResolved = TRUE;
+		m_includeTemplatesResolved = TheThingFactory->friend_getGeneration();
+		m_includeTemplates.clear();
 		resolveHashTemplates(m_includeThingHashes, m_includeThings, m_includeTemplates);
 	}
 	for (const ThingTemplate *tt : m_includeTemplates)
@@ -473,9 +474,10 @@ Bool RA3ObjectFilter::excludesThingTemplate(const ThingTemplate *tmpl) const
 	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
 	if (!old2)
 	{
-		if (!m_excludeTemplatesResolved && TheThingFactory)
+		if (TheThingFactory && m_excludeTemplatesResolved != TheThingFactory->friend_getGeneration())
 		{
-			m_excludeTemplatesResolved = TRUE;
+			m_excludeTemplatesResolved = TheThingFactory->friend_getGeneration();
+			m_excludeTemplates.clear();
 			resolveHashTemplates(m_excludeThingHashes, m_excludeThings, m_excludeTemplates);
 		}
 		for (const ThingTemplate *tt : m_excludeTemplates)

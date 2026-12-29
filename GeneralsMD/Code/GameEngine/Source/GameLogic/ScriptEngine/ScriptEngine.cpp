@@ -57,7 +57,6 @@
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptConditions.h"
 #include "GameLogic/ScriptEngine.h"
-#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/SidesList.h"
 
 
@@ -7852,8 +7851,7 @@ void ScriptEngine::notifyOfTeamDestruction(Team *teamDestroyed)
 	if (!teamDestroyed) {
 		return;
 	}
-	if (RA3Scripts::ownsTeamScripts())
-		RA3Scripts::forgetTeam(*teamDestroyed);
+	GameLogicExtension::current().onTeamDestroyed(*teamDestroyed);
 
 	VecSequentialScriptPtrIt it;
 	for (it = m_sequentialScripts.begin(); it != m_sequentialScripts.end(); /* empty */) {

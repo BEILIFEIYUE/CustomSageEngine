@@ -101,8 +101,8 @@ RA3StructureSellUpdate *RA3StructureSellUpdate::of(const Object *obj)
 
 /// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-08): a sale gives back the data's RefundValue when it has one
 /// (ThingTemplate::getRA3RefundValue: the refineries 500 / 300 / 550, the Soviet bunker 250), under rules 4 only
-/// (RA3Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_REFUND_OLD=1: the SellPercentage of its cost, as before. First
-/// version: the value as it is (IDA R34-12: whether the original scales it)
+/// (RA3Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_REFUND_OLD=1: the SellPercentage of its cost, as before. The
+/// value itself, less what it has lost of its health (544D10, E2)
 static Bool ra3RefundValueNew()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
@@ -114,8 +114,8 @@ static Bool ra3RefundValueNew()
 /// OpenCNC (rules 4, G2-6 / R41B-19; IDA round 41 B 1.7, E2: 544D10's machine code: the base its RefundValue, else int(the cost
 /// kept at its making x SellPercentage), times the body's vt+0x40 (6D5BC0: health / max health; 1.0 with no body), truncated;
 /// 54E400 pays it as the order is carried out, 84CA30 -> 8493A0, E1; t23c, E3: a whole battle lab (3000) sold at f8001, +1500
-/// at f8003) the sale's money at the order, by its health, and none at its end (update). STAND-IN: the cost kept at its making
-/// is not kept: the template's cost for the player now (as update's). Red Alert 3 under rules 4 unless GGC_RA3_REFUND_HEALTH_OLD=1
+/// at f8003) the sale's money at the order, by its health, and none at its end (update). The cost kept at its making
+/// (+1072) is RA3ObjectExtension::purchasePrice, set wherever the original sets it. Red Alert 3 under rules 4 unless GGC_RA3_REFUND_HEALTH_OLD=1
 /// (the whole of it at the end, as before)
 static Bool ra3RefundHealthOn()
 {

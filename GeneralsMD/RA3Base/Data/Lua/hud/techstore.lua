@@ -127,6 +127,13 @@ local function stagedCost(info)
   return total
 end
 
+-- one a protocol needs is bought or chosen. One game.protocols() does not list is the side's own or a rank's, and the player has it: else what needs
+-- it would not be listed either
+local function needMet(info, chosen, need)
+  local np = info[need]
+  return np == nil or np.bought or chosen[need] == true
+end
+
 local function pruneInvalidStaged(info)
   if not s or not s.staged then
     return
@@ -144,8 +151,7 @@ local function pruneInvalidStaged(info)
       local ok = pr ~= nil and not pr.bought
       if ok then
         for _, need in ipairs(pr.needs or {}) do
-          local np = info[need]
-          if not ((np and np.bought) or set[need]) then
+          if not needMet(info, set, need) then
             ok = false
             break
           end
@@ -185,8 +191,7 @@ local function refresh()
     if multi and pr and not pr.bought and not unlocked then
       local allNeeds = true
       for _, need in ipairs(pr.needs or {}) do
-        local np = info[need]
-        if not ((np and np.bought) or stagedSet[need]) then
+        if not needMet(info, stagedSet, need) then
           allNeeds = false
           break
         end

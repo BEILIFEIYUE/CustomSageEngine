@@ -31,7 +31,6 @@
 
 #include "Common/Player.h"
 #include "Common/Xfer.h"
-#include "GameLogic/Module/RA3DistributedMoney.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/TerrainLogic.h"
@@ -46,7 +45,6 @@
 SupplyCenterDockUpdateModuleData::SupplyCenterDockUpdateModuleData()
 {
 	m_grantTemporaryStealthFrames = 0;
-	m_cc3MinDockTime = 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -59,7 +57,6 @@ SupplyCenterDockUpdateModuleData::SupplyCenterDockUpdateModuleData()
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "GrantTemporaryStealth",		INI::parseDurationUnsignedInt,  nullptr, offsetof( SupplyCenterDockUpdateModuleData, m_grantTemporaryStealthFrames ) },
-		{ "CC3MinDockTime",		INI::parseDurationUnsignedInt,  nullptr, offsetof( SupplyCenterDockUpdateModuleData, m_cc3MinDockTime ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -118,20 +115,8 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 	value += getUpgradedSupplyBoostValue( supplyTruckAI );
 
 	Player *ownerPlayer = getObject()->getControllingPlayer();
-	const Int cargoValue = supplyTruckAI->takeCargoValue();
-	if( cargoValue > 0 )
-	{
-		while( supplyTruckAI->loseOneBox() )
-			;
-		value += (UnsignedInt)cargoValue;
-	}
 	while( supplyTruckAI->loseOneBox() )
 		value += ownerPlayer->getSupplyBoxValue();
-
-	// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 refinery: what fits in its player's storage buildings
-	// (CC3DistributedMoney), the rest is lost
-	if( value > 0 && RA3DistributedMoney::of( getObject() ) )
-		value = RA3DistributedMoney::store( getObject(), value );
 
 	if( value > 0)
 	{

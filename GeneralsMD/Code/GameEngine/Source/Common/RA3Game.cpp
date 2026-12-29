@@ -213,6 +213,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameClient/RA3Selection.h"
@@ -7562,6 +7563,15 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	return true;
 }
 
+/// the GameObjects imported by importOne and the content hash of the data each was made from (a map's own objects: two maps can
+/// have different ones of the same name)
+struct ImportedFrom
+{
+	SageAssetManager *mgr;
+	uint32_t typeId, instanceId, instanceHash;
+};
+static std::vector<ImportedFrom> g_importedFrom;
+
 static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, bool verbose, SageAssetManager *mgr = TheSageAssetManager)
 {
 	const Sage::Asset *a = mgr ? mgr->find("GameObject", name.c_str()) : nullptr;
@@ -7578,6 +7588,7 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		say("%s: not imported", name.c_str());
 		return false;
 	}
+	g_importedFrom.push_back({ mgr, a->typeId, a->instanceId, a->instanceHash });
 	// (a test aid) GGC_RA3_INI_DUMP=<part of a name>: the INI the importer made for such objects, in the log
 	static const char *iniDump = getenv("GGC_RA3_INI_DUMP");
 	if (iniDump && *iniDump)
@@ -7888,8 +7899,13 @@ void RA3Game::importGameData()
 
 void RA3Game::importAIData()
 {
-	if (!TheAI || !TheGlobalData->m_ra3Only || !SageAIDataSettings::get().isLoaded())
+	if (!TheAI || !TheGlobalData->m_ra3Only)
 		return;
+	if (!SageAIDataSettings::get().isLoaded())
+	{
+		SageAIDataSettings::get().syncFromEngine();
+		return;
+	}
 	SageAIDataSettings::get().applyToEngine();
 	say("AI data from %s (guard chase %u frames, retaliation %.0f)", Sage::gameName(Sage::currentGame()),
 	    TheAI->getAiData()->m_guardChaseUnitFrames, TheAI->getAiData()->m_maxRetaliateDistance);
@@ -8047,8 +8063,117 @@ void loadRA3StandaloneStoresFrom(SageAssetManager *mgr)
 }
 }
 
+// what importObjects read in when the engine started, in its order, and where its templates and weapons begin (remakeDefinitions)
+static std::vector<std::string> g_startObjects, g_rauStartObjects;
+static UnsignedShort g_firstTemplateID = 0;
+static size_t g_firstWeapon = 0;
+
+static void importStartObjects()
+{
+	Sage::ImportOptions opt = importOptions(TheSageAssetManager);
+	std::set<std::string> done;
+	for (const std::string &name : g_startObjects)
+		if (importOne(name, opt, done, true, TheSageAssetManager))
+			g_imported.push_back(name);
+	if (TheRauAssetManager != nullptr && !g_rauStartObjects.empty())
+	{
+		Sage::ScopedGame sg(TheRauAssetManager->game());
+		Sage::ImportOptions rauOpt = importOptions(TheRauAssetManager);
+		std::set<std::string> rauDone;
+		for (const std::string &name : g_rauStartObjects)
+			if (importOne(name, rauOpt, rauDone, true, TheRauAssetManager))
+				g_imported.push_back(Sage::objectName(name));
+	}
+}
+
+/** A mission's map comes with data of its own: its map.manifest has GameObjects, weapons, armors, upgrades... of the same names as
+	the game's (all 27 missions and five of the lessons do; none of the skirmish maps). The assets are found so as soon as its
+	streams are loaded, but the engine's definitions are made once: those of the start (the construction yards, the spell book,
+	all they use) and of the maps played before stayed as they were. So when the map's data is not what the definitions were
+	made from, they are all made anew, the start's in the same order; prepareMap reads in the rest. Back on a map without data of
+	its own they are the game's again. GGC_RA3_MAP_DATA_OLD=1: not, as before */
+static void remakeDefinitions(const std::string &map)
+{
+	static UnsignedInt s_madeWith = 0;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_DATA_OLD");
+	if ((old && old[0] == '1') || g_firstTemplateID == 0 || !TheThingFactory || !TheWeaponStore)
+		return;
+	std::string changed;
+	UnsignedInt signature = TheSageAssetManager->mapDataSignature(&changed);
+	if (TheRauAssetManager)
+		signature = signature * 31u + TheRauAssetManager->mapDataSignature(&changed);
+	bool same = signature == s_madeWith;
+	for (size_t i = 0; same && i < g_importedFrom.size(); ++i)
+	{
+		const ImportedFrom &from = g_importedFrom[i];
+		const Sage::Asset *now = from.mgr->database().find(from.typeId, from.instanceId);
+		same = now == nullptr || now->instanceHash == from.instanceHash;
+	}
+	if (same)
+		return;
+	if (TheGameLogic && TheGameLogic->getFirstObject() != nullptr)
+	{
+		say("map data: %s: objects of the last game are still there, the definitions stay", map.c_str());
+		return;
+	}
+	const DWORD start = GetTickCount();
+	s_madeWith = signature;
+	TheThingFactory->retireTemplates(g_firstTemplateID);
+	TheWeaponStore->retireWeaponTemplates(g_firstWeapon);
+	RA3WeaponTemplateStore::forgetVetProjectileNames();
+	if (TheRA3LocomotorTemplateStore)
+		TheRA3LocomotorTemplateStore->retireAll();
+	if (TheRA3ObjectCreationListStore)
+		TheRA3ObjectCreationListStore->retireAll();
+	if (TheRA3ExperienceLevelStore)
+		TheRA3ExperienceLevelStore->init();
+	g_commandIni.clear();
+	g_importedFrom.clear();
+	g_imported.clear();
+	RA3AI::resetData();
+	loadRA3StandaloneStoresFrom(TheSageAssetManager);
+	if (TheRauAssetManager)
+		loadRA3StandaloneStoresFrom(TheRauAssetManager);
+	importStartObjects();
+	// (as GameEngine::init does once all is read: the weapons' projectiles, the objects' names)
+	TheWeaponStore->postProcessLoad();
+	TheThingFactory->postProcessLoad();
+	const size_t count = changed.empty() ? 0 : std::count(changed.begin(), changed.end(), ' ') + 1;
+	say("map data: %s: %u definitions of its own; the engine's made anew (%u start objects, %u ms)", map.c_str(), (unsigned)count,
+	    (unsigned)(g_startObjects.size() + g_rauStartObjects.size()), (unsigned)(GetTickCount() - start));
+	if (getenv("GGC_RA3_MAP_DATA_LOG"))
+		say("map data: %s", changed.c_str());
+}
+
+/// (a test aid) GGC_RA3_MAP_DATA_LOG=1: what the map changes, and once the map is ready the engine's objects and weapons with the
+/// values such changes are mostly about: two logs can be compared
+static void logDefinitions()
+{
+	for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+	{
+		if (!RA3GameObjectTemplate::has(tt))
+			continue;
+		const RA3GameObjectTemplate &go = RA3GameObjectTemplate::of(tt);
+		Real health = 0.0f;
+		const ModuleInfo &modules = tt->getBehaviorModuleInfo();
+		for (Int i = 0; i < modules.getCount(); ++i)
+			if (const RA3ActiveBodyModuleData *body = dynamic_cast<const RA3ActiveBodyModuleData *>(modules.getNthData(i)))
+				health = body->m_maxHealth;
+		fprintf(stderr, "[ra3mapdata] object %s cost %d time %.3f vision %.1f health %.1f modules %d\n", tt->getName().str(),
+		        (int)go.getResourceInfo().getBuildCost(), go.getResourceInfo().getBuildTime(), go.getVisionInfo().getVisionRange(),
+		        health, (int)modules.getCount());
+	}
+	if (TheWeaponStore)
+		say("map data: %d weapons without their projectile", (int)TheWeaponStore->countUnresolvedProjectiles());
+}
+
 void RA3Game::importObjects()
 {
+	if (TheThingFactory && TheWeaponStore)
+	{
+		g_firstTemplateID = TheThingFactory->friend_getNextTemplateID();
+		g_firstWeapon = TheWeaponStore->getWeaponTemplateCount();
+	}
 	if (TheSageAssetManager)
 	{
 		static bool s_standaloneStoresLoaded = false;
@@ -8096,25 +8221,16 @@ void RA3Game::importObjects()
 		say("-ra3spawn needs the RA3 data (-ra3game)");
 		return;
 	}
-	Sage::ImportOptions opt = importOptions(TheSageAssetManager);
-	std::set<std::string> done;
-	for (const std::string &name : names)
-		if (importOne(name, opt, done, true, TheSageAssetManager))
-			g_imported.push_back(name);
-	if (TheRauAssetManager != nullptr && !rauNames.empty())
-	{
-		Sage::ScopedGame sg(TheRauAssetManager->game());
-		Sage::ImportOptions rauOpt = importOptions(TheRauAssetManager);
-		std::set<std::string> rauDone;
-		for (const std::string &name : rauNames)
-			if (importOne(name, rauOpt, rauDone, true, TheRauAssetManager))
-				g_imported.push_back(Sage::objectName(name));
-	}
+	g_startObjects = names;
+	g_rauStartObjects = rauNames;
+	importStartObjects();
 	// (0.4) RA3_IMPORT_ALL=1 (=dump: with the definitions not accepted): every GameObject of the game through the importer
 	// and the engine's INI, in name order; the ones the engine does not accept are reported with the part; then a
 	// summary (tests: with -ra3aidump <file>, the engine quits after it)
 	if (all)
 	{
+		Sage::ImportOptions opt = importOptions(TheSageAssetManager);
+		std::set<std::string> done;
 		std::vector<std::string> every;
 		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("GameObject")))
 			if (a->name && strncmp(a->name, "GameObject:", 11) == 0)
@@ -8242,6 +8358,7 @@ void RA3Game::loadMapAssets(const AsciiString &loadedMap)
 		if (!mapAudio.empty())
 			say("map audio: %u events imported, %u overridden from %s", added, overridden, folder.str());
 	}
+	remakeDefinitions(folder.str());
 }
 
 void RA3Game::prepareMap(const AsciiString &mapName)
@@ -8529,6 +8646,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
+	if (getenv("GGC_RA3_MAP_DATA_LOG"))
+		logDefinitions();
 	g_mapPrepared = GetTickCount();
 	if (!missing.empty())
 		say("  not found:%s", missing.c_str());

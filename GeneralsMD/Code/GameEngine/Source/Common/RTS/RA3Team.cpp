@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "Common/CC3Team.h"
 #include "Common/Dict.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
@@ -71,12 +72,6 @@ private:
 	const Object *const m_looker;
 };
 
-AIPlayer *makerOf( const Team *team )
-{
-	const RA3Player *player = RA3Player::of( static_cast<const Player *>(team->getControllingPlayer()) );
-	return player != nullptr ? player->getEngineAI() : nullptr;
-}
-
 Int countMembers( const Team *team )
 {
 	Int count = 0;
@@ -87,11 +82,21 @@ Int countMembers( const Team *team )
 
 }
 
+AIPlayer *RA3Team::makerOf( const Team *team )
+{
+	const RA3Player *player = RA3Player::of( static_cast<const Player *>(team->getControllingPlayer()) );
+	return player != nullptr ? player->getEngineAI() : nullptr;
+}
+
 //-------------------------------------------------------------------------------------------------
-RA3Team::RA3Team( TeamPrototype *proto, TeamID id ) : Team( proto, id )
+RA3Team::RA3Team( TeamPrototype *proto, TeamID id ) : RA3Team( proto, id, TRUE )
+{
+}
+
+RA3Team::RA3Team( TeamPrototype *proto, TeamID id, Bool takeSlot ) : Team( proto, id )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_PLACES_OLD");
-	if (proto != nullptr && !(old != nullptr && old[0] == '1'))
+	if (takeSlot && proto != nullptr && !(old != nullptr && old[0] == '1'))
 		takePlace();
 }
 
@@ -235,6 +240,8 @@ Bool RA3TeamPrototype::evaluateProductionCondition()
 //-------------------------------------------------------------------------------------------------
 Team *RA3TeamFactory::makeTeam( TeamPrototype *proto, TeamID id )
 {
+	if (CC3Team::active())
+		return newInstance(CC3Team)( proto, id );
 	if (RA3Team::stepsOwnWay() && RA3Team::targetsOwnWay())
 		return newInstance(RA3Team)( proto, id );
 	return newInstance(SageTeam)( proto, id );
@@ -262,6 +269,16 @@ TeamPrototype *RA3TeamFactory::makePrototype( const AsciiString &name, Player *o
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_MAP_KEYS_OLD");
 	Dict own;
+	if (CC3Team::active())
+	{
+		if (d != nullptr)
+		{
+			own = *d;
+			CC3Team::readMapKeys( own );
+			d = &own;
+		}
+		return newInstance(CC3TeamPrototype)( this, name, owner, isSingleton, d, id );
+	}
 	if (d != nullptr && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 	{
 		own = *d;
@@ -404,7 +421,7 @@ void RA3Team::runCreated( Team *team )
 	const TeamTemplateInfo *info = team->m_proto->getTemplateInfo();
 	team->m_created = FALSE;
 	if (info->m_scriptOnCreate.isNotEmpty())
-		RA3Scripts::runTeamScript( info->m_scriptOnCreate, team );
+		team->runScript( info->m_scriptOnCreate );
 }
 
 /// how many may be left for its "destroyed"
@@ -494,14 +511,14 @@ void RA3Team::step( Team *team )
 		team->m_prevSeeEnemy = team->m_seeEnemy;
 		team->m_seeEnemy = seesEnemy( team );
 		if (team->m_seeEnemy != team->m_prevSeeEnemy)
-			RA3Scripts::runTeamScript( team->m_seeEnemy ? info->m_scriptOnEnemySighted : info->m_scriptOnAllClear, team );
+			team->runScript( team->m_seeEnemy ? info->m_scriptOnEnemySighted : info->m_scriptOnAllClear );
 	}
 	if (info->m_scriptOnDestroyed.isNotEmpty())
 	{
 		team->m_curUnits = countMembers( team );
 		if (team->m_curUnits <= team->m_destroyThreshold)
 		{
-			RA3Scripts::runTeamScript( info->m_scriptOnDestroyed, team );
+			team->runScript( info->m_scriptOnDestroyed );
 			team->m_destroyThreshold = -1;		// (once)
 		}
 	}
@@ -510,7 +527,7 @@ void RA3Team::step( Team *team )
 		Bool anyone = FALSE;
 		const Bool idle = isIdle( team, anyone );
 		if (anyone && idle && team->m_wasIdle)
-			RA3Scripts::runTeamScript( info->m_scriptOnIdle, team );
+			team->runScript( info->m_scriptOnIdle );
 		team->m_wasIdle = idle;
 	}
 }

@@ -116,6 +116,9 @@ Bool hitWithin(const Object *o, Real seconds)
 	const BodyModuleInterface *body = o->getBodyModule();
 	const UnsignedInt *last = body ? body->getLastDamageTimestamp() : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_HIT_WITHIN_OLD");
+	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
+		return last && *last != 0xffffffffu && now <= *last + static_cast<UnsignedInt>(seconds * LOGICFRAMES_PER_SECOND);	// (7188A0, E1)
 	return last && *last > 0 && now <= *last + static_cast<UnsignedInt>(seconds * LOGICFRAMES_PER_SECOND);
 }
 

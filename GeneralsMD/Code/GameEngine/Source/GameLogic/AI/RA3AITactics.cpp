@@ -201,13 +201,23 @@ Bool isEnemyOf( const Player *me, const Object *o )
 	return o->getTeam() != nullptr && me->getRelationship(o->getTeam()) == ENEMIES;
 }
 
-/// (54D210 and the like) the middle of those of a team that are not inside something; FALSE: none
+/// (84F0C0, E1) selectable, not UNSELECTABLE, not inside something
+Bool selectableMember( const Object *o )
+{
+	static const Int unselectable = RA3WeaponStatuses::statusIndex("UNSELECTABLE");
+	static const Int selectable = RA3GameObjectTemplate::kindOfBit("SELECTABLE");
+	return o->getContainedBy() == nullptr && !RA3WeaponStatuses::isOn(o, unselectable) && hasKind(o, selectable);
+}
+
+/// (84F1C0 -> 84F0C0) the middle of those of a team that are selectable and not inside something; FALSE: none
 Bool middleOf( const std::vector<Object *> &units, Coord3D &middle )
 {
+	static const Int horde = RA3GameObjectTemplate::kindOfBit("HORDE");
+	const Bool filter112 = stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_SEND_TEAM_OLD"));
 	middle.x = middle.y = middle.z = 0.0f;
 	Int n = 0;
 	for (const Object *o : units)
-		if (o->getContainedBy() == nullptr)
+		if (filter112 ? (selectableMember(o) && !hasKind(o, horde)) : (o->getContainedBy() == nullptr))
 		{
 			middle.x += o->getPosition()->x;
 			middle.y += o->getPosition()->y;
@@ -408,7 +418,8 @@ Bool RA3AIPlayer::isTargeted( const Object *object ) const
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::fillSlot( TargetSlot &slot, const RA3AI::TargetDef &def, Bool expansion )
 {
-	const Real radius = def.threatRange;		// ThreatFinderRange, else DefaultThreatFindRadius
+	const Real radius = (!def.hasThreatRange && m_personality && stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_THREAT_RADIUS_OLD")))
+		? m_personality->defaultThreatFindRadius : def.threatRange;		// (486670, 8A8620) ThreatFinderRange, else DefaultThreatFindRadius
 	const Int me = m_player->getPlayerIndex();
 	// (the targets' distances: from the middle of its units; the garrisons': from a base)
 	Coord3D home = {0.0f, 0.0f, 0.0f};
@@ -969,6 +980,12 @@ void RA3AIPlayer::threatened( Int sort, Object *&first, Object *&second ) const
 
 Real RA3AIPlayer::threatAt( const Coord3D &at, Int sort ) const
 {
+	const Bool edge112 = stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_THREAT_EDGE_OLD"));
+	const auto within400 = [&at, edge112](const Object *o) {
+		if (edge112)
+			return !o->isOffMap() && RA3AI::isAbout(o) && toEdge(o, at) <= 400.0f;	// (88FBA0: mode 1 2D edge + BE8FCC)
+		return flat2(*o->getPosition(), at) <= 400.0f * 400.0f;
+	};
 	Real threat = 0.0f;
 	if (sort != RA3AI::SORT_THREAT_TO_GROUND && stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_THREAT_SORT_OLD")))
 	{
@@ -977,12 +994,12 @@ Real RA3AIPlayer::threatAt( const Coord3D &at, Int sort ) const
 		if (first == nullptr && second == nullptr)
 			return threat;
 		for (const Seen *s : m_threats)
-			if (flat2(*s->obj->getPosition(), at) <= 400.0f * 400.0f)
+			if (within400(s->obj))
 				threat += std::max(first ? damageRate(s->obj, first) : 0.0f, second ? damageRate(s->obj, second) : 0.0f);
 		return threat;
 	}
 	for (const Seen *s : m_threats)
-		if (flat2(*s->obj->getPosition(), at) <= 400.0f * 400.0f)
+		if (within400(s->obj))
 			threat += sort == RA3AI::SORT_THREAT_TO_GROUND ? RA3ConquerMetrics::dps(s->obj->getTemplate(), nullptr) : RA3AI::worthOf(s->obj);
 	return threat;
 }
@@ -1143,8 +1160,10 @@ void RA3AIPlayer::giveSlot( TargetSlot &slot, Int stateIndex, const Operation *b
 		{
 			Coord3D at;
 			Object *unit = unpackerOf(*by);
+			const Real rad = (!state.targets[i].def->hasThreatRange && m_personality && stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_THREAT_RADIUS_OLD")))
+				? m_personality->defaultThreatFindRadius : state.targets[i].def->threatRange;
 			if (unit != nullptr && m_build->placeFor(unit, *state.targets[i].def, at))
-				aimSlot(slot, nullptr, at, WHOSE_ANYONE, state.targets[i].def->threatRange);
+				aimSlot(slot, nullptr, at, WHOSE_ANYONE, rad);
 			continue;
 		}
 		fillSlot(slot, *state.targets[i].def, expansion);
@@ -1516,18 +1535,21 @@ static Int drawnFormation( size_t units )
 /// (88F730: 532; 8BA820: 556) a team sent there together: with UseAestheticsManager in a formation that faces the enemy nearest there
 void RA3AIPlayer::sendTeam( Operation &op, Team &team, const Coord3D &to )
 {
+	const Bool send112 = stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_SEND_TEAM_OLD"));
 	const std::vector<Object *> units = livingOf(team);
 	std::vector<ObjectID> ids;
 	for (const Object *o : units)
-		if (o->getContainedBy() == nullptr)
+		if (send112 ? selectableMember(o) : (o->getContainedBy() == nullptr))
 			ids.push_back(o->getID());
 	team.micro.still.clear();
+	if (send112)
+		team.micro.assigned.clear();		// (88F730, 8BA820: clears +668 m_assigned)
 	const Bool drawn = stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_FORMATION_DRAWN_OLD"));
 	if (ids.empty())
 	{
-		// (8BA820: it draws for all of the team, whoever can go)
-		if (drawn && !units.empty() && movesAsOriginal() && tacticOf(op).useAesthetics)
-			drawnFormation(units.size());
+		// (8BA820: draws for Span_keepBit count k = 0 -> 160 even when nobody outside is selectable)
+		if (drawn && (send112 || !units.empty()) && movesAsOriginal() && tacticOf(op).useAesthetics)
+			drawnFormation(send112 ? ids.size() : units.size());
 		return;
 	}
 	if (!movesAsOriginal())
@@ -1545,7 +1567,7 @@ void RA3AIPlayer::sendTeam( Operation &op, Team &team, const Coord3D &to )
 	}
 	const Object *enemy = nearestEnemy(to, FLT_MAX / 4.0f, units.front());
 	const Real facing = enemy ? DETMATH_atan2f(enemy->getPosition()->y - to.y, enemy->getPosition()->x - to.x) : 0.0f;
-	const Int formation = drawnFormation(drawn ? units.size() : ids.size());
+	const Int formation = drawnFormation(send112 || !drawn ? ids.size() : units.size());
 	RA3Orders::aiGroupForm(ids, to, facing, m_player, FALSE, formation);
 }
 
@@ -1990,7 +2012,10 @@ void RA3AIPlayer::stepExpansion( size_t i )
 		Real turned = 0.0f;
 		m_build->whereToUnpack(unit, into.power, into.building, place, turned);
 		RA3Orders::aiPlayerPowerAtLocation(unit, power, &place, turned, 0);
-		m_build->noteExpander(unit);
+		if (stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_EXPANDER_FRAME_OLD")))
+			m_lastExpansionFrame = TheGameLogic->getFrame();	// (8C8790, E1: SimpleExpansion always updates +2060)
+		else
+			m_build->noteExpander(unit);
 		return;
 	}
 	if (!teamsReady(op))
@@ -2361,9 +2386,23 @@ Bool RA3AIPlayer::rampage( Operation &op )
 Bool RA3AIPlayer::hasTime( const Operation &op, const Team &team, const Object *unit ) const
 {
 	const RA3AI::MicroDef *micro = tacticOf(op).teams[team.def].micro;
-	if (micro == nullptr || !stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_NOTHING_TO_DO_OLD")))
+	if (!stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_NOTHING_TO_DO_OLD")))
 		return unit->getAI() == nullptr || unit->getAI()->isIdle();
-	return hasNothingToDo(team.micro, *micro, unit) || TheGameLogic->getFrame() > team.micro.stateSince + framesOf(micro->maxTeamIdleTime);
+	if (micro != nullptr)
+		return hasNothingToDo(team.micro, *micro, unit) || TheGameLogic->getFrame() > team.micro.stateSince + framesOf(micro->maxTeamIdleTime);
+	if (!stepIsNew(GGC_LOGIC_ENV("GGC_RA3_AI_HAS_TIME_NOMICRO_OLD")))
+		return unit->getAI() == nullptr || unit->getAI()->isIdle();
+	// (8ACB40, 87FA70) without MicroDef: 30s state timeout, PARKED_AT_AIRFIELD, standsIdle, and states 16/77/1011
+	if (TheGameLogic->getFrame() > team.micro.stateSince + framesOf(30.0f))
+		return TRUE;
+	static const Int parked = RA3WeaponStatuses::statusIndex("PARKED_AT_AIRFIELD");
+	if (team.micro.errands.count(unit->getID()))
+		return FALSE;
+	const AIUpdateInterface *ai = unit->getAI();
+	if (RA3WeaponStatuses::isOn(unit, parked) || ai == nullptr || standsIdle(unit))
+		return TRUE;
+	const StateID state = ai->getMachineStateID();
+	return state == 16 || state == 77 || state == 1011;
 }
 
 /// (8AE690) within 600 of its base; else sent there, once one of them has nothing to do. Its base: the one HomeBaseCriteria, or

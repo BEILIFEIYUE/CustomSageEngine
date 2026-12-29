@@ -77,7 +77,8 @@ void RA3SuppressionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3SuppressionUpdate::RA3SuppressionUpdate(Thing *thing, const ModuleData *moduleData)
 	: UpdateModule(thing, moduleData), m_suppressedUntil(0), m_suppressedOn(FALSE), m_forceMoveOn(FALSE), m_looking(FALSE)
 {
-	setWakeFrame(getObject(), RA3Suppression::byModule() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER);	// (4EE040: awake as it is made, in its place)
+	if (!RA3Suppression::byModule() || !RA3ObjectExtension::looksWhenMade())		// (6F74B0, E2: no frame; 4EE040: awake as it is made, in its place)
+		setWakeFrame(getObject(), RA3Suppression::byModule() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER);
 }
 
 //-------------------------------------------------------------------------------------------------

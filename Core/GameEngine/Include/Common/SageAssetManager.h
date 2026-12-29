@@ -123,6 +123,10 @@ public:
 	/// when this has changed
 	UnsignedInt mapStreamsGeneration() const { return m_mapGeneration; }
 
+	/// the definitions (objects, weapons, armors, upgrades...) the loaded map's streams have instead of the game's own: a
+	/// number that is the same only while they are; 0: none (no map, or a map that changes nothing). names: which, if asked
+	UnsignedInt mapDataSignature(std::string *names = nullptr) const;
+
 	/// (R10.14) whether the game's GameObject an engine object (its template's name) is made from has a KindOf, by the
 	/// game's name of it (also one the engine has not got: NOT_SELLABLE, REFINERY); false when there is no such object or
 	/// KindOf. Per name and KindOf once (till the map's streams change); the data only, the same on every machine

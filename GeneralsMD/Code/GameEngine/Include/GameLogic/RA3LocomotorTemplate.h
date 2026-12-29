@@ -343,12 +343,14 @@ public:
 	RA3Locomotor *newLocomotor( const RA3LocomotorTemplate *tmpl, Real setSpeed, Real gravityMult ) const;
 
 	Int getTemplateCount() const { return (Int)m_templates.size(); }
+	void retireAll();	///< found no more, kept till the end (ThingFactory::retireTemplates: a map with other data)
 
 private:
 	void clearAll();
 
 	typedef std::map<NameKeyType, RA3LocomotorTemplate *, std::less<NameKeyType> > TemplateMap;
 	TemplateMap m_templates;
+	std::vector<RA3LocomotorTemplate *> m_retired;	///< retireAll's
 };
 
 extern RA3LocomotorTemplateStore *TheRA3LocomotorTemplateStore;

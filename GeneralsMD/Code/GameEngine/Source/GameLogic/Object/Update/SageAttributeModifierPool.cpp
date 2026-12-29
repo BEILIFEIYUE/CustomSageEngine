@@ -38,6 +38,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -255,6 +256,7 @@ Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3Attrib
 			++have->layers;
 			if (!healthFirst)
 				flatHealthLayer(d, TRUE);
+			armorForgets(d);
 			healthLayer(d, TRUE);
 		}
 	}
@@ -270,6 +272,7 @@ Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3Attrib
 			putOwn(d, TRUE);
 			playFX(d->getStartFX());
 			flatHealthLayer(d, TRUE);
+			armorForgets(d);
 			healthLayer(d, TRUE);
 			m_active.push_back(a);
 			apply();
@@ -284,6 +287,24 @@ Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3Attrib
 	apply();
 	setWakeFrame(getObject(), nextWake());
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4ECC60, 4ED0EA to 4ED122 -> 74DAF0, E1) one with ARMOR above 0, better or worse than none, put on or a layer more: the hits on their way to it were reckoned without it,
+	* so it is worth a shot again. GGC_RA3_ATTRMOD_FORGETS_OLD=1: they count till they land */
+void SageAttributeModifierPool::armorForgets(const RA3AttributeModifier *d)
+{
+	if (d == nullptr || !directOn() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FORGETS_OLD")))
+		return;
+	for (const RA3AttributeModifier::Entry &mod : d->getModifiers())
+	{
+		if (mod.type != ARMOR)
+			continue;
+		if (mod.value > 0.0f)
+			if (RA3ActiveBody *body = RA3ActiveBody::ra3Of(getObject()))
+				body->ra3ForgetAllHits();
+		return;		// (the first such entry alone)
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
