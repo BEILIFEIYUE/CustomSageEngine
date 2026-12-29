@@ -50,6 +50,7 @@
 
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/GameClient/W3DTerrainVisual.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
@@ -941,8 +942,7 @@ Int W3DTerrainVisual::getRawMapHeight(const ICoord2D *gridPos)
 // ------------------------------------------------------------------------------------------------
 void W3DTerrainVisual::addFactionBibDrawable(Drawable *factionBuilding, Bool highlight, Real extra)
 {
-	// OpenCNC (R7.8): Red Alert 3 draws no bibs (Zero Hour's TBBib / TBRedBib are not in its data)
-	if (TheGlobalData->m_ra3Only)
+	if (!W3DWorldExtension::get().drawsTerrainBibs())
 		return;
 #ifdef DO_SEISMIC_SIMULATIONS
 	if (m_clientHeightMap)
@@ -986,8 +986,7 @@ void W3DTerrainVisual::addFactionBibDrawable(Drawable *factionBuilding, Bool hig
 // ------------------------------------------------------------------------------------------------
 void W3DTerrainVisual::addFactionBib(Object *factionBuilding, Bool highlight, Real extra)
 {
-	// OpenCNC (R7.8): none in Red Alert 3 (the obstacles of a building's place, BuildAssistant)
-	if (TheGlobalData->m_ra3Only)
+	if (!W3DWorldExtension::get().drawsTerrainBibs())
 		return;
 #ifdef DO_SEISMIC_SIMULATIONS
 	if (m_clientHeightMap)
@@ -1112,10 +1111,7 @@ void W3DTerrainVisual::addProp(const ThingTemplate *tTemplate, const Coord3D *po
 	if (m_terrainRenderObject && modelName.isNotEmpty()) {
 		m_terrainRenderObject->addProp(1, *pos, angle, scale, modelName);
 	}
-	// OpenCNC (Red Alert 3, R10.3): its props (the palms, the shrubs, the small rocks: KindOf PROP) are drawn by its
-	// models, not W3D ones the prop buffer could draw: a drawable of the client's for each (no logic object, as the prop
-	// buffer's props have none)
-	else if (TheGlobalData->m_ra3Only && modelName.isEmpty() && TheThingFactory)
+	else if (W3DWorldExtension::get().createsDrawablesForNonW3DProps() && modelName.isEmpty() && TheThingFactory)
 	{
 		Drawable *draw = TheThingFactory->newDrawable(tTemplate);
 		if (draw)

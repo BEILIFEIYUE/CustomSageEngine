@@ -1642,7 +1642,7 @@ void RA3ObjectExtension::sayHurt(const DamageInfo *damageInfo) const
 	if (in.m_damageType == DAMAGE_PENALTY || in.m_damageType == DAMAGE_HEALING || in.m_deathType == DEATH_FADED ||
 			BitIsSet(in.m_sourcePlayerMask, owner->getPlayerMask()) || RA3WeaponStatuses::isOn(m_object, "CLONED"))
 		return;
-	if (in.m_ra3SubType == SELF_INFLICTED || in.m_underAttackSilent)
+	if (in.m_subType == SELF_INFLICTED || in.m_underAttackSilent)
 		return;
 	const ThingTemplate *kind = m_object->getTemplate();
 	if (RA3GameObjectTemplate::isNamedKindOf(kind, "UNATTACKABLE") && RA3GameObjectTemplate::isNamedKindOf(kind, "MOVE_ONLY"))

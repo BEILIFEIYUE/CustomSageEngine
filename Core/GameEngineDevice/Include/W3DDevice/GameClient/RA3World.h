@@ -45,4 +45,13 @@ public:
 	virtual void styleDragBox(Real &width, UnsignedInt &color) const override;
 	virtual AsciiString getMoveHintModel() const override;
 	virtual void getPlannedLines(std::vector<std::vector<Coord3D> > &lines) const override;
+	virtual Bool skipsFallbackUnicodeFontForOwnCJK() const override;
+	virtual Bool hasFrontEndShellMap() const override;
+	virtual Real minLetterBoxFraction() const override;
+	virtual Bool fadesBottomLetterBoxBar() const override;
+	virtual Bool drawsTerrainBibs() const override;
+	virtual Bool createsDrawablesForNonW3DProps() const override;
+	virtual Int getShroudTexelsPerCell(Int smoothDefault) const override;
+	virtual Int getShroudDumpFrame() const override;
+	virtual Bool drawsDashedRallyLines() const override;
 };

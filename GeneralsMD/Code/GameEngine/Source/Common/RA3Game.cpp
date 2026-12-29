@@ -88,6 +88,7 @@
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/RA3AudioSettings4.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "Common/RA3CampaignData5.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameClient/View.h"
@@ -212,6 +213,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameClient/RA3Selection.h"
@@ -4214,6 +4216,247 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare(val, w[4], (Real)atof(w[5].c_str())), text);
 		return;
 	}
+	// (Decoupled SAGE 2.0 Audio Engine verification commands)
+	// ra3audio camera <camX> <camY> <camZ> <lookX> <lookY> <lookZ> [<c0x> <c0y> <c1x> <c1y> <c2x> <c2y> <c3x> <c3y>]
+	// ra3audio clearcamera | submix <soundfx|voice|music|ambient|movie> <vol01>
+	// ra3audio synth <eventName> <typeMask:world|shrouded|ui> <loop:0|1> <ambient:0|1> <minRange> <maxRange> <vol> <minVol> [<offVolPct> <offMinPct>]
+	// ra3audio play <slot> <eventName> pos <x> <y> <z> | unit <name> | draw <name> | ui
+	// ra3audio stop <slot> | kill <slot> | animtest <unitName> <animHex> <fromFrame> <toFrame>
+	static std::map<std::string, AudioHandle> s_scnAudioSlots;
+	if (w[0] == "ra3audio" && w.size() >= 2)
+	{
+		if (w[1] == "clearcamera")
+		{
+			RA3AudioEngine::clearTestCameraOverride();
+			if (TheAudio)
+				TheAudio->update();
+		}
+		else if (w[1] == "resetSlots")
+		{
+			s_scnAudioSlots.clear();
+		}
+		else if (w[1] == "camera" && w.size() >= 8)
+		{
+			Coord3D cam = { (Real)atof(w[2].c_str()), (Real)atof(w[3].c_str()), (Real)atof(w[4].c_str()) };
+			Coord3D look = { (Real)atof(w[5].c_str()), (Real)atof(w[6].c_str()), (Real)atof(w[7].c_str()) };
+			Coord3D corners[4] = {};
+			Bool hasCorners = FALSE;
+			if (w.size() >= 16)
+			{
+				for (Int ci = 0; ci < 4; ++ci)
+				{
+					corners[ci].x = (Real)atof(w[8 + ci * 2].c_str());
+					corners[ci].y = (Real)atof(w[9 + ci * 2].c_str());
+					corners[ci].z = look.z;
+				}
+				hasCorners = TRUE;
+			}
+			RA3AudioEngine::setTestCameraOverride(cam, look, corners, hasCorners);
+			if (TheAudio)
+				TheAudio->update();
+		}
+		else if (w[1] == "submix" && w.size() >= 4)
+		{
+			const Real v = (Real)atof(w[3].c_str());
+			AudioVolumeSlider s = AVS_SOUNDFX;
+			if (w[2] == "voice") s = AVS_VOICE;
+			else if (w[2] == "music") s = AVS_MUSIC;
+			else if (w[2] == "ambient") s = AVS_AMBIENT;
+			else if (w[2] == "movie") s = AVS_MOVIE;
+			RA3AudioEngine::setSubmixVolume(s, v, TRUE);
+			if (TheAudio)
+				TheAudio->update();
+		}
+		else if (w[1] == "synth" && w.size() >= 10 && TheAudio)
+		{
+			AudioEventInfo *info = TheAudio->newAudioEventInfo(w[2].c_str());
+			if (info != nullptr)
+			{
+				info->m_audioName = w[2].c_str();
+				info->m_soundType = AT_SoundEffect;
+				AsciiString sampleClip("ScnSynthClip");
+				const AudioEventInfoHash &allInfos = TheAudio->getAllAudioEvents();
+				for (AudioEventInfoHash::const_iterator ait = allInfos.begin(); ait != allInfos.end(); ++ait)
+				{
+					if (ait->second != nullptr && ait->second != info && !ait->second->m_sounds.empty()
+						&& !ait->second->m_sounds[0].isEmpty())
+					{
+						sampleClip = ait->second->m_sounds[0];
+						break;
+					}
+				}
+				info->m_sounds.assign(1, sampleClip);
+				UnsignedInt tmask = ST_EVERYONE;
+				if (w[3].find("world") != std::string::npos) tmask |= ST_WORLD;
+				if (w[3].find("shrouded") != std::string::npos) tmask |= ST_SHROUDED;
+				if (w[3].find("ui") != std::string::npos) tmask |= ST_UI;
+				info->m_type = tmask;
+				const Bool loops = atoi(w[4].c_str()) != 0;
+				info->m_control = loops ? AC_LOOP : 0;
+				info->m_loopCount = loops ? 0 : 1;
+				info->m_isAmbientStream = atoi(w[5].c_str()) != 0 ? TRUE : FALSE;
+				info->m_submixSlider = info->m_isAmbientStream ? AVS_AMBIENT : AVS_SOUNDFX;
+				info->m_minDistance = (Real)atof(w[6].c_str());
+				info->m_maxDistance = (Real)atof(w[7].c_str());
+				info->m_volume = (Real)atof(w[8].c_str());
+				info->m_minVolume = (Real)atof(w[9].c_str());
+				if (w.size() >= 11)
+					info->m_zoomedInOffscreenVolumePercent = (Real)atof(w[10].c_str());
+				if (w.size() >= 12)
+					info->m_zoomedInOffscreenMinVolumePercent = (Real)atof(w[11].c_str());
+			}
+		}
+		else if (w[1] == "play" && w.size() >= 5 && TheAudio)
+		{
+			AudioEventRTS ev(w[3].c_str());
+			if (w[4] == "pos" && w.size() >= 8)
+			{
+				Coord3D p = { (Real)atof(w[5].c_str()), (Real)atof(w[6].c_str()), (Real)atof(w[7].c_str()) };
+				ev.setPosition(&p);
+			}
+			else if (w[4] == "unit" && w.size() >= 6)
+			{
+				if (Object *uo = unitByName(w[5]))
+					ev.setObjectID(uo->getID());
+			}
+			else if (w[4] == "draw" && w.size() >= 6)
+			{
+				if (Object *uo = unitByName(w[5]))
+					if (uo->getDrawable())
+						ev.setDrawableID(uo->getDrawable()->getID());
+			}
+			s_scnAudioSlots[w[2]] = TheAudio->addAudioEvent(&ev);
+		}
+		else if (w[1] == "stop" && w.size() >= 3 && TheAudio)
+		{
+			std::map<std::string, AudioHandle>::iterator it = s_scnAudioSlots.find(w[2]);
+			if (it != s_scnAudioSlots.end())
+			{
+				TheAudio->removeAudioEvent(it->second);
+				TheAudio->update();
+			}
+		}
+		else if (w[1] == "kill" && w.size() >= 3 && TheAudio)
+		{
+			std::map<std::string, AudioHandle>::iterator it = s_scnAudioSlots.find(w[2]);
+			if (it != s_scnAudioSlots.end())
+				TheAudio->killAudioEventImmediately(it->second);
+		}
+		else if (w[1] == "inaudible" && w.size() >= 4)
+		{
+			if (Object *uo = unitByName(w[2]))
+			{
+				RA3WeaponStatuses::setByData(uo, "INAUDIBLE", atoi(w[3].c_str()) != 0 ? TRUE : FALSE);
+				if (TheAudio)
+					TheAudio->update();
+			}
+		}
+		else if (w[1] == "hide" && w.size() >= 4)
+		{
+			if (Object *uo = unitByName(w[2]))
+			{
+				if (Drawable *dr = uo->getDrawable())
+					dr->setDrawableHidden(atoi(w[3].c_str()) != 0 ? TRUE : FALSE);
+				if (TheAudio)
+					TheAudio->update();
+			}
+		}
+		else if (w[1] == "animtest" && w.size() >= 6)
+		{
+			if (Object *uo = unitByName(w[2]))
+			{
+				if (Drawable *dr = uo->getDrawable())
+				{
+					const Real f0 = (Real)atof(w[4].c_str());
+					const Real f1 = (Real)atof(w[5].c_str());
+					if (w[3] == "first")
+						RA3AnimationSoundClientBehavior::triggerFirstEntryForTest(dr, f0, f1);
+					else
+						RA3AnimationSoundClientBehavior::notifyAnimationFrames(
+							dr, (UnsignedInt)strtoul(w[3].c_str(), nullptr, 16), dr->getModelConditionFlags(), f0, f1, FALSE);
+				}
+			}
+		}
+		else if (w[1] == "tick" && TheAudio)
+		{
+			const Int n = w.size() >= 3 ? std::max(1, atoi(w[2].c_str())) : 1;
+			for (Int ti = 0; ti < n; ++ti)
+				TheAudio->update();
+		}
+		return;
+	}
+	// expect ra3audio <metric> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "ra3audio")
+	{
+		const RA3AudioDiagnostics d = RA3AudioEngine::getDiagnostics();
+		const SageAudioSettings &sas = SageAudioSettings::get();
+		Real val = 0.0f;
+		if (w[2] == "decoupled") val = RA3AudioEngine::isActive() ? 1.0f : 0.0f;
+		else if (w[2] == "settings_loaded") val = sas.isLoaded() ? 1.0f : 0.0f;
+		else if (w[2] == "vol_to_gain_exp") val = sas.m_volumeToGainConversionFactor;
+		else if (w[2] == "min_vol_before_fade") val = sas.m_minVolumeBeforeFade;
+		else if (w[2] == "max_vol_before_fade") val = sas.m_maxVolumeBeforeFade;
+		else if (w[2] == "min_sample_vol") val = sas.m_minSampleVolume;
+		else if (w[2] == "pan_radius") val = sas.m_panRadiusScaleValue;
+		else if (w[2] == "pan_size") val = sas.m_panSize;
+		else if (w[2] == "fade_sec") val = sas.m_timeToFadeAudio;
+		else if (w[2] == "max_voices") val = (Real)sas.m_maxVoices;
+		else if (w[2] == "max_ambient_streams") val = (Real)sas.m_maximumAmbientStreams;
+		else if (w[2] == "vol_mic_x") val = d.m_volumeMicPos.x;
+		else if (w[2] == "vol_mic_y") val = d.m_volumeMicPos.y;
+		else if (w[2] == "vol_mic_z") val = d.m_volumeMicPos.z;
+		else if (w[2] == "pan_mic_x") val = d.m_panningMicPos.x;
+		else if (w[2] == "pan_mic_y") val = d.m_panningMicPos.y;
+		else if (w[2] == "pan_mic_z") val = d.m_panningMicPos.z;
+		else if (w[2] == "zoom_boost") val = d.m_zoomBoost;
+		else if (w[2] == "zoom_fade") val = d.m_zoomFade;
+		else if (w[2] == "min_edge") val = d.m_minGroundEdgeLength;
+		else if (w[2] == "active_voices") val = (Real)d.m_activeVoices;
+		else if (w[2] == "tracked_loops") val = (Real)d.m_trackedLoops;
+		else if (w[2] == "dormant_loops") val = (Real)d.m_dormantLoops;
+		else if (w[2] == "ambient_reg") val = (Real)d.m_registeredAmbientStreams;
+		else if (w[2] == "ambient_playing") val = (Real)d.m_playingAmbientStreams;
+		else if (w[2] == "culled_add") val = (Real)d.m_culledOnAddCount;
+		else if (w[2] == "culled_inflight") val = (Real)d.m_culledInFlightCount;
+		else if (w[2] == "culled_shroud") val = (Real)d.m_shroudCulledCount;
+		else if (w[2] == "loop_wakes") val = (Real)d.m_loopWakeCount;
+		else if (w[2] == "loop_sleeps") val = (Real)d.m_loopSleepCount;
+		else if (w[2] == "anim_played") val = (Real)d.m_animSoundPlayedCount;
+		else if (w[2] == "anim_culled") val = (Real)d.m_animSoundCulledCount;
+		char text[160];
+		snprintf(text, sizeof(text), "ra3audio %s %.4f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// expect ra3audiovoice <slotOrEvent> <field> <op> <val>
+	if (w[0] == "expect" && w.size() >= 6 && w[1] == "ra3audiovoice")
+	{
+		RA3AudioVoiceSnapshot snap;
+		std::map<std::string, AudioHandle>::const_iterator sit = s_scnAudioSlots.find(w[2]);
+		if (sit != s_scnAudioSlots.end())
+			RA3AudioEngine::getVoiceSnapshotByHandle(sit->second, snap);
+		else
+			RA3AudioEngine::getVoiceSnapshotByName(w[2].c_str(), snap);
+
+		Real val = 0.0f;
+		if (w[3] == "found") val = snap.m_found ? 1.0f : 0.0f;
+		else if (w[3] == "handle_valid") val = (sit != s_scnAudioSlots.end() && sit->second >= AHSV_FirstHandle) ? 1.0f : 0.0f;
+		else if (w[3] == "playing") val = snap.m_isPlaying ? 1.0f : 0.0f;
+		else if (w[3] == "dormant") val = snap.m_isDormantLoop ? 1.0f : 0.0f;
+		else if (w[3] == "ambient") val = snap.m_isAmbientStream ? 1.0f : 0.0f;
+		else if (w[3] == "gated") val = snap.m_isGatedQuiet ? 1.0f : 0.0f;
+		else if (w[3] == "shrouded") val = snap.m_isShroudCulled ? 1.0f : 0.0f;
+		else if (w[3] == "dist_factor") val = snap.m_distanceFactor;
+		else if (w[3] == "perc_vol") val = snap.m_perceptualVolume;
+		else if (w[3] == "fade") val = snap.m_fadeFactor;
+		else if (w[3] == "gain") val = snap.m_finalGain;
+		else if (w[3] == "pan") val = snap.m_pan;
+		else if (w[3] == "lpf_hz") val = snap.m_lowPassCutoffHz;
+		char text[180];
+		snprintf(text, sizeof(text), "ra3audiovoice %s %s %.4f %s %s", w[2].c_str(), w[3].c_str(), val, w[4].c_str(), w[5].c_str());
+		expectResult(c, compare(val, w[4], (Real)atof(w[5].c_str())), text);
+		return;
+	}
 	// (Phase 4 PathMusic & Audio Settings) pathmusic set <StateSet> | enable | disable | event <EventName>
 	if (w[0] == "pathmusic" && w.size() >= 2)
 	{
@@ -7320,6 +7563,15 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	return true;
 }
 
+/// the GameObjects imported by importOne and the content hash of the data each was made from (a map's own objects: two maps can
+/// have different ones of the same name)
+struct ImportedFrom
+{
+	SageAssetManager *mgr;
+	uint32_t typeId, instanceId, instanceHash;
+};
+static std::vector<ImportedFrom> g_importedFrom;
+
 static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, bool verbose, SageAssetManager *mgr = TheSageAssetManager)
 {
 	const Sage::Asset *a = mgr ? mgr->find("GameObject", name.c_str()) : nullptr;
@@ -7336,6 +7588,7 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		say("%s: not imported", name.c_str());
 		return false;
 	}
+	g_importedFrom.push_back({ mgr, a->typeId, a->instanceId, a->instanceHash });
 	// (a test aid) GGC_RA3_INI_DUMP=<part of a name>: the INI the importer made for such objects, in the log
 	static const char *iniDump = getenv("GGC_RA3_INI_DUMP");
 	if (iniDump && *iniDump)
@@ -7646,8 +7899,13 @@ void RA3Game::importGameData()
 
 void RA3Game::importAIData()
 {
-	if (!TheAI || !TheGlobalData->m_ra3Only || !SageAIDataSettings::get().isLoaded())
+	if (!TheAI || !TheGlobalData->m_ra3Only)
 		return;
+	if (!SageAIDataSettings::get().isLoaded())
+	{
+		SageAIDataSettings::get().syncFromEngine();
+		return;
+	}
 	SageAIDataSettings::get().applyToEngine();
 	say("AI data from %s (guard chase %u frames, retaliation %.0f)", Sage::gameName(Sage::currentGame()),
 	    TheAI->getAiData()->m_guardChaseUnitFrames, TheAI->getAiData()->m_maxRetaliateDistance);
@@ -7805,8 +8063,117 @@ void loadRA3StandaloneStoresFrom(SageAssetManager *mgr)
 }
 }
 
+// what importObjects read in when the engine started, in its order, and where its templates and weapons begin (remakeDefinitions)
+static std::vector<std::string> g_startObjects, g_rauStartObjects;
+static UnsignedShort g_firstTemplateID = 0;
+static size_t g_firstWeapon = 0;
+
+static void importStartObjects()
+{
+	Sage::ImportOptions opt = importOptions(TheSageAssetManager);
+	std::set<std::string> done;
+	for (const std::string &name : g_startObjects)
+		if (importOne(name, opt, done, true, TheSageAssetManager))
+			g_imported.push_back(name);
+	if (TheRauAssetManager != nullptr && !g_rauStartObjects.empty())
+	{
+		Sage::ScopedGame sg(TheRauAssetManager->game());
+		Sage::ImportOptions rauOpt = importOptions(TheRauAssetManager);
+		std::set<std::string> rauDone;
+		for (const std::string &name : g_rauStartObjects)
+			if (importOne(name, rauOpt, rauDone, true, TheRauAssetManager))
+				g_imported.push_back(Sage::objectName(name));
+	}
+}
+
+/** A mission's map comes with data of its own: its map.manifest has GameObjects, weapons, armors, upgrades... of the same names as
+	the game's (all 27 missions and five of the lessons do; none of the skirmish maps). The assets are found so as soon as its
+	streams are loaded, but the engine's definitions are made once: those of the start (the construction yards, the spell book,
+	all they use) and of the maps played before stayed as they were. So when the map's data is not what the definitions were
+	made from, they are all made anew, the start's in the same order; prepareMap reads in the rest. Back on a map without data of
+	its own they are the game's again. GGC_RA3_MAP_DATA_OLD=1: not, as before */
+static void remakeDefinitions(const std::string &map)
+{
+	static UnsignedInt s_madeWith = 0;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_DATA_OLD");
+	if ((old && old[0] == '1') || g_firstTemplateID == 0 || !TheThingFactory || !TheWeaponStore)
+		return;
+	std::string changed;
+	UnsignedInt signature = TheSageAssetManager->mapDataSignature(&changed);
+	if (TheRauAssetManager)
+		signature = signature * 31u + TheRauAssetManager->mapDataSignature(&changed);
+	bool same = signature == s_madeWith;
+	for (size_t i = 0; same && i < g_importedFrom.size(); ++i)
+	{
+		const ImportedFrom &from = g_importedFrom[i];
+		const Sage::Asset *now = from.mgr->database().find(from.typeId, from.instanceId);
+		same = now == nullptr || now->instanceHash == from.instanceHash;
+	}
+	if (same)
+		return;
+	if (TheGameLogic && TheGameLogic->getFirstObject() != nullptr)
+	{
+		say("map data: %s: objects of the last game are still there, the definitions stay", map.c_str());
+		return;
+	}
+	const DWORD start = GetTickCount();
+	s_madeWith = signature;
+	TheThingFactory->retireTemplates(g_firstTemplateID);
+	TheWeaponStore->retireWeaponTemplates(g_firstWeapon);
+	RA3WeaponTemplateStore::forgetVetProjectileNames();
+	if (TheRA3LocomotorTemplateStore)
+		TheRA3LocomotorTemplateStore->retireAll();
+	if (TheRA3ObjectCreationListStore)
+		TheRA3ObjectCreationListStore->retireAll();
+	if (TheRA3ExperienceLevelStore)
+		TheRA3ExperienceLevelStore->init();
+	g_commandIni.clear();
+	g_importedFrom.clear();
+	g_imported.clear();
+	RA3AI::resetData();
+	loadRA3StandaloneStoresFrom(TheSageAssetManager);
+	if (TheRauAssetManager)
+		loadRA3StandaloneStoresFrom(TheRauAssetManager);
+	importStartObjects();
+	// (as GameEngine::init does once all is read: the weapons' projectiles, the objects' names)
+	TheWeaponStore->postProcessLoad();
+	TheThingFactory->postProcessLoad();
+	const size_t count = changed.empty() ? 0 : std::count(changed.begin(), changed.end(), ' ') + 1;
+	say("map data: %s: %u definitions of its own; the engine's made anew (%u start objects, %u ms)", map.c_str(), (unsigned)count,
+	    (unsigned)(g_startObjects.size() + g_rauStartObjects.size()), (unsigned)(GetTickCount() - start));
+	if (getenv("GGC_RA3_MAP_DATA_LOG"))
+		say("map data: %s", changed.c_str());
+}
+
+/// (a test aid) GGC_RA3_MAP_DATA_LOG=1: what the map changes, and once the map is ready the engine's objects and weapons with the
+/// values such changes are mostly about: two logs can be compared
+static void logDefinitions()
+{
+	for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+	{
+		if (!RA3GameObjectTemplate::has(tt))
+			continue;
+		const RA3GameObjectTemplate &go = RA3GameObjectTemplate::of(tt);
+		Real health = 0.0f;
+		const ModuleInfo &modules = tt->getBehaviorModuleInfo();
+		for (Int i = 0; i < modules.getCount(); ++i)
+			if (const RA3ActiveBodyModuleData *body = dynamic_cast<const RA3ActiveBodyModuleData *>(modules.getNthData(i)))
+				health = body->m_maxHealth;
+		fprintf(stderr, "[ra3mapdata] object %s cost %d time %.3f vision %.1f health %.1f modules %d\n", tt->getName().str(),
+		        (int)go.getResourceInfo().getBuildCost(), go.getResourceInfo().getBuildTime(), go.getVisionInfo().getVisionRange(),
+		        health, (int)modules.getCount());
+	}
+	if (TheWeaponStore)
+		say("map data: %d weapons without their projectile", (int)TheWeaponStore->countUnresolvedProjectiles());
+}
+
 void RA3Game::importObjects()
 {
+	if (TheThingFactory && TheWeaponStore)
+	{
+		g_firstTemplateID = TheThingFactory->friend_getNextTemplateID();
+		g_firstWeapon = TheWeaponStore->getWeaponTemplateCount();
+	}
 	if (TheSageAssetManager)
 	{
 		static bool s_standaloneStoresLoaded = false;
@@ -7854,25 +8221,16 @@ void RA3Game::importObjects()
 		say("-ra3spawn needs the RA3 data (-ra3game)");
 		return;
 	}
-	Sage::ImportOptions opt = importOptions(TheSageAssetManager);
-	std::set<std::string> done;
-	for (const std::string &name : names)
-		if (importOne(name, opt, done, true, TheSageAssetManager))
-			g_imported.push_back(name);
-	if (TheRauAssetManager != nullptr && !rauNames.empty())
-	{
-		Sage::ScopedGame sg(TheRauAssetManager->game());
-		Sage::ImportOptions rauOpt = importOptions(TheRauAssetManager);
-		std::set<std::string> rauDone;
-		for (const std::string &name : rauNames)
-			if (importOne(name, rauOpt, rauDone, true, TheRauAssetManager))
-				g_imported.push_back(Sage::objectName(name));
-	}
+	g_startObjects = names;
+	g_rauStartObjects = rauNames;
+	importStartObjects();
 	// (0.4) RA3_IMPORT_ALL=1 (=dump: with the definitions not accepted): every GameObject of the game through the importer
 	// and the engine's INI, in name order; the ones the engine does not accept are reported with the part; then a
 	// summary (tests: with -ra3aidump <file>, the engine quits after it)
 	if (all)
 	{
+		Sage::ImportOptions opt = importOptions(TheSageAssetManager);
+		std::set<std::string> done;
 		std::vector<std::string> every;
 		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("GameObject")))
 			if (a->name && strncmp(a->name, "GameObject:", 11) == 0)
@@ -8000,6 +8358,7 @@ void RA3Game::loadMapAssets(const AsciiString &loadedMap)
 		if (!mapAudio.empty())
 			say("map audio: %u events imported, %u overridden from %s", added, overridden, folder.str());
 	}
+	remakeDefinitions(folder.str());
 }
 
 void RA3Game::prepareMap(const AsciiString &mapName)
@@ -8287,6 +8646,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
+	if (getenv("GGC_RA3_MAP_DATA_LOG"))
+		logDefinitions();
 	g_mapPrepared = GetTickCount();
 	if (!missing.empty())
 		say("  not found:%s", missing.c_str());

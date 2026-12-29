@@ -837,11 +837,13 @@ void RA3AIPlayer::unload( Team &team, const Coord3D *target )
 	stopBoarding(team);
 }
 
-/// (8C9890's end: 8C9912 to 8C9A44, E2) who is still on his way into the one he was sent to is stopped, and free for something else.
-/// GGC_RA3_AI_UNLOAD_STOP_OLD=1: he goes on, into a transport that lets everyone out
+/// (8C9890's end: 8C98F6 to 8C9A4E, E2) original 1.12 has cmp edi, edi; jz 0x8C9A4E skipping the stop loop and only clearing boarding.
+/// GGC_RA3_AI_STOP_BOARDING_OLD=1: runs the stop loop (GGC_RA3_AI_UNLOAD_STOP_OLD=1: neither)
 void RA3AIPlayer::stopBoarding( Team &team )
 {
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_UNLOAD_STOP_OLD")))
+	const char *stopOld = GGC_LOGIC_ENV("GGC_RA3_AI_STOP_BOARDING_OLD");
+	const Bool originalSkip = Sage::isRedAlert3Family() && !(stopOld != nullptr && stopOld[0] == '1');
+	if (!originalSkip && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_UNLOAD_STOP_OLD")))
 		for (const std::pair<ObjectID, ObjectID> &pair : team.boarding)
 		{
 			const Object *rider = TheGameLogic->findObjectByID(pair.first), *carrier = TheGameLogic->findObjectByID(pair.second);

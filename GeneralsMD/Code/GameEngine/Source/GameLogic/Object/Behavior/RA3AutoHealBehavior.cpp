@@ -140,7 +140,7 @@ void RA3AutoHealBehavior::onDamage(DamageInfo *damageInfo)
 	if (m_stopped || !isUpgradeActive() || getRA3AutoHealBehaviorModuleData()->m_radius != 0.0f)
 		return;
 	const Int SELF_INFLICTED = 2;
-	const Bool own = damageInfo != nullptr && damageInfo->in.m_ra3SubType == SELF_INFLICTED && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_SELF_HIT_OLD"));
+	const Bool own = damageInfo != nullptr && damageInfo->in.m_subType == SELF_INFLICTED && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_SELF_HIT_OLD"));
 	const UnsignedInt pause = own ? 0 : effectiveStartHealingDelay();
 	if (pause > 0)
 		setWakeFrame(getObject(), UPDATE_SLEEP(pause));

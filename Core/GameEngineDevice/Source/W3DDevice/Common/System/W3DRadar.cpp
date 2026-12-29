@@ -35,8 +35,6 @@
 #include "Common/GameUtility.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
-#include "Common/SageAssetDatabase.h"
-#include "Common/SageAssetManager.h"
 
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/GameLogic.h"
@@ -50,6 +48,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/Image.h"
+#include "GameClient/InGameUIExtension.h"
 #include "GameClient/Line2D.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameClient/Water.h"
@@ -301,9 +300,8 @@ void W3DRadar::drawViewBox( Int pixelX, Int pixelY, Int width, Int height )
 	// radar image area ... it's in the WHOLE window available for the radar
 	//
 	IRegion2D clipRegion;
-	if( TheGlobalData->m_ra3Only || m_radarWindow == nullptr )
+	if( !InGameUIExtension::get().usesRadarWindow() || m_radarWindow == nullptr )
 	{
-		// OpenCNC (Red Alert 3, R7.6): the interface's radar has no window of its own: where it is drawn
 		clipRegion = m_drawRegion;
 	}
 	else

@@ -446,6 +446,8 @@ void RA3AIPlayer::enterBuildings( Team &team, const RA3AI::MicroDef &micro, cons
 void RA3AIPlayer::keepDistance( TeamMicro &ms )
 {
 	const Bool ownOnly = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AI_KEEPDIST_OWN_OLD") );
+	const Bool lock112 = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AI_KEEPDIST_LOCK_OLD") );
+	const Bool reach112 = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AI_OWNER_REACH_OLD") );
 	const std::vector<ObjectID> free = ms.idle;
 	for (ObjectID id : free)
 	{
@@ -456,10 +458,12 @@ void RA3AIPlayer::keepDistance( TeamMicro &ms )
 		const Object *victim = own != nullptr ? own->current() : ai ? m->getAI()->getCurrentVictim() : nullptr;
 		const RA3Weapon *w = m ? dynamic_cast<const RA3Weapon *>(m->getCurrentWeapon()) : nullptr;
 		if (loco == nullptr || !loco->ra3CanReverseMove() || victim == nullptr || w == nullptr ||
-		    (RA3ConquerMetrics::locksOnLong(w->getTemplate()) && w->ra3MachineStateNow() == RA3Weapon::STATE_PREFIRE))
+		    (RA3ConquerMetrics::locksOnLong(w->getTemplate()) &&
+		     (lock112 ? w->ra3MachineStateNow() != RA3Weapon::STATE_READY : w->ra3MachineStateNow() == RA3Weapon::STATE_PREFIRE)))
 			continue;
 		const Coord3D at = *m->getPosition(), his = *victim->getPosition();
-		const Real x = at.x - his.x, y = at.y - his.y, z = at.z - his.z, away = std::sqrt(x * x + y * y + z * z), range = w->getAttackRange(m) - 10.0f;
+		const Real x = at.x - his.x, y = at.y - his.y, z = at.z - his.z, away = std::sqrt(x * x + y * y + z * z);
+		const Real range = (reach112 ? w->getReachOfOwner(m) : w->getAttackRange(m)) - 10.0f;
 		if (range <= away || away <= 0.0f)
 			continue;
 		const Coord3D to = {his.x + x * range / away, his.y + y * range / away, his.z + z * range / away};

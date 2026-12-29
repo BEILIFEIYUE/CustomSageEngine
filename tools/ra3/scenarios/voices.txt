@@ -79,12 +79,20 @@ every 60: report rt h1 na rt2 gd c1 c2 rw cc c3 c4
 262: ifr4new GGC_RA3_VOICE_PICK_OLD expect rt nosound VoiceAttackAfterMoving
 262: ifr4old GGC_RA3_VOICE_PICK_OLD expect rt sound VoiceAttackAfterMoving
 265: rt voice move at 350 2000
-267: expect rt sound VoiceMoveLandToWater
+# while still speaking the t=260 order response (~0.20s ago), 0x87C1D0 -> 0x5045E0 suppresses new order voice
+267: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect rt nosound VoiceMoveLandToWater
+267: ifr4old GGC_RA3_AUDIO_ENGINE_OLD expect rt sound VoiceMoveLandToWater
 # Natasha at a Riptide
 270: na voice attack rt2
 272: expect na sound VoiceAttackUnit_AlliedAntiInfantryVehicle
 273: na voice ability RA3_SpecialPower_PilotSnipe
-274: expect na sound SOV_Natasha_VoiceAttackPilotSnipe
+274: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect na nosound SOV_Natasha_VoiceAttackPilotSnipe
+274: ifr4old GGC_RA3_AUDIO_ENGINE_OLD expect na sound SOV_Natasha_VoiceAttackPilotSnipe
+# once both finish speaking (~3s later), both order voices play normally
+358: ifr4new GGC_RA3_AUDIO_ENGINE_OLD rt voice move at 350 2000
+358: ifr4new GGC_RA3_AUDIO_ENGINE_OLD na voice ability RA3_SpecialPower_PilotSnipe
+362: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect rt sound VoiceMoveLandToWater
+362: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect na sound SOV_Natasha_VoiceAttackPilotSnipe
 273: sr ability RA3_SpecialPower_TeslaNova
 330: expect sr sound SOV_Stingray_TeslaSurge
 # weapons' sounds

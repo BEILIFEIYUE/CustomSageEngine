@@ -461,6 +461,18 @@ public:
 	virtual Path *holdPathToSurfaces( const Object *obj, Path *path ) override { return ra3HoldPathToSurfaces( obj, path ); }
 	virtual Bool pickLayer( const Coord3D *pos, PathfindLayerEnum &layer ) override;
 	virtual Bool pickHighestLayer( const Coord3D *pos, PathfindLayerEnum &layer ) override;		///< 85FA40
+	virtual Int getCustomPathfindWidthCells( const Object *obj ) const override { return ra3PathfindWidthCells( obj ); }
+	virtual Bool isCustomBridge( const Bridge *bridge ) const override;
+	virtual Bool anyCustomBridge() const override;
+	virtual Bool anyCustomBridgeCrossesLine( const Coord3D *from, const Coord3D *to ) const override;
+	virtual Bool refusesBridgeNavFallback() const override;
+	virtual Bool refusesBridgeNavPartial() const override;
+	virtual Bool forcesBridgeNavGridRoute() const override;
+	virtual Bool checkBridgeNavReach( const Object *obj, const PathfindLocoProps &set, const Coord3D *a, const Coord3D *b ) override;
+	virtual void snapBridgeLegEnd( const Object *obj, Coord3D *pos ) override;
+	virtual Path *findBridgeLegPath( Object *obj, const PathfindLocoProps &locomotorSet, const Coord3D *from, const Coord3D *to ) override;
+	virtual Bool debugUnitHoldsCell10( const Object *obj, Int x, Int y, Bool goal ) const override;
+	virtual Bool debugBuildingHoldsCell10( const Object *obj, Int x, Int y ) const override;
 	/// (85FA40) the layer right under a point; overGaps: a broken stretch still counts as the bridge
 	static PathfindLayerEnum layerUnder( const Coord3D &pos, Bool overGaps );
 	/// (7D7BA0) the bridge is broken under that place

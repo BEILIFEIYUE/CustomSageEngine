@@ -46,9 +46,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameClient/GameText.h"
-#include "Common/SageAssetManager.h"
-#include "Common/SageAssetDatabase.h"
-#include "Common/SageGame.h"
+#include "Common/EngineExtension.h"
 #include "Common/RAMFile.h"
 
 #include <vector>
@@ -200,7 +198,12 @@ class GameTextManager : public GameTextInterface
 		Bool						getCSFInfo ( const Char *filename );
 		Bool						parseCSF(  const Char *filename );
 		Bool						parseCSFInto( const Char *filename, StringInfo *into, Int capacity, Int *count, void *fileSource = nullptr );
-		void						addStringFile( const Char *filename, void *fileSource = nullptr );   ///< OpenCNC: more labels (RA3/RAU), the existing ones win
+		void						addStringFile( const Char *filename, void *fileSource = nullptr );
+		void						loadMountedStringFiles();
+		static void					addMountedStringFileThunk( void *ctx, const char *filename, void *fileSource )
+		{
+			static_cast<GameTextManager *>( ctx )->addStringFile( filename, fileSource );
+		}
 		Bool						parseStringFile( const char *filename );
 		Bool						parseMapStringFile( const char *filename );
 		Bool						readLine( char *buffer, Int max, File *file );
@@ -324,20 +327,13 @@ void GameTextManager::init()
 	}
 	else
 	{
-		// OpenCNC: Red Alert 3 mode has no string file of the engine's: the SAGE game's strings alone (R7.3)
-		if ( TheSageAssetManager )
-			addStringFile( Sage::stringFileName( Sage::currentGame() ) );
-		if ( TheRauAssetManager )
-			addStringFile( Sage::stringFileName( TheRauAssetManager->game() ), &TheRauAssetManager->files() );
+		loadMountedStringFiles();
 		return;
 	}
 
 	if( m_textCount == 0 )
 	{
-		if ( TheSageAssetManager )
-			addStringFile( Sage::stringFileName( Sage::currentGame() ) );
-		if ( TheRauAssetManager )
-			addStringFile( Sage::stringFileName( TheRauAssetManager->game() ), &TheRauAssetManager->files() );
+		loadMountedStringFiles();
 		return;
 	}
 
@@ -383,11 +379,12 @@ void GameTextManager::init()
 
 	qsort( m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT  );
 
-	// OpenCNC: the SAGE game's strings, when its data is mounted (Common/SageAssetManager.h, SageGame.h stringFileName)
-	if ( TheSageAssetManager )
-		addStringFile( Sage::stringFileName( Sage::currentGame() ) );
-	if ( TheRauAssetManager )
-		addStringFile( Sage::stringFileName( TheRauAssetManager->game() ), &TheRauAssetManager->files() );
+	loadMountedStringFiles();
+}
+
+void GameTextManager::loadMountedStringFiles()
+{
+	EngineExtension::loadMountedStringFiles( &GameTextManager::addMountedStringFileThunk, this );
 }
 
 //============================================================================
@@ -912,67 +909,9 @@ Bool GameTextManager::parseCSF( const Char *filename )
 // of at least `capacity` entries (OpenCNC: also for the RA3 string file)
 //============================================================================
 
-// OpenCNC: Red Alert 3 keeps most of its string files RefPack-compressed in the
-// archives ("10 FB" header); those are expanded into a RAM file.
 static File *openStringFile( const Char *filename, void *fileSource = nullptr )
 {
-	if ( fileSource != nullptr )
-	{
-		Sage::FileSource *src = static_cast<Sage::FileSource *>( fileSource );
-		std::vector<uint8_t> raw;
-		if ( !src->read( filename, raw ) || raw.empty() )
-			return nullptr;
-		const uint8_t *bytes = raw.data();
-		size_t byteCount = raw.size();
-		std::vector<uint8_t> expanded;
-		if ( byteCount >= 5 && Sage::isRefPack( bytes, 5 ) )
-		{
-			std::string error;
-			if ( !Sage::refPackDecompress( bytes, byteCount, expanded, error ) )
-			{
-				DEBUG_LOG(("GameText: cannot expand %s: %s", filename, error.c_str()));
-				return nullptr;
-			}
-			bytes = expanded.data();
-			byteCount = expanded.size();
-		}
-		RAMFile *ramFile = newInstance( RAMFile );
-		if ( !ramFile->openFromMemory( filename, (const char *)bytes, (Int)byteCount ) )
-		{
-			deleteInstance( ramFile );
-			return nullptr;
-		}
-		ramFile->deleteOnClose();
-		return ramFile;
-	}
-	File *file = TheFileSystem->openFile(filename, File::READ | File::BINARY);
-	if ( file == nullptr )
-		return nullptr;
-	UnsignedByte head[5] = { 0, 0, 0, 0, 0 };
-	const Int got = file->read( head, 5 );
-	file->seek( 0, File::START );
-	if ( got != 5 || !Sage::isRefPack( head, 5 ) )
-		return file;
-
-	const Int size = file->size();
-	std::vector<uint8_t> packed( size > 0 ? size : 1 );
-	const Bool readAll = file->read( packed.data(), size ) == size;
-	file->close();
-	std::vector<uint8_t> expanded;
-	std::string error;
-	if ( !readAll || !Sage::refPackDecompress( packed.data(), (size_t)size, expanded, error ) )
-	{
-		DEBUG_LOG(("GameText: cannot expand %s: %s", filename, error.c_str()));
-		return nullptr;
-	}
-	RAMFile *ramFile = newInstance( RAMFile );
-	if ( !ramFile->openFromMemory( filename, (const char *)expanded.data(), (Int)expanded.size() ) )
-	{
-		deleteInstance( ramFile );
-		return nullptr;
-	}
-	ramFile->deleteOnClose();
-	return ramFile;
+	return EngineExtension::openTextResourceFile( filename, fileSource );
 }
 
 Bool GameTextManager::parseCSFInto( const Char *filename, StringInfo *into, Int capacity, Int *count, void *fileSource )

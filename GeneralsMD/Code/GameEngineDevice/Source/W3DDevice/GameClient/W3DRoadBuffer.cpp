@@ -52,7 +52,6 @@
 #include <WW3D2/texture.h>
 #include "Common/GlobalData.h"
 #include "Common/MapObject.h"
-#include "Common/SageAssetManager.h"
 #include "Common/RandomValue.h"
 //#include "Common/GameFileSystem.h"
 #include "Common/FileSystem.h" // for LOAD_TEST_ASSETS

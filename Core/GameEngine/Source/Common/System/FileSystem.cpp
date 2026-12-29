@@ -50,10 +50,10 @@
 #include "Common/FileSystem.h"
 
 #include "Common/ArchiveFileSystem.h"
+#include "Common/EngineExtension.h"
 #include "Common/GameAudio.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/PerfTimer.h"
-#include "Common/SageAssetManager.h"
 
 #include "Lib/PathUtil.h"
 
@@ -259,14 +259,10 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 		file = TheArchiveFileSystem->openFile( filename, 0, instance );
 	}
 
-	// OpenCNC: a Red Alert 3 / Uprising sound named like a WAV file (Common/SageAssetManager.h); only asked
-	// when no real file has that name
 	Bool virtualFile = FALSE;
-	if ( file == nullptr && instance == 0 && TheSageAssetManager != nullptr )
+	if ( file == nullptr && instance == 0 )
 	{
-		file = TheSageAssetManager->openAudioFile( filename );
-		if ( file == nullptr && TheRauAssetManager != nullptr )
-			file = TheRauAssetManager->openAudioFile( filename );
+		file = EngineExtension::openVirtualAudioFile( filename );
 		virtualFile = file != nullptr;
 	}
 
@@ -274,7 +270,7 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 	{
 		AsciiString where = "missing";
 		if ( virtualFile )
-			where = "ra3 sound";
+			where = "mounted sound";
 		else if ( file != nullptr )
 		{
 			where = TheArchiveFileSystem ? TheArchiveFileSystem->getArchivePathForFile( AsciiString( filename ) ) : AsciiString::TheEmptyString;

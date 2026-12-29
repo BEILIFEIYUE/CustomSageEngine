@@ -43,7 +43,6 @@ public:
 	static void buildFieldParse(MultiIniFieldParse& p);
 
 	UnsignedInt m_grantTemporaryStealthFrames;
-	UnsignedInt m_cc3MinDockTime;	///< OpenCNC (multi-game 1.4.1): a harvester stays docked at least this long (frames)
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -62,9 +61,6 @@ public:
 	virtual Bool action( Object* docker, Object *drone = nullptr ) override;	///<For me, this means taking boxes and turning them into money for my ownerplayer
 
 	virtual UpdateSleepTime update() override;
-
-	/// OpenCNC (multi-game 1.4.1): how long a harvester stays docked at least (Command & Conquer 3's MinDockTime; 0: none)
-	UnsignedInt getCC3MinDockTime() const { return getSupplyCenterDockUpdateModuleData()->m_cc3MinDockTime; }
 
 protected:
 

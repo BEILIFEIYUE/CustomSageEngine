@@ -431,6 +431,7 @@
 #include "GameLogic/Module/MissileLauncherBuildingUpdate.h"
 #include "GameLogic/Module/StealthDetectorUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/CC3Stealth.h"
 #include "GameLogic/Module/SpawnPointProductionExitUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/SpyVisionUpdate.h"
@@ -723,6 +724,7 @@ void ModuleFactory::init()
 	addModule( BaseRegenerateUpdate );
 	addModule( StealthDetectorUpdate );
 	addModule( StealthUpdate );
+	addModule( CC3StealthUpdateOld );
 	addModule( DeletionUpdate );
 	addModule( SmartBombTargetHomingUpdate );
 	addModule( DynamicShroudClearingRangeUpdate );

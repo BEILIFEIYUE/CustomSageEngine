@@ -32,9 +32,8 @@
 #include "Common/MapObject.h"
 #include "Common/MapReaderWriterInfo.h"
 #include "Common/Xfer.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/PolygonTrigger.h"
-#include "Common/LogicSwitch.h"
-#include "Common/SageGame.h"
 #include "GameLogic/TerrainLogic.h"
 
 /* ********* PolygonTrigger class ****************************/
@@ -268,7 +267,7 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 		Int id = file.readInt();
 		AsciiString name = file.readAsciiString();
 		AsciiString layerName = file.readAsciiString();
-		SageWaterLook look;	// (for the renderer only)
+		WaterAreaLook look;	// (for the renderer only)
 		look.uvScrollSpeed = file.readReal();
 		look.additive = file.readByte() != 0;
 		look.bump = file.readAsciiString();
@@ -287,13 +286,12 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 		first = false;
 		look.shader = file.readAsciiString();
 		look.depthColors = file.readAsciiString();
-		// GGC_RA3_WATER=1: every water area (name, height, outline's extent, look)
-		if (getenv("GGC_RA3_WATER") && numPoints > 0) {
+		if (GameLogicExtension::current().logsWaterAreas() && numPoints > 0) {
 			Real x0 = outline[0].x, x1 = x0, y0 = outline[0].y, y1 = y0;
 			for (const Coord2D &c : outline) {
 				x0 = min(x0, c.x); x1 = max(x1, c.x); y0 = min(y0, c.y); y1 = max(y1, c.y);
 			}
-			fprintf(stderr, "[ra3water] area %d '%s' height %d, %d points, x %.0f..%.0f y %.0f..%.0f, shader %s, bump %s, sky %s, depth %s, scroll %.3f%s\n",
+			fprintf(stderr, "[water] area %d '%s' height %d, %d points, x %.0f..%.0f y %.0f..%.0f, shader %s, bump %s, sky %s, depth %s, scroll %.3f%s\n",
 				id, name.str(), height, numPoints, x0, x1, y0, y1, look.shader.str(), look.bump.str(), look.sky.str(),
 				look.depthColors.str(), look.uvScrollSpeed, look.additive ? ", additive" : "");
 		}
@@ -602,8 +600,7 @@ Bool PolygonTrigger::pointInTrigger(ICoord3D &point) const
 	if (point.x > m_bounds.hi.x) return false;
 	if (point.y > m_bounds.hi.y) return false;
 
-	const char *edgeOld = GGC_LOGIC_ENV("GGC_RA3_AREA_EDGE_OLD");
-	const Bool exactEdges = Sage::isRedAlert3Family() && !(edgeOld != nullptr && edgeOld[0] == '1');	// (999230)
+	const Bool exactEdges = GameLogicExtension::current().usesExactTriggerEdges();
 	Bool inside = false;
 	Int i;
 	for (i=0; i<m_numPoints; i++) {

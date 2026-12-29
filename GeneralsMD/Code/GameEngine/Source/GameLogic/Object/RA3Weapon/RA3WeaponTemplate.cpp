@@ -228,6 +228,7 @@ static std::vector<AsciiString> &ra3VetNames()
 	return names;
 }
 const std::vector<AsciiString> &RA3WeaponTemplate::ra3VetProjectileNames() { return ra3VetNames(); }
+void RA3WeaponTemplateStore::forgetVetProjectileNames() { ra3VetNames().clear(); }
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R5.10): the projectiles of a weapon of several (RA3Projectile), each launched at the place its
@@ -2577,7 +2578,7 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 		{
 			weapon->m_ra3HitStoredTarget = TRUE;
 			if (!item.ra3HitStoredFilter.empty())
-				weapon->m_ra3HitStoredFilter = WeaponEffect::createFilterFromSageString(item.ra3HitStoredFilter.c_str());
+				weapon->m_ra3HitStoredFilter = WeaponEffect::createFilterFromString(item.ra3HitStoredFilter.c_str());
 		}
 		if (item.scatterRadius > 0.0f)
 			weapon->m_scatterRadius = SageBinaryBinder::iniQuantizeNum(item.scatterRadius);
@@ -2611,7 +2612,7 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 		for (const auto &sv : item.scatterRadiusVsType)
 		{
 			const Real r = SageBinaryBinder::iniQuantizeNum(sv.first);
-			weapon->m_scatterVsType.push_back(std::make_pair(r, WeaponEffect::createFilterFromSageString(sv.second.c_str())));
+			weapon->m_scatterVsType.push_back(std::make_pair(r, WeaponEffect::createFilterFromString(sv.second.c_str())));
 		}
 		if (item.ra3FiringDurationMs > 0)
 			weapon->m_ra3FiringDuration = SageBinaryBinder::msToFramesDuration(item.ra3FiringDurationMs);
@@ -2649,7 +2650,7 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 				weapon->m_ra3PreAttackPer = item.ra3PreAttackPer;
 		}
 		if (!item.combinedAttackFilter.empty())
-			weapon->m_combinedAttackFilter = WeaponEffect::createFilterFromSageString(item.combinedAttackFilter.c_str());
+			weapon->m_combinedAttackFilter = WeaponEffect::createFilterFromString(item.combinedAttackFilter.c_str());
 		if (item.ra3FinishAttackOnceStarted)
 			weapon->m_ra3FinishAttack = TRUE;
 		if (item.ra3AttackNeedsLineOfSight)

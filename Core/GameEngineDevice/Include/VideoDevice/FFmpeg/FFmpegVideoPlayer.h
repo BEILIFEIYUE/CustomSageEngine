@@ -64,7 +64,7 @@ class FFmpegVideoStream : public VideoStream
 		UnsignedInt64	m_startTime = 0;		///< Time the stream started
 		UnsignedByte *	m_audioBuffer = nullptr;///< Audio buffer for the stream
 		void *			m_audioSink = nullptr;	///< x64: soundtrack output (MilesEmu::VideoAudio)
-		FFmpegFile		*m_soundtrack = nullptr;	///< OpenCNC: the sound in a file of its own (Red Alert 3 movies)
+		FFmpegFile		*m_soundtrack = nullptr;	///< external soundtrack file
 		Bool			m_soundtrackGood = false;
 		double			m_audioSeconds = 0;		///< sound decoded so far
 
@@ -104,7 +104,7 @@ class FFmpegVideoPlayer : public VideoPlayer
 	protected:
 
 		VideoStreamInterface* createStream( File* file, File* soundtrack = nullptr );
-		VideoStreamInterface* openSageMovie( const AsciiString &movieTitle );	///< OpenCNC: Red Alert 3's movies (-ra3game)
+		VideoStreamInterface* openExternalMovie( const AsciiString &movieTitle );
 
 	public:
 

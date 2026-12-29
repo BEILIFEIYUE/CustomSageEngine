@@ -92,6 +92,11 @@ public:
 	/// an order on target is in msg, whole: what the game says besides goes behind it
 	virtual void noteTarget( GameMessage *msg, const Object *target ) const { }
 	virtual Bool hintsAttackMoveFirst() const { return FALSE; }		///< the attack move's cursor before the waypoints'
+	virtual Bool isCollectableCrate( const Object *obj ) const { return FALSE; }
+	virtual Bool canSelectionCollectCrate( const Object *crate ) const { return FALSE; }
+	virtual Bool postRallyPointForSelection( const Coord3D *pos ) const { return FALSE; }
+	virtual Bool tryRallyOnSelectedFactory( const Object *under, CommandTranslator::CommandEvaluateType type, GameMessage::Type &result ) const { return FALSE; }
+	virtual void appendExitContainerArg( GameMessage *exitMsg, const Object *objWantingExit ) const { }
 
 	/// while an order on an object is weighed
 	class WeighingScope

@@ -243,7 +243,7 @@ void build()
 	g.built = true;
 	for (PolygonTrigger *t = PolygonTrigger::getFirstPolygonTrigger(); t; t = t->getNext())
 	{
-		const SageWaterLook &look = t->getWaterLook();
+		const WaterAreaLook &look = t->getWaterLook();
 		if (!t->isWaterArea() || look.shader.isEmpty() || t->getNumPoints() < 3 || t->getNumPoints() > 60000)
 			continue;
 		Area a;

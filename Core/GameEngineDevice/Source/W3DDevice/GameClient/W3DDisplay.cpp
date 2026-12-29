@@ -2374,9 +2374,7 @@ AGAIN:
 				if (numRenderTargetPolygons || numRenderTargetVertices)
 					Debug_Statistics::Record_Gfx_Polys_And_Vertices(numRenderTargetPolygons,numRenderTargetVertices,ShaderClass::_PresetOpaqueShader);
 
-				// In RA3 mode (m_ra3Only), the front end has no shell map: once a mission exits or clears,
-				// keep the cleared black backbuffer behind front-end menu fades instead of drawing stale 3D terrain.
-				const Bool drawWorld = !TheGlobalData->m_ra3Only ||
+				const Bool drawWorld = W3DWorldExtension::get().hasFrontEndShellMap() ||
 					(TheGameLogic && !TheGameLogic->isClearingGameData() &&
 					 TheGameLogic->isInGame() &&
 					 (!TheGameLogic->isInShellGame() || TheGlobalData->m_shellMapOn));
@@ -2538,8 +2536,9 @@ void W3DDisplay::renderLetterBox(UnsignedInt currentTime)
 			TheTacticalView->setOrigin(0, height);
 #else
 			Int barH = (Int)((m_height - (9.0f / 16.0f * m_width)) * 0.5f);
-			if (TheGlobalData && TheGlobalData->m_ra3Only && barH < (Int)(m_height * 0.12f))
-				barH = (Int)(m_height * 0.12f);
+			const Real minBarFrac = W3DWorldExtension::get().minLetterBoxFraction();
+			if (minBarFrac > 0.0f && barH < (Int)(m_height * minBarFrac))
+				barH = (Int)(m_height * minBarFrac);
 			if (barH > 0)
 			{
 				drawFillRect( 0, 0, m_width, barH, lbcolor );
@@ -2563,12 +2562,13 @@ void W3DDisplay::renderLetterBox(UnsignedInt currentTime)
 				TheTacticalView->setOrigin(0, height);
 #else
 				Int barH = (Int)((m_height - (9.0f / 16.0f * m_width)) * 0.5f);
-				if (TheGlobalData && TheGlobalData->m_ra3Only && barH < (Int)(m_height * 0.12f))
-					barH = (Int)(m_height * 0.12f);
+				const Real minBarFrac = W3DWorldExtension::get().minLetterBoxFraction();
+				if (minBarFrac > 0.0f && barH < (Int)(m_height * minBarFrac))
+					barH = (Int)(m_height * minBarFrac);
 				if (barH > 0)
 				{
 					drawFillRect( 0, 0, m_width, barH, lbcolor );
-					if (TheGlobalData && TheGlobalData->m_ra3Only)
+					if (W3DWorldExtension::get().fadesBottomLetterBoxBar())
 						drawFillRect( 0, m_height - barH, m_width, m_height, lbcolor );
 				}
 #endif

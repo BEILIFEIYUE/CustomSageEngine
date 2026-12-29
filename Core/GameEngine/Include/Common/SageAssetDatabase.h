@@ -146,6 +146,9 @@ public:
 	std::vector<const Asset *> all(uint32_t typeId) const;
 	/// (R11.1 (4)) whether a stream loaded before the asset's has a version of it with data (it replaces that one)
 	bool replacesOlder(const Asset &a) const;
+	/// the assets of a type in the streams loaded after the first `count` (a map's) that are found instead of a different one
+	/// (another content hash) of the same name in the streams before, in instance-id order
+	std::vector<const Asset *> replacedAfter(size_t count, uint32_t typeId) const;
 
 	struct Stats
 	{

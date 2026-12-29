@@ -313,12 +313,69 @@ void RA3World::getPlannedLines(std::vector<std::vector<Coord3D> > &lines) const
 		RA3Plan::lines(lines);
 }
 
+Bool RA3World::skipsFallbackUnicodeFontForOwnCJK() const
+{
+	return TRUE;
+}
+
+Bool RA3World::hasFrontEndShellMap() const
+{
+	return FALSE;
+}
+
+Real RA3World::minLetterBoxFraction() const
+{
+	return 0.12f;
+}
+
+Bool RA3World::fadesBottomLetterBoxBar() const
+{
+	return TRUE;
+}
+
+Bool RA3World::drawsTerrainBibs() const
+{
+	return FALSE;
+}
+
+Bool RA3World::createsDrawablesForNonW3DProps() const
+{
+	return TRUE;
+}
+
+Int RA3World::getShroudTexelsPerCell(Int smoothDefault) const
+{
+	const char *t = getenv("GGC_RA3_SHROUD_TEXELS");
+	Int texels = t ? atoi(t) : smoothDefault;
+	if (texels < 1)
+		texels = 1;
+	if (texels > 8)
+		texels = 8;
+	return texels;
+}
+
+Int RA3World::getShroudDumpFrame() const
+{
+	static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+	return at ? atoi(at) : -1;
+}
+
+Bool RA3World::drawsDashedRallyLines() const
+{
+	return TRUE;
+}
+
 //-------------------------------------------------------------------------------------------------
 /// -ra3view's model preview runs without a Red Alert 3 game too
 class ZeroHourWorld : public W3DWorldExtension
 {
 public:
 	virtual void drawOverAll(Int width, Int height) const override { RA3ModelPreview::render(width, height); }
+	virtual Int getShroudDumpFrame() const override
+	{
+		static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+		return at ? atoi(at) : -1;
+	}
 };
 
 W3DWorldExtension &W3DWorldExtension::get()

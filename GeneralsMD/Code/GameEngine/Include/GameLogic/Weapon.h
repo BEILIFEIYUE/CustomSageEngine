@@ -794,6 +794,13 @@ public:
 	const WeaponTemplate *findWeaponTemplate(const char* name) const;
 	const WeaponTemplate *findWeaponTemplateByNameKey( NameKeyType key ) const { return findWeaponTemplatePrivate( key ); }
 
+	/// OpenCNC (Red Alert 3) how many templates there are; those from the first-th on are found no more, kept till the end
+	/// (ThingFactory::retireTemplates: a map with other data)
+	size_t getWeaponTemplateCount() const { return m_weaponTemplateVector.size(); }
+	void retireWeaponTemplates(size_t first);
+	/// how many templates name a projectile object they have not found (postProcessLoad finds them)
+	Int countUnresolvedProjectiles() const;
+
 	// this dynamically allocates a new Weapon, which is owned (and must be freed!) by the caller.
 	Weapon* allocateNewWeapon(const WeaponTemplate *tmpl, WeaponSlotType wslot) const
 	{
@@ -828,6 +835,7 @@ protected:
 protected:
 
 	std::vector<WeaponTemplate*> m_weaponTemplateVector;
+	std::vector<WeaponTemplate*> m_retiredWeaponTemplates;	///< retireWeaponTemplates'
 
 	// TheSuperHackers @performance IamInnocent 01/01/2026 - Now additionally stores the same weapon templates in a hash map to optimize lookups by name key
 	typedef std::hash_map<NameKeyType, WeaponTemplate*, rts::hash<NameKeyType>, rts::equal_to<NameKeyType>/**/> WeaponTemplateMap;

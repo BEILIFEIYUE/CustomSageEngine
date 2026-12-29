@@ -233,7 +233,7 @@ Bool RA3ObjectExtension::warnsOnRadar(const DamageInfo *damageInfo) const
 	if (in.m_damageType == DAMAGE_PENALTY || in.m_damageType == DAMAGE_HEALING || in.m_deathType == DEATH_FADED ||
 			BitIsSet( in.m_sourcePlayerMask, owner->getPlayerMask() ))
 		return FALSE;
-	if (in.m_ra3SubType == 2)		// (DamageSubType SELF)
+	if (in.m_subType == 2)		// (DamageSubType SELF)
 		return FALSE;
 	const ThingTemplate *kind = m_object->getTemplate();
 	if (RA3GameObjectTemplate::isNamedKindOf( kind, "UNATTACKABLE" ) && RA3GameObjectTemplate::isNamedKindOf( kind, "MOVE_ONLY" ))

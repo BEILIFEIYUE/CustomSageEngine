@@ -23,10 +23,41 @@
 
 #pragma once
 
+#include <vector>
+
 #include "Common/GameType.h"
+#include "GameLogic/Module/StealthUpdate.h"
 
 class Object;
 enum EvaMessage CPP_11(: Int);
+
+enum
+{
+	CC3_STEALTH_NOT_WHILE_REALLY_DAMAGED = 0x00000200,
+};
+
+//-------------------------------------------------------------------------------------------------
+/// Legacy GGC_CC3_INVISIBILITY_OLD=1 module data isolating CC3/KW fields out of ZH StealthUpdate
+class CC3StealthUpdateOldModuleData : public StealthUpdateModuleData
+{
+public:
+	Bool m_cc3Camouflage = FALSE;
+	std::vector<AsciiString> m_kwRequiredUpgrades;
+
+	CC3StealthUpdateOldModuleData() = default;
+	static void buildFieldParse( MultiIniFieldParse &p );
+};
+
+//-------------------------------------------------------------------------------------------------
+class CC3StealthUpdateOld : public StealthUpdate
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3StealthUpdateOld, "CC3StealthUpdateOld" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3StealthUpdateOld, CC3StealthUpdateOldModuleData )
+
+public:
+	CC3StealthUpdateOld( Thing *thing, const ModuleData *moduleData );
+	virtual Bool allowedToStealth( Object *stealthOwner ) const override;
+};
 
 //-------------------------------------------------------------------------------------------------
 class CC3Stealth
