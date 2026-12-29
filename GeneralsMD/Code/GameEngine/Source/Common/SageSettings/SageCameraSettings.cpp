@@ -23,6 +23,19 @@ Bool shouldUseDecoupledCamera()
 }
 }
 
+namespace CC3CameraEngine
+{
+Bool shouldUseDecoupledCamera()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::tiberiumGame())
+		return FALSE;
+	if (!Sage::cc3Sage2())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_CAMERA_ENGINE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+}
+
 SageCameraSettings &SageCameraSettings::get()
 {
 	static SageCameraSettings s_settings;
@@ -69,7 +82,8 @@ void SageCameraSettings::setFromGameDataIni(const Sage::GameDataIni::Camera &cam
 	m_loaded = TRUE;
 	m_minHeight = camera.minHeight;
 	m_maxHeight = camera.maxHeight;
-	m_pitchAngle = camera.pitch;
+	const Bool cc3Decoupled = CC3CameraEngine::shouldUseDecoupledCamera();
+	m_pitchAngle = cc3Decoupled ? camera.rawPitch : camera.pitch;
 	m_yawAngle = camera.yaw;
 	m_scrollAmountCutoff = camera.scrollAmountCutoff;
 	m_adjustSpeed = camera.adjustSpeed;
@@ -77,6 +91,21 @@ void SageCameraSettings::setFromGameDataIni(const Sage::GameDataIni::Camera &cam
 		m_shake[i] = camera.shake[i];
 	m_maxShakeIntensity = camera.maxShakeIntensity;
 	m_maxShakeRange = camera.maxShakeRange;
+	if (cc3Decoupled)
+	{
+		m_scrollSpeedScalar = camera.scrollSpeedScalar;
+		m_heightMapSmoothnessScalar = camera.heightMapSmoothnessScalar;
+		m_scrollPitchMultiplier = camera.scrollPitchMultiplier;
+		m_lockHeightDelta = camera.lockHeightDelta;
+		m_terrainSampleRadiusForHeight = camera.terrainSampleRadiusForHeight;
+		m_easeFactor = camera.easeFactor;
+		m_horizontalScrollSpeedFactor = camera.horizontalScrollSpeedFactor;
+		m_verticalScrollSpeedFactor = camera.verticalScrollSpeedFactor;
+		m_screenEdgeScrollSpeedFactor = camera.screenEdgeScrollSpeedFactor;
+		m_screenEdgeScrollRampTime = camera.screenEdgeScrollRampTime;
+		m_keyboardScrollSpeedFactor = camera.keyboardScrollSpeedFactor;
+		m_keyboardCameraRotateSpeed = camera.keyboardCameraRotateSpeed;
+	}
 }
 
 void SageCameraSettings::applyToEngine() const
@@ -100,4 +129,9 @@ void SageCameraSettings::applyToEngine() const
 	set(g.m_shakeCineInsaneIntensity, m_shake[5]);
 	set(g.m_maxShakeIntensity, m_maxShakeIntensity);
 	set(g.m_maxShakeRange, m_maxShakeRange);
+	if (CC3CameraEngine::shouldUseDecoupledCamera())
+	{
+		g.m_horizontalScrollSpeedFactor = m_horizontalScrollSpeedFactor;
+		g.m_verticalScrollSpeedFactor = m_verticalScrollSpeedFactor;
+	}
 }

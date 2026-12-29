@@ -26,8 +26,10 @@
 
 #pragma once
 
+#include "Common/SageGame.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/View.h"
+#include "W3DDevice/GameClient/CC3View.h"
 #include "W3DDevice/GameClient/RA3View.h"
 
 class SageInGameUI : public InGameUI
@@ -49,6 +51,8 @@ protected:
 	{
 		if (dummy)
 			return NEW ViewDummy;
+		if (Sage::tiberiumGame())
+			return NEW CC3View;
 		return NEW RA3View;
 	}
 

@@ -4492,6 +4492,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		Real val = 0.0f;
 		if (w[2] == "decoupled") val = d.m_decoupled ? 1.0f : 0.0f;
 		else if (w[2] == "has_ra3view") val = d.m_hasRA3View ? 1.0f : 0.0f;
+		else if (w[2] == "has_cc3view") val = d.m_hasCC3View ? 1.0f : 0.0f;
 		else if (w[2] == "settings_loaded") val = scs.isLoaded() ? 1.0f : 0.0f;
 		else if (w[2] == "cfg_min_h") val = scs.m_minHeight;
 		else if (w[2] == "cfg_max_h") val = scs.m_maxHeight;
@@ -4506,6 +4507,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		else if (w[2] == "cfg_ease_factor") val = scs.m_easeFactor;
 		else if (w[2] == "cfg_max_shake") val = scs.m_maxShakeIntensity;
 		else if (w[2] == "cfg_max_shake_range") val = scs.m_maxShakeRange;
+		else if (w[2] == "cfg_horiz_scroll") val = scs.m_horizontalScrollSpeedFactor;
+		else if (w[2] == "cfg_vert_scroll") val = scs.m_verticalScrollSpeedFactor;
+		else if (w[2] == "cfg_edge_scroll") val = scs.m_screenEdgeScrollSpeedFactor;
+		else if (w[2] == "cfg_edge_ramp") val = scs.m_screenEdgeScrollRampTime;
+		else if (w[2] == "cfg_kbd_scroll") val = scs.m_keyboardScrollSpeedFactor;
 		else if (w[2] == "aidata_alt_zoom") val = ais.m_altCameraZoomOverride;
 		else if (w[2] == "aidata_alt_pitch") val = ais.m_altCameraPitchOverride;
 		else if (w[2] == "pos_x") val = d.m_pos.x;
@@ -4527,6 +4533,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		else if (w[2] == "default_pitch_deg") val = d.m_defaultPitchDeg;
 		else if (w[2] == "fx_pitch") val = d.m_fxPitch;
 		else if (w[2] == "fov_deg") val = d.m_fovDeg;
+		else if (w[2] == "cam_hfov_deg") val = d.m_camHorizFovDeg;
 		else if (w[2] == "scroll_pitch_deg") val = d.m_scrollPitchDeg;
 		else if (w[2] == "alt_pitch") val = d.m_altPitch;
 		else if (w[2] == "alt_zoom") val = d.m_altZoom;

@@ -6,6 +6,7 @@
 
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
+#include "Common/SageSettings/SageCameraSettings.h"
 #include "Common/SageSettings/SageSettingsSource.h"
 #include "GameLogic/AI.h"
 
@@ -134,4 +135,10 @@ void SageAIDataSettings::syncFromEngine()
 	m_rotateSkirmishBases = d.m_rotateSkirmishBases;
 	m_attackUsesLineOfSight = d.m_attackUsesLineOfSight;
 	m_aiCrushesInfantry = d.m_aiCrushesInfantry;
+	if (CC3CameraEngine::shouldUseDecoupledCamera())
+	{
+		// CC3 1.9 AIData ctor 0xA6CAD0 (+0xC0 AltCameraZoomOverride = 1.4f, +0xC4 AltCameraPitchOverride = 0.5f):
+		m_altCameraZoomOverride = 1.4f;
+		m_altCameraPitchOverride = 0.5f;
+	}
 }

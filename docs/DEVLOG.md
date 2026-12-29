@@ -24,10 +24,46 @@
 - **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎、战术摄像机引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
 - **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
-- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制与 WaterShader 水面已接；每一包没做的部分写在各自的条目里。
-- **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则，开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
+- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面与 `CC3View` 战术摄像机引擎已接；每一包没做的部分写在各自的条目里。
+- **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则（与 CC3 共用 `CC3View` 战术摄像机），开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
+
+## 2026-12-29：按 CC3 1.9 IDA 实现独立 `CC3View` 战术摄像机引擎与 `gamedata.ini` / `aidata.ini` 相机修复（分支 skirmishai-split）
+
+- **现象**：上一包把红警 3 摄像机从绝命时刻 `W3DView` 拆出后，CC3 泰伯利亚之战与凯恩之怒（`Sage::tiberiumGame()`）暂时仍留在 `RA3View` 的旧回退分支，存在多处与 CC3 `1.9` 原版不符的问题：
+  1. `SageGameData.cpp` 导入 `gamedata.ini` 时执行了 `90.0f - DefaultCameraPitchAngle`，把原版 `37.5°` 俯角反算成了 `52.5°` 陡角；
+  2. 地图自带 `WorldInfo` 相机参数（例如遭遇战地图 `map_mp_2_bass1` 的 `cameraMinHeight = 170`、`cameraMaxHeight = 400`）完全未生效，镜头被锁死在 `120..300`；
+  3. 缺少原版 `4x4` 纯地面平滑相机高度图、拉近俯角压平（`ScrollPitchMultiplier = 0.15`）、宽屏 `50° * 1.33 = 66.5°` 水平视场角、无横向漂移滚轮缩放、`"AltCamera"` 触发区覆盖，且滚屏速度、边缘滚屏加速时间（`ScreenEdgeScrollRampTime = 0.25`）与拴绳阻尼（`CameraEaseFactor = 0.2`）均沿用将军旧值。
+- **原因**：对 `cnc3_1.9.analysis.exe.i64`（E1 伪代码 + E2 机器码/表项）逐项核清 CC3 `1.9` 战术视图（虚表 `0xAAFBFC` / `0xAAFBC0`）与相机主属性（虚表 `0xAADE94`）的全套契约，确认其与红警 3 `1.12` 同属 SAGE 2.0 摄像机骨架，但有 7 处 CC3 `1.9` 专属实现与参数差异：
+  1. **`GameData` 与 `AIData` 相机/滚屏字段（`0xA639E0`、`0x5643E4`、`0xA6CAD0`）**：`gamedata.ini` 直接提供水平面以下俯角 `DefaultCameraPitchAngle = 37.5`（非余角）、`DefaultCameraMinHeight = 120.0`、`DefaultCameraMaxHeight = 300.0`、`DefaultCameraYawAngle = 0.0`、`DefaultCameraScrollSpeedScalar = 1.0`、`DefaultCameraMapHeightSmoothnessScalar = 1.0`、`ScrollPitchMultiplier = 0.15`（红警 3 为 `0.2`）、`CameraAdjustSpeed = 0.3`、`CameraLockHeightDelta = 150.0`（构造缺省 `250.0`）、`CameraTerrainSampleRadiusForHeight = 1.0`（构造缺省 `0.0`）、`CameraEaseFactor = 0.2`、`MaxCameraShakeIntensity = 10.0`、`MaxCameraShakeRange = 150.0`、`HorizontalScrollSpeedFactor = 0.4`、`VerticalScrollSpeedFactor = 0.5`、`ScreenEdgeScrollSpeedFactor = 1.0`、`ScreenEdgeScrollRampTime = 0.25`（构造缺省 `0.3`）、`KeyboardScrollSpeedFactor = 1.0`、`KeyboardCameraRotateSpeed = 0.03`（构造缺省 `0.1`）；`AIData` 构造器 `0xA6CAD0` 设 `+0xC0 AltCameraZoomOverride = 1.4f`、`+0xC4 AltCameraPitchOverride = 0.5f`（两个字段数值与红警 3 恰好对调）。
+  2. **相机偏移几何与地图 `WorldInfo` 覆盖（`0x73E341..0x73E4D9`）**：先读 `GameData` 基准再叠加地图 `WorldInfo`（`cameraMinHeight`、`cameraMaxHeight`、`cameraPitchAngle`、`cameraYawAngle`、`cameraScrollSpeedScalar`）；无论是否为默认 `(37.5, 0.0, 120.0, 300.0)`，均按 `dist = maxHeight * 1.642665`、`offset = (-dist * cos(pitch) * sin(yaw), -dist * cos(pitch) * cos(yaw), dist * sin(pitch))` 计算（默认 `(0, -390.97, 300)`；在 `map_mp_2_bass1` `170..400` 覆盖下为 `(0, -521.29, 400)`），`m_pitch` 以 `0.0f` 为中心限幅 `[-36°, +36°]`（`0x46FDB4`）。
+  3. **纯地面 `4x4` 平滑相机高度图（`0x76D566`、`0x48ABA7`、`0x47A9E9`、`0x746C4B`）**：与红警 3 取 `max(ground, water)` 不同，CC3 `1.9` 的 `SmoothedHeightMap`（`0x48ABA7` 直接读地形网格高度 `* 0.0390625`）与 `initHeightForMap` / `getHeightAroundPos`（`0x76D566` / `0x746C4B` 调 `TerrainLogic::getGroundHeight`）均**只采样纯地面高度**，不向水面抬高。
+  4. **宽屏 `50° * 1.33 = 66.5°` 视场角（`0x76BDF8`、`0x81E751`）**：默认水平视场角 `50°`（`0.87266463 rad`），`CameraClass::Set_Aspect_Ratio`（`0x81E751`）在宽高比 `> 1.3333334` 时固定乘 `1.33f` 得 `66.5°`，`4:3` 分辨率保持 `50.0°`。
+  5. **拉近俯角压平、无漂移缩放、跟随/拴绳与 `AltCamera`（`0x75346B`、`0x438D40`、`0x768E0B`、`0x76C339`）**：拉近至 `minHeight` 时俯角压平 `0.15 rad`（`8.59°`，即 `37.5° -> 28.91°`）；`0x76C339` 按 `0.3` 收敛 `m_zoom`（无地面横向漂移），`LOCK_FOLLOW` 用 `0.05` 爬升系数与 `CameraLockHeightDelta = 150.0`，`LOCK_TETHER` 用 `CameraEaseFactor = 0.2`，进出 `"AltCamera"` 触发区按 `0.08` 速率渐变到 `pitch = 0.5`、`zoom = 1.4`。
+  6. **滚屏公式与 `LookAtTranslator` 输入系数（`0x76CBCD`、`0x7BCF3B`、`0x7BD138`、`0x7BD66E`、`0x46FCE7`、`0x46FD0E`）**：`CC3View::scrollBy`（`0x76CBCD`）取屏幕中心拾取射线水平投影为单位前向基，按整数比 `aspectInt = (float)(width / height)` 与 `scrollSpeedScalar * m_zoom * 0.25f` 缩放（区别于红警 3 的 `m_zoom^2`）；键盘滚屏乘 `KeyboardScrollSpeedFactor` 与 `(Horizontal, Vertical)`（`0.4, 0.5`），屏幕边缘滚屏带 `ScreenEdgeScrollRampTime = 0.25s`（`15 FPS` 下约 `3.75` 帧）线性爬坡与 `ScreenEdgeScrollSpeedFactor`，右键拖拽乘 `125.0 * factor`，滚轮缩放每格走 `0.96f`（`- 1.0f`）与 `1.05f`（`+ 1.0f`）。
+  7. **边界与多边形约束、书签、回正与 2D 震屏（`0x75D064`、`0x73E59E`、`0x74AB7B`、`0x7463EB`、`0x46FDFC`、`0x46FE90`、`0x76D65D`、`0x746F31`）**：与红警 3 `1.12` 完全同构，均复用 SAGE 2.0 摄像机基类实现。
+- **修改**：
+  - 在 `proposed.txt` 登记开关 `GGC_CC3_CAMERA_ENGINE_OLD`（未设启用 CC3 `1.9` 解耦摄像机，设 `=1` 完全回退到本包前行为）。
+  - **新建独立 `CC3View : public RA3View`（`Core/GameEngineDevice/Include/W3DDevice/GameClient/CC3View.h`、`Source/W3DDevice/GameClient/CC3View.cpp`、`xmake/targets.lua`）**：按项目各游戏独立派生规范，重写 `isUsingDecoupled112Camera()`、`sampleCameraSurfaceHeight()`（纯地面高度）、`getAltCameraOverrides()`（`0.5` / `1.4`）与 `scrollBy()`（`0x76CBCD`）；`SageInGameUI::createView`、`W3DInGameUI::createView` 与 `RA3CameraEngine::probeCommand` 在 `Sage::tiberiumGame()` 下统一实例化 `CC3View`。
+  - **五款 SAGE 2.0 游戏与绝命时刻的最终摄像机分流**：绝命时刻走 100% 纯净的 `W3DView`；红警 3、起义时刻（含 `-raugame`）与 CC4（含 `-cc4game`）走 `RA3View`（`GGC_RA3_CAMERA_ENGINE_OLD`）；CC3 泰伯利亚之战与凯恩之怒走 `CC3View : public RA3View`（`GGC_CC3_CAMERA_ENGINE_OLD`）。
+  - `Core/GameEngine/Include/Common/SageGameData.h`、`Source/Common/System/SageGameData.cpp`、`GeneralsMD/Code/GameEngine/Include/Common/SageSettings/SageCameraSettings.h`、`Source/Common/SageSettings/SageCameraSettings.cpp`、`SageAIDataSettings.cpp`：保留 `cam.rawPitch = 37.5` 与旧 `cam.pitch = 52.5`，补齐 CC3 `1.9` 全部相机/滚屏 INI 字段解析、`CC3CameraEngine::shouldUseDecoupledCamera()` 及 `AIData` `1.4 / 0.5` 缺省值。
+  - `GeneralsMD/Code/GameEngine/Source/GameClient/RA3ViewControls.cpp`：在 `CC3CameraEngine::shouldUseDecoupledCamera()` 下接通 `0x7BCF3B`、`0x7BD138`、`0x7BD66E` 滚屏系数与边缘爬坡、以及 `0x46FCE7` / `0x46FD0E` 滚轮缩放步长。
+  - `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`、`tools/ra3/scenarios/cc3_camera_decouple_matrix.txt`：扩充 `has_cc3view`、`cam_hfov_deg` 与滚屏系数诊断字段，新增覆盖 12 组 CC3 `1.9` 摄像机契约与 `map_mp_2_bass1` `WorldInfo` 覆盖的正反矩阵场景。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 64 位 `xmake` 编译 0 错误，`verify-pe.py` 34 个 PE32+ 镜像通过，`wwmath_test`（`57955 checks, 0 failed`）通过；全部修改/新增源码与场景文件纯 ASCII、`CRLF` 行尾（`BareLF=0`），`StateMachine.cpp` 与内存池表未动。
+  - **必过将军 5 个回放（`zh_replays.sh`）**：`test1`（100/100）、`6v6`（180/180）、`6v6m2`（181/181）、`test1x`（100/100）、`6v6x`（180/180）全部 `0 differ`，**`Generals replays: 0 bad`**。
+  - **CC3 1.9 摄像机正反矩阵（`cc3_camera_decouple_matrix`）**：`d1` 档 `103 passed, 0 failed`、`d2` 档 `103 passed, 0 failed` 且逐帧 `logic crc` 100% 一致，`o` 档（`GGC_CC3_CAMERA_ENGINE_OLD=1`）`49 passed, 0 failed`。
+  - **实机 `-win` Vulkan 窗口验证**：CC3 窗口冒烟 `d` 档（`10/10` 全过，验证 `37.5° -> 28.91°` 拉近压平、`66.5°` 宽屏 FOV 与 `170..400` 地图高度覆盖）、CC3 窗口冒烟 `o` 档（`4/4` 全过）、**CC3 真实鼠标点选/框选/双击/移动攻击场景 `cc3_squadselect`（`15/15` 全过）**、红警 3 窗口冒烟 `d` 档（`7/7` 全过）、绝命时刻窗口回放（`W3DView` 正常渲染推进 CRC 检查点）。
+  - **跨游戏无头回归**：红警 3 `ra3_camera_decouple_matrix`（`d` 97/97、`o` 55/55）、`-ra3luatest`（`tests/ui 24/24`、`self-tests 66/66`）、`playtest19_parity`（`25/25`）、`ra3_audio_decouple_matrix`（`85/85`）、起义时刻 `rau_futuretank`（`19/19`）、CC3 `cc3_squads`（`11/11`，`0 [SNIPPET_FALLBACK]`）全部 0 失败。
+
+## 2026-12-29：合并 main 到 skirmishai-split：水面拾取迁入 `RA3View` 并保持 `W3DView` 纯绝命时刻
+
+- **内容**：把 `origin/main`（`bc7b17cd3`：红警 3 海上单位与水面坐标点击射线拾取 `GGC_RA3_SCREEN_TO_TERRAIN_WATER_OLD`、水陆两栖移动与主干近期提交）合进 `skirmishai-split`（`fda3c2334`：绝命时刻 `W3DView` 与红警 3 `RA3View` 战术摄像机拆分重构）。
+- **冲突处理**：`Core/GameEngineDevice/Source/W3DDevice/GameClient/W3DView.cpp` 保持 100% 纯绝命时刻实现（0 处红警/SAGE 2.0 头文件或分支），将 `bc7b17cd3` 新增的 `GGC_RA3_SCREEN_TO_TERRAIN_WATER_OLD` 水面高度射线求交完整迁入 `RA3View::screenToTerrain`（`RA3View.cpp`，红警 3 / 起义时刻 / CC3 / 凯恩之怒 / CC4 共用）；`RA3Game.cpp`、`SageInGameUI.h` 与 `docs/DEVLOG.md` 保留双方全部改动。
+- **验证**：全量 64 位编译 0 错误；将军 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）0 差；红警 3 与 CC3 屏幕拾取回归通过。
+- **提交**：`fa35ff615`
 
 ## 2026-12-29：拆分绝命时刻与红警 3 战术摄像机并按 1.12 IDA 重构红警 3 摄像机引擎（分支 skirmishai-split）
 

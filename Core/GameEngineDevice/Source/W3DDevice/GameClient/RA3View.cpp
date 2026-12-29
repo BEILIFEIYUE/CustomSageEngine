@@ -85,6 +85,7 @@
 
 #include "W3DDevice/Common/W3DConvert.h"
 #include "W3DDevice/GameClient/CameraShakeSystem.h"
+#include "W3DDevice/GameClient/CC3View.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
@@ -516,7 +517,7 @@ void RA3View::SmoothedHeightMap112::clear()
 	m_ready = FALSE;
 }
 
-void RA3View::SmoothedHeightMap112::buildForCurrentMap()
+void RA3View::SmoothedHeightMap112::buildForCurrentMap(const RA3View *owner)
 {
 	clear();
 	WorldHeightMap *map = TheTerrainRenderObject ? TheTerrainRenderObject->getMap() : nullptr;
@@ -568,7 +569,7 @@ void RA3View::SmoothedHeightMap112::buildForCurrentMap()
 					if (ix >= mapW)
 						break;
 					const Real wx = static_cast<Real>(ix - border) * 10.0f;
-					Real h = RA3View::sampleSurfaceHeight112(wx, wy);
+					Real h = owner ? owner->sampleCameraSurfaceHeight(wx, wy) : RA3View::sampleSurfaceHeight112(wx, wy);
 					if (h < minClamp)
 						h = minClamp;
 					else if (h > maxClamp)
@@ -689,6 +690,32 @@ Bool RA3View::isUsingDecoupled112Camera() const
 	return RA3CameraEngine::shouldUseDecoupledCamera();
 }
 
+Real RA3View::sampleCameraSurfaceHeight(Real x, Real y) const
+{
+	return sampleSurfaceHeight112(x, y);
+}
+
+Real RA3View::sample5PtMaxCameraHeight(Real x, Real y) const
+{
+	// RA3 1.12 0x5C2930 / CC3 1.9 0x7460A3: max of center and 4 diagonal neighbors at +-CameraTerrainSampleRadiusForHeight.
+	const Real r = SageCameraSettings::get().isLoaded()
+		? SageCameraSettings::get().m_terrainSampleRadiusForHeight
+		: 1.0f;
+	Real h = sampleCameraSurfaceHeight(x, y);
+	h = std::max(h, sampleCameraSurfaceHeight(x + r, y + r));
+	h = std::max(h, sampleCameraSurfaceHeight(x - r, y + r));
+	h = std::max(h, sampleCameraSurfaceHeight(x + r, y - r));
+	h = std::max(h, sampleCameraSurfaceHeight(x - r, y - r));
+	return h;
+}
+
+void RA3View::getAltCameraOverrides(Real &outPitch, Real &outZoom) const
+{
+	const SageAIDataSettings &aiData = SageAIDataSettings::get();
+	outPitch = aiData.m_altCameraPitchOverride;
+	outZoom = aiData.m_altCameraZoomOverride;
+}
+
 Real RA3View::sampleSurfaceHeight112(Real x, Real y)
 {
 	// 0x85B9D0: max(groundHeight(x, y), waterZ).
@@ -719,7 +746,7 @@ Real RA3View::queryCameraTerrainHeight112(Real x, Real y) const
 {
 	if (m_smoothedHeightMap.m_ready)
 		return m_smoothedHeightMap.sample(x, y);
-	return sample5PtMaxHeight112(x, y);
+	return sample5PtMaxCameraHeight(x, y);
 }
 
 Real RA3View::calcZoomForWorldHeight112(Real worldZ) const
@@ -1379,14 +1406,16 @@ void RA3View::update112()
 	if (std::fabs(m_scrollPitchOffset - prevScrollPitch) > 1e-6f)
 		needsRecalc = TRUE;
 
-	// 0x5EB7D0 lines 10417-10528: "AltCamera" trigger zone pitch/zoom override lerp (0.08 rate, 0.01 min step).
+	// 0x5EB7D0 / CC3 0x76C339: "AltCamera" trigger zone pitch/zoom override lerp (0.08 rate, 0.01 min step).
 	if (m_altCameraTrigger != nullptr && pointInTriggerFloat(m_altCameraTrigger, m_pos.x, m_pos.y))
 	{
 		if (!m_inAltCameraZone)
 		{
-			const SageAIDataSettings &aiData = SageAIDataSettings::get();
-			m_targetAltCamPitch = std::max(0.0001f, aiData.m_altCameraPitchOverride);
-			m_targetAltCamZoom = aiData.m_altCameraZoomOverride;
+			Real altPitch = 1.0f;
+			Real altZoom = 1.0f;
+			getAltCameraOverrides(altPitch, altZoom);
+			m_targetAltCamPitch = std::max(0.0001f, altPitch);
+			m_targetAltCamZoom = altZoom;
 			m_inAltCameraZone = TRUE;
 		}
 	}
@@ -1598,7 +1627,7 @@ void RA3View::lookAt(const Coord3D *o)
 
 		const Bool canCastRay = !m_cpuOnlyProbe && !(TheGlobalData && TheGlobalData->m_headless) &&
 		                        TheTerrainRenderObject != nullptr && m_3DCamera != nullptr;
-		if (canCastRay && o->z > sampleSurfaceHeight112(target.x, target.y) + 20.0f)
+		if (canCastRay && o->z > sampleCameraSurfaceHeight(target.x, target.y) + 20.0f)
 		{
 			Vector3 rayStart = m_3DCamera->Get_Position();
 			Vector3 rayEnd;
@@ -1680,9 +1709,9 @@ void RA3View::initHeightForMap()
 {
 	if (isUsingDecoupled112Camera())
 	{
-		// 0x5ECE20:
-		m_smoothedHeightMap.buildForCurrentMap();
-		Real h = sampleSurfaceHeight112(m_pos.x, m_pos.y);
+		// 0x5ECE20 / CC3 0x76D566:
+		m_smoothedHeightMap.buildForCurrentMap(this);
+		Real h = sampleCameraSurfaceHeight(m_pos.x, m_pos.y);
 		if (h > 700.0f)
 			h = 700.0f;
 		m_terrainHeightAtPivot = m_smoothedHeightMap.m_ready
@@ -2968,14 +2997,14 @@ void RA3View::cameraModFinalZoom(Real finalZoom, Real easeIn, Real easeOut)
 		if (hasScriptedState(Scripted_Rotate))
 		{
 			const Real time = (m_rcInfo.numFrames + m_rcInfo.numHoldFrames - m_rcInfo.curFrame) * TheW3DFrameLengthInMsec;
-			const Real targetZoom = ((maxH + sample5PtMaxHeight112(m_pos.x, m_pos.y)) / offZ) * finalZoom;
+			const Real targetZoom = ((maxH + sample5PtMaxCameraHeight(m_pos.x, m_pos.y)) / offZ) * finalZoom;
 			zoomCamera(targetZoom, static_cast<Int>(time), time * easeIn, time * easeOut);
 		}
 		if (hasScriptedState(Scripted_MoveOnWaypointPath))
 		{
 			const Coord3D pos = m_mcwpInfo.waypoints[m_mcwpInfo.numWaypoints];
 			const Real time = m_mcwpInfo.totalTimeMilliseconds - m_mcwpInfo.elapsedTimeMilliseconds;
-			const Real targetZoom = ((maxH + sample5PtMaxHeight112(pos.x, pos.y)) / offZ) * finalZoom;
+			const Real targetZoom = ((maxH + sample5PtMaxCameraHeight(pos.x, pos.y)) / offZ) * finalZoom;
 			zoomCamera(targetZoom, static_cast<Int>(time), time * easeIn, time * easeOut);
 		}
 		return;
@@ -4525,7 +4554,7 @@ void probeCommand(const char *op, const Real *args, Int numArgs, const char *str
 		clearSynthTrigger(s_synthPolyTrigger);
 		clearSynthTrigger(s_synthAltTrigger);
 		delete s_probeView;
-		s_probeView = NEW RA3View;
+		s_probeView = Sage::tiberiumGame() ? static_cast<RA3View *>(NEW CC3View) : NEW RA3View;
 		s_probeView->setCpuOnlyProbe(TRUE);
 		s_probeView->init();
 		const Int w = (numArgs >= 1 && args[0] > 0.0f) ? static_cast<Int>(args[0]) : 1280;
@@ -4675,9 +4704,12 @@ void probeCommand(const char *op, const Real *args, Int numArgs, const char *str
 Diagnostics getDiagnostics()
 {
 	Diagnostics d;
-	d.m_decoupled = shouldUseDecoupledCamera();
 	RA3View *v = activeTargetView();
+	d.m_decoupled = v
+		? v->isUsingDecoupled112Camera()
+		: (Sage::tiberiumGame() ? CC3CameraEngine::shouldUseDecoupledCamera() : shouldUseDecoupledCamera());
 	d.m_hasRA3View = (v != nullptr);
+	d.m_hasCC3View = (dynamic_cast<CC3View *>(v) != nullptr);
 	d.m_bookmarkZoom = s_probeBookmark.isValid() ? s_probeBookmark.getZoom() : 0.0f;
 	if (!v)
 		return d;
@@ -4696,12 +4728,13 @@ Diagnostics getDiagnostics()
 	d.m_defaultPitchDeg = v->getDefaultPitch() * (180.0f / PI);
 	d.m_fxPitch = v->getFXPitch();
 	d.m_fovDeg = v->getFieldOfView() * (180.0f / PI);
+	d.m_camHorizFovDeg = v->get3DCamera() ? (v->get3DCamera()->Get_Horizontal_FOV() * (180.0f / PI)) : 0.0f;
 	d.m_scrollPitchDeg = v->getScrollPitchOffset112() * (180.0f / PI);
 	d.m_altPitch = v->getCurAltCamPitch112();
 	d.m_altZoom = v->getCurAltCamZoom112();
 	d.m_smoothReady = v->isSmoothedHeightMapReady112();
 	d.m_smoothAtPos = d.m_smoothReady ? v->sampleSmoothedHeight112(d.m_pos.x, d.m_pos.y) : 0.0f;
-	d.m_fivePtAtPos = RA3View::sample5PtMaxHeight112(d.m_pos.x, d.m_pos.y);
+	d.m_fivePtAtPos = v->sample5PtMaxCameraHeight(d.m_pos.x, d.m_pos.y);
 
 	const Region2D &area = v->getCameraAreaConstraints();
 	d.m_areaLoX = area.lo.x;

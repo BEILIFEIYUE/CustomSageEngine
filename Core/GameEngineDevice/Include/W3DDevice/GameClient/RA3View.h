@@ -69,7 +69,7 @@ public:
 		Bool m_ready = FALSE;       ///< +32
 
 		void clear();
-		void buildForCurrentMap();
+		void buildForCurrentMap(const RA3View *owner);
 		Real sample(Real x, Real y) const;
 	};
 
@@ -253,9 +253,12 @@ public:
 	virtual void forceCameraAreaConstraintRecalc() override { m_cameraAreaConstraintsValid = FALSE; }
 	virtual void setGuardBandBias(const Coord2D *gb) override { m_guardBandBias.x = gb->x; m_guardBandBias.y = gb->y; }
 
-	// RA3 1.12 camera diagnostics & polygon restriction API (used by scripts and ra3camera matrix tests)
+	// RA3 1.12 / CC3 1.9 camera diagnostics & polygon restriction API (used by scripts and ra3camera matrix tests)
 	void setCpuOnlyProbe(Bool enable) { m_cpuOnlyProbe = enable; }
-	Bool isUsingDecoupled112Camera() const;
+	virtual Bool isUsingDecoupled112Camera() const;
+	virtual Real sampleCameraSurfaceHeight(Real x, Real y) const;
+	Real sample5PtMaxCameraHeight(Real x, Real y) const;
+	virtual void getAltCameraOverrides(Real &outPitch, Real &outZoom) const;
 	const CameraMapConfig112 &getMapConfig112() const { return m_mapConfig; }
 	const Coord3D &getCameraOffset112() const { return m_cameraOffset; }
 	Real getScrollPitchOffset112() const { return m_scrollPitchOffset; }
@@ -272,7 +275,7 @@ public:
 	Bool setPolygonCameraConstraint112(const AsciiString &triggerName);
 	void clearPolygonCameraConstraint112() { m_mapConfig.clearPolygonConstraint(); }
 
-private:
+protected:
 	// Shared helpers
 	void applyFieldOfView();
 	void getPickRay(const ICoord2D *screen, Vector3 *rayStart, Vector3 *rayEnd) const;
@@ -298,7 +301,7 @@ private:
 	void resetSlerpOneFrame();
 	static void logViewRegion(const Region3D &zeroHour, const Region3D &region);
 
-	// 1.12 IDA decoupled camera methods (!GGC_RA3_CAMERA_ENGINE_OLD)
+	// 1.12 / CC3 1.9 IDA decoupled camera methods
 	Real queryCameraTerrainHeight112(Real x, Real y) const;
 	Real calcZoomForWorldHeight112(Real worldZ) const;
 	void updateScrollPitchOffset112();
@@ -308,7 +311,7 @@ private:
 	void recalcCameraTransformAndClamp112();
 	void update112();
 
-	// Legacy HEAD fallback methods (GGC_RA3_CAMERA_ENGINE_OLD=1 or Tiberium family)
+	// Legacy HEAD fallback methods (GGC_RA3_CAMERA_ENGINE_OLD=1 or GGC_CC3_CAMERA_ENGINE_OLD=1)
 	Real getHeightAroundPosLegacy(Real x, Real y, Real terrainSampleSize) const;
 	Real getDefaultPitchLegacy() const;
 	Real getCameraOffsetZLegacy() const;
@@ -331,7 +334,7 @@ private:
 	Bool isKeptOnMapLegacy(Bool scriptedMovement) const;
 	void updateLegacy();
 
-private:
+protected:
 	CameraClass *m_3DCamera = nullptr;
 	CameraClass *m_2DCamera = nullptr;
 	FilterModes m_viewFilterMode;
