@@ -54,4 +54,6 @@ public:
 	virtual Int getShroudTexelsPerCell(Int smoothDefault) const override;
 	virtual Int getShroudDumpFrame() const override;
 	virtual Bool drawsDashedRallyLines() const override;
+	virtual Bool drawsOrderFeedback() const override;
+	virtual Bool picksWaterSurface() const override;
 };

@@ -371,6 +371,18 @@ Bool RA3World::drawsDashedRallyLines() const
 	return TRUE;
 }
 
+Bool RA3World::drawsOrderFeedback() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LINE_DASH_OLD");
+	return RA3OrderFeedback::orderFeedbackOn() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3World::picksWaterSurface() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCREEN_TO_TERRAIN_WATER_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
 /// -ra3view's model preview runs without a Red Alert 3 game too
 class ZeroHourWorld : public W3DWorldExtension

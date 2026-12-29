@@ -85,6 +85,7 @@
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/GameClient/W3DView.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "gfxx.h"
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "W3DDevice/GameClient/Module/W3DModelDraw.h"
@@ -2612,17 +2613,42 @@ Bool W3DView::screenToTerrain( const ICoord2D *screen, Coord3D *world )
 
 	RayCollisionTestClass raytest(lineseg,&result);
 
+	const Bool pickWaterSurface = W3DWorldExtension::get().picksWaterSurface();
+
 	// Get the point of intersection according to W3D
 	if( TheTerrainRenderObject->Cast_Ray(raytest) )
 	{
 		intersection = result.ContactPoint;
 		hasIntersection = true;
+
+		// RA3 1.12 0x005ED4A0 -> 0x0085A780 + 0x008601E0 (E1): when the terrain hit lies underwater,
+		// intersect [rayStart, terrainHit] with the water surface plane before checking bridges.
+		Real waterZ = 0.0f;
+		if (pickWaterSurface && TheTerrainLogic &&
+		    TheTerrainLogic->isUnderwater(intersection.X, intersection.Y, &waterZ))
+		{
+			const Real dz = intersection.Z - rayStart.Z;
+			if (dz != 0.0f)
+			{
+				const Real t = (waterZ - rayStart.Z) / dz;
+				if (t >= 0.0f && t <= 1.0f)
+				{
+					const Real wx = rayStart.X + (intersection.X - rayStart.X) * t;
+					const Real wy = rayStart.Y + (intersection.Y - rayStart.Y) * t;
+					Real hitWaterZ = 0.0f;
+					if (TheTerrainLogic->isUnderwater(wx, wy, &hitWaterZ))
+					{
+						intersection.Set(wx, wy, hitWaterZ);
+					}
+				}
+			}
+		}
 	}
 
-	// Pick bridges.
+	// Pick bridges (0x005ED4A0 -> 0x0085FE30 E1: bridge above terrain/water wins).
 	Vector3 bridgePt;
 	Drawable *bridge = TheTerrainLogic->pickBridge(rayStart, rayEnd, &bridgePt);
-	if (bridge && bridgePt.Z > intersection.Z) {
+	if (bridge && ((pickWaterSurface && !hasIntersection) || bridgePt.Z > intersection.Z)) {
 		intersection = bridgePt;
 		hasIntersection = true;
 	}
