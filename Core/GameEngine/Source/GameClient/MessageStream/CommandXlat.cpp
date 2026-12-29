@@ -1047,6 +1047,15 @@ static Object *iNeedAHero()
 /**
  * Create DO_MOVE_TO messages for each selected object, instructing it to move to the given location.
  */
+static Bool ra3HasSelectedTeam( Bool teamExists )
+{
+	if (teamExists)
+		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && !(old != nullptr && old[0] == '1')
+		&& TheInGameUI != nullptr && TheInGameUI->getSelectCount() > 0;
+}
+
 GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *pos, Drawable *drawableInWay,
 																																 CommandEvaluateType commandType )
 {
@@ -1058,7 +1067,7 @@ GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *
 		isForceAttackable = obj->isKindOf(KINDOF_FORCEATTACKABLE);
 	}
 
-	if (m_teamExists)
+	if (ra3HasSelectedTeam(m_teamExists))
 	{
 		if( TheInGameUI->isInWaypointMode() )
 		{
@@ -1167,7 +1176,7 @@ GameMessage::Type CommandTranslator::issueAttackCommand( Drawable *target,
 	if( !targetObj )
 		return msgType;
 
-	if( m_teamExists )
+	if( ra3HasSelectedTeam(m_teamExists) )
 	{
 
 		//DEBUG_LOG(("issuing team-attack cmd against %s",enemy->getTemplate()->getName().str()));
@@ -1493,7 +1502,7 @@ GameMessage::Type CommandTranslator::createEnterMessage( Drawable *enter,
 	// sanity
 	DEBUG_ASSERTCRASH( commandType == DO_COMMAND, ("createEnterMessage - commandType is not DO_COMMAND") );
 
-	if( m_teamExists )
+	if( ra3HasSelectedTeam(m_teamExists) )
 	{
 		PickAndPlayInfo info;
 		info.m_drawTarget = enter;

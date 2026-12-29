@@ -1946,6 +1946,22 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 	// 4. Crate pickup (0xB110B0) & ForceMove / Harvester over OreNode on MSG_DO_MOVETO_HINT / MSG_DO_SALVAGE_HINT
 	if (hintType == GameMessage::MSG_DO_MOVETO_HINT || hintType == GameMessage::MSG_DO_SALVAGE_HINT)
 	{
+		const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+		const bool modalGroundFirst = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+		                              !(tactModesOld != nullptr && tactModesOld[0] == '1');
+		if (modalGroundFirst)
+		{
+			if (RA3InGameUI::cursorChainOn() && RA3InGameUI::get()->isInReverseMoveMode())
+			{
+				outCursor = cursorOf(g_ui.cmdReverseMoveCursor, (Mouse::MouseCursor)RA3Cursor::REVERSE_MOVETO);
+				return true;
+			}
+			if (TheInGameUI->isInForceMoveToMode())
+			{
+				outCursor = cursorOf(g_ui.cmdForceMoveCursor, (Mouse::MouseCursor)RA3Cursor::FORCE_MOVETO);
+				return true;
+			}
+		}
 		if (targetObj && hasRA3Kind(targetObj, "CRATE", KINDOF_CRATE))
 		{
 			for (const Drawable *d : *selected)

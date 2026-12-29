@@ -44,10 +44,12 @@
 #include "Common/RandomValue.h"
 #include "Common/GlobalData.h"
 #include "Common/GameLOD.h"
+#include "Common/SageGame.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/RayEffect.h"
+#include "W3DDevice/GameClient/SageInGameUI.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DGameClient.h"
 #include "W3DDevice/GameClient/W3DStatusCircle.h"
@@ -105,6 +107,18 @@ void W3DGameClient::reset()
 	// call base class
 	GameClient::reset();
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Factory split for TheInGameUI: SAGE 2.0 (-ra3only) uses SageInGameUI without WW3DAssetManager;
+	* Zero Hour (or GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD=1) uses legacy W3DInGameUI. */
+//-------------------------------------------------------------------------------------------------
+InGameUI *W3DGameClient::createInGameUI()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && !(old != nullptr && old[0] == '1'))
+		return NEW SageInGameUI;
+	return NEW W3DInGameUI;
 }
 
 //-------------------------------------------------------------------------------------------------

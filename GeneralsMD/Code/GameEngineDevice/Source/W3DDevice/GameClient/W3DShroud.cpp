@@ -565,7 +565,12 @@ void W3DShroud::render(CameraClass *cam)
 		src[m_numCellsX*8+9]=(char)0xff;
 		src[m_numCellsX*8+7]=(char)0xff;
 
-		DummyTexture=WW3DAssetManager::Get_Instance()->Get_Texture("shroud1024.tga");
+		DummyTexture = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture("shroud1024.tga") : nullptr;
+		if (!DummyTexture)
+		{
+			delete [] src;
+			return;
+		}
 
 		Short *dataDest=(Short *)((char *)m_shroudData);	//offset to correct row of full sysmem shroud
 		Int pitchDest = m_numCellsX;

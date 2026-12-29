@@ -368,17 +368,30 @@ Bool RA3GameLogic::takeMessage( GameMessage *msg, Player *player, AIGroupPtr &gr
 
 //-------------------------------------------------------------------------------------------------
 /// OpenCNC (S-B step 2): a player's unit order goes through the repeated-command filter (the original's 787500 -> 6EFC50)
+static std::vector<Int> s_messageScopeFlags;
+
 Bool RA3GameLogic::beginMessage( GameMessage::Type type )
 {
-	if (!ra3DupOrderMessage(type))
+	const Bool dup = ra3DupOrderMessage(type);
+	if (dup)
+		++RA3AIUpdateInterface::s_ra3DupOrders;
+	const Bool fb = RA3OrderChain::hasPendingOrderFeedback();
+	if (!dup && !fb)
 		return FALSE;
-	++RA3AIUpdateInterface::s_ra3DupOrders;
+	s_messageScopeFlags.push_back((dup ? 1 : 0) | (fb ? 2 : 0));
 	return TRUE;
 }
 
 void RA3GameLogic::endMessage()
 {
-	--RA3AIUpdateInterface::s_ra3DupOrders;
+	if (s_messageScopeFlags.empty())
+		return;
+	const Int flags = s_messageScopeFlags.back();
+	s_messageScopeFlags.pop_back();
+	if (flags & 1)
+		--RA3AIUpdateInterface::s_ra3DupOrders;
+	if (flags & 2)
+		RA3OrderChain::flushOrderFeedback();
 }
 
 //-------------------------------------------------------------------------------------------------

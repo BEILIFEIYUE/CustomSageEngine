@@ -136,12 +136,21 @@ local function order(name)
       game.commandMode("forceAttack", s.ctrl == true)
       aim.cancel()
     else
+      local clearForceAttackMove = nil
+      if game.tacticalCmdModes and game.tacticalCmdModes() then
+        clearForceAttackMove = function()
+          if s then
+            s.forceAttackMove = false
+            game.commandMode("forceAttack", s.ctrl == true)
+          end
+        end
+      end
       aim.start("attackMove", function(x, y)
         s.forceAttackMove = false
         game.commandMode("forceAttack", s.ctrl == true)
         game.select(ids)
         game.attackMove(x, y)
-      end, "attackMove")
+      end, "attackMove", nil, nil, clearForceAttackMove)
     end
   elseif name == "forceAttackButton" then
     if aim.what() == "forceAttack" then
@@ -998,6 +1007,18 @@ local function placeRally()
     end
   end
   if #buildings == 0 then
+    return
+  end
+  if game.tacticalCmdModes and game.tacticalCmdModes() then
+    if aim.what() == "rallyPoint" then
+      aim.cancel()
+      return
+    end
+    aim.start("rallyPoint", function(x, y, at)
+      for _, id in ipairs(buildings) do
+        game.rally(id, x, y, at and at.object)
+      end
+    end, "rallyPoint")
     return
   end
   aim.start("rallyPoint", function(x, y)

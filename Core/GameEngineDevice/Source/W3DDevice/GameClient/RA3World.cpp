@@ -25,6 +25,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/PerfStats.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3OrderFeedback.h"
 #include "GameClient/RA3Plan.h"
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -35,6 +36,7 @@
 #include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3AptRender.h"
 #include "W3DDevice/GameClient/RA3/RA3ModelPreview.h"
+#include "W3DDevice/GameClient/RA3/RA3OrderFeedbackRender.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Shadows.h"
@@ -181,6 +183,7 @@ public:
 		RA3Particles::reset();
 		RA3WaterRender::reset();
 		RA3Shadows::reset();
+		RA3OrderFeedbackRender::reset();
 		file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
 		file.registerParser( "PostEffectsChunk", AsciiString::TheEmptyString, ParseRA3PostEffectsChunk );
 		static const bool cc3WaterOld = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
@@ -270,6 +273,7 @@ public:
 			RA3Particles::render(&camera);
 			RA3LaserDraw::renderAll(&camera);
 			RA3TracerDraw::renderAll(&camera);
+			RA3OrderFeedbackRender::render(&camera);
 		}
 	}
 	virtual void drawOverAll(Int width, Int height) const override { RA3ModelPreview::render(width, height); }	///< (-ra3view) the model preview
@@ -306,6 +310,8 @@ public:
 	/// in the logic's chains, planned or queued, whenever there are any
 	virtual void getPlannedLines(std::vector<std::vector<Coord3D> > &lines) const override
 	{
+		if (RA3OrderFeedback::orderFeedbackOn())
+			return;
 		if (RA3Plan::planning() || RA3Plan::executing() || RA3Plan::chainMode())
 			RA3Plan::lines(lines);
 	}

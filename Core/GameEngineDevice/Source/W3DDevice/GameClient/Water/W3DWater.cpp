@@ -1104,13 +1104,14 @@ Int WaterRenderObjClass::init(Real waterLevel, Real dx, Real dy, SceneClass *par
 	m_shaderClass.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);	//water should be visible from both sides
 
 	//Assets used for all types of water
-	m_alphaClippingTexture=WW3DAssetManager::Get_Instance()->Get_Texture(SKYBODY_TEXTURE);
+	WW3DAssetManager *am = WW3DAssetManager::Get_Instance();
+	m_alphaClippingTexture=am ? am->Get_Texture(SKYBODY_TEXTURE) : nullptr;
 
 #ifdef CLIP_GEOMETRY_TO_PLANE
-	m_alphaClippingTexture=WW3DAssetManager::Get_Instance()->Get_Texture("alphaclip.tga");
+	m_alphaClippingTexture=am ? am->Get_Texture("alphaclip.tga") : nullptr;
 #endif
 
-	m_skyBox = ((W3DAssetManager*)W3DAssetManager::Get_Instance())->Create_Render_Obj( "new_skybox", TheGlobalData->m_skyBoxScale, 0);
+	m_skyBox = am ? ((W3DAssetManager*)am)->Create_Render_Obj( "new_skybox", TheGlobalData->m_skyBoxScale, 0) : nullptr;
 
 	//Enable clamping on all textures used by the skybox (to reduce corner seams).
 	if (m_skyBox && m_skyBox->Class_ID() == RenderObjClass::CLASSID_MESH)
@@ -1133,7 +1134,7 @@ Int WaterRenderObjClass::init(Real waterLevel, Real dx, Real dy, SceneClass *par
 		}
 	}
 
-	m_riverTexture=WW3DAssetManager::Get_Instance()->Get_Texture(TheWaterTransparency->m_standingWaterTexture.str());
+	m_riverTexture=am ? am->Get_Texture(TheWaterTransparency->m_standingWaterTexture.str()) : nullptr;
 
 	//For some reason setting a null texture does not result in 0xffffffff for pixel shaders so using explicit "white" texture.
 	m_whiteTexture=MSGNEW("TextureClass") TextureClass(1,1,WW3D_FORMAT_A4R4G4B4,MIP_LEVELS_1);
@@ -1145,9 +1146,9 @@ Int WaterRenderObjClass::init(Real waterLevel, Real dx, Real dy, SceneClass *par
 	surface->Unlock();
 	REF_PTR_RELEASE(surface);
 
-	m_waterNoiseTexture=WW3DAssetManager::Get_Instance()->Get_Texture("Noise0000.tga");
-	m_riverAlphaEdge=WW3DAssetManager::Get_Instance()->Get_Texture("TWAlphaEdge.tga");
-	m_waterSparklesTexture=WW3DAssetManager::Get_Instance()->Get_Texture("WaterSurfaceBubbles.tga");
+	m_waterNoiseTexture=am ? am->Get_Texture("Noise0000.tga") : nullptr;
+	m_riverAlphaEdge=am ? am->Get_Texture("TWAlphaEdge.tga") : nullptr;
+	m_waterSparklesTexture=am ? am->Get_Texture("WaterSurfaceBubbles.tga") : nullptr;
 #ifdef DRAW_WATER_WAKES
 	m_waterTrackSystem = NEW WaterTracksRenderSystem;
 	m_waterTrackSystem->init();
@@ -1161,7 +1162,8 @@ void WaterRenderObjClass::updateMapOverrides()
 	if (m_riverTexture && TheWaterTransparency->m_standingWaterTexture.compareNoCase(m_riverTexture->Get_Texture_Name()) != 0)
 	{
 		REF_PTR_RELEASE(m_riverTexture);
-		m_riverTexture = WW3DAssetManager::Get_Instance()->Get_Texture(TheWaterTransparency->m_standingWaterTexture.str());
+		WW3DAssetManager *am = WW3DAssetManager::Get_Instance();
+		m_riverTexture = am ? am->Get_Texture(TheWaterTransparency->m_standingWaterTexture.str()) : nullptr;
 	}
 }
 
@@ -1384,8 +1386,9 @@ void WaterRenderObjClass::loadSetting( Setting *setting, TimeOfDay timeOfDay )
 	DEBUG_ASSERTCRASH( setting, ("WaterRenderObjClass::loadSetting, null setting") );
 
 	// textures
-	setting->skyTexture = WW3DAssetManager::Get_Instance()->Get_Texture( WaterSettings[ timeOfDay ].m_skyTextureFile.str() );
-	setting->waterTexture = WW3DAssetManager::Get_Instance()->Get_Texture( WaterSettings[ timeOfDay ].m_waterTextureFile.str() );
+	WW3DAssetManager *am = WW3DAssetManager::Get_Instance();
+	setting->skyTexture = am ? am->Get_Texture( WaterSettings[ timeOfDay ].m_skyTextureFile.str() ) : nullptr;
+	setting->waterTexture = am ? am->Get_Texture( WaterSettings[ timeOfDay ].m_waterTextureFile.str() ) : nullptr;
 
 	// texelss per unit
 	setting->skyTexelsPerUnit = WaterSettings[ timeOfDay ].m_skyTexelsPerUnit;

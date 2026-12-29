@@ -233,6 +233,13 @@ Bool isGroundMode()
 		|| ( RA3InGameUI::get() != nullptr && RA3InGameUI::get()->isInReverseMoveMode() );
 }
 
+Bool tacticalCmdModesOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
+		&& !( old != nullptr && old[0] == '1' );
+}
+
 }	// namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -246,6 +253,13 @@ Bool RA3ContextOrders::on()
 	* is there fires at the ground under the mouse, if he can */
 CommandXlatExtension::ContextOrder RA3ContextOrders::at( const Drawable *draw, const Coord3D *pos, Bool selects )
 {
+	// (0xB15900 -> 0xB0EF20, 0xAC7BF0 E1): modal PlaceRallyPoint asks only rallyable selected local factories
+	if (tacticalCmdModesOn() && RA3InGameUI::get() != nullptr && RA3InGameUI::get()->isInPlaceRallyPointMode())
+	{
+		return any( []( const Object *o )
+			{ return hasKind( o, "AUTO_RALLYPOINT" ) && isMine( o ) && o->getObjectExitInterface() != nullptr; } )
+			? CommandXlatExtension::CONTEXT_RALLY : CommandXlatExtension::CONTEXT_NOTHING;
+	}
 	if (isGroundMode())
 		return reaches( pos ) ? CommandXlatExtension::CONTEXT_MOVE : CommandXlatExtension::CONTEXT_NOTHING;
 	const Object *target = draw != nullptr ? draw->getObject() : nullptr;
@@ -272,6 +286,9 @@ CommandXlatExtension::ContextOrder RA3ContextOrders::at( const Drawable *draw, c
 		{ return ( isMine( unit ) || isMineInside( unit ) )
 			&& isPossible( unit->getAbleToUseWeaponAgainstTarget( ATTACK_NEW_TARGET_FORCED, nullptr, pos, CMD_FROM_PLAYER ) ); } ))
 		return CommandXlatExtension::CONTEXT_FORCE_ATTACK_GROUND;
+	// (0xB155F0 -> 0xB0FBA0, 0xAC7BF0 E1): modal ForceAttack asks no other behaviour when force attack is impossible
+	if (force && tacticalCmdModesOn() && RA3InGameUI::get() != nullptr && RA3InGameUI::get()->isInModalForceAttackMode())
+		return CommandXlatExtension::CONTEXT_NOTHING;
 
 	// (B0FB00, 83A790: a refinery; B0FC70, 83A920: an ore node. One message of ours for both)
 	if (target != nullptr && any( [target]( const Object *unit )

@@ -821,7 +821,8 @@ public:
 	{
 		return RA3InGameUI::cursorChainOn() &&
 			(TheInGameUI->isInForceAttackMode() || TheInGameUI->isInAttackMoveToMode() ||
-			 TheInGameUI->isInForceMoveToMode() || RA3InGameUI::get()->isInReverseMoveMode());
+			 TheInGameUI->isInForceMoveToMode() || RA3InGameUI::get()->isInReverseMoveMode() ||
+			 (rules4Switch( GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD") ) && RA3InGameUI::get()->isInPlaceRallyPointMode()));
 	}
 	virtual void setCursor( Mouse::MouseCursor cursor ) const override
 	{

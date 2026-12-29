@@ -560,7 +560,7 @@ void TexProjectClass::Init_Multiplicative()
 																	0,														//post_det_color,
 																	0) );													//post_det_alpha
 
-	if (WW3DAssetManager::Get_Instance()->Get_Activate_Fog_On_Load()) {
+	if (WW3DAssetManager::Get_Instance() && WW3DAssetManager::Get_Instance()->Get_Activate_Fog_On_Load()) {
 		mult_shader.Enable_Fog ("TexProjectClass");
 	}
 
@@ -574,7 +574,7 @@ void TexProjectClass::Init_Multiplicative()
 		/*
 		** plug the gradient texture into the second stage
 		*/
-		TextureClass * grad_tex = WW3DAssetManager::Get_Instance()->Get_Texture("MultProjectorGradient.tga");
+		TextureClass * grad_tex = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture("MultProjectorGradient.tga") : nullptr;
 		if (grad_tex) {
 			grad_tex->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 			grad_tex->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
@@ -664,7 +664,7 @@ void TexProjectClass::Init_Additive()
 																	ShaderClass::DETAILCOLOR_DISABLE,			//post_det_color,
 																	ShaderClass::DETAILALPHA_DISABLE) );		//post_det_alpha
 
-	if (WW3DAssetManager::Get_Instance()->Get_Activate_Fog_On_Load()) {
+	if (WW3DAssetManager::Get_Instance() && WW3DAssetManager::Get_Instance()->Get_Activate_Fog_On_Load()) {
 		add_shader.Enable_Fog ("TexProjectClass");
 	}
 
@@ -676,7 +676,7 @@ void TexProjectClass::Init_Additive()
 	/*
 	** plug in the gradient texture
 	*/
-	TextureClass * grad_tex = WW3DAssetManager::Get_Instance()->Get_Texture("AddProjectorGradient.tga");
+	TextureClass * grad_tex = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture("AddProjectorGradient.tga") : nullptr;
 	if (grad_tex) {
 		grad_tex->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 		grad_tex->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);

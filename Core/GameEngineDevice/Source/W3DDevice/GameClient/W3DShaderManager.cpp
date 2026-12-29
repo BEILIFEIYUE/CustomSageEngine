@@ -702,7 +702,10 @@ Int ScreenCrossFadeFilter::init()
 		return FALSE;
 
 	//Load an alpha mask texture that will mix foreground/background views.
-	m_fadePatternTexture=WW3DAssetManager::Get_Instance()->Get_Texture("exmask_g.tga");
+	WW3DAssetManager *am = WW3DAssetManager::Get_Instance();
+	if (!am)
+		return FALSE;
+	m_fadePatternTexture=am->Get_Texture("exmask_g.tga");
 	if (!m_fadePatternTexture)
 		return FALSE;
 	m_fadePatternTexture->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);

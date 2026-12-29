@@ -131,7 +131,7 @@ void Render2DClass::Set_Texture(TextureClass* tex)
 
 void Render2DClass::Set_Texture( const char * filename)
 {
-	TextureClass * tex = WW3DAssetManager::Get_Instance()->Get_Texture( filename, MIP_LEVELS_1 );
+	TextureClass * tex = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Get_Texture( filename, MIP_LEVELS_1 ) : nullptr;
 	Set_Texture( tex );
 	if ( tex != nullptr ) {
 		SET_REF_OWNER( tex );

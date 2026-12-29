@@ -495,6 +495,7 @@ public:  // ********************************************************************
 	/// Set the ingame flag as to if we have the Quit menu up or not
 	virtual void setQuitMenuVisible( Bool t ) { m_isQuitMenuVisible = t; }
 	virtual Bool isQuitMenuVisible() const { return m_isQuitMenuVisible; }
+	virtual Bool isModernDeviceInGameUI() const { return FALSE; }
 
 	// INI file parsing
 	virtual const FieldParse* getFieldParse() const { return s_fieldParseTable; }

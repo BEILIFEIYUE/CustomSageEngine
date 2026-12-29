@@ -112,13 +112,28 @@ local function triggerOrder(name, def)
     game.stop()
   elseif name == "attackMoveButton" then
     if aim.what() == "attackMove" then
+      s.forceAttackMove = false
+      if game.commandMode then
+        game.commandMode("forceAttack", s.ctrl == true)
+      end
       aim.cancel()
     else
+      local clearForceAttackMove = function()
+        if s then
+          s.forceAttackMove = false
+          if game.commandMode then
+            game.commandMode("forceAttack", s.ctrl == true)
+          end
+        end
+      end
       aim.start("attackMove", function(x, y)
-        game.commandMode("forceAttack", s.ctrl == true)
+        s.forceAttackMove = false
+        if game.commandMode then
+          game.commandMode("forceAttack", s.ctrl == true)
+        end
         game.select(ids)
         game.attackMove(x, y)
-      end, "attackMove")
+      end, "attackMove", nil, nil, clearForceAttackMove)
     end
   elseif name == "forceAttackButton" then
     if aim.what() == "forceAttack" then
@@ -298,13 +313,38 @@ local function collectAbilities(leadObj, subgroupIds)
   local id = leadObj.id
   local rawAbilities = game.abilities(id) or {}
   local cmds = game.commands(id) or {}
+  local tactModes = (not game.tacticalCmdModes) or game.tacticalCmdModes()
 
   -- Pass 1: non-upgrade unit/structure abilities
   for _, a in ipairs(rawAbilities) do
-    if a.kind ~= "ObjectUpgrade" and a.kind ~= "PlayerUpgrade" and a.buttons and #a.buttons > 0 then
-      local stateIdx = (a.state and a.buttons[a.state + 1]) and (a.state + 1) or 1
+    local keep = a.kind ~= "ObjectUpgrade" and a.kind ~= "PlayerUpgrade" and a.buttons and #a.buttons > 0
+    if tactModes and keep then
+      keep = (a.type ~= "UNIT_BUILD") and (a.power ~= nil or a.type == "EVACUATE")
+    end
+    if keep then
+      local stateIdx = tactModes
+        and ((a.state and a.buttons[a.state]) and a.state or 1)
+        or ((a.state and a.buttons[a.state + 1]) and (a.state + 1) or 1)
       local btn = a.buttons[stateIdx]
       if btn then
+        local ready = a.ready or 0
+        local usable = a.usable ~= false
+        if tactModes and (a.type == "EVACUATE" or a.ejects) then
+          local loaded = false
+          for _, uid in ipairs(subgroupIds or {}) do
+            local uo = game.object(uid)
+            if uo and (uo.contained or 0) > 0 and (a.type ~= "EVACUATE" or not uo.onWater) then
+              loaded = true
+              break
+            end
+          end
+          if a.type == "EVACUATE" then
+            ready = loaded and 1 or 0
+            usable = loaded
+          elseif not loaded then
+            usable = false
+          end
+        end
         out[#out + 1] = {
           type = "ABILITY",
           raw = a,
@@ -313,9 +353,9 @@ local function collectAbilities(leadObj, subgroupIds)
           command = a.command,
           kind = a.kind,
           place = a.place,
-          ready = a.ready or 0,
-          usable = a.usable ~= false,
-          toggled = (a.state or 0) > 0,
+          ready = ready,
+          usable = usable,
+          toggled = tactModes and ((a.state or 1) > 1) or ((a.state or 0) > 0),
           ids = subgroupIds,
         }
       end
@@ -421,6 +461,7 @@ local function activateAbility(entry, rightClick)
   -- ABILITY:
   local raw = entry.raw
   local btn = entry.button
+  local tactModes = (not game.tacticalCmdModes) or game.tacticalCmdModes()
   if raw.kind == "Unpack" and raw.place and raw.power then
     local leadId = entry.ids and entry.ids[1]
     if leadId then
@@ -428,7 +469,7 @@ local function activateAbility(entry, rightClick)
     end
     return
   end
-  if raw.evacuate then
+  if raw.evacuate or (tactModes and raw.type == "EVACUATE") then
     game.select(entry.ids)
     if game.evacuate then
       game.evacuate()
@@ -439,16 +480,65 @@ local function activateAbility(entry, rightClick)
     end
     return
   end
-  local targets = (btn and btn.targets) or 0
-  if targets > 0 and raw.power then
-    local targetKind = (btn.targetType == 2 and "object") or (btn.targetType == 3 and "either") or "position"
-    local aimName = "ability:" .. tostring(raw.power)
+  local targetKind = tactModes and raw.target
+    or ((btn and btn.targetType == 2 and "object") or (btn and btn.targetType == 3 and "either") or "position")
+  local hasTarget = tactModes
+    and (targetKind == "position" or targetKind == "object" or targetKind == "either")
+    or (((btn and btn.targets) or 0) > 0)
+  if hasTarget and raw.power then
+    local aimName = tactModes and tostring(raw.power) or ("ability:" .. tostring(raw.power))
     if aim.what() == aimName then
       aim.cancel()
       return
     end
-    local castIds = entry.ids
-    aim.start(aimName, function(x, y, at)
+    local castIds = entry.ids or {}
+    if tactModes then
+      local readyIds = {}
+      for _, uid in ipairs(castIds) do
+        for _, other in ipairs(game.abilities(uid) or {}) do
+          if other.command == raw.command and other.power and (other.ready or 0) >= 1 and other.usable ~= false then
+            readyIds[#readyIds + 1] = uid
+            break
+          end
+        end
+      end
+      if #readyIds > 0 then
+        castIds = readyIds
+      end
+    end
+    local aimInfo = {
+      target = targetKind,
+      relations = tactModes and raw.relations or (btn and btn.relations),
+      source = castIds[1],
+    }
+    local function aimed(x, y, at)
+      if tactModes then
+        if targetKind ~= "position" and at and at.object and game.powerTakes then
+          local taken = false
+          for _, uid in ipairs(castIds) do
+            if game.powerTakes(raw.power, at.object, uid) then
+              taken = true
+              game.power(uid, raw.power, at.object)
+            end
+          end
+          if taken then
+            return
+          end
+          at = { x = x, y = y }
+        end
+        if targetKind == "object" and not (at and at.object) then
+          aim.start(aimName, aimed, nil, nil, aimInfo)
+          return
+        end
+        for _, uid in ipairs(castIds) do
+          if targetKind ~= "position" and at and at.object then
+            game.power(uid, raw.power, at.object)
+          else
+            game.power(uid, raw.power, x, y)
+          end
+        end
+        return
+      end
       for _, uid in ipairs(castIds) do
         if (btn.targetType == 2 or btn.targetType == 3) and at and at.object and (not game.powerTakes or game.powerTakes(raw.power, at.object, uid)) then
           game.power(uid, raw.power, at.object)
@@ -456,7 +546,8 @@ local function activateAbility(entry, rightClick)
           game.power(uid, raw.power, x, y)
         end
       end
-    end, nil, nil, { target = targetKind, relations = btn.relations, source = castIds[1] })
+    end
+    aim.start(aimName, aimed, nil, nil, aimInfo)
     return
   end
   if raw.power then
@@ -590,7 +681,8 @@ local function refreshAbilitySlots(abilities)
         end
 
         local selOverlay = b:child("selectedOverlay")
-        local highlighted = (e.toggled == true) or (e.raw and e.raw.power and aim.what() == ("ability:" .. tostring(e.raw.power)))
+        local highlighted = (e.toggled == true) or (e.raw and e.raw.power and
+          (aim.what() == tostring(e.raw.power) or aim.what() == ("ability:" .. tostring(e.raw.power))))
         if selOverlay and slot.highlighted ~= highlighted then
           slot.highlighted = highlighted
           selOverlay.visible = highlighted
@@ -875,7 +967,7 @@ function selection.key(key, down, repeated, ctrl, alt, slot)
   if key == "LCTRL" or key == "RCTRL" then
     s.ctrl = down == true
     if game.commandMode then
-      game.commandMode("forceAttack", s.ctrl)
+      game.commandMode("forceAttack", s.ctrl or aim.what() == "forceAttack" or (aim.what() == "attackMove" and s.forceAttackMove == true))
     end
     return false
   elseif key == "LALT" or key == "RALT" then
@@ -908,14 +1000,26 @@ function selection.key(key, down, repeated, ctrl, alt, slot)
   end
 
   local btnName = slot and ORDER_SLOTS[slot]
-  if not btnName and not ctrl and not alt then
-    if key == "A" then btnName = "attackMoveButton"
-    elseif key == "D" then btnName = "reverseMoveButton"
-    elseif key == "G" then btnName = "forceMoveButton" end
+  local isForceAttackMove = (slot == "ForceAttackMove")
+  if not btnName and not alt then
+    if ctrl and key == "A" and (not game.tacticalCmdModes or game.tacticalCmdModes()) then
+      btnName = "attackMoveButton"
+      isForceAttackMove = true
+    elseif not ctrl then
+      if key == "A" then btnName = "attackMoveButton"
+      elseif key == "D" then btnName = "reverseMoveButton"
+      elseif key == "G" then btnName = "forceMoveButton" end
+    end
   end
   if btnName then
     local b = s.commonButtons and s.commonButtons[btnName]
     if b and b.enabled then
+      if isForceAttackMove then
+        s.forceAttackMove = (aim.what() ~= "attackMove")
+        if game.commandMode then
+          game.commandMode("forceAttack", s.forceAttackMove or s.ctrl == true)
+        end
+      end
       triggerOrder(btnName, b.def)
       return true
     end
@@ -939,6 +1043,18 @@ function selection.key(key, down, repeated, ctrl, alt, slot)
       end
     end
     if #rallyBuildings > 0 then
+      if game.tacticalCmdModes and game.tacticalCmdModes() then
+        if aim.what() == "rallyPoint" then
+          aim.cancel()
+        else
+          aim.start("rallyPoint", function(x, y, at)
+            for _, bid in ipairs(rallyBuildings) do
+              game.rally(bid, x, y, at and at.object)
+            end
+          end, "rallyPoint")
+        end
+        return true
+      end
       aim.start("rallyPoint", function(x, y, at)
         for _, bid in ipairs(rallyBuildings) do
           game.rally(bid, x, y, at and at.object)

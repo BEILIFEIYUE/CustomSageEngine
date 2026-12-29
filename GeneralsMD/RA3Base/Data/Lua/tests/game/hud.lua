@@ -512,7 +512,11 @@ local steps = {
           return false
         end
         memo.attackTo = { x = at.x, y = at.y }
-        ui.input.click(ux - 120, uy)
+        if game.tacticalCmdModes and game.tacticalCmdModes() then
+          ui.input.rightClick(ux - 120, uy)
+        else
+          ui.input.click(ux - 120, uy)
+        end
         return false
       end
       local o = game.object(memo.pks[1])
@@ -529,7 +533,8 @@ local steps = {
         if not ux then
           return false
         end
-        ui.input.gameClick(ux, uy + 60, true)
+        local cancelRight = not (game.tacticalCmdModes and game.tacticalCmdModes())
+        ui.input.gameClick(ux, uy + 60, cancelRight)
         memo.givenUp = true
         return false
       end

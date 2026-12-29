@@ -1270,7 +1270,7 @@ Int W3DTreeBuffer::addTreeType(const W3DTreeDrawModuleData *data)
 
 	m_treeTypes[m_numTreeTypes].m_mesh = nullptr;
 
-	RenderObjClass *robj=WW3DAssetManager::Get_Instance()->Create_Render_Obj(data->m_modelName.str());
+	RenderObjClass *robj = WW3DAssetManager::Get_Instance() ? WW3DAssetManager::Get_Instance()->Create_Render_Obj(data->m_modelName.str()) : nullptr;
 
 	if (robj==nullptr) {
 		DEBUG_CRASH(("Unable to find model for tree %s", data->m_modelName.str()));

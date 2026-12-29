@@ -31,6 +31,10 @@ public:
 	void refreshWorldCursor();			///< the cursor for what is under the mouse now
 	Bool isInReverseMoveMode() const { return m_reverseMoveMode; }
 	void setReverseMoveMode( Bool enabled ) { m_reverseMoveMode = enabled; }
+	Bool isInPlaceRallyPointMode() const { return m_placeRallyPointMode; }
+	void setPlaceRallyPointMode( Bool enabled ) { m_placeRallyPointMode = enabled; }
+	Bool isInModalForceAttackMode() const { return m_modalForceAttackMode; }
+	void setModalForceAttackMode( Bool enabled ) { m_modalForceAttackMode = enabled; }
 	/// OpenCNC (Soviet Playtest-20 S16/S20: 0x0086A630 / 0x007A6B00 / 0x007524C0) the "+$%d" that rises where money is earned
 	/// Where it rises: 10 over the thing (ABEC80), at its top (ABEF20), or anywhere about it (ABEF90)
 	enum CashPlace { CASH_OVER, CASH_AT_TOP, CASH_ABOUT };
@@ -49,7 +53,13 @@ public:
 	virtual void onMouseMade() override;
 	virtual void onEvaMade() override;
 	virtual void onClientUpdate() override;
-	virtual void onModesCleared() override { m_reverseMoveMode = FALSE; }
+	virtual void onOrderMessage( const GameMessage *msg ) override;
+	virtual void onModesCleared() override
+	{
+		m_reverseMoveMode = FALSE;
+		m_placeRallyPointMode = FALSE;
+		m_modalForceAttackMode = FALSE;
+	}
 	virtual const Drawable *standIn( const Drawable *draw ) const override;
 	virtual Bool selectionIsLocked() const override;
 	virtual Bool pickTypes( UnsignedInt &types ) const override;		///< ABFD00
@@ -78,6 +88,8 @@ public:
 
 private:
 	Bool m_reverseMoveMode = FALSE;
+	Bool m_placeRallyPointMode = FALSE;
+	Bool m_modalForceAttackMode = FALSE;
 	UnsignedInt m_textFrame = 1;		///< client frames, 30 a second, at most one an update
 	UnsignedInt m_textTime = 0;			///< the milliseconds when the last of them came
 	Bool m_hidForPlacing = FALSE;	///< (updateCursor) the pointer was hidden while a building was being placed

@@ -346,7 +346,7 @@ W3DAnimationInfo& W3DAnimationInfo::operator=(const W3DAnimationInfo &r)
 HAnimClass* W3DAnimationInfo::getAnimHandle() const
 {
 #ifdef RETAIN_ANIM_HANDLES
-	if (m_handle == nullptr)
+	if (m_handle == nullptr && W3DDisplay::m_assetManager)
 	{
 		// Get_HAnim addrefs it, so we'll have to release it in our dtor.
 		m_handle = W3DDisplay::m_assetManager->Get_HAnim(m_name.str());
@@ -361,7 +361,7 @@ HAnimClass* W3DAnimationInfo::getAnimHandle() const
 		m_handle->Add_Ref();
 	return m_handle;
 #else
-	HAnimClass* handle = W3DDisplay::m_assetManager->Get_HAnim(m_name.str());
+	HAnimClass* handle = W3DDisplay::m_assetManager ? W3DDisplay::m_assetManager->Get_HAnim(m_name.str()) : nullptr;
 	DEBUG_ASSERTCRASH(handle, ("*** ASSET ERROR: animation %s not found",m_name.str()));
 	if (handle != nullptr && m_naturalDurationInMsec < 0)
 	{
@@ -620,7 +620,7 @@ void ModelConditionInfo::validateCachedBones(RenderObjClass* robj, Real scale) c
 			return;
 		}
 
-		robj = W3DDisplay::m_assetManager->Create_Render_Obj(m_modelName.str(), scale, 0);
+		robj = W3DDisplay::m_assetManager ? W3DDisplay::m_assetManager->Create_Render_Obj(m_modelName.str(), scale, 0) : nullptr;
 		DEBUG_ASSERTCRASH(robj, ("*** ASSET ERROR: Model %s not found!",m_modelName.str()));
 		if (!robj)
 		{
@@ -3023,10 +3023,14 @@ void W3DModelDraw::setModelState(const ModelConditionInfo* newState)
 		{
 			m_renderObject = nullptr;
 		}
-		else
+		else if (W3DDisplay::m_assetManager)
 		{
 			m_renderObject = W3DDisplay::m_assetManager->Create_Render_Obj(newState->m_modelName.str(), draw->getScale(), m_hexColor);
 			DEBUG_ASSERTCRASH(m_renderObject, ("*** ASSET ERROR: Model %s not found!",newState->m_modelName.str()));
+		}
+		else
+		{
+			m_renderObject = nullptr;
 		}
 
 		//BONEPOS_LOG(("validateStuff() from within W3DModelDraw::setModelState()"));

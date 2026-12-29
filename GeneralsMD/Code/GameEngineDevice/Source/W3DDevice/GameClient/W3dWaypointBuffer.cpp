@@ -101,10 +101,11 @@ W3DWaypointBuffer::W3DWaypointBuffer()
 {
 	// OpenCNC (R10.11): Red Alert 3's data has no SCMNode (its rally point's line is drawn without the pucks: the user's
 	// issue 14, the game crashed drawing a rally point)
-	m_waypointNodeRobj = WW3DAssetManager::Get_Instance()->Create_Render_Obj( "SCMNode" );
+	WW3DAssetManager *am = WW3DAssetManager::Get_Instance();
+	m_waypointNodeRobj = am ? am->Create_Render_Obj( "SCMNode" ) : nullptr;
 	m_line = new SegmentedLineClass;
 
-	m_texture = WW3DAssetManager::Get_Instance()->Get_Texture( "EXLaser.tga" );
+	m_texture = am ? am->Get_Texture( "EXLaser.tga" ) : nullptr;
 
 
   setDefaultLineStyle();
