@@ -38,6 +38,7 @@
 - **修改**：`RA3Mover::showGait` 和 `ACCELERATE` 等一起写 `BACKING_UP`。开关 `GGC_RA3_BACKING_UP_OLD=1` 恢复以前。CC3、凯恩之怒不变。
 - **提交**：本条所在的提交。
 - **验证**：第 5 课红警 3、起义时刻都打通，倒车一次命令走到位。827 个场景和修之前比，CRC 只有本来就超时的 `battle5k` 不同；将军 3 个回放不变；109 项窗口测试全过。
+  - 之后又合并 jing（`56fbd94b7`，命令线淡出计时）和 main（到 `d19543e21`：独立的镜头引擎、CC3 动画和武器），全套再跑一遍：将军 3 个回放和 109 项窗口测试相同，828 个场景新红 0；`battle5k` 放宽时限跑完，校验和与合并前的 main 相同。CC3、凯恩之怒、CC4 没有跑。
 - **main 自带、没有动的两处红**：`ai_rush_gate` 24 行（`GGC_RA3_AI_SEND_AT_GIVEN_OLD=1` 时过）、`phase5_campaign_parity` 136 和 138 行（`GGC_RA3_SCRIPT_OP_PARITY_OLD=1` 时过）。都是 main 改了做法、期望没有跟着分档，要不要改期望没有定。
 
 ## 2026-12-28：单位残骸的碎块飞的速度和方向照 1.12（分支 jing-2）
