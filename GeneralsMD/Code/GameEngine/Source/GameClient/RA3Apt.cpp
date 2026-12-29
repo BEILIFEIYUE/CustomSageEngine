@@ -333,19 +333,38 @@ const Character *RA3AptObject::character_() const
 /// player's by itself: its first frame is labelled with a faction and has a script (the original's: gotoAndPlay of
 /// _root.GetCurrentFaction(), E1). The clips others put at a player's faction (the pause menu's, the unit profile's flag) have
 /// the labels and no script there: left alone.
+static bool cc3TacticalHudOn()
+{
+	const char *v = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+	return Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
+}
+
 static bool ra3SkinsItself(const Character *sprite)
 {
 	if (!sprite || sprite->frames.empty())
 		return false;
-	bool labelled = false, scripted = false;
-	for (const FrameItem &it : sprite->frames[0].items)
+	const bool cc3Hud = cc3TacticalHudOn();
+	auto frameSkinsItself = [&](const Frame &f) -> bool
 	{
-		if (it.type == ITEM_LABEL)
-			labelled = labelled || it.name == "Allies" || it.name == "Soviet" || it.name == "Japan";
-		else if (it.type == ITEM_ACTION)
-			scripted = true;
-	}
-	return labelled && scripted;
+		bool labelled = false, scripted = false;
+		for (const FrameItem &it : f.items)
+		{
+			if (it.type == ITEM_LABEL)
+			{
+				labelled = labelled || it.name == "Allies" || it.name == "Soviet" || it.name == "Japan";
+				if (cc3Hud)
+					labelled = labelled || it.name == "GDI" || it.name == "NOD" || it.name == "Alien";
+			}
+			else if (it.type == ITEM_ACTION)
+				scripted = true;
+		}
+		return labelled && scripted;
+	};
+	if (frameSkinsItself(sprite->frames[0]))
+		return true;
+	if (cc3Hud && sprite->frames[0].items.empty() && sprite->frames.size() > 1)
+		return frameSkinsItself(sprite->frames[1]);
+	return false;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2145,8 +2164,10 @@ void RA3AptPlayer::draw(RA3AptCanvas &canvas, unsigned width, unsigned height)
 		if (m_dumping)
 			dumpLine("screen %s frame %u (%s) scale %g", s.screen->name.c_str(), s.root.clip->frame(),
 			         s.root.clip->playing() ? "playing" : "stopped", static_cast<double>(stage.m00));
-		// Clip 4:3 Tiberium shell stages in widescreen windows so parked off-stage clips do not bleed into pillarboxes
-		const bool clipStage = Sage::tiberiumGame() && (stage.tx > 0.5f || stage.ty > 0.5f);
+		// Clip 4:3 Tiberium shell stages in widescreen windows so parked off-stage clips do not bleed into pillarboxes;
+		// full-viewport in-game tactical screens anchor panels to the real window edges via SetDisplayResolution.
+		const bool isTacticalScreen = cc3TacticalHudOn() && s.file.size() >= 8 && _strnicmp(s.file.c_str(), "tactical", 8) == 0;
+		const bool clipStage = Sage::tiberiumGame() && !isTacticalScreen && (stage.tx > 0.5f || stage.ty > 0.5f);
 		std::vector<RA3AptCanvas::Vertex> stageMask;
 		if (clipStage)
 		{

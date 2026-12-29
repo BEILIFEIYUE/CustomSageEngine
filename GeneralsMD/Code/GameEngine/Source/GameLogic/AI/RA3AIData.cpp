@@ -38,6 +38,7 @@
 #include "GameLogic/RA3Pathfinder.h"    // (KO-1) RA3Pathfinder::ra3Rules4Game
 #include "Common/SageEnums.h"    // (E132 12-01, AIK-4) KindOfNames
 #include "GameLogic/GameLogic.h"    // (E132 12-01) the frame
+#include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01, AIK-3) Red Alert 3's statuses
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -631,16 +632,21 @@ Bool ObjectFilter::matches(const Object *obj, const Player *forPlayer) const
 		return TRUE;
 	if (!obj)
 		return FALSE;
-	if (m_relationships && forPlayer)
+	const char *matchOld = GGC_LOGIC_ENV("GGC_RA3_AI_FILTER_MATCH_OLD");
+	const Bool match112 = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(matchOld != nullptr && matchOld[0] == '1');
+	if (m_relationships && (forPlayer || match112))
 	{
-		const Player *owner = obj->getControllingPlayer();
-		Int bits = 0;
-		if (owner == forPlayer)
-			bits = 8;
-		else
+		Int bits = 4;	// (4E39C0: without forPlayer, NEUTRAL)
+		if (forPlayer)
 		{
-			const Relationship r = obj->getTeam() ? forPlayer->getRelationship(obj->getTeam()) : NEUTRAL;
-			bits = r == ALLIES ? 1 : r == ENEMIES ? 2 : 4;
+			const Player *owner = obj->getControllingPlayer();
+			if (owner == forPlayer)
+				bits = match112 ? (8 | 1) : 8;	// (4D9310: SAME_PLAYER also satisfies ALLIES)
+			else
+			{
+				const Relationship r = obj->getTeam() ? forPlayer->getRelationship(obj->getTeam()) : NEUTRAL;
+				bits = r == ALLIES ? 1 : r == ENEMIES ? 2 : 4;
+			}
 		}
 		if ((m_relationships & bits) == 0)
 			return FALSE;
@@ -648,13 +654,13 @@ Bool ObjectFilter::matches(const Object *obj, const Player *forPlayer) const
 	// (rules 4, E132 12-01, AIK-3) by Red Alert 3's numbers (an object with Red Alert 3's statuses); else the engine's, as before
 	if (ra3StatusesFor(obj))
 	{
-		if (m_ra3Status.any() && !m_ra3Status.allOn(obj))
+		if (m_ra3Status.any() && !(match112 ? m_ra3Status.anyOn(obj) : m_ra3Status.allOn(obj)))	// (4D9280 -> 4D6590: overlap)
 			return FALSE;
 		if (m_ra3StatusExclude.anyOn(obj))
 			return FALSE;
 		return matchesTemplate(obj->getTemplate());
 	}
-	if (m_status.any() && !obj->getStatusBits().testForAll(m_status))
+	if (m_status.any() && !(match112 ? obj->getStatusBits().testForAny(m_status) : obj->getStatusBits().testForAll(m_status)))
 		return FALSE;
 	if (m_statusExclude.any() && obj->getStatusBits().testForAny(m_statusExclude))
 		return FALSE;
@@ -782,7 +788,8 @@ const TargetDef *targetOf(const Sage::Asset *asset)
 	ra3StatusBits(v, "VitalObjectStatus", t->vitalStatusRA3);    // (rules 4, E132 12-01, AIK-3)
 	ra3StatusBits(v, "ForbiddenObjectStatus", t->forbiddenStatusRA3);
 	t->primaryEnemiesOnly = v.boolean("HighestPriorityEnemyPlayersOnly", true);
-	if (v.has("ThreatFinderRange"))
+	t->hasThreatRange = v.has("ThreatFinderRange");
+	if (t->hasThreatRange)
 		t->threatRange = v.real("ThreatFinderRange");
 	t->searchRange = v.real("SearchRange", 1500.0f);
 	if (v.has("Location"))
@@ -943,7 +950,11 @@ const StateDef *stateOf(const Sage::Asset *asset)
 				TeamDef::Create c;
 				c.thing = thingOf(cu.id("UnitName"));
 				c.minUnits = cu.integer("MinUnits", 1);
-				c.maxUnits = std::max(cu.integer("MaxUnits", 1), c.minUnits);
+				const char *maxOld = GGC_LOGIC_ENV("GGC_RA3_AI_TEAM_MAX_UNITS_OLD");
+				if (Sage::isRedAlert3Family() && !(maxOld != nullptr && maxOld[0] == '1'))
+					c.maxUnits = cu.integer("MaxUnits", 1);	// (428940, 889F90: defaults to 1, unclamped by MinUnits)
+				else
+					c.maxUnits = std::max(cu.integer("MaxUnits", 1), c.minUnits);
 				c.experienceLevel = std::max(cu.integer("ExperienceLevel", 1), 1);
 				if (c.thing)
 					team.create.push_back(c);
@@ -1092,6 +1103,7 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 	p->canBuildInAlliedBuildRadii = v.boolean("CanBuildInAlliedBuildRadii");
 	p->handleNoPower = v.flag("EmergencyManagerHandleNoPowerAtDifficulty", difficulty);
 	p->secondsTillTargetsExpire = v.real("SecondsTillTargetsExpire", others ? 14.0f : 15.0f);
+	p->defaultThreatFindRadius = v.real("DefaultThreatFindRadius", 500.0f);	// (486670, +32)
 	p->buildTechEfficiencyThreshold = v.real("BuildTechEfficiencyThreshold", others ? 0.0f : 0.5f);
 	p->buildTechMinPowerAdvantage = v.real("BuildTechMinPowerAdvantage", others ? 0.0f : 1.1f);
 	p->buildExtraFactoryMinTime = v.real("BuildExtraFactoryMinTime", others ? 0.0f : 240.0f);
@@ -1161,6 +1173,35 @@ const Sage::Asset *personalityForSide(const Sage::Asset *asset, const char *side
 	const char *baseSide = Sage::baseSideName(side);
 	Sage::XmlView v = Sage::XmlView::of(asset, layout());
 	const UnsignedInt sideId = Sage::instanceHash(baseSide ? baseSide : "");
+	const char *sideOld = GGC_LOGIC_ENV("GGC_RA3_AI_PERSONALITY_SIDE_OLD");
+	if (Sage::isRedAlert3Family() && !(sideOld != nullptr && sideOld[0] == '1') && v.valid())
+	{
+		// (88B9F0 -> 885E10, 8860E0, E1) non-skirmish personalities return immediately; skirmish ones check Side, then PersonalityMap targets' Side, else 8860E0 draw
+		if (!v.boolean("SkirmishPersonality"))
+			return asset;
+		const auto supportsSide = [sideId](const Sage::XmlView &pv) {
+			for (uint32_t id : pv.ids("Side"))
+				if (id == sideId)
+					return true;
+			return false;
+		};
+		if (!baseSide || !*baseSide || supportsSide(v))
+			return asset;
+		for (const Sage::XmlView &m : v.list("PersonalityMap"))
+			if (const Sage::Asset *p = m.ref("Personality"))
+			{
+				const Sage::XmlView mpv = Sage::XmlView::of(p, layout());
+				if (mpv.valid() && supportsSide(mpv))
+					return p;
+			}
+		const std::vector<const Sage::Asset *> pool = skirmishPersonalities(side);
+		if (pool.empty())
+		{
+			GameLogicRandomValue(0, -1);	// (8860E0: Rand_rangeInt(0, i - 1) still runs when i == 0)
+			return nullptr;
+		}
+		return pool[GameLogicRandomValue(0, static_cast<Int>(pool.size()) - 1)];
+	}
 	for (const Sage::XmlView &m : v.list("PersonalityMap"))
 		if (m.id("Side") == sideId)
 			if (const Sage::Asset *p = m.ref("Personality"))

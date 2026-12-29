@@ -2831,6 +2831,8 @@ static Bool computeHealthRegion( const Drawable *draw, IRegion2D& region )
 	// sanity
 	if( draw == nullptr )
 		return FALSE;
+	if( draw->getExtension() && draw->getExtension()->computeOwnHealthRegion( region ) )
+		return (region.hi.x > region.lo.x && region.hi.y > region.lo.y) ? TRUE : FALSE;
 
 	const Object *obj = draw->getObject();
 	if( obj == nullptr )
@@ -2921,6 +2923,12 @@ void Drawable::drawIconUI()
 			return;
 		if (m_extension && m_extension->showsNothingOver())
 			return;
+		if (m_extension && m_extension->drawOwnIconUI())
+		{
+			if (!obj->isEffectivelyDead() && drawsAnyUIText())
+				TheGameClient->addTextBearingDrawable(this);
+			return;
+		}
 
 		//Icons that can be drawn on dead things
 		drawHealthBar( healthBarRegion );

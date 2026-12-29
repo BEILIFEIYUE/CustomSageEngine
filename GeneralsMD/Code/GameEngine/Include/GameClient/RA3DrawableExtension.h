@@ -174,6 +174,8 @@ public:
 	virtual Bool posesWhileHeld() const override;
 	virtual Bool skipsBounce(Real maxSpeed) const override;
 	virtual void weaponFired(WeaponSlotType wslot, Int specificBarrelToUse) override;
+	virtual Bool computeOwnHealthRegion(IRegion2D &region) const override;
+	virtual Bool drawOwnIconUI() override;
 	virtual void adjustOverheadPosition(const Object *obj, Coord3D &pos) const override;
 	virtual void adjustHealthRegion(const Object *obj, const ICoord2D &center, Real width, Real height, IRegion2D &region) const override;
 	virtual Bool drawHealing(const IRegion2D *healthBarRegion) override;

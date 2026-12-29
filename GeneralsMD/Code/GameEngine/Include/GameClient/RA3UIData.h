@@ -157,6 +157,7 @@ std::vector<Command> commandSetByName(const char *commandSetName, const char *fa
 struct ObjectHelp
 {
 	std::string displayName, typeDescription, description;
+	std::string buttonImage, selectPortrait;
 	std::string displayNameTransformed, typeDescriptionTransformed, descriptionTransformed;
 	std::string buttonImageTransformed, selectPortraitTransformed, unitTypeIcon, unitTypeIconImage;
 	const Sage::Asset *unitTypeIconAsset = nullptr;
@@ -168,6 +169,8 @@ struct ObjectHelp
 	int minerCapacity = 0;
 	int nodeMaximum = 0, nodeAmount = 0;
 	float invisibilityOpacityMin = 0.4f, invisibilityOpacityMax = 0.9f;	///< (+368, +372: 52E8E0)
+	float healthBoxScale = 1.5f;			///< CC3 1.9 0x005DF693 (+868, AssetTypeGameObject.xsd default 1.5)
+	float healthBoxHeightOffset = 10.0f;	///< CC3 1.9 0x0047CA3B (+872, AssetTypeGameObject.xsd default 10.0)
 };
 /// between which its invisibility's opacity goes, for who sees it all the same
 void invisibilityOpacity(const ThingTemplate *what, float &low, float &high);
@@ -179,6 +182,7 @@ bool objectHelp(const char *gameObject, ObjectHelp &out);
 struct UpgradeHelp
 {
 	std::string displayName, description, typeDescription, acquireHint;
+	std::string iconImage;
 	std::string evaStarted, evaOnHold, evaCancelled;
 };
 bool upgradeHelp(const char *upgrade, UpgradeHelp &out);
@@ -202,10 +206,18 @@ struct OverlayIcons
 	/// OpenCNC (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, its 51C6D0 / 51C6E0 / 51C6F0 / 51C720 read the settings' +0x30 / +0x34 /
 	/// +0x58 / +0x5C, E2) HealUnitIconImageSequence's and RepairVehicleIconImageSequence's images (their ImageSequence's Image list, in
 	/// order), HealingIconScale (a fraction), HealingIconDisplayTime (seconds)
-	std::vector<const Sage::Asset *> healUnit, repairVehicle, repairStructure;
+	std::vector<const Sage::Asset *> healUnit, repairVehicle, repairStructure, powerStructure;
 	float healingIconScale = 1.0f;
 	float statusIconScale = 1.0f;
+	float veterancyIconScale = 0.75f;
 	float healingIconDisplayTime = 0.0f;
+	struct FactionRankIcon
+	{
+		std::string faction;
+		int rank = 0;
+		const Sage::Asset *image = nullptr;
+	};
+	std::vector<FactionRankIcon> factionVeterancy;
 	bool valid = false;							///< the asset is there
 };
 const OverlayIcons &overlayIcons();
@@ -289,4 +301,7 @@ struct ContainPipSlot
 	float offX = 0.0f, offY = 0.0f;
 };
 bool containPipsOf(const Object *o, bool &outIsGarrison, std::vector<ContainPipSlot> &outSlots);
+/// CC3 1.9 0x005DF693 / 0x0047CA3B / 0x0046FAC8: GameObject HealthBoxScale (+868), HealthBoxHeightOffset (+872), and faction rank icon
+void cc3HealthBoxParams(const ThingTemplate *what, float &outScale, float &outHeightOffset);
+const Sage::Asset *cc3VeterancyIcon(const char *side, int rank);
 }

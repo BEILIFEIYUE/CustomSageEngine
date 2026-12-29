@@ -273,10 +273,17 @@ MapPostEffects &mapPostEffects()
 	return effects;
 }
 
+MapWaterSettings &mapWaterSettings()
+{
+	static MapWaterSettings settings;
+	return settings;
+}
+
 void reset()
 {
 	mapEnvironment() = MapEnvironment();
 	mapPostEffects() = MapPostEffects();
+	mapWaterSettings() = MapWaterSettings();
 }
 
 } // namespace RA3Terrain

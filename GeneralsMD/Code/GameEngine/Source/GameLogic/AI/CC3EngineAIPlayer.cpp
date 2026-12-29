@@ -31,7 +31,7 @@
 Bool CC3EngineAIPlayer::active()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_ENGINE_AI_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Sage::tiberiumGame() && Sage::sage2PathsOn() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------

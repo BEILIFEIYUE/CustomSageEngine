@@ -74,6 +74,8 @@ public:
 	virtual void weaponFired(WeaponSlotType wslot, Int specificBarrelToUse) = 0;
 
 	// what is drawn over it ------------------------------------------------------------------------
+	virtual Bool computeOwnHealthRegion(IRegion2D &region) const { (void)region; return FALSE; }
+	virtual Bool drawOwnIconUI() { return FALSE; }
 	virtual void adjustOverheadPosition(const Object *obj, Coord3D &pos) const = 0;
 	virtual void adjustHealthRegion(const Object *obj, const ICoord2D &center, Real width, Real height, IRegion2D &region) const = 0;
 	virtual Bool drawHealing(const IRegion2D *healthBarRegion) = 0;

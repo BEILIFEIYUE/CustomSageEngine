@@ -225,13 +225,20 @@ static RA3AIBuild::Criteria criteriaOf( const RA3AI::SkAIInfo::BaseChoice &c )
 	return out;
 }
 
-/// (887BF0) its buildings on the map; not one to garrison or a civilian one, but for what a faction builds (FS_*)
+/// old: the value of one's switch, 1: as before (and in the other games)
+static Bool newStep( const char *old )
+{
+	return !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+/// (887BF0 -> 7E2A60 -> 4D6300, E1/E2) its buildings on the map; !testForAllAndNone({GARRISON, CIVILIAN_BUILDING}, {FS_*})
 Bool RA3AIBuild::isBaseBuilding( const Object *o ) const
 {
 	const ThingTemplate *t = o->getTemplate();
 	if (!o->isKindOf( KINDOF_STRUCTURE ) || o->getControllingPlayer() != player() || o->isOffMap())
 		return FALSE;
-	if (!hasKind( t, "GARRISON" ) && !hasKind( t, "CIVILIAN_BUILDING" ))
+	const Bool kind112 = newStep( GGC_LOGIC_ENV("GGC_RA3_AI_BASE_BLDG_KIND_OLD") );
+	if (kind112 ? (!hasKind( t, "GARRISON" ) || !hasKind( t, "CIVILIAN_BUILDING" )) : (!hasKind( t, "GARRISON" ) && !hasKind( t, "CIVILIAN_BUILDING" )))
 		return TRUE;
 	static const char *const OURS[] = {"FS_AIR_FIELD", "FS_BARRACKS", "FS_BASE_DEFENSE", "FS_CASH_PRODUCER", "FS_FACTORY", "FS_MONEY_STORAGE", "FS_POWER",
 		"FS_RADAR", "FS_TECH_CENTER", "FS_TECHNOLOGY", "FS_WAR_FACTORY"};
@@ -257,6 +264,8 @@ Coord3D RA3AIBuild::middleOf( const Base &b ) const
 
 RA3AIBuild::Base &RA3AIBuild::makeBase( UnsignedInt flags, const Coord3D &at )
 {
+	if (m_nextBase == 0 && newStep( GGC_LOGIC_ENV("GGC_RA3_AI_BASE_NUMBER_OLD") ))
+		m_nextBase = 1;		// (893320, 8C7EF0: 0 means no base)
 	Base b;
 	b.number = m_nextBase++;
 	b.flags = flags | BASE_NO_RADIUS;
@@ -323,12 +332,6 @@ void RA3AIBuild::makeBaseOf( const Object *o, UnsignedInt flags )
 	b.seat = o->getID();
 	addBuilding( b, o );
 	settle( b );
-}
-
-/// old: the value of one's switch, 1: as before (and in the other games)
-static Bool newStep( const char *old )
-{
-	return !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
 /// (8B5770) the scripts' main base: the base that reaches there (a main one first, then the nearest) is moved there, about that point
@@ -841,6 +844,30 @@ Int RA3AIBuild::place( Item &item )
 		return 9;
 	const ThingTemplate *t = item.what;
 	const RA3AI::SkAIInfo &info = RA3AI::skaiOf( t );
+	if (m_ai.m_useRebuildSystem && newStep( GGC_LOGIC_ENV("GGC_RA3_AI_REBUILD_PLACE_OLD") ))
+	{
+		// (8D7820 -> 89FCA0, E1) campaign rebuild places directly onto the matching empty RebuildSlot
+		if (!item.placed)
+		{
+			for (const RA3AIPlayer::RebuildSlot &r : m_ai.m_rebuildSlots)
+				if (r.liveId == INVALID_ID && r.tmpl == t && !TheTerrainLogic->isNoBuildCell( r.pos.x, r.pos.y ) &&
+				    RA3BuildAssistant::placeCode( r.pos, t, r.angle, PLACE_BY_AI, yard, player() ) == 0)
+				{
+					item.at = r.pos;
+					item.angle = r.angle;
+					item.placed = TRUE;
+					break;
+				}
+			if (!item.placed)
+				return 9;
+		}
+		if (RA3Orders::aiYardPlace( yard, t, item.at, item.angle ) != nullptr)
+		{
+			item.placed = FALSE;
+			return 9;
+		}
+		return 0;
+	}
 	if (!item.placed)
 	{
 		Site s;

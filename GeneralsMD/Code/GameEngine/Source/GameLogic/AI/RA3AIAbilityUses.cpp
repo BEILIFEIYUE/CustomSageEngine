@@ -52,7 +52,10 @@
 #include "GameLogic/RA3Object/RA3ObjectResourceInfo.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3Visibility.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "Common/SageGame.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
@@ -63,8 +66,12 @@
 #include <cfloat>
 #include <cmath>
 
+namespace RA3WeaponReach { Bool ofAny( const Object *obj, const Object *target, Bool riders ); }	// RA3FsmTable.cpp
+
 namespace
 {
+
+Bool abilityStep112( const char *old ) { return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'); }
 
 enum Answer { SAYS_NO, SAYS_ONCE, SAYS_YES, SAYS_ALL };
 enum { NO_TARGET = 4 };		///< (a power's TargetType)
@@ -111,6 +118,8 @@ Bool hurtWithin( const Object *o, Int seconds )
 /// (813A40) one of its weapons reaches that one
 Bool inReach( const Object *unit, const Object *target )
 {
+	if (abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_REACH_LEGAL_OLD")))
+		return RA3WeaponReach::ofAny(unit, target, TRUE);
 	for (Int slot = 0; slot < unit->getWeaponSlotCount(); ++slot)
 		if (const Weapon *w = unit->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot)))
 			if (w->isWithinAttackRange(unit, target))
@@ -124,11 +133,17 @@ Bool isOfItsKinds( const RA3AI::AbilityDef &use, const Object *o )
 	return !((use.includeRA3.any() && !use.includeRA3.anyOf(o->getTemplate())) || use.excludeRA3.anyOf(o->getTemplate()));
 }
 
-/// what one hit of it does to that one
+/// (7142D0 -> 75B330) what one hit of it does to that one, with the source's damage bonus
 Real hitOn( const WeaponTemplate *weapon, const Object *source, const Object *target )
 {
 	const RA3WeaponTemplate *t = RA3WeaponTemplate::cast(weapon);
-	return t ? t->ra3EstimateNuggets(source, target, WeaponBonus()) : 0.0f;
+	if (t == nullptr)
+		return 0.0f;
+	WeaponBonus bonus;
+	if (abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_HIT_BONUS_OLD")))
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(source))
+			bonus.setField(WeaponBonus::DAMAGE, bonus.getField(WeaponBonus::DAMAGE) * pool->multiplier(SageAttributeModifierPool::DAMAGE_MULT));
+	return t->ra3EstimateNuggets(source, target, bonus);
 }
 
 /// (7141F0, 78CCA0) the widest of its effects, a warhead's among them, as wide as that unit makes it
@@ -217,12 +232,18 @@ Bool RA3AIPlayer::abilityUsesAsOriginal()
 	* nearest, the one nearest to the middle of them all, or where it does the most */
 Int RA3AIPlayer::saysArea( const Team &team, Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &hostiles, PowerAim &aim ) const
 {
+	static const Int husk = RA3GameObjectTemplate::kindOfBit("HUSK");
 	const TeamMicro &ms = team.micro;
 	Units friends;
 	if (use.affectsFriendlies)
+	{
+		const Bool friends112 = abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_AREA_FRIENDS_OLD"));
 		for (const Seen &s : m_seen)
-			if ((s.relation == 8 || s.relation == 1) && !s.obj->isKindOf(KINDOF_PROJECTILE))
+			if ((s.relation == 8 || s.relation == 1) &&
+			    (friends112 ? (!s.obj->isOffMap() && RA3AI::isAbout(s.obj) && !RA3GameObjectTemplate::of(s.obj->getTemplate()).hasKindOfBit(husk))
+			                : !s.obj->isKindOf(KINDOF_PROJECTILE)))
 				friends.push_back(s.obj);
+	}
 	const AreaAttack attack(use, unit, hostiles, friends);
 	if (use.targetType == NO_TARGET)
 	{
@@ -280,8 +301,10 @@ Int RA3AIPlayer::saysRush( const Team &team, const Object *unit, const RA3AI::Ab
 			return SAYS_NO;
 		const Real away = flat2(*unit->getPosition(), *target->getPosition());
 		const Weapon *its = target->getCurrentWeapon();
+		const Real itsReach = its == nullptr ? 0.0f
+			: abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_OWNER_REACH_OLD")) ? RA3Weapon::orNone(its).getReachOfOwner(target) : its->getAttackRange(target);
 		if (!(hurtWithin(unit, 4) && use.healthFraction > healthPart(unit)) &&
-		    !(its != nullptr && away <= square(its->getAttackRange(target)) && square(use.distance) > away))
+		    !(its != nullptr && away <= square(itsReach) && square(use.distance) > away))
 			return SAYS_NO;
 	}
 	const RA3ObjectFilter *filter = use.power->getRA3ObjectFilter();
@@ -375,11 +398,12 @@ Int RA3AIPlayer::saysDisguise( const Operation &op, const Object *unit, const RA
 	return SAYS_NO;
 }
 
-/// the nearest one of its kinds in the ball ahead of it (Distance across), no farther than 0.8 off its nose: an enemy, on land or water as Location has it
+/// (88EE60) the nearest one of its kinds in the 2D circle ahead of it (Distance across), no farther than 0.8 off its nose: an enemy, on land or water as Location has it
 Int RA3AIPlayer::saysDumbFire( const Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &hostiles ) const
 {
 	if (hostiles.empty())
 		return SAYS_NO;
+	const Bool vis112 = abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_DUMBFIRE_VIS_OLD"));
 	static const Real narrow = square(DETMATH_cosf(0.8f));
 	const Coord3D &at = *unit->getPosition(), *ahead = unit->getUnitDirectionVector2D();
 	const Real half = use.distance * 0.5f;
@@ -389,15 +413,21 @@ Int RA3AIPlayer::saysDumbFire( const Object *unit, const RA3AI::AbilityDef &use,
 	for (const Seen &s : m_seen)
 	{
 		const Object *o = s.obj;
+		if (o == unit || o->isEffectivelyDead() || !isOfItsKinds(use, o))
+			continue;
+		if (vis112 && (o->isOffMap() || !RA3AI::isAbout(o) || RA3Visibility::hiddenInScan(o, unit)))
+			continue;
 		const Coord3D &there = *o->getPosition();
 		const Real away = space2(there, at), along = (there.x - at.x) * ahead->x + (there.y - at.y) * ahead->y;
-		if (o == unit || o->isEffectivelyDead() || !isOfItsKinds(use, o) || away >= least || square(along) < narrow * away ||
-		    space2(there, middle) > square(half + o->getGeometryInfo().getBoundingSphereRadius()))
+		const Bool outOfQuery = vis112
+			? flat2(there, middle) > square(half + o->getGeometryInfo().getBoundingCircleRadius())
+			: space2(there, middle) > square(half + o->getGeometryInfo().getBoundingSphereRadius());
+		if (away >= least || square(along) < narrow * away || outOfQuery)
 			continue;
 		nearest = &s;
 		least = away;
 	}
-	if (nearest == nullptr || unit->getRelationship(nearest->obj) != ENEMIES)
+	if (nearest == nullptr || (vis112 ? nearest->obj->getRelationship(unit) : unit->getRelationship(nearest->obj)) != ENEMIES)
 		return SAYS_NO;
 	const Coord3D &there = *nearest->obj->getPosition();
 	return (use.location & (TheTerrainLogic->isUnderwater(there.x, there.y) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)) != 0 ? SAYS_YES : SAYS_NO;
@@ -430,7 +460,8 @@ static Int saysDominate( const Object *unit, const RA3AI::AbilityDef &use, const
 	for (const Object *h : hostiles)
 		if (flat2(*h->getPosition(), *unit->getPosition()) < square(module->radius()) && (filter == nullptr || filter->matches(h, unit)))
 			worth += costOf(h);
-	return worth > static_cast<Real>(-use.power->getRA3Money()) * 0.5f ? SAYS_YES : SAYS_NO;
+	return worth > static_cast<Real>(-use.power->getRA3Money()) * 0.5f
+		? (abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_DOMINATE_ONCE_OLD")) ? SAYS_ONCE : SAYS_YES) : SAYS_NO;	// (8892C0, E1: returns 1)
 }
 
 /// (weapon +100 -> +136) how much of its aiming is done

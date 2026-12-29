@@ -84,7 +84,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
 #include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
-#include "GameLogic/AISkirmishPlayer.h"
+#include "GameLogic/AIPlayer.h"
 #include "GameLogic/SkirmishAI.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -484,7 +484,7 @@ void Player::setPlayerType(PlayerType t, Bool skirmish)
 
 	if (t == PLAYER_COMPUTER)
 	{
-		m_ai = createAI(skirmish || TheAI->getAiData()->m_forceSkirmishAI);
+		m_ai = createAI(skirmish);
 		// OpenCNC (844850): the game's own skirmish AI beside it, when he has one
 		m_skirmishAI = createSkirmishAI();
 	}
