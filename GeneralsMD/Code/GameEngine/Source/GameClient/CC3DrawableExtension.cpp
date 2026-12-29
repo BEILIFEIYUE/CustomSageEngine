@@ -63,6 +63,7 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
@@ -504,12 +505,30 @@ void cc3GetHealth(const Object *obj, Real &outMax, Real &outCur)
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+Bool CC3DrawableExtension::isActive()
+{
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
+	       TheSageAssetManager != nullptr && Sage::structuredGame(TheSageAssetManager->game());
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool CC3DrawableExtension::selectionFeedbackOn()
 {
 	const char *v = getenv("GGC_CC3_SELECTION_FEEDBACK_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
-	       TheSageAssetManager != nullptr && Sage::structuredGame(TheSageAssetManager->game()) &&
-	       !(v != nullptr && v[0] == '1');
+	return isActive() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3DrawableExtension::modelAnimOn()
+{
+	const char *v = getenv("GGC_CC3_MODEL_ANIM_OLD");
+	return isActive() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3DrawableExtension::turnConditionsEnabled() const
+{
+	return RA3Pathfinder::ra3Rules4Game() && modelAnimOn();
 }
 
 //-------------------------------------------------------------------------------------------------

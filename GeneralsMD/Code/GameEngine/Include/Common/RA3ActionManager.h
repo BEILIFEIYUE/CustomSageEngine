@@ -58,6 +58,9 @@ public:
 	virtual Bool canOverrideSpecialPowerDestination( const Object *obj, const Coord3D *loc, SpecialPowerType spType, CommandSourceType commandSource ) override;
 	virtual Bool canPlayerGarrison( const Player *player, const Object *target, CommandSourceType commandSource ) override;
 
+protected:
+	Bool judgesAttack( const Object *obj, const Object *target, CommandSourceType commandSource, AbleToAttackType type, CanAttackResult &result ) const;
+
 private:
 	CanAttackResult getCanRidersAttack( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType );
 
@@ -74,6 +77,5 @@ private:
 	Bool subduedShutsDoors() const;
 	Bool judgesParking( const Object *aircraft, const Object *airfield, Bool &parks ) const;
 	Bool squadMayEnter( const Object *obj, const Object *container ) const;
-	Bool judgesAttack( const Object *obj, const Object *target, CommandSourceType commandSource, AbleToAttackType type, CanAttackResult &result ) const;
 	Bool entersFactionStructures( const ContainModuleInterface *contain ) const;
 };

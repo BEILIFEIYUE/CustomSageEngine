@@ -24,7 +24,7 @@
 - **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎、战术摄像机引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
 - **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
-- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面与 `CC3View` 战术摄像机引擎已接；每一包没做的部分写在各自的条目里。
+- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面、`CC3View` 战术摄像机引擎、单位步态/16 轮旋转扬尘/履带滚动与转弯车辙动画、Manifest v5 全 15 类 `FXNugget` + `BuffNugget` / `DamageFX` / GPU 粒子系统、原版 8-bit 伽马空间 `2.0x` 过亮打光与 3D LUT + 双遍 Bloom 后处理，以及 `CC3WeaponSet` / `CC3ActionManager` 原版友军/中立与同小队攻击拦截均已接通；每一包没做的部分写在各自的条目里。
 - **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则（与 CC3 共用 `CC3View` 战术摄像机），开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
@@ -61,6 +61,85 @@
   - 全套验收：新做法 820 个场景和改动前逐个相同（通过数、CRC）；旧开关全设 1 的 812 个没有新红，和旧基线不同的 25 个是基线早于合并 main，用改动前的程序重跑后全部相同。
   - 将军 3 个回放不变；109 项窗口测试 108 项一次通过，`rau_campaign_challenge` 和别的测试并行时红 3 条，单独重跑 44 条全过（像是共用玩家档案，没有往下查）。
 - **没有测**：落地烟尘没有截图看过；CC3、凯恩之怒、CC4 没有跑。
+
+## 2026-12-29：合并 main 到 cc3数据导入并限制编译脚本并发与内存池单块上限
+
+- **内容**：
+  1. 把 `origin/main`（`19a5b5b30`：绝命时刻 `W3DView` 与红警 3 `RA3View` 战术摄像机拆分重构、CC3 `1.9` 独立 `CC3View` 战术摄像机与水面射线拾取）合进 `cc3数据导入`（`7302d3709`：CC3 单位与车轮履带动画、Manifest v5 FXList/GPU 粒子系统、8-bit 伽马空间打光后处理，以及 `CC3WeaponSet` / `CC3ActionManager` 原版友军攻击拦截）。
+  2. **编译与测试防爆内存加固**：`scripts/win64/build-all.sh` 按物理核心数与 `/proc/meminfo` 当前空闲内存（预留 4 GiB 系统余量、每并发任务预算 3 GiB，封顶 6 路，可通过 `GGC_BUILD_JOBS` 或 `-j` 覆盖）自动限制 `xmake` 并发度，`scripts/win64/vscode/tasks.json` 与 `scripts/win64/pack-launcher.bat` 同步加上 `-j 6` 默认上限，防止 18 路 MSVC `cl.exe` / 多目标并行 `link.exe` 挤满内存；同时在 `GgcMemory.cpp` 的 `poolAddBlob` 增加单块内存池 `kMaxBlobBytes = 1 GiB` 上限，修复 64 位 Windows 自动扩展虚拟内存下 `ggc_memory_test` 中 `INT_MAX` 池块数用例一次性提交并写满 64 GiB 页面文件导致整机内存耗尽重启的问题。
+- **冲突处理**：`W3DWorldExtension.h`、`RA3World.h`、`RA3World.cpp`、`xmake/targets.lua` 与 `docs/DEVLOG.md` 保留双方全部虚函数钩子、构建目标与开发记录；内存池表计数 `kPoolSizeCount == 1239` 核对一致。
+- **验证**：全量 64 位编译 0 错误；`ggc_memory_test`、`wwmath_test` 通过；将军 5 个回放（`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）0 差；CC3 `cc3_weapon_target` 与 `cc3_camera_decouple_matrix` 回归通过。
+- **提交**：本条所在的合并提交。
+
+## 2026-12-29：修复 CC3 武器系统继承红警 3 导致可自由攻击友军问题（独立派生 CC3WeaponSet 与 CC3ActionManager，分支 cc3数据导入）
+
+- **现象**：CC3 单位在普通选中状态下（未按 Ctrl 强制攻击），鼠标悬停和右键点击己方或友军单位/建筑时直接判为可攻击并开火造成友伤；友军被己方弹头溅射误伤时甚至会触发侵略姿态反击自己人。
+- **原因**：经 CC3 1.9（`cnc3_1.9.analysis.exe.i64`）与红警 3 1.12（`ra3_1.12.game.i64`）IDA 对比查证（E1 + E2）：
+  1. **CC3 与红警 3 对 `Weapon.xml` `RadiusDamageAffects="ALLIES"` 的设计分工完全不同**：
+     - 在 CC3（`Tiberium Wars/Schemas/AssetTypeWeaponTemplate.xsd:832`）中，`RadiusDamageAffects` 的 XSD 默认值为 `"ALLIES ENEMIES NEUTRALS"`（`0x0E`），全库 `389` 个 `WeaponTemplate` 中有 `270` 个显式填写 `ALLIES`、编译进二进制资产后共 `349 / 389`（`89.7%`）带 `ALLIES` 位。该字段（`WeaponTemplate + 0xF0`）在 CC3 1.9 中由 `WeaponEffectNugget::isValidTarget`（`0x006263D7`，见 `0x006264F7..0x0062653E`）读取，真实作用是让 **弹头爆炸 / AOE 溅射与按住 Ctrl 强制开火时落点范围内的友军承受友伤**，并非允许普通攻击指令瞄准友军。
+     - 红警 3（`Red Alert 3/Schemas/AssetTypeWeaponTemplate.xsd:996`）才把默认值改为 `"ENEMIES"`（`0x04`），并拆除了前序友军拦截门，把 `RadiusDamageAffects="ALLIES"` 复用给多功能步兵车维修、磁暴充能、光棱联结等普通右键友军目标武器。
+  2. **CC3 1.9 引擎层在查武器 `RadiusDamageAffects` 之前即硬拦截普通攻击友军/中立**：
+     - UI 悬停与点击（`0x007EF2F8` / `0x00A166ED` -> `0x00A13626` -> `ActionManager::getCanAttackObject` `0x00497490`）以及逻辑指令流（`0x004E7E92` case `562/563` -> `0x005A144A` -> `Object::getAbleToAttackSpecificObject` `0x00645BDF`）都会先进入 **`WeaponSet::getAbleToAttackSpecificObject`（`0x00644587..0x00644817`）**，通过后才调用 `0x006367E6`（`getAbleToUseWeaponAgainstTarget` -> `0x0060DCD3` -> `0x005EF47E` -> `0x005EC5C4` -> `0x006263D7`）。
+     - 在 `0x00644587` 内部设有两道前置关系门控：
+       1. **直接关系门控（`0x006446A5..0x00644709`）**：除 `NEUTRAL` 且目标带 `KindOf[52] == LINKED_TO_FLAG`（`+0x128 & 0x100000`）外，只要关系 `!= ENEMIES`、非强制攻击 `!(attackType & 1)`、非（`ALLIES` 且目标带 `KindOf[3] == ALLY_TARGETABLE` `+0x124 & 0x08`）、`commandSource == CMD_FROM_PLAYER (0)` 且目标无脚本可攻击标志 `!testScriptStatusBit(OBJECT_STATUS_SCRIPT_TARGETABLE)`（`[victim + 0x3CC] & 0x10 == 0`），立即返回 `0`（`ATTACKRESULT_NOT_POSSIBLE`）。
+       2. **驻军表观控制方门控（`0x006447A6..0x006447F6`）**：非强制玩家指令指向带 `getApparentControllingPlayer`（虚表 `+0x60`）的容器且表观控制方与攻击方队伍关系 `!= ENEMIES`、无 `SCRIPT_TARGETABLE` 时，同样返回 `0`。
+     - 此外，在 `ActionManager::getCanAttackObject`（`0x00497490` 的 `0x004974D4..0x00497542`）中，小队（`KindOf[111] == HORDE`）与自身成员、成员与父小队、同小队成员之间即使按住 Ctrl 强制攻击也一律返回 `0`。
+  3. **OpenCNC 旧实现串扰原因**：`RA3WeaponSet::ra3FriendWeaponTargetOn()` 对所有 SAGE 2.0 游戏返回 `TRUE`，使 CC3 错误进入红警 3 放行 `ALLIES` 给武器判定的分支。
+- **修改**（全部 CC3 逻辑均按派生隔离规范做成继承自 `RA3WeaponSet` / `RA3ActionManager` 的独立 `CC3*` 类并放入新文件，由工厂多态创建，受预先登记于 `proposed.txt` 的开关 `GGC_CC3_WEAPON_TARGET_OLD` 控制；红警 3 逻辑与设置 **0 修改**）：
+  - 新建 `CC3WeaponSet.h` 与 `CC3WeaponSet.cpp`（`CC3WeaponSet : public RA3WeaponSet`）：重写 `getAbleToAttackSpecificObject`，按 CC3 1.9 `0x00645BDF`、`0x00644587..0x00644817` 与 `0x00580930` 实现玩家非强制攻击友军/中立拦截、驻军表观控制方关系拦截、`NO_ATTACK` / `NOT_IN_WORLD` / `UNATTACKABLE` / `CONTESTING_BUILDING` 及 `IMMOBILE` `ATTACK_NEEDS_LINE_OF_SIGHT` 视线门控，完整保留 Ctrl 强制攻击友军与 AOE 溅射友伤；`GGC_CC3_WEAPON_TARGET_OLD=1` 时回退 `RA3WeaponSet` 旧实现。
+  - 新建 `CC3ActionManager.h` 与 `CC3ActionManager.cpp`（`CC3ActionManager : public RA3ActionManager`）：重写 `getCanAttackObject`，按 `0x00497490..0x004975DE` 拦截小队对自身成员/父小队/同队成员的攻击（含强制攻击）及无自带武器建筑驻军即时射程判定（`0x0049742A -> 0x004949F9`）。
+  - `RA3WeaponSet.cpp`（`RA3WeaponSet::create`）、`RA3ActionManager.h/.cpp`（`ActionManager::create`，将 `judgesAttack` 调整为 `protected`）与 `xmake/targets.lua` 接入 `CC3WeaponSet` 和 `CC3ActionManager`。
+- **验证**：
+  - `scripts/win64/build-all.sh` 全 34 个 64 位目标编译通过（0 错误）。
+  - 正反例矩阵场景 `cc3_weapon_target`（含普通攻击己方采矿车/电厂/小队拦截、UI 右键 `uiclick` 拒绝、小队强制攻击自身成员拦截、普通攻击敌军坦克、Ctrl 强制攻击己方采矿车扣血、掷弹兵打敌军时 AOE 溅射紧邻友军扣血）：`d` 档 `9 passed, 0 failed`（0 `[SNIPPET_FALLBACK]`），`o` 档（`GGC_CC3_WEAPON_TARGET_OLD=1`）`8 passed, 0 failed`。
+  - CC3 既有战斗/小队/驻军场景（`cc3_combat`、`cc3_squadmsg` `3/3`、`cc3_squadpick` `7/7`、`cc3_squadgarrison` `20/20`）全部 0 失败、0 `[SNIPPET_FALLBACK]`。
+  - 将军 5 个回放（`zh_replays.sh`：`test1` `100/100`、`6v6` `180/180`、`6v6m2` `181/181`、`test1x` `100/100`、`6v6x` `180/180`）：`Generals replays: 0 bad (must be 0)`。
+  - 红警 3 `friend_weapon_target`（`10/10 PASS`）、红警 3 12 个典型场景与起义时刻 `rau_futuretank`（`19/19 PASS`）回归相对 `HEAD` 0 新增红行。
+
+## 2026-12-29：补齐 CC3 单位与车轮履带动画、FXList/GPU 粒子系统与伽马空间打光后处理（分支 cc3数据导入）
+
+- **现象**：CC3 局内画面存在三类明显缺失与偏差：
+  1. 步兵移动时动画速度锁死或不随移速推进，轮式载具（如斗牛犬 `GDIPitbull`、攻击摩托）车轮不转且无车轮扬尘，坦克（如捕食者、猛犸）履带不滚动、无履带碎屑与急转弯地面车辙，载具原地或行进转向不触发左/右转向模型条件；
+  2. 绝大多数武器开火、弹着点、建筑受损碎石、爆炸火球烟雾、弹壳抛射与受击 `DamageFX` 完全不显示；
+  3. 局内整体画面偏暗偏灰或局部水塘高光严重泛白过曝，地图自带的 3D 调色表（`LookupTablePostEffect`）与泛光（`BloomPostEffect`）未读取，遭遇战阵营色第一槽出现刺眼亮紫色（`#8301FC`）且贴花与模型阵营色存在伽马/线性空间二次转换偏差。
+- **原因**：经 CC3 1.9（`cnc3_1.9.analysis.exe.i64`）IDA 逐项查证，均为 CC3 与红警 3 1.12 的二进制布局及 D3D9 渲染管线差异所致：
+  1. **移动步态、转向条件与 `W3DTruckDraw` / `W3DTankDraw`（E1 + E2）**：
+     - `RA3DrawableExtension::turnConditionsOn()` 只对红警 3 放行，拦截了 CC3 的 `TURN_LEFT` / `TURN_RIGHT` 条件更新；
+     - `W3DScriptedModelDraw` 按距离驱动步态动画（`<Animation Distance="...">`）在原版 `0x005CAE2E -> 0x005CAE60` 读取 `PhysicsBehavior` 速度模长，而 OpenCNC 中 SAGE 2.0 单位由 `RA3Mover` 驱动导致 `PhysicsBehavior::getVelocityMagnitude()` 恒为 `0`；
+     - `<TruckDraw>`（16 个车轮骨骼旋转与 `Dust` / `DirtSpray` 粒子，`0x007A6516`、`0x0078A7F1`）、`<TankDraw>`（`<LeftTread>` / `<RightTread>` 子网格切换、`TreadAnimationRate` UV 滚动、`ArticulationBone` 与 `TreadDebrisLeft` / `TreadDebrisRight`，`0x007A622D`、`0x0078A59F`）以及角速度占比 `> 0.75` 时的转弯车辙（`0x0078F535`）尚未按 CC3 资产接线。
+  2. **Manifest v5 `FXNugget` 364B 基类、GPU 粒子布局、`ColorScale` 加法偏移与 `DamageFX`（E1 + E2）**：
+     - CC3 Manifest v5 的 `FXNugget` 基类为 `364` 字节（`0x00473DEC`，内联 4 组 `84` 字节 `ModelConditionBitFlags` + 过滤器与标志），而非红警 3 的 `44` 字节引用式基类，导致全部 15 类 `FXNugget` 子类偏移错位，`ParticleSystemFXNugget`（`476B`，`0x0047898E..0x00478F6B`，含 `AttachToBone` + `AttachToObject` 及毫秒转 30Hz 渲染帧 `InitialDelay * 0.03f` at `0x00478EEF`）和 `EvaEventFXNugget`（`388B`，`0x00488008`）完全读错，且缺少 CC3 专属的 `BuffNugget`（`0x004748BA`）；
+     - CC3 `FXParticleDrawGpu` 为 `36` 字节（`0x00754980`，红警 3 为 `60` 字节）、`FXParticleUpdateRenderObject` 为 `152` 字节（红警 3 为 `200` 字节），且粒子 `ShaderType` 枚举 `8/9/10` 与旋转枚举比红警 3 少 `ALPHA_TEST` / `ROTATE_IN_WORLD_SPACE` 占位的偏移；
+     - CC3 `<ColorScale>` 在 `FXParticleSystem::DefaultColorModule`（`0x005B1DEB`、`0x005B3918`）中乘以 `1.0f / 255.0f`（`0.0039215689f`），并在 `CommonParticle.fxh` 的 `Particle_ComputeColor` 中按加法偏移 `saturate(color.rgb + offset * (1 - relativeAge))` 作用于 RGB（不改 Alpha），而红警 3 把 `ColorScale` 当作 RGBA 乘法系数，导致 CC3 中 `ColorScale="25"`（如 `XPStrucHit_Rocks`）被放大 25 倍烧成纯白噪点块、负偏移粒子直接变黑消失；
+     - CC3 `DamageFX`（`0x005492DE`、`0x00549379`）的默认伤害类型槽为 `DEFAULT = -1`（红警 3 为 `0`），`VeterancyFXGroup` 在 `Veterancy == 0` 时覆盖普通组，且星级特效字段 `MajorVeteranFX` / `MinorVeteranFX` 在 `LEVEL_HEROIC` 触发。
+  3. **CC3 D3D9 8-bit 伽马空间 `2.0x` 过亮打光、地图后处理块与阵营色顺序（E1 + E2）**：
+     - 原版 CC3 场景与泛光缓冲均使用 `D3DFMT_A8R8G8B8`（格式 `21`，`0x0077318C`）8-bit `[0, 1]` 截断伽马帧缓冲，不使用红警 3 的浮点线性 HDR + `CURVE_RESOLVE` 色调曲线；地图 `GlobalLighting`（v1..v9，`0x00748400`）默认 `IsRenderingOverbright = true`（`2.0x` 太阳/补光直出伽马空间），且地形云影需要绑定 `Terrain.Cloud.NoCloudMultiplier`（`0x007ABDDD`）；原生 CC3 水面 `WaterShader.FX`（`effectsCC3`）直接消费未做 `2.2` 次幂线性化的伽马地形灯，若喂入红警 3 线性化灯光并叠加浮点 HDR 3 阶泛光会把水塘烧成纯白；
+     - CC3 地图 `PostEffectsChunk`（`0x00778438`，v1 及 v>=2 参数化键值块）存储 `LookupTablePostEffect`（3D `.dds` 调色表与强度）和 `BloomPostEffect`（原版 `PostFX_Bloom.fx` 在 `BlurU` 与 `BlurV` 两遍各乘一次 `BloomIntensity`，等效单阶 `BloomIntensity^2`）；
+     - CC3 阵营色（`0x0055D1B1`、`0x00547124`）按资产流顺序注册并仅将 `AvailableInMetaGame == true` 的颜色放入遭遇战选色表（过滤排在前面的战役紫罗兰色），且贴花与模型 `RecolorColor` 在伽马管线下无需 `srgbToLinear`。
+- **修改**（全部 CC3 适配均按项目派生规范做成继承自 `RA3*` / `Sage*` 基类的独立 `CC3*` 类并放入各自的 `CC3*.h` / `CC3*.cpp`，由 `CC3Modules::engineClass`、`W3DWorldExtension::get()`、`RA3DrawableExtension::createFor` 与工厂入口多态分发，受 3 个预先登记于 `proposed.txt` 的 `GGC_CC3_*_OLD` 开关控制；`RA3*` 基类仅保留纯虚钩子与纯净红警 3 默认实现，**零修改**红警 3 渲染参数、`vk8_post.cpp` / `post_*.frag` 着色器、红警 3 地图解析与选色逻辑）：
+  - **开关 `GGC_CC3_MODEL_ANIM_OLD`（独立派生类 `CC3DrawableExtension`、`CC3ModelDraw`、`CC3ScriptedModelDraw`、`CC3TankDraw`、`CC3TruckDraw`）**：
+    - `CC3DrawableExtension.h/.cpp`（继承自 `RA3DrawableExtension`）：重写 `turnConditionsEnabled()` 在 CC3 下放行转向模型条件；`RA3DrawableExtension.cpp` 恢复纯红警 3 默认实现。
+    - 新建 `CC3ModelDraw.h/.cpp`（`: public RA3ModelDraw`）、`CC3ScriptedModelDraw.h/.cpp`（`: public RA3ScriptedModelDraw`）、`CC3TankDraw.h/.cpp`（`: public RA3TankDraw`）、`CC3TruckDraw.h/.cpp`（`: public RA3TruckDraw`），在 `W3DModuleFactory.cpp`、`CC3Modules.cpp`、`GgcPoolTable.inl` / `GgcMemory.cpp`（`kPoolSizeCount` 升至 `1239`）与 `xmake/targets.lua` 注册：重写 `queryObjectSpeedPerFrame`、`queryObjectMovingBackwards`、`leavesCorneringTrackMarks` 从 `RA3Mover::getLoco()` 读取真实移速驱动 `<Animation Distance="...">` 步态、车轮旋转与 `> 0.75` 急转弯车辙；`CC3TruckDraw` 独立解析 `<Dust>` / `<DirtSpray>` 车轮扬尘；`CC3TankDraw` 独立解析 `<TreadDebrisLeft>` / `<TreadDebrisRight>`、`<LeftTread>` / `<RightTread>` + `TreadAnimationRate` 履带 UV 滚动与 `ArticulationBone` `BoneName`。
+  - **开关 `GGC_CC3_FX_PARTICLES_OLD`（独立派生类 `CC3FXList`、`CC3*FXNugget`、`CC3FXParticleSystem*`、`CC3ActiveBody`）**：
+    - 新建 `CC3FXList.h` 与 `CC3FXList.cpp`（`CC3FXList : public SageFXList` 及继承自各 `RA3*FXNugget` 的 15 类 `CC3*FXNugget` + `CC3BuffFXNugget`）：完整承接 CC3 Manifest v5 `364B` `FXNugget` 基类、`476B` `CC3ParticleSystemFXNugget`（含 `AttachToBone` + `AttachToObject` 与毫秒转帧 `InitialDelay * 0.03f`）、`388B` `CC3EvaEventFXNugget` 及 `BuffNugget`，全部 14 个 `RA3*FXNugget.cpp` 保持与基线 `0` 改动。
+    - 新建 `CC3FXParticleSystem.h` 与 `CC3FXParticleSystem.cpp`（`CC3FXParticleSystemTemplate : public RA3Particles::Template`、`CC3FXParticleColor : public RA3FXParticleColor`、`CC3FXParticleDrawGpu : public RA3FXParticleDrawGpu`、`CC3FXParticleUpdateRenderObject : public RA3FXParticleUpdateRenderObject`、`CC3FXParticleUpdateDefault : public RA3FXParticleUpdateDefault`）：独立承接 CC3 `36B` `FXParticleDrawGpu`、`152B` `FXParticleUpdateRenderObject`、`ShaderType` 与旋转枚举映射以及 `<ColorScale>` 乘 `1/255` 的 RGB 加法偏移；各 `RA3FXParticle*.cpp` 保持纯净红警 3 实现。
+    - `CC3ActiveBody.h/.cpp`（继承自 `RA3ActiveBody`，含 `CC3ShieldBody` / `CC3ImmortalBody` / `CC3HighlanderBody` 转发）：重写 `doDamageFX` 与 `tryPlayGroundDamageFX`，独立实现 CC3 `DamageFX` 的 `DEFAULT = -1`、`VeterancyFXGroup` 覆盖及 `LEVEL_HEROIC` 星级受击特效。
+  - **开关 `GGC_CC3_RENDER_PARITY_OLD`（独立派生类 `CC3World`、`CC3MultiplayerColor`）**：
+    - `CC3World.h/.cpp`（继承自 `RA3World`）：通过 `W3DWorldExtension` -> `RA3World` -> `CC3World` 虚函数多态分发 `usesFloatScene()`（返回 `FALSE` 启用 8-bit 截断伽马帧缓冲）、`ParseCC3GlobalLightingChunk`、`ParseCC3PostEffectsChunk`、`buildEnvironmentLights`（`2.0x` 过亮伽马对象灯 + 原生水面 `terrainGamma` 灯）、`applyPostEffectsGrade`（`CURVE_GAMMA` 与 `(rawBloom * rawBloom) / 3.0f` 双遍平方泛光）、`decalChannelToScene`、`usesTerrainGammaLightsForEffect`、`overridesPassGammaOutput` 与 `getTerrainNoCloudMultiplier()`；`RA3ModelDraw.cpp`、`RA3Render.cpp`、`RA3TerrainRender.cpp`、`RA3OrderFeedbackRender.cpp`、`RA3TrackMarks.cpp` 均不包含 `CC3World.h` 或任何 CC3 分支。
+    - 新建 `CC3MultiplayerColor.h` 与 `CC3MultiplayerColor.cpp`（继承自 `SageMultiplayerColor`）：重写 `loadColors()` 按 manifest 顺序注册颜色并过滤 `AvailableInMetaGame`。
+- **原版资源缺陷记录（Rule 10）**：
+  - **现象**：GDI 步枪兵（`GDIRifleSoldier`）在播放开火动画 `GURflMan_ATKA` 时，左手或身侧可见一把处于骨骼初始姿态的工兵铲子网格（`SHOVEL`），而在待机/奔跑/装填等其他动画中正常隐藏。
+  - **成因与 IDA 证据（E1 + E2）**：经查证 CC3 1.9 `W3DHierarchyModel::Render` 子网格可见度采样链（`0x0081D74F` -> `HRawAnimClass::Get_Visibility` `0x008280DB` / `HCompressedAnimClass::Get_Visibility` `0x0082768C`）并直接解包 `Core/CNC3/art_1.big` 至 `patch9.big`（`patch9.big` 未修补该资产）中的二进制动画流：`GURFLMAN_SKL`（`0x2C9BF1C7`，25 个骨骼枢轴，枢轴 24 为 `SHOVEL`）配套的待机/移动等动画均含有枢轴 24 的 `VIS` 可见度通道并将其置 `0` 隐藏，唯独 EA 原版导出的 `GURFLMAN_ATKA` 漏掉了枢轴 24 的可见度通道；原版 `Get_Visibility` 在通道指针为空时直接返回默认可见值 `1.0f`，因此原版 CC3 1.9 同样在 `ATKA` 期间显示该铲子。按项目原版缺陷规则先 1:1 保真复刻并在此单列记录，不加无 IDA 依据的硬编码隐藏补丁。
+- **提交**：本次提交
+- **验证**：
+  - 全目标 64 位 `./scripts/win64/build-all.sh` 编译 0 错误（34 个 PE32+ AMD64 产物全部通过校验，内存池表 `kPoolSizeCount == 1239`）；全部新增与修改的 C++、构建脚本与 `docs/DEVLOG.md` 文件均保持原行尾（`BareLF=0`），C++ 源码纯 ASCII，`StateMachine.cpp` 未动。
+  - **将军绝命时刻 5 个回放**（`zh_replays.sh`：`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）：**741 个检查点全部 0 差（`0 bad`）**。
+  - **红警 3 典型 12 场景 + 起义时刻无头双档回归**（`tools/ra3/runpar.sh`，`mining`、`production`、`combat`、`crush`、`pf_survey3`、`steer_column`、`abilities`、`powers`、`garrison`、`transport`、`air`、`naval` + 起义时刻 `rau_futuretank`）：`d` 档与 `o` 档（3 个 `GGC_CC3_*_OLD=1`）全部退出码 `0`，**全部逻辑帧 CRC 检查点与场景期望 100% 逐字一致（0 差）**，证明对红警 3 与起义时刻零影响。
+  - **CC3 无头双档回归**（`GGC_SAGE_ASSERT_NO_SNIPPET=1` 下 `cc3_squads`、`cc3_combat`、`cc3_visual_shots`、`cc3_black8_shots`、`cc3_graphics_matrix` 共 10 轮）：全部退出码 `0`、`0` 个 `[SNIPPET_FALLBACK]`、`0` 个未注册 `FXNugget` 告警，`cc3_squads` `11/11`、`cc3_graphics_matrix`（含普通与英雄星级 `DamageFX`）`2/2` 全过，`d`/`o` 模拟 CRC 完全一致。
+  - **Vulkan 窗口化实机截图对比验收**：
+    1. `map_mp_2_bass1`（`cc3_gdi_u1` / `cc3_gdi_s1` / `sf_2` / `combat_f90` / `combat_f150`）：GDI 阵营色恢复原版自然金蓝配色（消除刺眼亮紫色），`2.0x` 过亮伽马打光自然明亮，步枪兵行走开火枪口焰与弹着火花、斗牛犬 4 轮旋转与扬尘及爆炸火球浓烟、捕食者履带灰尘与黄铜弹壳抛射（`TankShellEject`）、建筑受击碎石（`XPStrucHit_Rocks`，修复白色噪点块）与弹坑焦痕全部正常显示；
+    2. `map_mp_2_black8`（`black8_f40` / `black8_f85`）：`BleachByPass_vol` 3D LUT（`0.80`）与大气泛光生效，水塘呈现清澈蓝白波纹与岸边泡沫、涉水猛犸与捕食者轮廓清晰（彻底消除水塘白光过曝），猛犸导弹弧形烟迹与命中火球正常；
+    3. 红警 3 `map_mp_2_feasel1`（`ra3_sanity_f45`）：海面、雪崖高光与铁锤坦克渲染与改动前完全一致。
 
 ## 2026-12-29：按 CC3 1.9 IDA 实现独立 `CC3View` 战术摄像机引擎与 `gamedata.ini` / `aidata.ini` 相机修复（分支 skirmishai-split）
 

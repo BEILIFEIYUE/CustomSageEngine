@@ -114,7 +114,7 @@ RA3DrawableExtension::DynamicsQuery RA3DrawableExtension::s_dynamicsQuery = null
 {
 	if (!always && !(TheGlobalData != nullptr && TheGlobalData->m_ra3Only) && (tt == nullptr || tt->getExtension() == nullptr))
 		return nullptr;
-	if (CC3DrawableExtension::selectionFeedbackOn())
+	if (CC3DrawableExtension::isActive())
 		return NEW CC3DrawableExtension(draw);
 	return NEW RA3DrawableExtension(draw);
 }
@@ -370,6 +370,11 @@ static Bool turnConditionsOn()
 	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
+Bool RA3DrawableExtension::turnConditionsEnabled() const
+{
+	return turnConditionsOn();
+}
+
 //-------------------------------------------------------------------------------------------------
 ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw)
 {
@@ -380,8 +385,9 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 		now.set(x->m_timedModelCondition);
 	const Object *obj = draw->getObject();
 	const Bool moving = now.test(MODELCONDITION_MOVING);
-	const RA3Mover *mover = obj && turnConditionsOn() ? moverUnderWay(obj) : nullptr;
-	if (mover == nullptr && obj && turnConditionsOn())
+	const Bool turnConds = x ? x->turnConditionsEnabled() : turnConditionsOn();
+	const RA3Mover *mover = obj && turnConds ? moverUnderWay(obj) : nullptr;
+	if (mover == nullptr && obj && turnConds)
 		mover = moverTurning(obj);
 	if (mover != nullptr)
 	{
@@ -400,7 +406,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 	}
 	else if (const PhysicsBehavior *phys = obj ? obj->getPhysics() : nullptr)
 	{
-		if (turnConditionsOn())	// (7D8120: gone as it stands)
+		if (turnConds)	// (7D8120: gone as it stands)
 		{
 			now.clear(MAKE_MODELCONDITION_MASK2(MODELCONDITION_ACCELERATE, MODELCONDITION_DECELERATE));
 		}

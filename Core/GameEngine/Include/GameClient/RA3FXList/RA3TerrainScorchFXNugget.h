@@ -35,7 +35,7 @@ public:
 	void initFromAsset(const Sage::Asset &a, uint32_t offset, const Sage::TokenObject *tok);
 	void doFX(const RA3FXPlayContext &ctx) const override;
 
-private:
+protected:
 	int m_scorchType = -1;
 	float m_radius = 0.0f;
 	int m_randomLow = 1;

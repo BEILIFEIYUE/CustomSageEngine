@@ -20,7 +20,11 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/Module/CC3ActiveBody.h"
 #include "GameLogic/Module/CC3HighlanderBody.h"
+#include "Common/SageAssetManager.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/Object.h"
 
 //-------------------------------------------------------------------------------------------------
 CC3HighlanderBody::CC3HighlanderBody( Thing *thing, const ModuleData *moduleData )
@@ -31,4 +35,17 @@ CC3HighlanderBody::CC3HighlanderBody( Thing *thing, const ModuleData *moduleData
 //-------------------------------------------------------------------------------------------------
 CC3HighlanderBody::~CC3HighlanderBody()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HighlanderBody::doDamageFX( const DamageInfo *damageInfo )
+{
+	SageAssetManager *mgr = (TheSageAssetManager && getObject())
+		? SageAssetManager::forEngineName(getObject()->getTemplate()->getName().str()) : TheSageAssetManager;
+	if (!CC3ActiveBody::cc3DamageFXOn(mgr))
+	{
+		RA3HighlanderBody::doDamageFX(damageInfo);
+		return;
+	}
+	CC3ActiveBody::doCC3DamageFX(getObject(), damageInfo, getCurDamageFXId(), nextDamageFXFrame(), lastDamageFXType());
 }

@@ -103,9 +103,10 @@ if errorlevel 1 (
 
 rem --- the game --------------------------------------------------------------
 if "%DO_BUILD%"=="1" (
-    echo [pack] xmake build z_generals
+    if not defined GGC_BUILD_JOBS set "GGC_BUILD_JOBS=6"
+    echo [pack] xmake -j %GGC_BUILD_JOBS% build z_generals
     pushd "%ROOT%"
-    xmake build z_generals
+    xmake -j %GGC_BUILD_JOBS% build z_generals
     if errorlevel 1 (
         popd
         echo [pack] the game did not build

@@ -90,4 +90,13 @@ public:
 	virtual Bool drawsDashedRallyLines() const { return FALSE; }
 	virtual Bool drawsOrderFeedback() const { return FALSE; }
 	virtual Bool picksWaterSurface() const { return FALSE; }
+
+	// ---- scene lighting, post-processing grade & shader color space
+	virtual void buildEnvironmentLights(void * /*outEnv*/) const { }
+	virtual void applyPostEffectsGrade(const void * /*lookupAsset*/, const void * /*mapPostFx*/, UnsignedInt /*defaultCurve*/, Real /*exposure*/) const { }
+	virtual Real decalChannelToScene(Real srgb01) const { return srgb01; }
+	virtual Bool usesObjectLightsForTrackMarks() const { return FALSE; }
+	virtual Bool usesTerrainGammaLightsForEffect(const void * /*effect*/) const { return FALSE; }
+	virtual Bool overridesPassGammaOutput(const void * /*effect*/, Bool /*gammaOut*/, Bool & /*outConvertToGamma*/) const { return FALSE; }
+	virtual const float *getTerrainNoCloudMultiplier() const { return nullptr; }
 };

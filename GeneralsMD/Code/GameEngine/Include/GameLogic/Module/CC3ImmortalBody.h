@@ -31,4 +31,7 @@ class CC3ImmortalBody : public RA3ImmortalBody
 
 public:
 	CC3ImmortalBody( Thing *thing, const ModuleData *moduleData );
+
+protected:
+	virtual void doDamageFX( const DamageInfo *damageInfo ) override;
 };

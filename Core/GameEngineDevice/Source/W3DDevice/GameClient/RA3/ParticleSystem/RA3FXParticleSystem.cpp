@@ -16,6 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "W3DDevice/GameClient/RA3/ParticleSystem/CC3FXParticleSystem.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleSystem.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleDrawGpu.h"
 #include "W3DDevice/GameClient/RA3/ParticleSystem/RA3FXParticleVelocityWavefront.h"
@@ -167,7 +168,7 @@ const RA3FXParticleSystemTemplate *RA3FXParticleSystemManager::findTemplate(uint
 	std::unique_ptr<RA3FXParticleSystemTemplate> t;
 	if (a)
 	{
-		t.reset(new RA3Particles::Template());
+		t.reset(CC3FXParticleSystemTemplate::isCC3Asset(*a) ? new CC3FXParticleSystemTemplate() : new RA3Particles::Template());
 		t->initFromAsset(*a);
 		if (t->renderObject)
 		{

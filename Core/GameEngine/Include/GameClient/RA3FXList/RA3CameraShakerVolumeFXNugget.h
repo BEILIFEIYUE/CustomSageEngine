@@ -35,7 +35,7 @@ public:
 	void initFromAsset(const Sage::Asset &a, uint32_t offset, const Sage::TokenObject *tok);
 	void doFX(const RA3FXPlayContext &ctx) const override;
 
-private:
+protected:
 	float m_radius = 0.0f;
 	float m_duration = 0.0f;
 	float m_amplitude = 0.0f;

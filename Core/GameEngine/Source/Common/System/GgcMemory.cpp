@@ -41,6 +41,7 @@
 #include "ggc_memory.h"
 
 static const size_t kBlobAlign = 16;
+static const size_t kMaxBlobBytes = (size_t)1 << 30; // 1 GiB cap per pool blob: avoids 64 GiB swap commit on INT_MAX INI counts
 static const size_t kDmaHeaderBytes = 16;
 static const uint32_t kDmaMagic = 0x47474344u; // "GGCD"
 static const uint32_t kDmaRawClass = 0xffffffffu;
@@ -107,7 +108,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 1235, "named pool table changed size");	// 1235: 1230 + 4 CC3 team/engine AI pools + CC3StealthUpdateOld
+static_assert(kPoolSizeCount == 1239, "named pool table changed size");	// 1239: 1235 + 4 CC3 model/tank/truck draw pools
 
 static const DmaRow kDmaRows[] =
 {
@@ -349,7 +350,7 @@ static void loadIni(SizeRec *sizes, int count)
 
 static bool poolAddBlob(GgcPool *pool, size_t blocks)
 {
-	if (blocks == 0 || pool->stride == 0 || blocks > SIZE_MAX / pool->stride)
+	if (blocks == 0 || pool->stride == 0 || blocks > kMaxBlobBytes / pool->stride)
 		return false;
 	if (pool->blobCount == pool->blobCap)
 	{

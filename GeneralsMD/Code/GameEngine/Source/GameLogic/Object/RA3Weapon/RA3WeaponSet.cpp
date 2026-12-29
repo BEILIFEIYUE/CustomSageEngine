@@ -23,6 +23,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
+#include "GameLogic/RA3Weapon/CC3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3DamageNugget.h"
 #include "GameLogic/RA3Weapon/RA3ProjectileNugget.h"
@@ -93,7 +94,11 @@ RA3WeaponTemplateSet::RA3WeaponTemplateSet(const WeaponTemplateSet &zh)
 /*static*/ WeaponSet *RA3WeaponSet::create(const ThingTemplate *tt)
 {
 	if (TheGlobalData->m_ra3Only || RA3GameObjectTemplate::has(tt) || !RA3GameObjectTemplate::of(tt).getWeaponSlots().empty())
+	{
+		if (CC3WeaponSet::isActive())
+			return NEW CC3WeaponSet;
 		return NEW RA3WeaponSet;
+	}
 	return nullptr;
 }
 

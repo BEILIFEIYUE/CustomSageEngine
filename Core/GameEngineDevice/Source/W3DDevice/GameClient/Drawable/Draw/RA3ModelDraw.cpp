@@ -5100,9 +5100,31 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3ModelDraw::queryObjectSpeedPerFrame(const Object *obj, const Drawable * /*draw*/) const
+{
+	const PhysicsBehavior *phys = obj ? obj->getPhysics() : nullptr;
+	return phys ? phys->getVelocityMagnitude() : 0.0f;
+}
+
+Bool RA3ModelDraw::queryObjectMovingBackwards(const Object *obj) const
+{
+	const AIUpdateInterface *ai = obj ? obj->getAI() : nullptr;
+	return ai && ai->isCurLocomotorMovingBackwards();
+}
+
+Bool RA3ModelDraw::leavesCorneringTrackMarks(const Drawable *draw, const Object *obj, Real maxSpeed) const
+{
+	if (!draw || !obj || maxSpeed <= 0.0f)
+		return FALSE;
+	const ModelConditionFlags &now = draw->getModelConditionFlags();
+	const PhysicsBehavior *phys = obj->getPhysics();
+	return (now.test(MODELCONDITION_TURN_LEFT_HIGH_SPEED) || now.test(MODELCONDITION_TURN_RIGHT_HIGH_SPEED)) &&
+	       phys != nullptr && phys->getVelocityMagnitude() / maxSpeed > 0.75f;
+}
+
 /// (8F4470, E1) whether what it drives on takes marks: the ground itself, not from a garrison or attached to another, no ship; with
 /// TrackMarksOnlyWhenCorneringQuickly only in a fast turn at over 3/4 of its top speed, else not while it flies
-static bool leavesTrackMarks(const Drawable *draw, const Object *obj, bool onlyCornering)
+static bool leavesTrackMarks(const RA3ModelDraw *self, const Drawable *draw, const Object *obj, bool onlyCornering)
 {
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(obj->getAIUpdateInterface());
 	const RA3Locomotor *mover = ai != nullptr ? ai->getRA3CurLocomotor() : nullptr;
@@ -5116,16 +5138,13 @@ static bool leavesTrackMarks(const Drawable *draw, const Object *obj, bool onlyC
 		return false;
 	if (!onlyCornering)
 		return !RA3WeaponStatuses::isOn(obj, "AIRBORNE_TARGET");
-	const ModelConditionFlags &now = draw->getModelConditionFlags();
-	const PhysicsBehavior *phys = obj->getPhysics();
 	const BodyModuleInterface *body = obj->getBodyModule();
 	const Real most = mover->getMaxSpeedForCondition(body != nullptr ? body->getDamageState() : BODY_PRISTINE);
-	return (now.test(MODELCONDITION_TURN_LEFT_HIGH_SPEED) || now.test(MODELCONDITION_TURN_RIGHT_HIGH_SPEED)) && phys != nullptr && most > 0.0f &&
-		phys->getVelocityMagnitude() / most > 0.75f;
+	return self->leavesCorneringTrackMarks(draw, obj, most) != FALSE;
 }
 
 /// (5C2420, 5D1C30, E1) its strip: midway between the two track bones, as wide as they are apart and 4 more; 14 without them; times its size
-static void leaveTrackMarks(Runtime &r, const Drawable *draw, const Object *obj, const RA3Render::Xform &world)
+static void leaveTrackMarks(const RA3ModelDraw *self, Runtime &r, const Drawable *draw, const Object *obj, const RA3Render::Xform &world)
 {
 	if (!RA3TrackMarks::on() || r.states == nullptr || r.states->trackMarksTexture == nullptr || r.model == nullptr || obj == nullptr)
 		return;
@@ -5145,7 +5164,7 @@ static void leaveTrackMarks(Runtime &r, const Drawable *draw, const Object *obj,
 	}
 	if (RA3DrawableExtension::drawsAtItsScale())
 		width *= draw->getInstanceScale();
-	RA3TrackMarks::move(r.trackMarks, x, y, width, leavesTrackMarks(draw, obj, r.states->trackMarksOnlyWhenCorneringQuickly));
+	RA3TrackMarks::move(r.trackMarks, x, y, width, leavesTrackMarks(self, draw, obj, r.states->trackMarksOnlyWhenCorneringQuickly));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5401,9 +5420,9 @@ void RA3ModelDraw::poseNow()
 				if (ai && ai->hasCurLocomotor())
 					unitsPerSec = ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE) * (float)LOGICFRAMES_PER_SECOND;
 			}
-			else if (const PhysicsBehavior *phys = obj->getPhysics())
+			else
 			{
-				unitsPerSec = phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND;
+				unitsPerSec = (float)queryObjectSpeedPerFrame(obj, draw) * (float)LOGICFRAMES_PER_SECOND;
 			}
 			speedMult = (unitsPerSec / aePre->distance) * (aFrames / aRate) * r.speed;
 		}
@@ -5853,13 +5872,11 @@ void RA3ModelDraw::poseNow()
 	// W3DTruckDraw (0x00910230): 16 tire bones (spin + front steering + suspension Z) + CabBone / TrailerBone
 	if (r.states && r.states->isTruck && obj)
 	{
-		const PhysicsBehavior *phys = obj->getPhysics();
-		const AIUpdateInterface *ai = obj->getAI();
 		const TWheelInfo *wi = draw ? draw->getWheelInfo() : nullptr;
-		float speedPerSec = phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
+		float speedPerSec = (float)queryObjectSpeedPerFrame(obj, draw) * (float)LOGICFRAMES_PER_SECOND;
 		float psAdd = (draw && draw->getModelConditionFlags().test(MODELCONDITION_MOVING) && wi && fabsf(wi->m_wheelAngle) > 0.2f)
 		            ? r.states->powerslideRotAdd : 0.0f;
-		if (ai && ai->isCurLocomotorMovingBackwards())
+		if (queryObjectMovingBackwards(obj))
 		{
 			speedPerSec = -speedPerSec;
 			psAdd = -psAdd;
@@ -5936,17 +5953,26 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 
+	const ExtraDrawConfig *extraCfg = getExtraDrawConfig();
 	// W3DTankDraw (0x00903A00, 0x008F8860): ArticulationBone terrain-normal pitch alignment
-	if (r.states && r.states->isTank && !r.states->articulationBones.empty() && TheTerrainLogic)
+	const size_t articCount = r.states && !r.states->articulationBones.empty()
+		? r.states->articulationBones.size()
+		: (extraCfg ? extraCfg->extraArticulationBones.size() : 0u);
+	if (r.states && r.states->isTank && articCount > 0 && TheTerrainLogic)
 	{
 		const RestPose *rp = currentModelState(r) ? restPose(currentModelState(r)->container) : nullptr;
-		if (r.articulations.size() != r.states->articulationBones.size())
-			r.articulations.resize(r.states->articulationBones.size());
-		for (size_t ai = 0; ai < r.states->articulationBones.size() && controlCount < MAX_CONTROLS; ++ai)
+		if (r.articulations.size() != articCount)
+			r.articulations.resize(articCount);
+		for (size_t ai = 0; ai < articCount && controlCount < MAX_CONTROLS; ++ai)
 		{
-			const auto &ae = r.states->articulationBones[ai];
-			const int bp = r.model->pivotIndex(ae.bone);
-			const int hp = rp ? rp->find(ae.helperBone) : -1;
+			const std::string &boneName = !r.states->articulationBones.empty()
+				? r.states->articulationBones[ai].bone
+				: extraCfg->extraArticulationBones[ai].first;
+			const std::string &helperName = !r.states->articulationBones.empty()
+				? r.states->articulationBones[ai].helperBone
+				: extraCfg->extraArticulationBones[ai].second;
+			const int bp = r.model->pivotIndex(boneName);
+			const int hp = rp ? rp->find(helperName) : -1;
 			if (bp <= 0 || hp < 0)
 				continue;
 			float hw[3];
@@ -5990,18 +6016,20 @@ void RA3ModelDraw::poseNow()
 
 	const ModelConditionFlags &cond = draw->getModelConditionFlags();
 	pose(*r.model, world, anim, frame, controls, controlCount, r.pivots);
+	const size_t treadCount = r.states && !r.states->treadScrollMaps.empty()
+		? r.states->treadScrollMaps.size()
+		: (extraCfg ? extraCfg->treads.size() : 0u);
 	// W3DTruckDraw / W3DTankDraw TreadScrollingMap (0x008ED3B0 & 0x008E7B30 -> Objects*Tread vertex shader bone visibility UV offset!)
-	if (r.states && !r.states->treadScrollMaps.empty() && obj)
+	if (r.states && treadCount > 0 && obj)
 	{
-		if (r.treadUVs.size() != r.states->treadScrollMaps.size())
-			r.treadUVs.assign(r.states->treadScrollMaps.size(), std::make_pair(0.0f, 0.0f));
-		const PhysicsBehavior *phys = obj->getPhysics();
+		if (r.treadUVs.size() != treadCount)
+			r.treadUVs.assign(treadCount, std::make_pair(0.0f, 0.0f));
 		const AIUpdateInterface *ai = obj->getAI();
 		const BodyModuleInterface *body = obj->getBodyModule();
-		const float curSpd = phys ? (float)phys->getVelocityMagnitude() : 0.0f;
+		const float curSpd = (float)queryObjectSpeedPerFrame(obj, draw);
 		const float maxSpd = (ai && ai->hasCurLocomotor()) ? std::max(0.001f, (float)ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
 		float spdFrac = curSpd / maxSpd;
-		float backSign = (ai && ai->isCurLocomotorMovingBackwards()) ? -1.0f : 1.0f;
+		float backSign = queryObjectMovingBackwards(obj) ? -1.0f : 1.0f;
 		// (8ED3B0) one that is dragged: by which way it goes against the way it faces, not by how fast
 		Coord3D drawn;
 		const bool dragged = RA3WeaponStatuses::isOn(obj, "IS_BEING_DRAGGED") && RA3ObjectExtension::speedToNext(obj, drawn);
@@ -6019,55 +6047,68 @@ void RA3ModelDraw::poseNow()
 		r.lastHeadingVec[0] = hx;
 		r.lastHeadingVec[1] = hy;
 		const float step30 = rawDt * 30.0f;
-		for (size_t ti = 0; ti < r.states->treadScrollMaps.size(); ++ti)
+		const bool useBaseTreads = !r.states->treadScrollMaps.empty();
+		for (size_t ti = 0; ti < treadCount; ++ti)
 		{
-			const auto &tm = r.states->treadScrollMaps[ti];
+			const std::string &leftTrack = useBaseTreads ? r.states->treadScrollMaps[ti].leftTrack : extraCfg->treads[ti].leftTrack;
+			const std::string &rightTrack = useBaseTreads ? r.states->treadScrollMaps[ti].rightTrack : extraCfg->treads[ti].rightTrack;
+			const float speedMultTread = useBaseTreads ? r.states->treadScrollMaps[ti].speedMult : extraCfg->treads[ti].speedMult;
+			const float pivotSpeedFrac = useBaseTreads ? r.states->treadScrollMaps[ti].pivotSpeedFrac : extraCfg->treads[ti].pivotSpeedFrac;
+			const float driveSpeedFrac = useBaseTreads ? r.states->treadScrollMaps[ti].driveSpeedFrac : extraCfg->treads[ti].driveSpeedFrac;
 			float &lu = r.treadUVs[ti].first, &ru = r.treadUVs[ti].second;
 			if (step30 > 0.0f)
 			{
-				if (turning && spdFrac < tm.pivotSpeedFrac)
+				if (turning && spdFrac < pivotSpeedFrac)
 				{
-					const float d = tm.speedMult * (hCross >= 0.0f ? 0.75f : -0.75f) * step30;
+					const float d = speedMultTread * (hCross >= 0.0f ? 0.75f : -0.75f) * step30;
 					lu = lu + d - floorf(lu + d);
 					ru = ru - d - floorf(ru - d);
 				}
-				else if ((dragged ? fabsf(spdFrac) : spdFrac) >= tm.driveSpeedFrac)
+				else if ((dragged ? fabsf(spdFrac) : spdFrac) >= driveSpeedFrac)
 				{
-					const float d = tm.speedMult * backSign * spdFrac * step30;
+					const float d = speedMultTread * backSign * spdFrac * step30;
 					lu = lu + d - floorf(lu + d);
 					ru = ru + d - floorf(ru + d);
 				}
 			}
-			const int lp = !tm.leftTrack.empty() ? r.model->pivotIndex(tm.leftTrack) : -1;
-			const int rpiv = !tm.rightTrack.empty() ? r.model->pivotIndex(tm.rightTrack) : -1;
+			const int lp = !leftTrack.empty() ? r.model->pivotIndex(leftTrack) : -1;
+			const int rpiv = !rightTrack.empty() ? r.model->pivotIndex(rightTrack) : -1;
 			if (lp >= 0 && (size_t)lp < r.pivots.size())
 				r.pivots[lp].visibility = lu;
 			if (rpiv >= 0 && (size_t)rpiv < r.pivots.size())
 				r.pivots[rpiv].visibility = ru;
 		}
 	}
-	leaveTrackMarks(r, draw, obj, world);
+	leaveTrackMarks(this, r, draw, obj, world);
 	// W3DTruckDraw / W3DTankDraw TreadTerrainParticles (0x008F3160 & 0x008F2FD0)
-	if (r.states && !r.states->terrainParticles.empty() && obj)
+	const bool hasExtraDebris = extraCfg && (extraCfg->leftDebrisSys != nullptr || extraCfg->rightDebrisSys != nullptr);
+	if (r.states && (!r.states->terrainParticles.empty() || hasExtraDebris) && obj)
 	{
-		const PhysicsBehavior *phys = obj->getPhysics();
 		Coord3D drawn;		// (8F3160)
 		const bool dragged = RA3WeaponStatuses::isOn(obj, "IS_BEING_DRAGGED") && RA3ObjectExtension::speedToNext(obj, drawn);
 		const float spd = dragged ? (float)drawn.length() * (float)LOGICFRAMES_PER_SECOND :
-			phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
+			(float)queryObjectSpeedPerFrame(obj, draw) * (float)LOGICFRAMES_PER_SECOND;
 		const RA3Particles::Template *wantL = nullptr, *wantR = nullptr;
 		if (!particlesHidden && spd > 0.1f)
 		{
-			const int tc = RA3TerrainRender::terrainClassAt(world.t[0], world.t[1]);
-			const ModelConditionFlags mcf = drawStateConditions(RA3DrawableExtension::getDrawConditions(draw));
-			for (const auto &pe : r.states->terrainParticles)
-				if ((pe.terrainClass == tc || pe.terrainClass == 0) && mcf.testSetAndClear(pe.reqCond.yes, pe.forbidCond))
-				{
-					wantL = pe.leftSys;
-					wantR = pe.rightSys;
-					if (pe.terrainClass == tc)
-						break;
-				}
+			if (!r.states->terrainParticles.empty())
+			{
+				const int tc = RA3TerrainRender::terrainClassAt(world.t[0], world.t[1]);
+				const ModelConditionFlags mcf = drawStateConditions(RA3DrawableExtension::getDrawConditions(draw));
+				for (const auto &pe : r.states->terrainParticles)
+					if ((pe.terrainClass == tc || pe.terrainClass == 0) && mcf.testSetAndClear(pe.reqCond.yes, pe.forbidCond))
+					{
+						wantL = pe.leftSys;
+						wantR = pe.rightSys;
+						if (pe.terrainClass == tc)
+							break;
+					}
+			}
+			else if (hasExtraDebris)
+			{
+				wantL = extraCfg->leftDebrisSys;
+				wantR = extraCfg->rightDebrisSys;
+			}
 		}
 		auto syncTrackSys = [&](RA3Particles::SystemId &sid, const RA3Particles::Template *&curT, const RA3Particles::Template *wantT, const std::string &boneName)
 		{
@@ -6092,10 +6133,12 @@ void RA3ModelDraw::poseNow()
 		};
 		const std::string &lBone = !r.states->trackMarksLeftBone.empty() ? r.states->trackMarksLeftBone
 		                         : (r.states->isTruck && !r.states->tireBones[6].empty()) ? r.states->tireBones[6]
-		                         : (!r.states->treadScrollMaps.empty() ? r.states->treadScrollMaps[0].leftTrack : std::string());
+		                         : (!r.states->treadScrollMaps.empty() ? r.states->treadScrollMaps[0].leftTrack
+		                         : (extraCfg && !extraCfg->treads.empty() ? extraCfg->treads[0].leftTrack : std::string()));
 		const std::string &rBone = !r.states->trackMarksRightBone.empty() ? r.states->trackMarksRightBone
 		                         : (r.states->isTruck && !r.states->tireBones[7].empty()) ? r.states->tireBones[7]
-		                         : (!r.states->treadScrollMaps.empty() ? r.states->treadScrollMaps[0].rightTrack : std::string());
+		                         : (!r.states->treadScrollMaps.empty() ? r.states->treadScrollMaps[0].rightTrack
+		                         : (extraCfg && !extraCfg->treads.empty() ? extraCfg->treads[0].rightTrack : std::string()));
 		syncTrackSys(r.terrainLeftSys, r.terrainLeftTmpl, wantL, lBone);
 		syncTrackSys(r.terrainRightSys, r.terrainRightTmpl, wantR, rBone);
 	}
@@ -6350,88 +6393,11 @@ static void updateEnvironment()
 		        me.environmentMap.c_str(), env.environmentMap ? "found" : "-");
 		fflush(stderr);
 	}
-	env.objects.count = env.terrain.count = 0;
+	env.objects.count = env.terrain.count = env.terrainGamma.count = 0;
 	if (TheGlobalData && TheGlobalData->m_ra3Only && TheGlobalData->m_timeOfDay >= TIME_OF_DAY_FIRST &&
 	    TheGlobalData->m_timeOfDay < TIME_OF_DAY_COUNT)
 	{
-		// the map's lights (GlobalLighting): gamma colours, made linear the way the engine does
-		// (Common.fxh's default lights are pow(colour, 2.2) too); the shaders want the direction towards
-		// the light
-		auto lights = [](const GlobalData::TerrainLighting *l, RA3Render::Lights &out)
-		{
-			auto linear = [](Real c) { return c > 0 ? powf(c, 2.2f) : 0.0f; };
-			out.ambient[0] = linear(l[0].ambient.red);
-			out.ambient[1] = linear(l[0].ambient.green);
-			out.ambient[2] = linear(l[0].ambient.blue);
-			for (int i = 0; i < 3 && i < MAX_GLOBAL_LIGHTS; ++i)
-			{
-				out.color[i][0] = linear(l[i].diffuse.red);
-				out.color[i][1] = linear(l[i].diffuse.green);
-				out.color[i][2] = linear(l[i].diffuse.blue);
-				// the map's direction is the way the light travels. (R10.5: R10.2 kept its horizontal part as the way
-				// to the light, which matched Red Alert 3's pictures only with the wrong set of lights, the morning's
-				// for the ground and the afternoon's for the objects, see WorldHeightMap::ParseLightingDataChunk;
-				// with the map's own time of day the sun is where its pictures have it)
-				const Real x = -l[i].lightPos.x, y = -l[i].lightPos.y, z = -l[i].lightPos.z;
-				const Real len = sqrtf(x * x + y * y + z * z);
-				out.direction[i][0] = len > 0 ? x / len : 0;
-				out.direction[i][1] = len > 0 ? y / len : 0;
-				out.direction[i][2] = len > 0 ? z / len : 1;
-			}
-			out.count = 3;
-		};
-		lights(TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay], env.objects);
-		lights(TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay], env.terrain);
-		// (Phase 6, GGC_RA3_VISUAL_SETTINGS_P6_OLD) fallback to Settings_DefaultLighting (LightingSettings) when map GlobalLighting is all zero
-		if (RA3VisualSettings6::visualSettingsOn())
-		{
-			auto isZeroRig = [](const RA3Render::Lights &l) -> bool
-			{
-				float s = l.ambient[0] + l.ambient[1] + l.ambient[2];
-				for (int i = 0; i < 3; ++i)
-					s += l.color[i][0] + l.color[i][1] + l.color[i][2];
-				return s <= 1e-5f;
-			};
-			auto applyRig = [](const RA3VisualSettings6::LightingTimeGroupSpec &grp, RA3Render::Lights &out)
-			{
-				if (grp.lights.empty())
-					return;
-				auto linear = [](float c) { return c > 0.0f ? powf(c, 2.2f) : 0.0f; };
-				out.ambient[0] = linear(grp.lights[0].ambient[0]);
-				out.ambient[1] = linear(grp.lights[0].ambient[1]);
-				out.ambient[2] = linear(grp.lights[0].ambient[2]);
-				for (int i = 0; i < 3; ++i)
-				{
-					if (i < (int)grp.lights.size())
-					{
-						const auto &src = grp.lights[i];
-						out.color[i][0] = linear(src.diffuse[0]);
-						out.color[i][1] = linear(src.diffuse[1]);
-						out.color[i][2] = linear(src.diffuse[2]);
-						const float x = -src.lightPos[0], y = -src.lightPos[1], z = -src.lightPos[2];
-						const float len = sqrtf(x * x + y * y + z * z);
-						out.direction[i][0] = len > 0.0f ? x / len : 0.0f;
-						out.direction[i][1] = len > 0.0f ? y / len : 0.0f;
-						out.direction[i][2] = len > 0.0f ? z / len : 1.0f;
-					}
-					else
-					{
-						out.color[i][0] = out.color[i][1] = out.color[i][2] = 0.0f;
-						out.direction[i][0] = out.direction[i][1] = 0.0f;
-						out.direction[i][2] = 1.0f;
-					}
-				}
-				out.count = 3;
-			};
-			const RA3VisualSettings6::LightingSettingsSpec &ls = RA3VisualSettings6::lightingSettings();
-			if (ls.valid)
-			{
-				if (isZeroRig(env.objects))
-					applyRig(ls.currentObjectLighting, env.objects);
-				if (isZeroRig(env.terrain) && !ls.terrainLightingGroups.empty())
-					applyRig(ls.terrainLightingGroups[0], env.terrain);
-			}
-		}
+		W3DWorldExtension::get().buildEnvironmentLights(&env);
 		// (R10.2) the lights in the log, once they change
 		static float s_seen[2][12] = {};
 		const RA3Render::Lights *both[2] = {&env.objects, &env.terrain};
@@ -6546,8 +6512,7 @@ void RA3ModelDraw::applyPostEffects()
 	                            : RA3Render::CURVE_RESOLVE;
 	// GGC_RA3_EXPOSURE=<f>: the linear colours times it first (to compare)
 	static const float exposure = getenv("GGC_RA3_EXPOSURE") ? (float)atof(getenv("GGC_RA3_EXPOSURE")) : 1.0f;
-	RA3Render::setSceneGrade(s_lookup, fx.valid && fx.lookupTable ? fx.lookupBlend : 0.0f,
-	                         fx.valid && fx.bloom ? fx.bloomIntensity : 0.0f, curve, exposure);
+	W3DWorldExtension::get().applyPostEffectsGrade(s_lookup, &fx, curve, exposure);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -6978,8 +6943,9 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 					v.uv[0] = u;
 					v.uv[1] = 1 - w;
 					const float addOpacity = (ms->decalType == 3 || ms->decalType == 5) ? std::max(0.0f, curDecalOpacity) : 1.0f;
+					const W3DWorldExtension &world = W3DWorldExtension::get();
 					for (int k = 0; k < 3; ++k)
-						v.color[k] = powf(rgb[k], 2.2f) * addOpacity;
+						v.color[k] = world.decalChannelToScene(rgb[k]) * addOpacity;
 					v.color[3] = curDecalOpacity;
 					decalVertices.push_back(v);
 				}
@@ -7661,8 +7627,9 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				v.position[2] = z + 0.6f;
 				v.uv[0] = u;
 				v.uv[1] = 1 - w;
+				const W3DWorldExtension &world = W3DWorldExtension::get();
 				for (int k = 0; k < 3; ++k)
-					v.color[k] = powf(p.color[k], 2.2f);
+					v.color[k] = world.decalChannelToScene(p.color[k]);
 				v.color[3] = p.color[3] * opacity;
 				vertices.push_back(v);
 			}

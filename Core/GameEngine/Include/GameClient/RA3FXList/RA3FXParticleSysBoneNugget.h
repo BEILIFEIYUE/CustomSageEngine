@@ -45,7 +45,7 @@ public:
 	const float *getOffset() const { return m_offset; }
 	bool isRequireFrequentUpdate() const { return m_requireFrequentUpdate; }
 
-private:
+protected:
 	std::string m_boneName;
 	int m_triggerType = 0;
 	int m_holdBetweenStateId = 0;

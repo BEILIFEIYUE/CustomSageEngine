@@ -21,6 +21,7 @@
 
 #include <windows.h>
 
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3EffectData.h"
 
@@ -1782,7 +1783,9 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 	regs.setScalar(findParam(e, nullptr, "Sas.NumShadows", nullptr), g_shadowOn ? 1.0f : 0.0f);
 	regs.setScalar(findParam(e, nullptr, "Sas.NumPointLights", nullptr), 0);
 	const Environment &env = g_environment;
-	const Lights &lights = terrainLights ? env.terrain : env.objects;
+	const W3DWorldExtension &world = W3DWorldExtension::get();
+	const bool useTerrainGamma = terrainLights && env.terrainGamma.count > 0 && world.usesTerrainGammaLightsForEffect(&e);
+	const Lights &lights = !terrainLights ? env.objects : (useTerrainGamma ? env.terrainGamma : env.terrain);
 	if (lights.count)
 	{
 		regs.set(findParam(e, nullptr, "Sas.AmbientLight[0].Color", nullptr), lights.ambient, 3);
@@ -1824,6 +1827,8 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 	// pixel (OBJECTSHROUD_PARTIAL_CLEAR 2: the shroud texture; OBJECTSHROUD_CLEAR 1 without one); the Scrin's pulse
 	// (their effects' own preview formula: 4 (sin(2 Time) + 1.5))
 	regs.setScalar(findParam(e, nullptr, "Terrain.Shroud.ObjectShroudStatus", nullptr), g_shroudTexture ? 2.0f : 1.0f);
+	if (const float *noCloud = world.getTerrainNoCloudMultiplier())
+		regs.set(findParam(e, nullptr, "Terrain.Cloud.NoCloudMultiplier", nullptr), noCloud, 3);
 	regs.setScalar(findParam(e, nullptr, "WW3D.AlienPulseFactor", nullptr), 4.0f * (sinf(view.time * 2.0f) + 1.5f));
 	const bool cloudOn = env.cloudTexture && lights.count && lights.direction[0][2] > 0.05f;
 	if (cloudOn)
@@ -1921,13 +1926,22 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 		at[0] = alphaTestOn ? 1.0f : 0.0f;
 		at[1] = evalState(pass, "AlphaRef", regs, 0x60) / 255.0f;
 		at[2] = (float)evalState(pass, "AlphaFunc", regs, 7);
-		// (R3.12) what is added onto the scene (DestBlend One: glows, caustics, additive particles) stays linear: Red
-		// Alert 3 adds linear colours; added after the conversion to gamma space they came out far too bright
-		const bool additive = rs.alphaBlendEnable && rs.destBlend == 2;
-		// (R11) into a scene of floats in linear colours (Red Alert 3's HDR frame target): everything linear, blended in
-		// linear space, the grade turns it into the screen's colours
-		const bool linearScene = g_sceneLinear && !g_intoTarget;
-		at[3] = g_gammaOut && !g_intoDepthTarget && !g_intoLinearTarget && !linearScene && !additive ? 1.0f : 0.0f;
+		Bool customGammaOut = FALSE;
+		if (!g_intoDepthTarget && !g_intoLinearTarget &&
+		    W3DWorldExtension::get().overridesPassGammaOutput(&e, g_gammaOut ? TRUE : FALSE, customGammaOut))
+		{
+			at[3] = customGammaOut ? 1.0f : 0.0f;
+		}
+		else
+		{
+			// (R3.12) what is added onto the scene (DestBlend One: glows, caustics, additive particles) stays linear: Red
+			// Alert 3 adds linear colours; added after the conversion to gamma space they came out far too bright
+			const bool additive = rs.alphaBlendEnable && rs.destBlend == 2;
+			// (R11) into a scene of floats in linear colours (Red Alert 3's HDR frame target): everything linear, blended in
+			// linear space, the grade turns it into the screen's colours
+			const bool linearScene = g_sceneLinear && !g_intoTarget;
+			at[3] = g_gammaOut && !g_intoDepthTarget && !g_intoLinearTarget && !linearScene && !additive ? 1.0f : 0.0f;
+		}
 	}
 }
 

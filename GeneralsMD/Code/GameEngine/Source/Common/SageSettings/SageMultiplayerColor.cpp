@@ -2,6 +2,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/SageSettings/CC3MultiplayerColor.h"
 #include "Common/SageSettings/SageMultiplayerColor.h"
 
 #include "Common/MultiplayerSettings.h"
@@ -22,12 +23,13 @@ RGBColor SageMultiplayerColor::readColor(const Sage::TokenObject &t, const char 
 	return c;
 }
 
-void SageMultiplayerColor::loadToEngine(SageAssetManager *mgr)
+void SageMultiplayerColor::loadColors(SageAssetManager *mgr) const
 {
 	if (mgr == nullptr || !TheMultiplayerSettings)
 		return;
 	Sage::AssetDatabase &db = mgr->database();
-	for (const Sage::Asset *listed : db.all(Sage::hash("MultiplayerColor")))
+	const uint32_t mpColorType = Sage::hash("MultiplayerColor");
+	for (const Sage::Asset *listed : db.all(mpColorType))
 	{
 		if (listed == nullptr || !db.ensureData(listed))
 			continue;
@@ -43,4 +45,14 @@ void SageMultiplayerColor::loadToEngine(SageAssetManager *mgr)
 			def->setTooltipName(tip.c_str());
 		def->setRGBValues(readColor(t, "RGBColor"), readColor(t, "RGBNightColor"));
 	}
+}
+
+void SageMultiplayerColor::loadToEngine(SageAssetManager *mgr)
+{
+	if (CC3MultiplayerColor::isActive(mgr))
+	{
+		CC3MultiplayerColor().loadColors(mgr);
+		return;
+	}
+	SageMultiplayerColor().loadColors(mgr);
 }

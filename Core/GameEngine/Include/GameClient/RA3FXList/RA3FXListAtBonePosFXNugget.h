@@ -37,7 +37,7 @@ public:
 	void initFromAsset(const Sage::Asset &a, uint32_t offset, const Sage::TokenObject *tok);
 	void doFX(const RA3FXPlayContext &ctx) const override;
 
-private:
+protected:
 	uint32_t m_childFxListId = 0;
 	std::string m_boneName;
 };

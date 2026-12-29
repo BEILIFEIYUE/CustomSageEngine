@@ -6,14 +6,14 @@
         {
             "label": "xmake: build",
             "type": "shell",
-            "command": "xmake -y; xmake project -k compile_commands build/xmake",
+            "command": "xmake -y -j 6; xmake project -k compile_commands build/xmake",
             "group": { "kind": "build", "isDefault": true },
             "problemMatcher": "$msCompile"
         },
         {
             "label": "xmake: rebuild",
             "type": "shell",
-            "command": "xmake -r -y",
+            "command": "xmake -r -y -j 6",
             "problemMatcher": "$msCompile"
         }
     ]

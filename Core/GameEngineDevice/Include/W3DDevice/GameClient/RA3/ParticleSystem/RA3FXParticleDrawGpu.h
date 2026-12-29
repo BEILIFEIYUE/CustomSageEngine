@@ -34,7 +34,7 @@ public:
 	uint32_t getTypeId() const override { return kTypeId; }
 	RA3FXParticleDrawKind getDrawKind() const override { return RA3_FXDRAW_GPU; }
 
-	void initFromAsset(const Sage::Asset &a, uint32_t offset);
+	virtual void initFromAsset(const Sage::Asset &a, uint32_t offset);
 
 	const std::string &getEffect() const { return m_effect; }
 	const std::string &getUnknownEffect() const { return m_unknownEffect; }
@@ -56,7 +56,7 @@ public:
 	                               const RA3Render::Mat &proj, const RA3Render::Mat &projInverse,
 	                               unsigned long long softDepth);
 
-private:
+protected:
 	std::string m_effect = "GpuParticle";
 	std::string m_unknownEffect;
 	float m_videoTexture[4] = {1.0f, 1.0f, 0.0f, 0.0f};

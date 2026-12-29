@@ -25,6 +25,7 @@
 #include <string>
 
 #include "GameLogic/RA3Scripts.h"
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 
 #include "Common/MapObject.h"
@@ -903,8 +904,9 @@ void drawDecals(const RA3Render::View &view)
 		const int n = lesser(8, greater(2, (int)ceilf(s.size / 10.0f)));
 		const float ca = cosf(s.angle), sa = sinf(s.angle);
 		float color[4];
+		const W3DWorldExtension &world = W3DWorldExtension::get();
 		for (int i = 0; i < 3; ++i)
-			color[i] = powf(s.color[i] < 0 ? 0 : s.color[i] > 1 ? 1 : s.color[i], 2.2f);
+			color[i] = world.decalChannelToScene(s.color[i] < 0 ? 0 : s.color[i] > 1 ? 1 : s.color[i]);
 		color[3] = opacity > 1 ? 1 : opacity;
 		for (int j = 0; j <= n; ++j)
 			for (int i = 0; i <= n; ++i)

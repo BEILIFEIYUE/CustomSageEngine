@@ -36,7 +36,7 @@ public:
 	void initFromAsset(const Sage::Asset &a, uint32_t offset, const Sage::TokenObject *tok);
 	void doFX(const RA3FXPlayContext &ctx) const override;
 
-private:
+protected:
 	float m_offset[3] = {0.0f, 0.0f, 0.0f};
 	bool m_laserBackwards = false;
 	float m_color[4] = {1.0f, 0.6f, 0.3f, 1.0f};

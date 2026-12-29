@@ -13,8 +13,10 @@ namespace Sage { class TokenObject; }
 class SageMultiplayerColor
 {
 public:
+	virtual ~SageMultiplayerColor() = default;
 	/// a colour field: bytes B, G, R(, A)
 	static RGBColor readColor(const Sage::TokenObject &t, const char *field);
 	/// every colour into TheMultiplayerSettings
 	static void loadToEngine(SageAssetManager *mgr);
+	virtual void loadColors(SageAssetManager *mgr) const;
 };

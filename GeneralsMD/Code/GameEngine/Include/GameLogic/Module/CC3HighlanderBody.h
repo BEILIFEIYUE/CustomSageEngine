@@ -31,4 +31,7 @@ class CC3HighlanderBody : public RA3HighlanderBody
 
 public:
 	CC3HighlanderBody( Thing *thing, const ModuleData *moduleData );
+
+protected:
+	virtual void doDamageFX( const DamageInfo *damageInfo ) override;
 };

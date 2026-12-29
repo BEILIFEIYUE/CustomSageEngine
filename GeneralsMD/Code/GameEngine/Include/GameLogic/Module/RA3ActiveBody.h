@@ -173,7 +173,10 @@ protected:
 	/// what is left of `amount` for its health (CC3ShieldBody: its shield takes some first)
 	virtual Real absorbDamage( const DamageInfo * /*damageInfo*/, Real amount ) { return amount; }
 	void validateArmorAndDamageFX() const;
-	void doDamageFX( const DamageInfo *damageInfo );
+	virtual void doDamageFX( const DamageInfo *damageInfo );
+	UnsignedInt getCurDamageFXId() const { return m_curArmorSet != nullptr ? m_curArmorSet->getDamageFX() : 0; }
+	UnsignedInt &nextDamageFXFrame() { return m_nextRA3DamageFXFrame; }
+	Int &lastDamageFXType() { return m_lastRA3DamageFXType; }
 	void noteHit( const DamageInfo &hit );
 	void tellNewState( const DamageInfo *damageInfo, BodyDamageType oldState );
 	void voiceOfFear() const;

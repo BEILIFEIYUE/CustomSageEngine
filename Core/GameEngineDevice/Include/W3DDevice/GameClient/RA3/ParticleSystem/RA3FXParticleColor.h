@@ -37,19 +37,20 @@ public:
 	};
 
 	RA3FXParticleColor();
+	virtual ~RA3FXParticleColor() = default;
 
-	void initFromAsset(const Sage::Asset &a, uint32_t offset);
+	virtual void initFromAsset(const Sage::Asset &a, uint32_t offset);
 
 	/// Merge color and alpha curves into GpuParticle.fx's 3 linear RGBA segments (Particle_ComputeColor)
 	void compileGpuSegments(const RA3FXParticleAlpha &alpha, float outColorFunctions[6][4], float outTimeKeys[4]) const;
 
-	void evaluateRgbAt(float relativeAge, float outRgb[3], float fallback = 1.0f) const;
+	virtual void evaluateRgbAt(float relativeAge, float outRgb[3], float fallback = 1.0f) const;
 
 	bool isUseHouseColor() const { return m_useHouseColor; }
 	float getHouseColorSaturation() const { return m_houseSaturation; }
 	const RA3FXParticleRandomValue &getColorScale() const { return m_colorScale; }
 
-private:
+protected:
 	std::vector<Keyframe> m_keyframes;
 	RA3FXParticleRandomValue m_colorScale;
 	bool m_useHouseColor = false;
