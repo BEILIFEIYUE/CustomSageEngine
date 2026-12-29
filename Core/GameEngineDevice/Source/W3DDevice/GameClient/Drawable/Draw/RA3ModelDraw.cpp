@@ -467,6 +467,8 @@ struct DrawStates
 	{
 		std::string bone;
 		float mass = 1.0f, spin = 0.0f, bounce = 0.3f, friction = 0.5f, staticFriction = 0.5f, half = 2.0f;
+		float halfSize[3] = {2.0f, 2.0f, 2.0f};  // the Box's; the others': half three times
+		bool box = false, sphere = false;
 		float linearDrag = 0.0f, angularDrag = 0.05f;
 		int contactTag = 0;         // DynamicsContactTag (0x8DD3A0 / 0x8ED6B0)
 		bool hasOffset = false;
@@ -1336,18 +1338,29 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				b.bounce = bv.has("Bounce") ? bv.getFloat("Bounce", 0.3f) : bv.getFloat("Bounciness", 0.3f);
 				b.friction = bv.has("DynamicFriction") ? bv.getFloat("DynamicFriction", 0.5f) : bv.getFloat("KineticFriction", 0.5f);
 				b.staticFriction = bv.getFloat("StaticFriction", b.friction);
-				const Sage::TokenObject box = bv.object("Box"), sphere = bv.object("Sphere");
-				const Sage::TokenObject capsule = bv.object("Capsule"), cylinder = bv.object("Cylinder");
-				const Sage::TokenObject triangle = bv.object("Triangle");
+				// (each a list, most of them empty: object() takes an empty one for a shape)
+				auto firstOf = [&bv](const char *kind)
+				{
+					const std::vector<Sage::TokenObject> all = bv.list(kind);
+					return all.empty() ? Sage::TokenObject() : all.front();
+				};
+				const Sage::TokenObject box = firstOf("Box"), sphere = firstOf("Sphere");
+				const Sage::TokenObject capsule = firstOf("Capsule"), cylinder = firstOf("Cylinder");
+				const Sage::TokenObject triangle = firstOf("Triangle");
 				Sage::TokenObject shape;
 				if (box.valid())
 				{
 					shape = box;
 					b.half = std::max(0.5f, std::min(box.getFloat("HalfSizeX"), std::min(box.getFloat("HalfSizeY"), box.getFloat("HalfSizeZ"))));
+					b.halfSize[0] = box.getFloat("HalfSizeX");
+					b.halfSize[1] = box.getFloat("HalfSizeY");
+					b.halfSize[2] = box.getFloat("HalfSizeZ");
+					b.box = true;
 				}
 				else if (sphere.valid())
 				{
 					shape = sphere;
+					b.sphere = true;
 					b.half = std::max(0.5f, sphere.getFloat("Radius"));
 				}
 				else if (capsule.valid())
@@ -1365,6 +1378,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					shape = triangle;
 					b.half = std::max(0.5f, bv.getFloat("EdgeRadius", 0.5f));
 				}
+				if (!box.valid())
+					b.halfSize[0] = b.halfSize[1] = b.halfSize[2] = b.half;
 				b.hasOffset = readDynVec3(shape, "Translation", b.offset) || readDynVec3(bv, "Translation", b.offset);
 				if (!readDynQuat(shape, "Rotation", b.rot))
 					readDynQuat(bv, "Rotation", b.rot);
@@ -2365,6 +2380,14 @@ struct Runtime
 		float p[3] = {0, 0, 0}, v[3] = {0, 0, 0}, q[4] = {0, 0, 0, 1}, w[3] = {0, 0, 0};
 		float prevP[3] = {0, 0, 0}, prevQ[4] = {0, 0, 0, 1};
 		float invMass = 1.0f, invInertia = 1.0f;
+		float invInertiaBox[3] = {1, 1, 1};   // about its own axes (0x00A27BA0)
+		float maxInertia = 1.0f, spin = 0.0f;
+		float boundsMin[3] = {0, 0, 0}, boundsMax[3] = {0, 0, 0};  // its shape's, about the object's origin (0x008DE6E0)
+		float staticFriction = 0.6f;
+		float halfSize[3] = {2, 2, 2};
+		float radius = 0.0f;                  // a ball's; 0: no ball
+		bool thin = false;                    // a triangle (0x008DC370), its corners about its middle; else a box
+		float corner[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
 		float linearDrag = 0.0f, angularDrag = 0.05f;
 		float half = 2, bounce = 0.3f, friction = 0.5f;
 		int contactTag = 0;
@@ -2379,6 +2402,8 @@ struct Runtime
 		float localAxisB[3] = {1, 0, 0};
 		int swingType = 0, twistType = 0;
 		float swingAngle = 0.0f, twistAngle = 0.0f, maxDisp = 0.0f;
+		float swingRate = 0.0f, twistRate = 0.0f;       // SwingDisplacementLimit, TwistDisplacementLimit: radians a step
+		float reach[3] = {0, 0, 0};                     // from the parent's middle to the child's bone, in the parent's axes
 	};
 	bool dynamicsStarted = false;
 	std::vector<Body> bodies;
@@ -2388,6 +2413,9 @@ struct Runtime
 	float dynamicsOrigin[3] = {0, 0, 0};    // the object's place then (it sinks: the pieces with it)
 	DWORD dynamicsTick = 0;
 	UnsignedInt dynamicsFrame = 0;
+	std::vector<Coord3D> dynamicsFlings;    // the velocities given it (0x00777400 -> 0x00908110), not yet dealt out
+	bool dynamicsFrameKnown = false;        // dynamicsFrame: the frame of the first of them, before the first drawing
+	float dynamicsLeft = 0;                 // the time not yet stepped (less than a step)
 	double decalStartSec = -1.0;
 	UnsignedInt decalStartFrame = 0;
 	// (R5.12) the animation sounds: the animation and frame they were last checked at
@@ -2790,14 +2818,480 @@ bool terrainLikeObject(uint32_t gameObjectId)
 	return (size_t)(bit / 32) < kinds.size() && ((kinds[bit / 32] >> (bit % 32)) & 1) != 0;
 }
 
-/// RAU 1.0 E2 W3DDynamicsDraw simulation:
+/// The original's way (1.12; Uprising's the same). GGC_RA3_DYNAMICS_OLD=1, Command & Conquer 3's and 4's: gravity -600, a step up to
+/// 60 a second, every wreck thrown apart by itself, its drag 30 times a second
+bool dynamicsAsOriginal()
+{
+	static const bool old = getenv("GGC_RA3_DYNAMICS_OLD") && getenv("GGC_RA3_DYNAMICS_OLD")[0] == '1';
+	return !old && Sage::isRedAlert3Family();
+}
+
+/// GGC_RA3_DYNAMICS_LOG=1: the throws and each step of the pieces in the log
+bool dynamicsLogged()
+{
+	static const bool on = getenv("GGC_RA3_DYNAMICS_LOG") && getenv("GGC_RA3_DYNAMICS_LOG")[0] == '1';
+	return on;
+}
+
+/// (0x008E2850: the world made with CDBC94, the logic's 1/15 s, and the gravity at CB27A8 (Uprising 0x00923BE0: CC6A3C) = 0 0 -160;
+/// 0x00A1BF90's 1/60 and -600 are only its defaults, written over)
+const float DYNAMICS_STEP = 1.0f / 15.0f;
+const float DYNAMICS_GRAVITY = 160.0f;
+
+/** (0x00908110 -> 0x008E2040 -> 0x008DE6E0, 0x008E1090, E1) the velocity (units a second) given the whole wreck, and to each piece what is its own:
+	* its place from the object's origin times Explodiness, and up to FlingPerturbation either way along each axis. Turned by it at a point drawn in its
+	* bounds (without the mass: little), and by up to Spinniness times its greatest inertia either way about each axis: a thin piece spins more about
+	* its long axis. Nothing given (0x007BF320: only what is above 0): the pieces just fall */
+void flingDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, const Coord3D &given)
+{
+	const bool log = dynamicsLogged();
+	for (Runtime::Body &b : r.bodies)
+	{
+		const float off[3] = {b.p[0] - objectPos.x, b.p[1] - objectPos.y, b.p[2] - objectPos.z};
+		const float g[3] = {given.x, given.y, given.z};
+		float v[3], at[3], arm[3], j[3], turn[3], local[3];
+		for (int c = 0; c < 3; ++c)
+			v[c] = g[c] + off[c] * ds.explodiness + (r.rand01() * 2.0f - 1.0f) * ds.fling;
+		for (int c = 0; c < 3; ++c)
+			at[c] = b.boundsMin[c] + (b.boundsMax[c] - b.boundsMin[c]) * r.rand01();
+		RA3Render::qrot(b.q, at, arm);
+		for (int c = 0; c < 3; ++c)
+		{
+			const int d = (c + 1) % 3, e = (c + 2) % 3;
+			j[c] = (arm[d] * v[e] - arm[e] * v[d]) * DYNAMICS_STEP + (r.rand01() * 2.0f - 1.0f) * b.spin * b.maxInertia;
+		}
+		const float inv[4] = {-b.q[0], -b.q[1], -b.q[2], b.q[3]};
+		RA3Render::qrot(inv, j, local);
+		for (int c = 0; c < 3; ++c)
+			local[c] *= b.invInertiaBox[c];
+		RA3Render::qrot(b.q, local, turn);
+		for (int c = 0; c < 3; ++c)
+		{
+			b.v[c] += v[c];
+			b.w[c] += turn[c];
+		}
+		if (log)
+			fprintf(stderr, "[ra3dynamics] f=%u %s pivot %d: from the origin %.2f %.2f %.2f given %.1f %.1f %.1f v %.1f %.1f %.1f w %.2f %.2f %.2f\n",
+			        TheGameLogic ? TheGameLogic->getFrame() : 0, ds.name.c_str(), b.pivot, off[0], off[1], off[2], g[0], g[1], g[2],
+			        b.v[0], b.v[1], b.v[2], b.w[0], b.w[1], b.w[2]);
+	}
+}
+
+/// what a step finds out about a piece before it is moved
+struct PieceStep
+{
+	float before[3], beforeTurn[3];       // its speeds as they were, and with the gravity: units a step
+	float v[3], w[3];
+	float add[3] = {0, 0, 0}, addTurn[3] = {0, 0, 0};       // what the pushes gave it
+	float moved[3] = {0, 0, 0}, movedTurn[3] = {0, 0, 0};   // and only moved it by
+};
+
+/// a corner the ground pushed in a step (0x00A1D0E0)
+struct GroundHit
+{
+	int body = 0;
+	float force = 0.0f;                   // the push up over its mass: units a step
+	float at[3] = {0, 0, 0};
+};
+
+/// a piece's corner on the ground or under it (0x008DB440)
+struct GroundContact
+{
+	int body = 0;
+	float arm[3];                 // from its middle
+	float dir[3][3];              // the ground's normal, the way its corner turns, across that
+	float turn[3][3];             // what a push along each turns it
+	float per[3];                 // the push for one unit of each: 1 / (invMass + ...)
+	float want[4];                // the pushes asked for: the three, and by how much it is moved out
+	float push[4] = {0, 0, 0, 0};
+};
+
+/// two pieces held together (0x00A22A80)
+struct HeldPair
+{
+	int a = 0, b = 0;             // the parent's and the child's
+	float armA[3], armB[3];
+	float dir[3][3], turnA[3][3], turnB[3][3], per[3], gap[3];                // the places
+	float axis[3][3], spinA[3][3], spinB[3][3], perTurn[3], low[3], high[3];  // the turning: about the twist, then the swing
+	float push[3] = {0, 0, 0}, twist[3] = {0, 0, 0};
+};
+
+inline float dot3(const float a[3], const float c[3]) { return a[0] * c[0] + a[1] * c[1] + a[2] * c[2]; }
+inline void cross3(const float a[3], const float c[3], float out[3])
+{
+	out[0] = a[1] * c[2] - a[2] * c[1];
+	out[1] = a[2] * c[0] - a[0] * c[2];
+	out[2] = a[0] * c[1] - a[1] * c[0];
+}
+
+/// (0x008DF120, E1) the ground below a point: the cell's (10 a side) four heights mixed, the normal of the cell's half the point is over; the point on
+/// the ground nearest, along that normal. FALSE: off the map
+bool groundUnder(const float at[3], float normal[3], float &above)
+{
+	const float CELL = 10.0f;
+	if (!TheTerrainLogic)
+		return false;
+	const float cx = floorf(at[0] / CELL) * CELL, cy = floorf(at[1] / CELL) * CELL;
+	const float fx = (at[0] - cx) / CELL, fy = (at[1] - cy) / CELL;
+	const float h00 = TheTerrainLogic->getGroundHeight(cx, cy), h10 = TheTerrainLogic->getGroundHeight(cx + CELL, cy);
+	const float h01 = TheTerrainLogic->getGroundHeight(cx, cy + CELL), h11 = TheTerrainLogic->getGroundHeight(cx + CELL, cy + CELL);
+	const float height = (h00 * (1.0f - fx) + h10 * fx) * (1.0f - fy) + (h01 * (1.0f - fx) + h11 * fx) * fy;
+	const bool first = fx + fy < 1.0f;
+	const float dx = first ? h10 - h00 : h11 - h01, dy = first ? h01 - h00 : h11 - h10;
+	const float length = sqrtf(dx * dx + dy * dy + CELL * CELL);
+	normal[0] = -dx / length;
+	normal[1] = -dy / length;
+	normal[2] = CELL / length;
+	above = (at[2] - height) * normal[2];
+	return true;
+}
+
+/// a push's turning of a piece: its inverse inertia, in the world
+void turnedBy(const Runtime::Body &b, const float j[3], float out[3])
+{
+	const float inverse[4] = {-b.q[0], -b.q[1], -b.q[2], b.q[3]};
+	float local[3];
+	RA3Render::qrot(inverse, j, local);
+	for (int c = 0; c < 3; ++c)
+		local[c] *= b.invInertiaBox[c];
+	RA3Render::qrot(b.q, local, out);
+}
+
+/** (0x008E1CD0 -> 0x008DF570; 0x008DB440, 0x00A254C0, E1) what of a piece meets the ground, under it or not yet: a ball's lowest point, a thin piece's
+	* three corners, else the four corners of the side facing down most. Each asks to be pushed up as far as it would be under after the step, and
+	* Bounciness times what it came at, and to stop sideways */
+void findContacts(const Runtime::Body &b, PieceStep &st, int body, std::vector<GroundContact> &contacts)
+{
+	float arms[4][3];
+	int corners = 0;
+	if (b.radius > 0.0f)
+	{
+		arms[0][0] = arms[0][1] = arms[0][2] = 0.0f;
+		corners = 1;
+	}
+	else if (b.thin)
+	{
+		for (; corners < 3; ++corners)
+			RA3Render::qrot(b.q, b.corner[corners], arms[corners]);
+	}
+	else
+	{
+		float axis[3][3], steep[3];
+		for (int a = 0; a < 3; ++a)
+		{
+			const float along[3] = {a == 0 ? b.halfSize[0] : 0.0f, a == 1 ? b.halfSize[1] : 0.0f, a == 2 ? b.halfSize[2] : 0.0f};
+			const float unit[3] = {a == 0 ? 1.0f : 0.0f, a == 1 ? 1.0f : 0.0f, a == 2 ? 1.0f : 0.0f};
+			float straight[3];
+			RA3Render::qrot(b.q, along, axis[a]);
+			RA3Render::qrot(b.q, unit, straight);
+			steep[a] = fabsf(straight[2]);
+		}
+		const int down = steep[0] <= steep[1] ? (steep[1] > steep[2] ? 1 : 2) : (steep[0] > steep[2] ? 0 : 2);
+		const int one = down == 0 ? 1 : 0, two = down == 2 ? 1 : 2;
+		const float sign = axis[down][2] < 0.0f ? 1.0f : -1.0f;
+		for (; corners < 4; ++corners)
+			for (int c = 0; c < 3; ++c)
+				arms[corners][c] = sign * axis[down][c] + ((corners & 1) ? -axis[one][c] : axis[one][c]) + ((corners & 2) ? -axis[two][c] : axis[two][c]);
+	}
+	for (int k = 0; k < corners; ++k)
+	{
+		GroundContact g;
+		g.body = body;
+		float above;
+		const float at[3] = {b.p[0] + arms[k][0], b.p[1] + arms[k][1], b.p[2] + arms[k][2]};
+		if (!groundUnder(at, g.dir[0], above))
+			continue;
+		above -= b.radius;
+		for (int c = 0; c < 3; ++c)
+			g.arm[c] = arms[k][c] - g.dir[0][c] * b.radius;
+		cross3(g.arm, g.dir[0], g.dir[1]);
+		float length2 = dot3(g.dir[1], g.dir[1]);
+		if (length2 < 0.0001f)
+		{
+			const float aside[3] = {fabsf(g.dir[0][0]) > 0.7071f ? 0.0f : 1.0f, fabsf(g.dir[0][0]) > 0.7071f ? 1.0f : 0.0f, 0.0f};
+			cross3(g.dir[0], aside, g.dir[1]);
+			length2 = dot3(g.dir[1], g.dir[1]);
+		}
+		const float scale = 1.0f / sqrtf(length2);
+		for (int c = 0; c < 3; ++c)
+			g.dir[1][c] *= scale;
+		cross3(g.dir[0], g.dir[1], g.dir[2]);
+		float was[3], goes[3], spun[3];
+		cross3(st.beforeTurn, g.arm, spun);
+		for (int c = 0; c < 3; ++c)
+			was[c] = st.before[c] + spun[c];
+		cross3(st.w, g.arm, spun);
+		for (int c = 0; c < 3; ++c)
+			goes[c] = st.v[c] + spun[c];
+		for (int d = 0; d < 3; ++d)
+		{
+			float lever[3];
+			cross3(g.arm, g.dir[d], lever);
+			turnedBy(b, lever, g.turn[d]);
+			g.per[d] = 1.0f / (b.invMass + dot3(lever, g.turn[d]));
+			g.want[d] = -dot3(g.dir[d], goes) * g.per[d];
+		}
+		const float under = -above * g.per[0];
+		const float back = b.bounce * dot3(g.dir[0], was) * g.per[0];		// (below 0: it came at the ground)
+		g.want[0] += under;
+		g.want[3] = under;
+		if (g.want[0] > back)
+			g.want[0] -= under < 0.0f ? (back < 0.0f ? under + back : 0.0f) : back;
+		contacts.push_back(g);
+	}
+}
+
+/** (Uprising 0x00A32650, 1.12 0x00A22A80, E1) a joint's asks: the child's middle where the parent holds it, all of it at once; the twist gone, all of it; the
+	* child's x axis no further from the parent's than SwingAngleLimit (SWING_CONE); and neither to turn more against the parent than
+	* TwistDisplacementLimit, SwingDisplacementLimit a step. (The data has SWING_CONE and SWING_LOCKED with TWIST_LOCKED only: a hinge and an axle are
+	* taken for a cone, an arc for locked) */
+void findHold(const std::vector<Runtime::Body> &bodies, const std::vector<PieceStep> &steps, const Runtime::ActiveJoint &joint, HeldPair &h)
+{
+	const float FAR_OFF = 1.0e30f;
+	h.a = joint.bodyA;
+	h.b = joint.bodyB;
+	const Runtime::Body &a = bodies[h.a], &b = bodies[h.b];
+	const PieceStep &sa = steps[h.a], &sb = steps[h.b];
+	RA3Render::qrot(a.q, joint.reach, h.armA);
+	h.armB[0] = h.armB[1] = h.armB[2] = 0.0f;
+	float goesA[3], goesB[3], apart[3], against[3];
+	cross3(sa.w, h.armA, goesA);
+	cross3(sb.w, h.armB, goesB);
+	for (int c = 0; c < 3; ++c)
+	{
+		apart[c] = (b.p[c] + h.armB[c] + sb.v[c] + goesB[c]) - (a.p[c] + h.armA[c] + sa.v[c] + goesA[c]);
+		against[c] = sb.w[c] - sa.w[c];
+	}
+	for (int d = 0; d < 3; ++d)
+	{
+		const float unit[3] = {d == 0 ? 1.0f : 0.0f, d == 1 ? 1.0f : 0.0f, d == 2 ? 1.0f : 0.0f};
+		float leverA[3], leverB[3];
+		RA3Render::qrot(b.q, unit, h.dir[d]);
+		cross3(h.armA, h.dir[d], leverA);
+		cross3(h.armB, h.dir[d], leverB);
+		turnedBy(a, leverA, h.turnA[d]);
+		turnedBy(b, leverB, h.turnB[d]);
+		h.per[d] = 1.0f / (a.invMass + b.invMass + dot3(leverA, h.turnA[d]) + dot3(leverB, h.turnB[d]));
+		h.gap[d] = dot3(h.dir[d], apart) * h.per[d];
+	}
+	// the child's turning seen from the parent's, and how a turn about each of the world's axes changes it (0x00A1FF50)
+	const float inverse[4] = {-a.q[0], -a.q[1], -a.q[2], a.q[3]};
+	float seen[4], change[3][3];
+	RA3Render::qmul(inverse, b.q, seen);
+	for (int e = 0; e < 3; ++e)
+	{
+		const float about[4] = {e == 0 ? 1.0f : 0.0f, e == 1 ? 1.0f : 0.0f, e == 2 ? 1.0f : 0.0f, 0.0f};
+		float first[4], both[4];
+		RA3Render::qmul(inverse, about, first);
+		RA3Render::qmul(first, b.q, both);
+		for (int d = 0; d < 3; ++d)
+			change[d][e] = both[d] * 0.5f;
+	}
+	const float along[3] = {1, 0, 0}, beside[3] = {0, 1, 0}, over[3] = {0, 0, 1};
+	float axisA[3], axisB[3];
+	RA3Render::qrot(a.q, along, axisA);
+	RA3Render::qrot(b.q, along, axisB);
+	for (int d = 0; d < 3; ++d)
+	{
+		h.low[d] = -FAR_OFF;
+		h.high[d] = FAR_OFF;
+	}
+	if (joint.twistType == 2)
+		memcpy(h.axis[0], axisB, sizeof(axisB));
+	else
+	{
+		memcpy(h.axis[0], change[0], sizeof(change[0]));
+		h.low[0] = h.high[0] = seen[0];
+	}
+	const float cosine = dot3(axisA, axisB);
+	if (joint.swingType == 0)
+		for (int d = 1; d < 3; ++d)
+		{
+			memcpy(h.axis[d], change[d], sizeof(change[d]));
+			h.low[d] = h.high[d] = seen[d];
+		}
+	else if (joint.swingType == 4 || cosine >= 0.99999f)
+	{
+		RA3Render::qrot(b.q, beside, h.axis[1]);
+		RA3Render::qrot(b.q, over, h.axis[2]);
+	}
+	else
+	{
+		cross3(axisA, axisB, h.axis[1]);
+		const float sine = sqrtf(std::max(1.0e-12f, dot3(h.axis[1], h.axis[1])));
+		for (int c = 0; c < 3; ++c)
+			h.axis[1][c] /= sine;
+		cross3(h.axis[1], axisA, h.axis[2]);
+		h.low[1] = (cosf(joint.swingAngle) - cosine) / sine;
+	}
+	for (int d = 0; d < 3; ++d)
+	{
+		turnedBy(a, h.axis[d], h.spinA[d]);
+		turnedBy(b, h.axis[d], h.spinB[d]);
+		h.perTurn[d] = 0.5f / (dot3(h.axis[d], h.spinA[d]) + dot3(h.axis[d], h.spinB[d]));
+		const float turning = dot3(h.axis[d], against), rate = d == 0 ? joint.twistRate : joint.swingRate;
+		const float low = h.low[d] + turning, high = h.high[d] + turning;
+		h.low[d] = std::max(low, std::min(turning - rate, high)) * h.perTurn[d];
+		h.high[d] = std::min(high, std::max(turning + rate, low)) * h.perTurn[d];
+	}
+}
+
+/** (0x00A1BD00, E1) one step of the pieces, all in units a step. The pushes the ground and the joints ask for, one after the other, 20 times over (0x008E2850;
+	* 0x00A1E0D0, 0x00A1F0F0): the ground's sideways ones up to StaticFriction times the push up of the time before, past that KineticFriction times;
+	* how far a piece is under already moves it but gives it no speed. Then the place and the turning, then the drags, at most 1 radian a step kept
+	* (0x00A1F910, 0x00A1F840). hits: every corner the ground pushed, where it is then (0x00A1D0E0) */
+void stepOriginal(Runtime &r, std::vector<GroundHit> &hits)
+{
+	std::vector<PieceStep> steps;
+	const float dt = DYNAMICS_STEP;
+	std::vector<Runtime::Body> &bodies = r.bodies;
+	std::vector<GroundContact> contacts;
+	contacts.reserve(bodies.size() * 4);
+	std::vector<HeldPair> holds(r.joints.size());
+	steps.assign(bodies.size(), PieceStep());
+	for (size_t i = 0; i < bodies.size(); ++i)
+	{
+		PieceStep &st = steps[i];
+		for (int c = 0; c < 3; ++c)
+		{
+			st.before[c] = st.v[c] = bodies[i].v[c] * dt;
+			st.beforeTurn[c] = st.w[c] = bodies[i].w[c] * dt;
+		}
+		st.v[2] -= DYNAMICS_GRAVITY * dt * dt;
+		findContacts(bodies[i], st, (int)i, contacts);
+	}
+	for (size_t i = 0; i < holds.size(); ++i)
+		findHold(bodies, steps, r.joints[i], holds[i]);
+
+	for (int it = 0; it < 20 && (!contacts.empty() || !holds.empty()); ++it)
+	{
+		for (GroundContact &g : contacts)
+		{
+			const Runtime::Body &b = bodies[g.body];
+			PieceStep &st = steps[g.body];
+			float real[3], only[3];
+			cross3(st.addTurn, g.arm, real);
+			cross3(st.movedTurn, g.arm, only);
+			for (int c = 0; c < 3; ++c)
+			{
+				only[c] += st.moved[c];
+				real[c] += st.add[c] + only[c];
+			}
+			float push[4];
+			for (int d = 0; d < 3; ++d)
+				push[d] = g.push[d] + g.want[d] - dot3(g.dir[d], real) * g.per[d];
+			push[3] = std::max(0.0f, g.push[3] + g.want[3] - dot3(g.dir[0], only) * g.per[0]);
+			const float hold = b.staticFriction * g.push[0], slide = b.friction * g.push[0];
+			for (int d = 1; d < 3; ++d)
+				push[d] = push[d] <= -hold ? -slide : push[d] > hold ? slide : push[d];
+			push[0] = std::max(0.0f, push[0]);
+			for (int d = 0; d < 3; ++d)
+				for (int c = 0; c < 3; ++c)
+				{
+					st.add[c] += g.dir[d][c] * (push[d] - g.push[d]) * b.invMass;
+					st.addTurn[c] += g.turn[d][c] * (push[d] - g.push[d]);
+				}
+			for (int c = 0; c < 3; ++c)
+			{
+				st.moved[c] += g.dir[0][c] * (push[3] - g.push[3]) * b.invMass;
+				st.movedTurn[c] += g.turn[0][c] * (push[3] - g.push[3]);
+			}
+			memcpy(g.push, push, sizeof(g.push));
+		}
+		for (HeldPair &h : holds)
+		{
+			PieceStep &sa = steps[h.a], &sb = steps[h.b];
+			float byA[3], byB[3], apart[3], against[3], more[3], moreTurn[3];
+			cross3(sa.addTurn, h.armA, byA);
+			cross3(sb.addTurn, h.armB, byB);
+			for (int c = 0; c < 3; ++c)
+			{
+				apart[c] = sb.add[c] + byB[c] - sa.add[c] - byA[c];
+				against[c] = sb.addTurn[c] - sa.addTurn[c];
+			}
+			for (int d = 0; d < 3; ++d)
+			{
+				const float push = h.push[d] + dot3(h.dir[d], apart) * h.per[d] + h.gap[d];
+				const float twist = h.twist[d] + dot3(h.axis[d], against) * h.perTurn[d];
+				const float held = std::min(twist + h.high[d], 0.0f) + std::max(twist + h.low[d], 0.0f);
+				more[d] = push - h.push[d];
+				moreTurn[d] = held - h.twist[d];
+				h.push[d] = push;
+				h.twist[d] = held;
+			}
+			for (int d = 0; d < 3; ++d)
+				for (int c = 0; c < 3; ++c)
+				{
+					sa.add[c] += h.dir[d][c] * more[d] * bodies[h.a].invMass;
+					sb.add[c] -= h.dir[d][c] * more[d] * bodies[h.b].invMass;
+					sa.addTurn[c] += h.turnA[d][c] * more[d] + h.spinA[d][c] * moreTurn[d];
+					sb.addTurn[c] -= h.turnB[d][c] * more[d] + h.spinB[d][c] * moreTurn[d];
+				}
+		}
+	}
+
+	for (size_t i = 0; i < bodies.size(); ++i)
+	{
+		Runtime::Body &b = bodies[i];
+		const PieceStep &st = steps[i];
+		float v[3], w[3], spin[4], q[4];
+		for (int c = 0; c < 3; ++c)
+		{
+			v[c] = st.v[c] + st.add[c];
+			w[c] = st.w[c] + st.addTurn[c];
+			spin[c] = (w[c] + st.movedTurn[c]) * 0.5f;
+		}
+		// two pieces far out of their joint's place can throw each other ever faster (1.12's own code does): such a one stays where it is
+		const float far2 = dot3(v, v) + dot3(w, w) + dot3(st.moved, st.moved) + dot3(st.movedTurn, st.movedTurn);
+		if (!(far2 < 1.0e6f))
+		{
+			memset(b.v, 0, sizeof(b.v));
+			memset(b.w, 0, sizeof(b.w));
+			continue;
+		}
+		for (int c = 0; c < 3; ++c)
+			b.p[c] += v[c] + st.moved[c];
+		spin[3] = 1.0f;
+		RA3Render::qmul(spin, b.q, q);
+		const float length = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+		for (int c = 0; c < 4; ++c)
+			b.q[c] = q[c] / length;
+		for (int c = 0; c < 3; ++c)
+		{
+			v[c] *= 1.0f - b.linearDrag;
+			w[c] *= 1.0f - b.angularDrag;
+		}
+		const float turning = sqrtf(dot3(w, w));
+		for (int c = 0; c < 3; ++c)
+		{
+			b.v[c] = v[c] / dt;
+			b.w[c] = (turning > 1.0f ? w[c] / turning : w[c]) / dt;
+		}
+	}
+	hits.clear();
+	for (const GroundContact &g : contacts)
+	{
+		if (!(g.push[0] > 0.0f))
+			continue;
+		const Runtime::Body &b = bodies[g.body];
+		GroundHit hit;
+		hit.body = g.body;
+		hit.force = g.push[0] * b.invMass;
+		cross3(b.w, g.arm, hit.at);
+		for (int c = 0; c < 3; ++c)
+			hit.at[c] = hit.at[c] * dt + g.arm[c] + b.p[c];
+		hits.push_back(hit);
+	}
+}
+
+/// W3DDynamicsDraw simulation (addresses of Uprising 1.0 where not said):
 /// - 0x008A6510 (createBoneVolumes) & 0x00889620 (captureBoneRestTransforms): each BoneVolume's shape offset is relative
 ///   to the object's world transform; bone rest offsets are captured relative to their governing rigid body's initial transform.
 /// - 0x008A69C0 (createJoints) & 0x00886240 (initJointLimits): connects parent/child BoneVolume bodies at the child pivot rest
 ///   origin with SwingType (LOCKED/CONE/HINGE/AXLE/FREE), TwistType (LOCKED/ARC/FREE), displacement limits, and InertiaOverride.
-/// - 0x008AC250 -> 0x00921DA0 -> 0x009228F0 -> 0x009217F0: initial linear velocity = (comWorld - originWorld) * Explodiness +
-///   rand(-Fling, +Fling), angular impulse from Spinniness (0 when Spinniness == 0).
-/// - 0x00A2B830 -> 0x00A2F4E0 (gravity -600, (1 - LinearDrag), (1 - AngularDrag)) + 0x00A2CF90 / 0x00A32650 / 0x00A2E970
+/// - 0x008AC250 -> 0x00921DA0 -> 0x009228F0 -> 0x009217F0: the throw (flingDynamics).
+/// - 0x00A2B830 -> 0x00A2F4E0 (1.12: 0x00A1F910): one step a logic frame of 1/15 s: the velocity plus the gravity's, the place plus that, then
+///   the velocity times (1 - LinearDrag), the turning times (1 - AngularDrag), once a step; at most 1 radian a step. + 0x00A2CF90 / 0x00A32650 / 0x00A2E970
 ///   (iterative positional ball-and-socket + swing-twist cone projection and velocity coupling) -> 0x008A0C30 bone writeback.
 void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, const RA3Render::Xform &world)
 {
@@ -2811,6 +3305,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 			return;
 	}
 	const size_t pivots = r.pivots.size();
+	const bool original = dynamicsAsOriginal();
 	auto qconj = [](const float q[4], float out[4])
 	{
 		out[0] = -q[0];
@@ -2837,7 +3332,8 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 		r.dynamicsOrigin[1] = objectPos.y;
 		r.dynamicsOrigin[2] = objectPos.z;
 		r.dynamicsTick = RA3Render::clientMilliseconds();
-		r.dynamicsFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+		if (!original || !r.dynamicsFrameKnown)
+			r.dynamicsFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 		for (const DrawStates::DynamicsBone &b : ds.dynamicsBones)
 		{
 			const int pivot = r.model->pivotIndex(b.bone);
@@ -2867,14 +3363,90 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 			body.half = b.half;
 			body.bounce = b.bounce;
 			body.friction = b.friction;
-			body.contactTag = b.contactTag != 0 ? b.contactTag : ds.dynamicsUpdateContactTag;
+			body.contactTag = b.contactTag != 0 || original ? b.contactTag : ds.dynamicsUpdateContactTag;
 			// RAU 1.0 E2 (0x008AC250 -> 0x00921DA0 -> 0x009217F0 -> 0x00A2F4E0):
 			// v = (comWorld - originWorld) * Explodiness + Vec3(rand(-Fling, +Fling)); w from Spinniness.
 			const float offVec[3] = {body.p[0] - objectPos.x, body.p[1] - objectPos.y, body.p[2] - objectPos.z};
-			for (int c = 0; c < 3; ++c)
-				body.v[c] = offVec[c] * ds.explodiness + (r.rand01() * 2.0f - 1.0f) * ds.fling;
-			for (int c = 0; c < 3; ++c)
-				body.w[c] = (r.rand01() * 2.0f - 1.0f) * b.spin * 2.0f;
+			if (original)
+			{
+				// a box's bounds as they stand about the object's origin; a box thinner than 1 (its half) is a triangle (0x008DC370), its middle and
+				// its inertia its bounds' (0x00A279A0)
+				float hs[3] = {b.halfSize[0], b.halfSize[1], b.halfSize[2]};
+				body.staticFriction = b.staticFriction;
+				body.radius = b.sphere ? b.half : 0.0f;
+				body.thin = b.box && (hs[0] < 1.0f || hs[1] < 1.0f || hs[2] < 1.0f);
+				if (body.thin)
+				{
+					const float x = hs[0], y = hs[1], z = hs[2];
+					const float flatY[3][3] = {{0, 0, z}, {x, 0, -z}, {-x, 0, -z}}, flatZ[3][3] = {{0, y, 0}, {x, -y, 0}, {-x, -y, 0}};
+					const float flatX[3][3] = {{0, 0, z}, {0, y, -z}, {0, -y, -z}};
+					const float (*flat)[3] = y < 1.0f ? flatY : z < 1.0f ? flatZ : flatX;
+					for (int k = 0; k < 3; ++k)
+					{
+						RA3Render::qrot(b.rot, flat[k], body.corner[k]);
+						for (int c = 0; c < 3; ++c)
+						{
+							const float at = body.corner[k][c] + b.offset[c];
+							body.boundsMin[c] = k == 0 ? at : std::min(body.boundsMin[c], at);
+							body.boundsMax[c] = k == 0 ? at : std::max(body.boundsMax[c], at);
+						}
+					}
+					RA3Render::Xform middle;
+					middle.q[0] = middle.q[1] = middle.q[2] = 0.0f;
+					middle.q[3] = 1.0f;
+					for (int c = 0; c < 3; ++c)
+					{
+						middle.t[c] = (body.boundsMin[c] + body.boundsMax[c]) * 0.5f;
+						hs[c] = (body.boundsMax[c] - body.boundsMin[c]) * 0.5f;
+						for (int k = 0; k < 3; ++k)
+							body.corner[k][c] += b.offset[c] - middle.t[c];
+					}
+					body.start = RA3Render::compose(world, middle);
+					memcpy(body.p, body.start.t, sizeof(body.p));
+					memcpy(body.q, body.start.q, sizeof(body.q));
+					qnorm(body.q);
+				}
+				memcpy(body.halfSize, hs, sizeof(body.halfSize));
+				const float least = std::max(0.0000001f, std::max(hs[0], std::max(hs[1], hs[2])) * 0.05f);		// (0x00A260A0)
+				for (int c = 0; c < 3; ++c)
+					hs[c] = std::max(hs[c], least);
+				for (int c = 0; c < 3; ++c)
+				{
+					const float o1 = hs[(c + 1) % 3], o2 = hs[(c + 2) % 3];
+					const float inertia = b.mass * (o1 * o1 + o2 * o2) / 3.0f;
+					body.invInertiaBox[c] = 1.0f / inertia;
+					body.maxInertia = c == 0 ? inertia : std::max(body.maxInertia, inertia);
+				}
+				if (b.sphere)
+				{
+					body.maxInertia = 0.4f * b.mass * b.half * b.half;
+					body.invInertiaBox[0] = body.invInertiaBox[1] = body.invInertiaBox[2] = 1.0f / body.maxInertia;
+				}
+				body.spin = b.spin;
+				float reach[3] = {0, 0, 0};
+				for (int a = 0; a < 3; ++a)
+				{
+					const float axis[3] = {a == 0 ? b.halfSize[0] : 0.0f, a == 1 ? b.halfSize[1] : 0.0f, a == 2 ? b.halfSize[2] : 0.0f};
+					float turned[3];
+					RA3Render::qrot(b.rot, axis, turned);
+					for (int c = 0; c < 3; ++c)
+						reach[c] += fabsf(turned[c]);
+				}
+				for (int c = 0; c < 3 && !body.thin; ++c)
+				{
+					body.boundsMin[c] = b.offset[c] - reach[c];
+					body.boundsMax[c] = b.offset[c] + reach[c];
+				}
+				memcpy(body.prevP, body.p, sizeof(body.p));
+				memcpy(body.prevQ, body.q, sizeof(body.q));
+			}
+			else
+			{
+				for (int c = 0; c < 3; ++c)
+					body.v[c] = offVec[c] * ds.explodiness + (r.rand01() * 2.0f - 1.0f) * ds.fling;
+				for (int c = 0; c < 3; ++c)
+					body.w[c] = (r.rand01() * 2.0f - 1.0f) * b.spin * 2.0f;
+			}
 			r.bodies.push_back(body);
 		}
 		// Build ragdoll joints (0x008A69C0 / 0x00886240)
@@ -2946,6 +3518,20 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 			const float iOverride = std::max(0.05f, jd.inertiaOverride * 0.25f / std::max(0.01f, bodyA.invMass));
 			bodyA.invInertia = std::min(bodyA.invInertia, 1.0f / iOverride);
 			bodyB.invInertia = std::min(bodyB.invInertia, 1.0f / iOverride);
+			// (0x008A69C0) from the parent's bone to the child's, at rest; and how hard both are to turn is the joint's, whatever their mass and size
+			aj.swingRate = jd.swingDisp;
+			aj.twistRate = jd.twistDisp;
+			const float apart[3] = {r.pivots[bodyB.pivot].t[0] - r.pivots[bodyA.pivot].t[0], r.pivots[bodyB.pivot].t[1] - r.pivots[bodyA.pivot].t[1],
+			                        r.pivots[bodyB.pivot].t[2] - r.pivots[bodyA.pivot].t[2]};
+			const float unturn[4] = {-world.q[0], -world.q[1], -world.q[2], world.q[3]};
+			RA3Render::qrot(unturn, apart, aj.reach);
+			if (original)
+				for (Runtime::Body *held : {&bodyA, &bodyB})
+				{
+					for (int c = 0; c < 3; ++c)
+						held->invInertiaBox[c] = jd.inertiaOverride * 0.25f;
+					held->maxInertia = 1.0f / held->invInertiaBox[0];
+				}
 			r.joints.push_back(aj);
 		}
 		// which piece each pivot goes with: itself or the nearest one above it
@@ -2962,10 +3548,33 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 			}
 		}
 	}
+	if (original)
+		for (const Coord3D &given : r.dynamicsFlings)
+			flingDynamics(r, ds, objectPos, given);
+	r.dynamicsFlings.clear();
 	// the time since the last frame
 	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
 	float dt;
-	if (logicClock && TheGameLogic)
+	float between = 1.0f;		// how far the picture is from the last step but one to the last (0x008E8230 -> 0x0099AF30)
+	int wholeSteps = 0;
+	if (original && TheGameLogic)
+	{
+		// (0x008E4110) a step each logic frame, drawn or not
+		const UnsignedInt f = TheGameLogic->getFrame();
+		const DWORD now = RA3Render::clientMilliseconds();
+		const float frame = 1.0f / (float)LOGICFRAMES_PER_SECOND;
+		dt = f > r.dynamicsFrame ? (f - r.dynamicsFrame) * frame : 0.0f;
+		if (f != r.dynamicsFrame)
+			r.dynamicsTick = now;
+		r.dynamicsFrame = f;
+		r.dynamicsLeft += dt;
+		wholeSteps = (int)(r.dynamicsLeft / DYNAMICS_STEP + 0.01f);
+		r.dynamicsLeft = std::max(0.0f, r.dynamicsLeft - wholeSteps * DYNAMICS_STEP);
+		wholeSteps = std::min(wholeSteps, 300);
+		const float since = logicClock ? frame : std::min(frame, (now - r.dynamicsTick) / 1000.0f);
+		between = std::min(1.0f, (r.dynamicsLeft + since) / DYNAMICS_STEP);
+	}
+	else if (logicClock && TheGameLogic)
 	{
 		const UnsignedInt f = TheGameLogic->getFrame();
 		dt = f >= r.dynamicsFrame ? (f - r.dynamicsFrame) / (float)LOGICFRAMES_PER_SECOND : 0.0f;
@@ -2977,24 +3586,26 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 		dt = (now - r.dynamicsTick) / 1000.0f;
 		r.dynamicsTick = now;
 	}
-	dt = std::max(0.0f, std::min(dt, 0.1f));
-	r.dynamicsAge += dt;
+	dt = std::max(0.0f, original ? dt : std::min(dt, 0.1f));
+	if (!original)
+		r.dynamicsAge += dt;
 	float sap = 1;
 	if (r.dynamicsAge > ds.sapDelay)
 		sap = ds.sapTime > 0 ? std::max(0.0f, 1.0f - (r.dynamicsAge - ds.sapDelay) / ds.sapTime) : 0.0f;
-	// RAU 1.0 E2 (0x00A2BB70): DynamicsWorld gravity = -600.0f (0xC4160000), fixed 30Hz step integration (0x00A2F4E0).
-	const float GRAVITY = 600.0f;
-	if (sap > 0.0f && dt > 0.0f && !r.bodies.empty())
+	const float GRAVITY = original ? DYNAMICS_GRAVITY : 600.0f;
+	if ((original ? wholeSteps > 0 : sap > 0.0f && dt > 0.0f) && !r.bodies.empty())
 	{
 		const float totalStep = dt * sap;
-		const int subSteps = std::max(1, std::min(4, (int)ceilf(totalStep * 60.0f)));
-		const float step = totalStep / (float)subSteps;
+		const int subSteps = original ? wholeSteps : std::max(1, std::min(4, (int)ceilf(totalStep * 60.0f)));
+		const float step = original ? DYNAMICS_STEP : totalStep / (float)subSteps;
 		const bool hasJoints = !r.joints.empty();
 		auto fireContactFX = [](int tagA, int tagB, float force, float x, float y, float z)
 		{
 			if (tagA <= 0 || tagB <= 0 || !RA3VisualSettings6::drawParityOn())
 				return;
 			const uint32_t fx = RA3VisualSettings6::lookupContactFX(tagA, tagB, force);
+			if (dynamicsLogged() && force > 0.5f)
+				fprintf(stderr, "[ra3dynamics] contact %d-%d force %.2f at %.1f %.1f %.1f: %s\n", tagA, tagB, force, x, y, z, fx != 0 ? "its FX" : "none");
 			if (fx != 0)
 			{
 				Coord3D pos = {x, y, z};
@@ -3005,18 +3616,57 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 		};
 		for (int sub = 0; sub < subSteps; ++sub)
 		{
+			bool resting = false;
+			if (original)
+			{
+				// Lifetime (0x009080B0 -> 0x008E25F0, E1): 1/30 s older each time; past Delay the velocities times what is left of FadeTime, past that at rest
+				for (int half = 0; half < 2; ++half)
+				{
+					r.dynamicsAge += 1.0f / 30.0f;
+					if (r.dynamicsAge > ds.sapDelay)
+					{
+						const float past = r.dynamicsAge - ds.sapDelay;
+						if (past >= ds.sapTime)
+							resting = true;
+						else
+							for (Runtime::Body &b : r.bodies)
+								for (int c = 0; c < 3; ++c)
+								{
+									b.v[c] *= 1.0f - past / ds.sapTime;
+									b.w[c] *= 1.0f - past / ds.sapTime;
+								}
+					}
+				}
+			}
 			for (Runtime::Body &b : r.bodies)
 			{
 				memcpy(b.prevP, b.p, sizeof(b.p));
 				memcpy(b.prevQ, b.q, sizeof(b.q));
-				b.v[2] -= GRAVITY * step;
-				const float linKeep = b.linearDrag > 0.0f ? powf(std::max(0.0f, 1.0f - b.linearDrag), step * 30.0f) : 1.0f;
-				const float angKeep = b.angularDrag > 0.0f ? powf(std::max(0.0f, 1.0f - b.angularDrag), step * 30.0f) : 1.0f;
+			}
+			if (original && !resting)
+			{
+				// (0x008E4110 -> 0x008DD3A0, E1) each corner pushed, each step, harder than its pair of tags' MinForce: the FX there. (Not those of a
+				// second ago and more, when it was not drawn meanwhile)
+				std::vector<GroundHit> hits;
+				stepOriginal(r, hits);
+				for (const GroundHit &hit : hits)
+					if (subSteps - sub <= 15)
+						fireContactFX(RA3VisualSettings6::CONTACT_TAG_GROUND, r.bodies[hit.body].contactTag, hit.force, hit.at[0], hit.at[1], hit.at[2]);
+			}
+			for (Runtime::Body &b : r.bodies)
+			{
+				if (resting)
+					continue;
+				if (!original)
+					b.v[2] -= GRAVITY * step;
+				const float linKeep = original ? 1.0f : b.linearDrag > 0.0f ? powf(std::max(0.0f, 1.0f - b.linearDrag), step * 30.0f) : 1.0f;
+				const float angKeep = original ? 1.0f : b.angularDrag > 0.0f ? powf(std::max(0.0f, 1.0f - b.angularDrag), step * 30.0f) : 1.0f;
 				for (int c = 0; c < 3; ++c)
 				{
 					b.v[c] *= linKeep;
 					b.w[c] *= angKeep;
-					b.p[c] += b.v[c] * step;
+					if (!original)
+						b.p[c] += b.v[c] * step;
 				}
 				// 0x8ED6B0: water surface crossing triggers DynamicsContactTagMapping (WATER=2, bodyTag, force=100.0) once per body.
 				if (!b.hitWater && b.contactTag > 0 && TheTerrainLogic && RA3VisualSettings6::drawParityOn())
@@ -3029,7 +3679,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 					}
 				}
 				const float rate = sqrtf(b.w[0] * b.w[0] + b.w[1] * b.w[1] + b.w[2] * b.w[2]);
-				if (rate > 1e-4f)
+				if (rate > 1e-4f && !original)
 				{
 					float dq[4], nq[4];
 					RA3Render::qaxis(b.w[0] / rate, b.w[1] / rate, b.w[2] / rate, rate * step, dq);
@@ -3038,7 +3688,11 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 					qnorm(b.q);
 				}
 			}
-			if (hasJoints)
+			if (resting)
+				continue;
+			if (original)
+				;		// (all in stepOriginal)
+			else if (hasJoints)
 			{
 				// RAU 1.0 E2 (0x00A2CF90 / 0x00A32650): iterative positional attachment & swing-twist cone projection.
 				const int iters = 16;
@@ -3260,6 +3914,41 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 					}
 				}
 			}
+			if (dynamicsLogged() && original && !r.joints.empty())
+			{
+				float worst = 0.0f, bent = 0.0f;
+				int at = 0, bentAt = 0;
+				for (size_t i = 0; i < r.joints.size(); ++i)
+				{
+					const Runtime::Body &a = r.bodies[r.joints[i].bodyA], &b = r.bodies[r.joints[i].bodyB];
+					const float along[3] = {1, 0, 0};
+					float arm[3], xa[3], xb[3], off[3];
+					RA3Render::qrot(a.q, r.joints[i].reach, arm);
+					RA3Render::qrot(a.q, along, xa);
+					RA3Render::qrot(b.q, along, xb);
+					for (int c = 0; c < 3; ++c)
+						off[c] = b.p[c] - a.p[c] - arm[c];
+					const float angle = acosf(std::max(-1.0f, std::min(1.0f, dot3(xa, xb))));
+					if (angle > bent)
+					{
+						bent = angle;
+						bentAt = (int)i;
+					}
+					if (dot3(off, off) > worst)
+					{
+						worst = dot3(off, off);
+						at = (int)i;
+					}
+				}
+				fprintf(stderr, "[ra3dynamics] joints age %.3f %s: %d, the furthest apart %.2f (%d: %d-%d), the most bent %.2f (%d: swing %d, %.2f, %.2f a step; twist %d, %.2f a step)\n", r.dynamicsAge, ds.name.c_str(),
+				        (int)r.joints.size(), sqrtf(worst), at, r.bodies[r.joints[at].bodyA].pivot, r.bodies[r.joints[at].bodyB].pivot, bent,
+				        bentAt, r.joints[bentAt].swingType, r.joints[bentAt].swingAngle, r.joints[bentAt].swingRate, r.joints[bentAt].twistType, r.joints[bentAt].twistRate);
+			}
+			if (dynamicsLogged())
+				for (const Runtime::Body &b : r.bodies)
+					fprintf(stderr, "[ra3dynamics] age %.3f %s@%.0f,%.0f pivot %d at %.2f %.2f %.2f v %.1f %.1f %.1f w %.2f %.2f %.2f%s\n", r.dynamicsAge, ds.name.c_str(), r.dynamicsOrigin[0], r.dynamicsOrigin[1], b.pivot,
+					        b.p[0] - r.dynamicsOrigin[0], b.p[1] - r.dynamicsOrigin[1], b.p[2] - r.dynamicsOrigin[2], b.v[0], b.v[1], b.v[2],
+					        b.w[0], b.w[1], b.w[2], b.thin ? " thin" : "");
 		}
 	}
 	// each pivot where its piece took it (and down with the object, sinking)
@@ -3283,6 +3972,15 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 		memcpy(now.q, b.q, sizeof(now.q));
 		for (int c = 0; c < 3; ++c)
 			now.t[c] = b.p[c] + sink[c];
+		if (original)
+		{
+			const float dot = b.prevQ[0] * b.q[0] + b.prevQ[1] * b.q[1] + b.prevQ[2] * b.q[2] + b.prevQ[3] * b.q[3];
+			for (int c = 0; c < 3; ++c)
+				now.t[c] = b.prevP[c] + (b.p[c] - b.prevP[c]) * between + sink[c];
+			for (int c = 0; c < 4; ++c)
+				now.q[c] = (dot < 0.0f ? -b.prevQ[c] : b.prevQ[c]) * (1.0f - between) + b.q[c] * between;
+			qnorm(now.q);
+		}
 		const float visibility = r.pivots[i].visibility;
 		r.pivots[i] = RA3Render::compose(now, RA3Render::compose(inv, r.pivots[i]));
 		r.pivots[i].visibility = visibility;
@@ -8190,6 +8888,17 @@ void destructionVisualRA3(Drawable *draw, Int drawIndex, const char *name, Bool 
 	}
 }
 
+/// (0x00777400, E1) the velocity to the first of its draw modules that is a wreck's (W3DDynamicsDraw, 0x00908110)
+void dynamicsFlingRA3(Drawable *draw, const Coord3D &velocity)
+{
+	if (!draw || !dynamicsAsOriginal())
+		return;
+	for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+		if (WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
+			if (static_cast<RA3ModelDraw *>(wi)->flingPieces(velocity))
+				return;
+}
+
 Int destructionBoneQueryRA3(const Drawable *draw, Int drawIndex, const char *boneName)
 {
 	if (!draw || !boneName || !boneName[0])
@@ -8237,6 +8946,7 @@ struct InstallSubObjectShower
 		TheRA3PickQuery = &scenarioPickRA3;
 		RA3DrawableExtension::s_destructionVisual = &destructionVisualRA3;
 		RA3DrawableExtension::s_destructionBoneQuery = &destructionBoneQueryRA3;
+		RA3DrawableExtension::s_dynamicsFling = &dynamicsFlingRA3;
 		RA3DrawableExtension::s_dynamicsQuery = &dynamicsQueryRA3;
 		RA3DrawableExtension::s_constructionComplete = &onConstructionCompleteRA3;
 	}
@@ -8269,6 +8979,24 @@ void RA3ModelDraw::showPart(const char *name, Bool show)
 	static const bool log = getenv("GGC_RA3_SUBOBJECTS") && getenv("GGC_RA3_SUBOBJECTS")[0] == '1';
 	if (log)
 		fprintf(stderr, "[ra3draw] %s: %s %s\n", r.states ? r.states->name.c_str() : "?", show ? "show" : "hide", name);
+}
+
+Bool RA3ModelDraw::flingPieces(const Coord3D &velocity)
+{
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	const DrawStates *ds = d ? drawStates(idOf(d->m_gameObject), d->m_drawModule) : nullptr;
+	if (!ds || !ds->dynamics)
+		return FALSE;
+	if (!m_runtime)
+		m_runtime = new Runtime;
+	Runtime &r = *static_cast<Runtime *>(m_runtime);
+	if (!r.dynamicsStarted && !r.dynamicsFrameKnown)
+	{
+		r.dynamicsFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+		r.dynamicsFrameKnown = true;
+	}
+	r.dynamicsFlings.push_back(velocity);
+	return TRUE;
 }
 
 void RA3ModelDraw::setDestructionBone(const char *boneName, Bool show)

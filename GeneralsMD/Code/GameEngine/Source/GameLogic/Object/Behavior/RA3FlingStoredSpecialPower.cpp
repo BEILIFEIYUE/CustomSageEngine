@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/Module/RA3FlingStoredSpecialPower.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
@@ -101,7 +102,7 @@ RA3AddToLiftSpecialPower *RA3FlingStoredSpecialPower::storePower() const
 
 /** 0x7F3F60: each one stored is thrown at the place, all but the first beside it (up to RadiusCursorRadius off); with an ObjectMap it
 	is made another object first. The FLINGABLE_PROPs fly (0x922B00); of the others the velocity only goes to their models' ragdolls
-	(the draw modules' interface +200: ours have none), they are let go and fall */
+	(the draw modules' interface +200: RA3DrawableExtension::s_dynamicsFling), they are let go */
 void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 {
 	const RA3FlingStoredSpecialPowerModuleData *d = getRA3FlingStoredSpecialPowerModuleData();
@@ -167,9 +168,15 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 			lift->takeLifted(victim->getID(), !flies);
 		if (flies)
 			RA3DynamicsUpdate::of(victim)->launch(v, gravity, caster->getID());
+		else if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DYNAMICS_OLD")))
+		{
+			// (7F3F60, E1) the pieces fly from where it hangs, the object stays there
+			if (RA3DrawableExtension::s_dynamicsFling != nullptr && victim->getDrawable() != nullptr)
+				RA3DrawableExtension::s_dynamicsFling(victim->getDrawable(), v);
+		}
 		else if (victim->getID() != id)
 		{
-			// (a ragdoll in the original: ours lies where it is)
+			// GGC_RA3_DYNAMICS_OLD=1: it lies below
 			Coord3D down = *victim->getPosition();
 			down.z = TheTerrainLogic->getGroundHeight(down.x, down.y);
 			victim->setPosition(&down);

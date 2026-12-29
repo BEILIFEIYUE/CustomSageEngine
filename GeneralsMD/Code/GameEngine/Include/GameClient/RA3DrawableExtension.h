@@ -145,6 +145,9 @@ public:
 	static DestructionVisual s_destructionVisual;
 	typedef Int (*DestructionBoneQuery)(const Drawable *draw, Int drawIndex, const char *boneName);
 	static DestructionBoneQuery s_destructionBoneQuery;
+	/// (777400, E1) the velocity (units a second) given to what is drawn as rigid pieces (DynamicsDraw): only the picture's
+	typedef void (*DynamicsFling)(Drawable *draw, const Coord3D &velocity);
+	static DynamicsFling s_dynamicsFling;
 	typedef Bool (*DynamicsQuery)(const char *gameObjectName, Int drawIndex, Int *outDrawPrio, Int *outLodPrio, Int *outBoneContactTag, Int *outUpdateContactTag, Int *outUpdateDrawPrio);
 	static DynamicsQuery s_dynamicsQuery;
 	typedef void (*ConstructionCompleteHook)(Drawable *draw);
