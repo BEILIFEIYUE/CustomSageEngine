@@ -7012,8 +7012,16 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 			RGBColor house;
 			house.setFromInt(me ? me->getPlayerColor() : 0xffffffff);
-			float col[4] = {powf(house.red, 2.2f), powf(house.green, 2.2f), powf(house.blue, 2.2f), 0.85f};
-			if (boxAddOn)
+			const W3DWorldExtension &world = W3DWorldExtension::get();
+			const bool cc3CloudColor = !world.drawsPlacementGrid();
+			float col[4] = {
+				cc3CloudColor ? world.decalChannelToScene(house.red) : powf(house.red, 2.2f),
+				cc3CloudColor ? world.decalChannelToScene(house.green) : powf(house.green, 2.2f),
+				cc3CloudColor ? world.decalChannelToScene(house.blue) : powf(house.blue, 2.2f),
+				0.85f
+			};
+			const bool cloudAdd = boxAddOn || cc3CloudColor;
+			if (cloudAdd)
 			{
 				for (int k = 0; k < 3; ++k)
 					col[k] *= col[3];
@@ -7296,7 +7304,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				if (cIdx.empty())
 					continue;
 				RA3Render::EffectDraw fx;
-				if (!fx.begin("Decal", boxAddOn ? "Add" : "Alpha", cloudView))
+				if (!fx.begin("Decal", cloudAdd ? "Add" : "Alpha", cloudView))
 					continue;
 				fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 				fx.setMatrix("WorldViewProjection", cloudView.viewProj, 4);

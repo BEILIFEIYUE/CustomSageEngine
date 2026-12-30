@@ -55,6 +55,7 @@ public:
 	virtual Int getShroudDumpFrame() const override;
 	virtual Bool drawsDashedRallyLines() const override;
 	virtual Bool drawsOrderFeedback() const override;
+	virtual Bool drawsPlacementGrid() const override;
 	virtual Bool picksWaterSurface() const override;
 	virtual void buildEnvironmentLights(void *outEnv) const override;
 	virtual void applyPostEffectsGrade(const void *lookupAsset, const void *mapPostFx, UnsignedInt defaultCurve, Real exposure) const override;

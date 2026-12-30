@@ -57,6 +57,7 @@
 #include "Common/Money.h"
 #include "Common/PerfStats.h"
 #include "Common/Player.h"
+#include "Common/CC3BuildAssistant.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
@@ -4499,7 +4500,17 @@ int gCanUnpack(lua_State *L)
 	const char *uiR3Env = GGC_LOGIC_ENV("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
 	const bool uiR3On = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(uiR3Env && uiR3Env[0] == '1');
 	bool ok = false;
-	if (uiR3On)
+	if (CC3BuildAssistant::freePlacementOn())
+	{
+		Region3D mapExtent;
+		const bool inMap = !TheTerrainLogic || (TheTerrainLogic->getExtent(&mapExtent), mapExtent.containsWithin(at.asCoord2D()));
+		if (seen)
+			ok = (code == LBC_OK);
+		else
+			ok = inMap && shroud != CELLSHROUD_SHROUDED && code != LBC_SHROUD && code != LBC_RESTRICTED_TERRAIN &&
+				code != LBC_NOT_FLAT_ENOUGH && code != LBC_TOO_CLOSE_TO_SUPPLIES;
+	}
+	else if (uiR3On)
 	{
 		Region3D mapExtent;
 		const bool inMap = !TheTerrainLogic || (TheTerrainLogic->getMaximumPathfindExtent(&mapExtent), mapExtent.containsWithin(at.asCoord2D()));
@@ -4805,7 +4816,7 @@ int gPlacementHints(lua_State *L)
 /// toward the ground point toX, toY (RA3PlacementAssist::rotate: 544E30, 544E40 again, A867A0); nil when a drag does not turn it
 int gDragRotate(lua_State *L)
 {
-	lua_pushboolean(L, RA3PlacementAssist::dragOn() ? 1 : 0);
+	lua_pushboolean(L, (CC3BuildAssistant::freePlacementOn() || RA3PlacementAssist::dragOn()) ? 1 : 0);
 	return 1;
 }
 
@@ -4841,6 +4852,21 @@ int gSnapRotate(lua_State *L)
 	const ThingTemplate *t = templateArg(L, 1);
 	if (!t)
 		return fail(L, "no such building");
+	if (CC3BuildAssistant::freePlacementOn())
+	{
+		// CC3 1.9 0x7DE2AD + 0x7DE739 -> 0x568B23: fixed anchor (at.x, at.y), continuous 360-degree atan2(dy, dx).
+		const Real ax = static_cast<Real>(luaL_checknumber(L, 2));
+		const Real ay = static_cast<Real>(luaL_checknumber(L, 3));
+		const Real tx = static_cast<Real>(luaL_checknumber(L, 4));
+		const Real ty = static_cast<Real>(luaL_checknumber(L, 5));
+		const Real dx = tx - ax, dy = ty - ay;
+		const Real angle = (dx * dx + dy * dy > 0.0f) ? atan2f(dy, dx) : 0.0f;
+		lua_pushnumber(L, ax);
+		lua_pushnumber(L, ay);
+		lua_pushnumber(L, angle * DEGREES);
+		lua_pushboolean(L, 0);
+		return 4;
+	}
 	if (!RA3PlacementAssist::dragOn())
 	{
 		lua_pushnil(L);
@@ -5098,6 +5124,15 @@ int gSnap(lua_State *L)
 		return fail(L, "no such building");
 	Real x = static_cast<Real>(luaL_checknumber(L, 2)), y = static_cast<Real>(luaL_checknumber(L, 3));
 	Real angle = static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES);
+	if (CC3BuildAssistant::freePlacementOn())
+	{
+		// CC3 1.9 0x7DE5F5 + 0xA1036D: arbitrary continuous ground coordinates and unquantized angle.
+		lua_pushnumber(L, x);
+		lua_pushnumber(L, y);
+		lua_pushnumber(L, angle * DEGREES);
+		lua_pushboolean(L, 0);
+		return 4;
+	}
 	static const bool snap = !getenv("GGC_RA3_GRIDSNAP") || getenv("GGC_RA3_GRIDSNAP")[0] != '0';
 	bool hinted = false;
 	if (snap && RA3BuildabilityGrid::gridRule())
@@ -5969,6 +6004,30 @@ int gGrid(lua_State *L)
 	const Coord3D at = ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4));
 	const Real angle = static_cast<Real>(luaL_optnumber(L, 5, 0) / DEGREES);
 	const bool ok = lua_isnoneornil(L, 6) ? cq->whyNotHere(t, at, angle) == nullptr : lua_toboolean(L, 6) != 0;
+	if (CC3BuildAssistant::freePlacementOn())
+	{
+		// CC3 1.9 0x7DEFEC: no 30x30 placement grid cells; track ghost source so rangeCircles knows yard vs unit unpack.
+		if (!RA3PlacementGrid::s_cells.empty())
+		{
+			RA3PlacementGrid::s_cells.clear();
+			++RA3PlacementGrid::s_version;
+		}
+		for (Int &n : gGridCounts)
+			n = 0;
+		gGridKey.what = t;
+		gGridKey.yard = cq ? yard->getID() : INVALID_ID;
+		gGridKey.x = at.x;
+		gGridKey.y = at.y;
+		gGridKey.angle = angle;
+		gGridKey.ok = ok;
+		gGridKey.frame = TheGameLogic->getFrame();
+		lua_newtable(L);
+		setNumber(L, "cells", 0);
+		setNumber(L, "footprint", 0);
+		setNumber(L, "blocked", 0);
+		setNumber(L, "footprintBlocked", 0);
+		return 1;
+	}
 	// (the same building at the same place, less than a quarter of a second since: the cells as they were)
 	const UnsignedInt frame = TheGameLogic->getFrame();
 	const GridKey &k = gGridKey;
@@ -9439,8 +9498,11 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 		const Coord3D *n = node->getPosition();
 		const float dx = n->x - pos.x, dy = n->y - pos.y, dz = n->z - pos.z;
 		h.angle = dx * dx + dy * dy + dz * dz > 0.0001f ? atan2f(dy, dx) : h.hint->getPlacementViewAngle();
-		h.angle = snapAngle(h.angle);
-		snapCorner(h.hint, pos, h.angle);
+		if (!CC3BuildAssistant::freePlacementOn())
+		{
+			h.angle = snapAngle(h.angle);
+			snapCorner(h.hint, pos, h.angle);
+		}
 		h.pos = pos;
 		out.push_back(h);
 	}
@@ -9556,14 +9618,17 @@ bool snapToHint(const ThingTemplate *placed, const std::vector<Hint> &hints, Coo
 bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, float &angle)
 {
 	pos.z = surface(pos.x, pos.y);
-	if (cornerOn())
+	if (!CC3BuildAssistant::freePlacementOn())
 	{
-		// (B126E0 / B129E0: the angle through 544E30, the place through 544E40)
-		angle = snapAngle(angle);
-		snapCorner(placed, pos, angle);
+		if (cornerOn())
+		{
+			// (B126E0 / B129E0: the angle through 544E30, the place through 544E40)
+			angle = snapAngle(angle);
+			snapCorner(placed, pos, angle);
+		}
+		else
+			RA3BuildabilityGrid::snapToGrid(pos, angle);
 	}
-	else
-		RA3BuildabilityGrid::snapToGrid(pos, angle);
 	if (!on() || !placed || !player)
 		return false;
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -9576,11 +9641,18 @@ bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, flo
 
 bool dragOn()
 {
-	return RA3Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_DRAGROT_OLD"));
+	return CC3BuildAssistant::freePlacementOn() ||
+	       (RA3Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_DRAGROT_OLD")));
 }
 
 bool dragStarts(double dx, double dy, bool *atOnce)
 {
+	if (CC3BuildAssistant::freePlacementOn())
+	{
+		if (atOnce)
+			*atOnce = true;
+		return dx * dx + dy * dy >= 36.0;
+	}
 	static const bool old = getenv("GGC_RA3_DRAG_START_OLD") && getenv("GGC_RA3_DRAG_START_OLD")[0] == '1';
 	if (atOnce)
 		*atOnce = !old;
@@ -9592,16 +9664,22 @@ bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, con
 {
 	// B129E0 (E2 capstone): the angle from the building's place to the mouse's ground point (fpatan), through 544E30; the place
 	// through 544E40 again, with the new angle (GGC_RA3_PLACE_CORNER_OLD=1: RA3BuildabilityGrid::snapToGrid); then A867A0 (on a hint:
-	// its place and angle, the preview's angle too). The original keeps the place it gets as the next drag's (its entry +0xC)
+	// its place and angle, the preview's angle too). The original keeps the place it gets as the next drag's (its entry +0xC).
+	// CC3 1.9 (0x7DE2AD / 0x7DE739 -> 0x568B23): continuous 360-degree atan2(dy, dx) around fixed pos, no grid/angle quantization.
 	pos.z = surface(pos.x, pos.y);
-	angle = atan2f(to.y - pos.y, to.x - pos.x);
-	if (cornerOn())
+	const float dx = to.x - pos.x, dy = to.y - pos.y;
+	if (!CC3BuildAssistant::freePlacementOn() || dx * dx + dy * dy > 0.0f)
+		angle = atan2f(dy, dx);
+	if (!CC3BuildAssistant::freePlacementOn())
 	{
-		angle = snapAngle(angle);
-		snapCorner(placed, pos, angle);
+		if (cornerOn())
+		{
+			angle = snapAngle(angle);
+			snapCorner(placed, pos, angle);
+		}
+		else
+			RA3BuildabilityGrid::snapToGrid(pos, angle);
 	}
-	else
-		RA3BuildabilityGrid::snapToGrid(pos, angle);
 	if (!on() || !placed || !player)
 		return false;
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -9658,6 +9736,8 @@ bool judge(const ThingTemplate *t, Player *player, const Coord3D &at, float angl
 	out.clear();
 	if (!t || !TheTerrainLogic || !ThePartitionManager || !TheAI || !TheAI->pathfinder())
 		return false;
+	if (CC3BuildAssistant::freePlacementOn())
+		return true;
 	const bool cellCheck = gridCellCheckOn();
 	if (cellCheck)
 		makeGridCells(t, at, angle, player, &out);
@@ -9694,6 +9774,14 @@ static Int ra3KindBitByName(const char *want)
 	return -1;
 }
 
+static bool hasGameOrRa3Bit(const ThingTemplate *tt, Int bit)
+{
+	if (!tt || bit < 0)
+		return false;
+	return CC3BuildAssistant::freePlacementOn() ? (RA3GameObjectTemplate::of(tt).hasGameKindOfBit(bit) != FALSE)
+	                                            : (RA3GameObjectTemplate::of(tt).hasKindOfBit(bit) != FALSE);
+}
+
 static Real defenseWeaponRadiusOf(const Object *o)
 {
 	if (!o)
@@ -9720,6 +9808,8 @@ static Real templateDefenseWeaponRadiusOf(const ThingTemplate *t)
 
 bool buildCloudBoxAddOn()
 {
+	if (CC3BuildAssistant::freePlacementOn())
+		return false;
 	const char *v = getenv("GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
@@ -9811,8 +9901,8 @@ void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx)
 	if (!sel || sel->isEffectivelyDead() || sel->getControllingPlayer() != me || sel->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
 	const ThingTemplate *st = sel->getTemplate();
-	const bool isYardOrOutpost = (s_conYardBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_conYardBit)) ||
-	                             (s_outpostBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_outpostBit)) ||
+	const bool isYardOrOutpost = hasGameOrRa3Bit(st, s_conYardBit) ||
+	                             hasGameOrRa3Bit(st, s_outpostBit) ||
 	                             (RA3ConstructionQueue::of(sel) != nullptr);
 	if (!isYardOrOutpost)
 		return;
@@ -9845,9 +9935,11 @@ void rangeCircles(std::vector<RangeCircle> &out)
 		c.mode = 1;
 		out.push_back(c);
 	}
+	static const Sage::EnumName *s_kinds = nullptr;
 	static Int s_conYardBit = -2, s_outpostBit = -2, s_broadcastInvisBit = -2;
-	if (s_conYardBit == -2)
+	if (s_kinds != Sage::KindOfNames || s_conYardBit == -2)
 	{
+		s_kinds = Sage::KindOfNames;
 		s_conYardBit = ra3KindBitByName("CONSTRUCTION_YARD");
 		s_outpostBit = ra3KindBitByName("OUTPOST");
 		s_broadcastInvisBit = ra3KindBitByName("BROADCASTS_INVISIBILITY");
@@ -9859,6 +9951,57 @@ void rangeCircles(std::vector<RangeCircle> &out)
 		const bool anyRange = (gGridKey.what == gGhostOf && gGridKey.yard == INVALID_ID && gridUnpackAnyRangeOn());
 		const RA3ProjectedBuildabilityInfo *placedBd = RA3ProjectedBuildabilityInfo::of(gGhostOf);
 		const AsciiString placementType = placedBd ? placedBd->m_placementType : AsciiString::TheEmptyString;
+		if (CC3BuildAssistant::freePlacementOn())
+		{
+			// CC3 1.9 0x7DDF6D -> 0x7DDE79 / 0x7DDDB1: yard builds show union of live projectors matching StatusToReject,
+			// ModelConditionsToReject, and PROJECT_BUILDABILITY_FOR_ALLIES; MCV/Surveyor unpacks preview placedBd at ghost.
+			const Object *builderObj = (gGridKey.yard != INVALID_ID) ? TheGameLogic->findObjectByID(gGridKey.yard) : nullptr;
+			if (!anyRange)
+			{
+				for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+				{
+					Real rad = 0.0f;
+					if (CC3BuildAssistant::projectsBuildabilityForFeedback(o, gGhostOf, builderObj, me, rad))
+						out.push_back(RangeCircle{o->getPosition()->x, o->getPosition()->y, rad, 0});
+				}
+			}
+			else if (placedBd && !placedBd->m_areas.empty() && placedBd->m_areas[0].radiusX > 0.0f)
+			{
+				out.push_back(RangeCircle{gd->getPosition()->x, gd->getPosition()->y, placedBd->m_areas[0].radiusX, 0});
+			}
+			if (gGhostOf->isKindOf(KINDOF_STRUCTURE) && gGhostOf->isKindOf(KINDOF_CAN_ATTACK))
+			{
+				const Int wCat = RA3GameObjectTemplate::of(gGhostOf).getWeaponCategory();
+				for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+				{
+					if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || o->getControllingPlayer() != me)
+						continue;
+					if (!o->isKindOf(KINDOF_STRUCTURE) || !o->isKindOf(KINDOF_CAN_ATTACK) || RA3GameObjectTemplate::of(o->getTemplate()).getWeaponCategory() != wCat)
+						continue;
+					const Real rad = defenseWeaponRadiusOf(o);
+					if (rad > 0.0f)
+						out.push_back(RangeCircle{o->getPosition()->x, o->getPosition()->y, rad, 1});
+				}
+				const Real ghostRad = templateDefenseWeaponRadiusOf(gGhostOf);
+				if (ghostRad > 0.0f)
+					out.push_back(RangeCircle{gd->getPosition()->x, gd->getPosition()->y, ghostRad, 1});
+			}
+			else if (hasGameOrRa3Bit(gGhostOf, s_broadcastInvisBit))
+			{
+				// CC3 1.9 0x7DE507 + 0xA11F9B: preview stealth broadcast ring (mode 1 DefenseTexture) when placing Disruption Tower.
+				const ModuleInfo &mi = gGhostOf->getBehaviorModuleInfo();
+				for (Int i = 0; i < mi.getCount(); ++i)
+				{
+					if (const RA3InvisibilityBroadcastUpdateModuleData *imd = dynamic_cast<const RA3InvisibilityBroadcastUpdateModuleData *>(mi.getNthData(i)))
+					{
+						if (imd->m_range > 0.0f)
+							out.push_back(RangeCircle{gd->getPosition()->x, gd->getPosition()->y, imd->m_range, 1});
+						break;
+					}
+				}
+			}
+			return;
+		}
 		if (!anyRange)
 		{
 			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
@@ -9916,11 +10059,21 @@ void rangeCircles(std::vector<RangeCircle> &out)
 	if (!sel || sel->isEffectivelyDead() || sel->getControllingPlayer() != me || sel->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
 	const ThingTemplate *st = sel->getTemplate();
-	const bool isYardOrOutpost = (s_conYardBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_conYardBit)) ||
-	                             (s_outpostBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_outpostBit)) ||
+	const bool isYardOrOutpost = hasGameOrRa3Bit(st, s_conYardBit) ||
+	                             hasGameOrRa3Bit(st, s_outpostBit) ||
 	                             (RA3ConstructionQueue::of(sel) != nullptr);
 	if (isYardOrOutpost)
 	{
+		if (CC3BuildAssistant::freePlacementOn())
+		{
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				Real rad = 0.0f;
+				if (CC3BuildAssistant::projectsBuildabilityForFeedback(o, nullptr, sel, me, rad))
+					out.push_back(RangeCircle{o->getPosition()->x, o->getPosition()->y, rad, 0});
+			}
+			return;
+		}
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		{
 			if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !o->getControllingPlayer())
@@ -9949,7 +10102,7 @@ void rangeCircles(std::vector<RangeCircle> &out)
 		}
 		return;
 	}
-	if (s_broadcastInvisBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_broadcastInvisBit))
+	if (hasGameOrRa3Bit(st, s_broadcastInvisBit))
 	{
 		static const NameKeyType invisKey = NAMEKEY("RA3InvisibilityBroadcastUpdate");
 		const RA3InvisibilityBroadcastUpdate *ib = static_cast<const RA3InvisibilityBroadcastUpdate *>(sel->findUpdateModule(invisKey));

@@ -33,6 +33,7 @@
 #include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/CC3BuildAssistant.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Player.h"
@@ -256,9 +257,15 @@ Real RA3AIBuild::thingScore( const BuildEntry &e, const Producer &p )
 		const Bool core = !t->isKindOf( KINDOF_STRUCTURE );
 		const UnsignedInt opts = PLACE_BY_AI | (reb112 && core ? RA3BuildAssistant::PLACE_ANYWHERE : 0);
 		Int room = (Int)std::count_if( m_ai.m_rebuildSlots.begin(), m_ai.m_rebuildSlots.end(), [&]( const RA3AIPlayer::RebuildSlot &s ) {
-			return s.liveId == INVALID_ID && s.tmpl == building &&
-				(core || !(reb112 ? TheTerrainLogic->isNoBuildCell( s.pos.x, s.pos.y ) : TheTerrainLogic->isCliffCell( s.pos.x, s.pos.y ))) &&
-				RA3BuildAssistant::placeCode( s.pos, building, s.angle, opts, at, player() ) == 0; } );
+			if (s.liveId != INVALID_ID || s.tmpl != building)
+				return false;
+			if (!core && (reb112 || CC3BuildAssistant::freePlacementOn() ? TheTerrainLogic->isNoBuildCell( s.pos.x, s.pos.y ) : TheTerrainLogic->isCliffCell( s.pos.x, s.pos.y )))
+				return false;
+			if (CC3BuildAssistant::freePlacementOn())
+				return TheBuildAssistant->isLocationLegalToBuild( &s.pos, building, s.angle,
+					core ? CC3BuildAssistant::CC3_AI_REBUILD_CORE_OPTIONS : CC3BuildAssistant::CC3_AI_PLACE_OPTIONS,
+					at, player() ) == LBC_OK;
+			return RA3BuildAssistant::placeCode( s.pos, building, s.angle, opts, at, player() ) == 0; } );
 		if (core)		// (894020) one place for each of them there is
 			for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_UNPACKING_UNITS ))
 				if (const Object *o = TheGameLogic->findObjectByID( id ))

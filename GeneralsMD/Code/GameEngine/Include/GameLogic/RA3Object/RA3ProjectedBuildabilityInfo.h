@@ -47,6 +47,8 @@ public:
 		                                     ///< further from the building's height is not in the area; negative: no limit
 		std::vector<AsciiString> types;      ///< BuildPlacementTypes: the placement types it allows
 		std::vector<AsciiString> objects;    ///< AllowedObjectFilter: EXCEPT / ONLY these objects
+		std::vector<AsciiString> statusToReject;          ///< CC3 1.9 0x5EE91F / 0x7DDDB1: StatusToReject
+		std::vector<AsciiString> modelConditionsToReject; ///< CC3 1.9 0x5EE91F / 0x7DDDB1: ModelConditionsToReject
 		Bool only = FALSE;
 	};
 	enum { BUILD_ON_LAND = 1, BUILD_ON_WATER = 2, BUILD_ON_DEEP_WATER = 4 };
@@ -61,6 +63,8 @@ public:
 	AsciiString m_queueType;
 	std::vector<Area> m_areas;
 	UnsignedInt m_buildOn = BUILD_ON_LAND;
+	Bool m_buildInProximityToSamePlayerStructure = TRUE;        ///< CC3 1.9 0x66DF4D (+593): BuildInProximityToSamePlayerStucture
+	std::vector<AsciiString> m_buildOnRequiredObjectKindOf;     ///< CC3 1.9 0x574068 (+328): BuildOnRequiredObjectKindOf
 };
 
 //-------------------------------------------------------------------------------------------------

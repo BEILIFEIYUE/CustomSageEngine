@@ -64,6 +64,12 @@ Bool cc3WaterRenderOn()
 	return !old;
 }
 
+Bool cc3BuildPlacementOn()
+{
+	const char *v = getenv("GGC_CC3_BUILD_PLACEMENT_OLD");
+	return Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
+}
+
 bool s_isRenderingOverbright = false;
 float s_noCloudMultiplier[3] = {1.0f, 1.0f, 1.0f};
 
@@ -581,6 +587,14 @@ Bool CC3World::usesFloatScene() const
 	if (renderParityOn())
 		return FALSE;
 	return RA3World::usesFloatScene();
+}
+
+Bool CC3World::drawsPlacementGrid() const
+{
+	// CC3 1.9 IDA 0x7DEFEC / 0x7DDE79: CC3 & KW have no 30x30 placement grid tiles; buildability uses circular DecalCloud.
+	if (cc3BuildPlacementOn())
+		return FALSE;
+	return RA3World::drawsPlacementGrid();
 }
 
 void CC3World::drawBlended(CameraClass &camera, Bool wholeScene) const
