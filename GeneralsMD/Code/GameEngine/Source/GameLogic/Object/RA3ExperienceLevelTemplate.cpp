@@ -306,6 +306,31 @@ void RA3ExperienceLevelStore::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
+const RA3ExperienceLevelTemplate *RA3ExperienceLevelStore::findByName(const char *name) const
+{
+	if (!name || !*name)
+		return nullptr;
+	const char *colon = strchr(name, ':');
+	const char *clean = (colon && colon[1]) ? (colon + 1) : name;
+	const UnsignedInt id = Sage::hash(clean);
+	const Sage::Game curGame = Sage::currentGame();
+	const RA3ExperienceLevelTemplate *fallback = nullptr;
+	for (const RA3ExperienceLevelTemplate *t : m_allTemplates)
+	{
+		if (!t)
+			continue;
+		if (t->getInstanceId() == id || t->getName().compareNoCase(clean) == 0)
+		{
+			if (t->getGame() == curGame)
+				return t;
+			if (!fallback)
+				fallback = t;
+		}
+	}
+	return fallback;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ExperienceLevelStore::loadFromAssetManager(SageAssetManager *mgr)
 {
 	if (!mgr)

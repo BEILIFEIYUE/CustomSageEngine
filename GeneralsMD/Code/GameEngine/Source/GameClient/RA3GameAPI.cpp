@@ -7190,6 +7190,17 @@ int gTutorial(lua_State *L)
 				++ws;
 			if (*ws == 0)
 				return false;
+			if (Sage::cc3CampaignMissionsOn())
+			{
+				const int len = WideCharToMultiByte(CP_UTF8, 0, ws, -1, nullptr, 0, nullptr, nullptr);
+				if (len > 1)
+				{
+					std::string utf8(static_cast<size_t>(len - 1), '\0');
+					WideCharToMultiByte(CP_UTF8, 0, ws, -1, &utf8[0], len, nullptr, nullptr);
+					lua_pushstring(L, utf8.c_str());
+					return true;
+				}
+			}
 			AsciiString a;
 			a.translate(UnicodeString(ws));
 			lua_pushstring(L, a.str());
@@ -7235,8 +7246,9 @@ int gTutorial(lua_State *L)
 		setString(L, "subtitle", "");
 	}
 	const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
-	const bool exportPresentationAlways = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		!(uiInputCamOld != nullptr && uiInputCamOld[0] == '1');
+	const bool exportPresentationAlways = (TheGlobalData && TheGlobalData->m_ra3Only &&
+		((RA3Pathfinder::ra3Rules4Game() && !(uiInputCamOld != nullptr && uiInputCamOld[0] == '1')) ||
+		 Sage::cc3CampaignMissionsOn()));
 	if (exportPresentationAlways)
 	{
 		setBool(L, "letterbox", st.letterbox);
@@ -7249,6 +7261,13 @@ int gTutorial(lua_State *L)
 		setString(L, "radarMovie", st.radarMovie.c_str());
 		setBool(L, "radarMoviePlaying", st.radarMoviePlaying);
 		pushStringSet(L, "finishedVideos", st.finishedVideos);
+		if (Sage::cc3CampaignMissionsOn())
+		{
+			setString(L, "requestedQueueTab", st.requestedQueueTab.c_str());
+			setInteger(L, "requestedQueueTabSerial", static_cast<lua_Integer>(st.requestedQueueTabSerial));
+			setString(L, "lastNewIntelEntryId", st.lastNewIntelEntryId.c_str());
+			setInteger(L, "newIntelPopupSerial", static_cast<lua_Integer>(st.newIntelPopupSerial));
+		}
 	}
 	if (!st.active)
 		return 1;
@@ -8285,9 +8304,36 @@ int gCampaignMission(lua_State *L)
 	setString(L, "mapName", cm.mapName.c_str());
 	setString(L, "displayNameKey", cm.displayNameKey.c_str());
 	setString(L, "displayName", cm.displayName.c_str());
+	setString(L, "missionId", cm.missionId.c_str());
+	setBool(L, "useAlternateFinale", cm.useAlternateFinale);
 	setString(L, "commanderPortrait", cm.commanderPortrait.c_str());
 	setString(L, "commanderPersonality", cm.commanderPersonality.c_str());
 	setString(L, "commanderOverridePersonality", cm.commanderOverridePersonality.c_str());
+	if (Sage::cc3CampaignMissionsOn())
+	{
+		lua_createtable(L, static_cast<int>(cm.lastObjectives.size()), 0);
+		for (size_t i = 0; i < cm.lastObjectives.size(); ++i)
+		{
+			const RA3CampaignData5::MissionEndObjectiveSummary &o = cm.lastObjectives[i];
+			lua_createtable(L, 0, 6);
+			setString(L, "id", o.id.c_str());
+			setString(L, "title", o.title.c_str());
+			setString(L, "description", o.description.c_str());
+			setBool(L, "bonus", o.bonus);
+			setString(L, "status", o.status == 2 ? "completed" : (o.status == 3 ? "failed" : "active"));
+			setInteger(L, "ordinal", o.ordinal);
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		lua_setfield(L, -2, "lastObjectives");
+
+		lua_createtable(L, static_cast<int>(cm.lastUnlockedIntel.size()), 0);
+		for (size_t i = 0; i < cm.lastUnlockedIntel.size(); ++i)
+		{
+			lua_pushstring(L, cm.lastUnlockedIntel[i].c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		lua_setfield(L, -2, "lastUnlockedIntel");
+	}
 	lua_newtable(L);
 	if (ThePlayerList && TheGameLogic && TheGameLogic->isInGame())
 	{
@@ -8731,7 +8777,6 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"beaconTakes", gBeaconTakes},
 	{"allySignals", gAllySignals},
 	{"allySignalMarks", gAllySignalMarks},
-	{"worldToRadar", gWorldToRadar},
 	/// game.radarEvents() -> what the radar tells of where the game is played: { index, type, x, y, created, fading }
 	{"radarEvents", [](lua_State *L) -> int {
 		lua_newtable(L);
@@ -8772,6 +8817,11 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"lookAt", gLookAt},
 	{"camera", gCamera},
 	{"radarToWorld", gRadarToWorld},
+	{"worldToRadar", gWorldToRadar},
+	{"ackNewIntelPopup", [](lua_State *L) -> int {
+		RA3Tutorial::ackNewIntelPopup(static_cast<unsigned>(luaL_optinteger(L, 1, 0)));
+		return 0;
+	}},
 	{"timers", gTimers},
 	{"pause", gPause},
 	{"result", gResult},

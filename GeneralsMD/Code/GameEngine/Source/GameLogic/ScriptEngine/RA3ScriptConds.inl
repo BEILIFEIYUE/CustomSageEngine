@@ -254,7 +254,7 @@ Bool condUnitHealth(const RA3ScriptCondition *c)
 }
 
 /// GGC_RA3_SCRIPT_SEEN_OLD=1: the conditions about seeing and selecting as before 12-25
-Bool seenAsOriginal() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEEN_OLD")); }
+Bool seenAsOriginal() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEEN_OLD")); }
 
 /** 0x593B00, 0x587670: a player has found an object that is not held inside another when it is not hidden from him (0x7185B0: his own are too,
 	* a computer sees what fired lately) and at least part of it is out of the shroud (0x6FBA90: 1 or 2) */
@@ -716,7 +716,7 @@ Bool condTimerExpired(const RA3ScriptCondition *c)
 // ---- who somebody is, what somebody killed
 
 /// GGC_RA3_SCRIPT_WHO_OLD=1: only a token for one player is somebody in these, and the details that came with it (12-25)
-Bool whoOn() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_WHO_OLD")); }
+Bool whoOn() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_WHO_OLD")); }
 
 /// GGC_RA3_KILL_RULE_PLAYERS_OLD=1: a kill count is of one player on either side, and a name for several counts nothing
 Bool severalKillPlayers() { return whoOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_KILL_RULE_PLAYERS_OLD")); }
@@ -783,7 +783,7 @@ Bool condNamedKilledType(const RA3ScriptCondition *c)
 	const auto &all = state().killedTypesByNamedUnit;
 	// (0x594DA0, 0x84DEC0) its own name, among the kills of the player it has now. GGC_RA3_NAMED_KILLS_OWNER_OLD=1: whoever had it, and by the
 	// name it is asked for when it has none
-	const Bool ofOwner = Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_NAMED_KILLS_OWNER_OLD"));
+	const Bool ofOwner = sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_NAMED_KILLS_OWNER_OLD"));
 	auto its = ofOwner ? all.find(killsOfNameKey(unit->getControllingPlayer(), unit->getName())) : all.find(normalizeScriptKey(unit->getName().isNotEmpty() ? unit->getName() : paramStr(c, 0)));
 	return compares<Int>(its != all.end() ? killsOf(its->second, paramStr(c, 3)) : 0, paramInt(c, 1, 0), paramInt(c, 2, 0));
 }
@@ -1523,14 +1523,189 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 	return s_conditions;
 }
 
+// ---- SAGE 2.0 conditions used by C&C3 single-player campaign missions (ra3_1.12.game IDA E1/E2)
+
+/// 0x593F10 -> 0x6FC020: non-INERT resolved unit entered the trigger area on this frame or the previous frame
+Bool condNamedEnteredArea(const RA3ScriptCondition *c)
+{
+	const Object *u = resolveUnit(paramStr(c, 0));
+	const PolygonTrigger *area = (u && !u->isKindOf(KINDOF_INERT)) ? resolveTriggerArea(paramStr(c, 1)) : nullptr;
+	return area != nullptr && u->didEnter(area);
+}
+
+/// 0x589260 (E1): iterates param 0's SET_UNITS_AND_STRUCTURES (excluding KINDOF_INERT) and tests whether any is
+/// OBJECTSHROUD_CLEAR (1) or OBJECTSHROUD_PARTIAL_CLEAR (2) for any player in param 1 (1:1 original parameter order).
+Bool condPlayerDiscoveredPlayer(const RA3ScriptCondition *c)
+{
+	const std::vector<Player *> observers = playersOf(c, 1);
+	if (observers.empty())
+		return FALSE;
+	const std::vector<Player *> owners = playersOf(c, 0);
+	if (owners.empty())
+		return FALSE;
+	Bool discovered = FALSE;
+	for (const Player *obs : observers)
+	{
+		const Int obsIdx = obs->getPlayerIndex();
+		forEachInSet(owners, RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
+		{
+			if (discovered || obj->isKindOf(KINDOF_INERT))
+				return;
+			const ObjectShroudStatus st = obj->getShroudedStatus(obsIdx);
+			if (st == OBJECTSHROUD_CLEAR || st == OBJECTSHROUD_PARTIAL_CLEAR)
+				discovered = TRUE;
+		});
+		if (discovered)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x589210 (E1): trigger area exists and !ScriptCond72 (SKIRMISH_PLAYER_HAS_UNITS_IN_AREA)
+Bool condPlayerIsOutsideArea(const RA3ScriptCondition *c)
+{
+	return resolveTriggerArea(paramStr(c, 1)) != nullptr && !condPlayerHasUnitsInArea(c);
+}
+
+/// 0x587C50 -> 0x83D380 (E1): team+20 gate, at least one surface-matching member exited the area, and none remain inside
+Bool condTeamExitedEntirely(const RA3ScriptCondition *c)
+{
+	const PolygonTrigger *area = resolveTriggerArea(paramStr(c, 1));
+	if (!area)
+		return FALSE;
+	const TeamMembers members(paramStr(c, 0));
+	if (!members.found || (members.team && !members.team->didEnterOrExit()))
+		return FALSE;
+	Bool anyCounted = FALSE;
+	Bool anyExited = FALSE;
+	Bool anyInside = FALSE;
+	const Int surface = paramInt(c, 2, 0);
+	for (const Object *m : members.all)
+	{
+		if (!m || !countsInArea(m, surface, FALSE))
+			continue;
+		anyCounted = TRUE;
+		if (m->didExit(area))
+			anyExited = TRUE;
+		else if (m->isInside(area))
+			anyInside = TRUE;
+	}
+	return anyCounted && anyExited && !anyInside;
+}
+
+/// 0x57EF70 with a3=0 (E1): TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ALL (every non-null member was hurt in last 5s while idle and cannot retaliate)
+Bool condTeamCannotRetaliateAll(const RA3ScriptCondition *c)
+{
+	const TeamMembers team(paramStr(c, 0));
+	if (!team.found)
+		return FALSE;
+	Bool testedAny = FALSE;
+	for (Object *m : team.all)
+	{
+		if (!m)
+			continue;
+		const AIUpdateInterface *ai = m->getAI();
+		const BodyModuleInterface *body = m->getBodyModule();
+		if (!ai || !ai->isIdle() || !body || !body->getLastDamageInfo() || !body->getLastDamageTimestamp()
+			|| *body->getLastDamageTimestamp() + 5 * LOGICFRAMES_PER_SECOND < TheGameLogic->getFrame())
+			return FALSE;
+		const Object *by = TheGameLogic->findObjectByID(body->getLastDamageInfo()->in.m_sourceID);
+		if (!by || by->isEffectivelyDead())
+			return FALSE;
+		testedAny = TRUE;
+		const CanAttackResult can = m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, by, CMD_FROM_SCRIPT);
+		if (can == ATTACKRESULT_POSSIBLE)
+			return FALSE;
+		RA3Pathfinder *pf = RA3Pathfinder::get();
+		if (can == ATTACKRESULT_POSSIBLE_AFTER_MOVING && pf
+			&& pf->ra3QuickReach("script", m, ai->getPathfindLocoProps(), m->getPosition(), by->getPosition()))
+			return FALSE;
+	}
+	return testedAny;
+}
+
+/// 0x556EA0 -> 0x4D7640 (E1): tests campaign flag bit in active campaign manager
+Bool condTestCampaignFlag(const RA3ScriptCondition *c)
+{
+	return RA3CampaignData5::testCampaignFlag(paramInt(c, 0, -1), paramStr(c, 0).str()) ? TRUE : FALSE;
+}
+
+/// 0x594800 -> 0x6FDAE0 (E1): checks contain count > 0 on primary object (unwrapping HORDE if present)
+Bool condUnitHasPassenger(const RA3ScriptCondition *c)
+{
+	const Object *u = resolveUnit(paramStr(c, 0));
+	if (!u)
+		return FALSE;
+	if (const RA3HordeContain *horde = RA3HordeContain::of(u))
+	{
+		if (const Object *primary = horde->getSpeaker())
+			u = primary;
+		else if (!horde->getMemberIDs().empty())
+			if (const Object *first = TheGameLogic->findObjectByID(horde->getMemberIDs().front()))
+				u = first;
+	}
+	const ContainModuleInterface *cm = u ? u->getContain() : nullptr;
+	return cm != nullptr && cm->getContainCount() > 0;
+}
+
+/// 0x594A20 + 0xCAFB70..0xCAFB88 (E1+E2): param 0 = panel flag string (case-sensitive strcmp), param 1 = named unit
+Bool condUnitTestObjectPanelFlags(const RA3ScriptCondition *c)
+{
+	const Object *u = resolveUnit(paramStr(c, 1));
+	if (!u)
+		return FALSE;
+	const char *flag = paramStr(c, 0).str();
+	if (strcmp(flag, "Enabled") == 0)
+		return !u->testScriptStatusBit(OBJECT_STATUS_SCRIPT_DISABLED);
+	if (strcmp(flag, "Powered") == 0)
+		return !u->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNPOWERED);
+	if (strcmp(flag, "Indestructible") == 0)
+		return u->getBodyModule() != nullptr && u->getBodyModule()->isIndestructible();
+	if (strcmp(flag, "Unsellable") == 0)
+		return u->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNSELLABLE);
+	if (strcmp(flag, "Selectable") == 0)
+		return u->isSelectable();
+	if (strcmp(flag, "AI Recruitable") == 0)
+		return u->getAI() != nullptr && u->getAI()->isRecruitable();
+	if (strcmp(flag, "Player Targetable") == 0)
+		return u->testScriptStatusBit(OBJECT_STATUS_SCRIPT_TARGETABLE);
+	return FALSE;
+}
+
+const std::unordered_map<std::string, CheckedCondition> &cc3CheckedConditions()
+{
+	static const std::unordered_map<std::string, CheckedCondition> s_cc3Conditions = {
+		{ "NAMED_ENTERED_AREA", condNamedEnteredArea },
+		{ "SKIRMISH_PLAYER_HAS_DISCOVERED_PLAYER", condPlayerDiscoveredPlayer },
+		{ "SKIRMISH_PLAYER_IS_OUTSIDE_AREA", condPlayerIsOutsideArea },
+		{ "TEAM_EXITED_AREA_ENTIRELY", condTeamExitedEntirely },
+		{ "TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ALL", condTeamCannotRetaliateAll },
+		{ "TEST_CAMPAIGN_FLAG", condTestCampaignFlag },
+		{ "UNIT_HAS_PASSENGER", condUnitHasPassenger },
+		{ "UNIT_TEST_OBJECT_PANEL_FLAGS", condUnitTestObjectPanelFlags },
+	};
+	return s_cc3Conditions;
+}
+
 /// Whether the condition is one of these; its answer then.
 Bool checkedCondition(const RA3ScriptCondition *c, Bool &answer)
 {
 	if (!opsOn() || !TheGameLogic)
 		return FALSE;
 	const auto it = checkedConditions().find(c->getRA3Name().str());
-	if (it == checkedConditions().end())
-		return FALSE;
-	answer = it->second(c);
-	return TRUE;
+	if (it != checkedConditions().end())
+	{
+		answer = it->second(c);
+		return TRUE;
+	}
+	if (Sage::cc3CampaignMissionsOn())
+	{
+		const auto cc3It = cc3CheckedConditions().find(c->getRA3Name().str());
+		if (cc3It != cc3CheckedConditions().end())
+		{
+			answer = cc3It->second(c);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }

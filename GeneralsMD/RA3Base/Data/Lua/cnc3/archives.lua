@@ -197,8 +197,24 @@ local function setupCc3IntelDatabase(screen)
   end
   hideDebugClips(screen, 0)
 
-  local shell = require("cnc3.shell")
-  shell.title(screen, "$APT:IntelligenceDatabase")
+  local inGame = (s and s.args and s.args.inGame == true) or false
+  local shell = nil
+  if not inGame then
+    shell = require("cnc3.shell")
+    shell.title(screen, "$APT:IntelligenceDatabase")
+  else
+    local vw, vh = ui.viewport()
+    local sc = (vw and vh and vw > 0 and vh > 0) and math.min(vw / 1024, vh / 768) or 1
+    if sc <= 0 then sc = 1 end
+    local dw, dh = (vw or 1024) / sc, (vh or 768) / sc
+    local dl, dt = (1024 - dw) * 0.5, (768 - dh) * 0.5
+    local dim = widgets.rect(screen, dl - 2, dt - 2, dw + 4, dh + 4, 0x000000, 0.72, 0, "cc3InGameIdbBackdrop")
+    if dim then
+      dim:on("press", function() end)
+      dim:on("click", function() end)
+      dim:on("rightClick", function() end)
+    end
+  end
 
   local idb = screen:child("IntelDatabase") or screen
   idb.alpha = 1
@@ -221,8 +237,13 @@ local function setupCc3IntelDatabase(screen)
   -- Bottom Back button
   local backClip = findDescendant(idb, "Back", 3)
   if backClip then
-    s.btnBack = widgets.button(backClip, "$Back", function()
-      shell.back((s and s.args and s.args.from) or "main", s and s.args and s.args.fromArgs)
+    local backLabel = inGame and "$APT:Close" or "$Back"
+    s.btnBack = widgets.button(backClip, backLabel, function()
+      if s and s.args and s.args.inGame and s.args.onBack then
+        s.args.onBack()
+      elseif shell then
+        shell.back((s and s.args and s.args.from) or "main", s and s.args and s.args.fromArgs)
+      end
     end)
   end
 
@@ -278,10 +299,10 @@ local function setupCc3IntelDatabase(screen)
     cat.entries[#cat.entries + 1] = item
   end
 
-  -- Retail 0x0044591A: opening IntelDatabase from Campaign filters to that campaign's faction;
+  -- Retail 0x0044591A: opening IntelDatabase from Campaign (or in-game mission HUD) filters to that campaign's faction;
   -- opening from MainMenu shows all factions' categories.
   local wantFac = nil
-  if s.args and s.args.from == "campaign" and s.args.faction then
+  if s.args and (s.args.from == "campaign" or s.args.inGame) and s.args.faction then
     local fl = string.lower(tostring(s.args.faction))
     if fl == "gdi" then
       wantFac = "GDI"
@@ -802,6 +823,7 @@ local function setupCc3IntelDatabase(screen)
           cat = cat,
           clip = catClip,
           isOpen = isOpen,
+          syncInd = nil,
           entries = {},
         }
         catNodes[#catNodes + 1] = cn
@@ -824,6 +846,7 @@ local function setupCc3IntelDatabase(screen)
               if not ind:gotoAndStop(9) then ind:gotoAndStop("_close") end
             end
           end
+          cn.syncInd = syncInd
           syncInd()
 
           local disTxt = hdr:child("DisabledText")
@@ -977,8 +1000,44 @@ local function setupCc3IntelDatabase(screen)
 
   layoutCategories()
 
-  -- Auto-select the first entry of the expanded first category so the database opens populated and ready to read
-  if categories[1] and categories[1].entries[1] then
+  -- If opened with an explicit entryId (e.g. clicking TacticalNewIntelligencePopUp), expand its category & select it
+  local wantEntryId = s.args and s.args.selectEntryId and string.lower(tostring(s.args.selectEntryId)) or nil
+  local matchedEntry = nil
+  if wantEntryId and wantEntryId ~= "" then
+    local rowCursor = 0
+    for _, cn in ipairs(catNodes) do
+      for eIdx, ec in ipairs(cn.entries) do
+        if string.lower(tostring(ec.entry.entryId or "")) == wantEntryId then
+          matchedEntry = ec.entry
+          if not cn.isOpen then
+            cn.isOpen = true
+            if cn.syncInd then cn.syncInd() end
+            for _, sub in ipairs(cn.entries) do
+              if sub.clip and sub.clip.alive then
+                sub.clip.visible = true
+                sub.clip.enabled = true
+              end
+            end
+            layoutCategories()
+          end
+          local targetRow = rowCursor + eIdx
+          if targetRow >= VIS_ROWS then
+            listState.scrollRow = math.max(0, targetRow - math.floor(VIS_ROWS * 0.5))
+            syncLeftScrollBar()
+          end
+          break
+        end
+      end
+      if matchedEntry then
+        break
+      end
+      rowCursor = rowCursor + 1 + (cn.isOpen and #cn.entries or 0)
+    end
+  end
+
+  if matchedEntry then
+    selectCc3Entry(matchedEntry)
+  elseif categories[1] and categories[1].entries[1] then
     selectCc3Entry(categories[1].entries[1])
   else
     selectCc3Entry(nil)
@@ -2007,6 +2066,10 @@ function archives.onKey(screen, key, down, repeated, shift, caps)
   if key == "ESC" or key == "ESCAPE" then
     if s.playingMovie then
       stopMoviePlayback()
+      return true
+    end
+    if s.args and s.args.inGame and s.args.onBack then
+      s.args.onBack()
       return true
     end
     local shell = require("cnc3.shell")

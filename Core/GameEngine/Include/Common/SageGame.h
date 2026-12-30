@@ -123,6 +123,11 @@ inline bool cc3Sage2()
 {
 	return (currentGame() == Game::TiberiumWars || currentGame() == Game::KanesWrath) && sage2PathsOn();
 }
+inline bool cc3CampaignMissionsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_CAMPAIGN_MISSIONS_OLD");
+	return currentGame() == Game::TiberiumWars && cc3Sage2() && !(old != nullptr && old[0] == '1');
+}
 // Every game read here is a SAGE 2.0 game: Red Alert 3's rules, stores and modules, 15 logic frames a second.
 //   Red Alert 3, Uprising: CAF9D0, read by the static initializer BB3090.
 //   Command & Conquer 3 1.9: B7E748, read by A1CA14; its locomotors have the same fields at the same offsets and turn 2 pi /

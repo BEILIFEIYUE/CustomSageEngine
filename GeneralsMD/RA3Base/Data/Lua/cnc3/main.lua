@@ -67,6 +67,11 @@ local function check()
     end
   elseif now == "loading" then
     if launch.startPending then
+      for _, modalName in ipairs({ "tacticalobjectivesdialog", "tacticalpausedialog", "tacticalplayerstatusdialog", "options" }) do
+        if ui.screen(modalName) then
+          ui.hide(modalName)
+        end
+      end
       ui.hide("tacticalhud")
     end
     local info = game.loadInfo and game.loadInfo() or {}
@@ -79,6 +84,11 @@ local function check()
       end
     end
   else
+    for _, modalName in ipairs({ "tacticalobjectivesdialog", "tacticalpausedialog", "tacticalplayerstatusdialog" }) do
+      if ui.screen(modalName) then
+        ui.hide(modalName)
+      end
+    end
     ui.hide("tacticalhud")
     if ui.screen("notificationpopup") then
       ui.hide("notificationpopup")
@@ -94,11 +104,16 @@ local function check()
         return
       end
       if shell.has("missionsummary") and shell.start("missionsummary", {
+        fromGame = true,
         faction = cm.faction,
         mission = cm.mission,
+        missionId = cm.missionId,
         difficulty = cm.difficulty,
         won = cm.lastWon,
         missionCount = cm.missionCount,
+        useAlternateFinale = cm.useAlternateFinale,
+        lastObjectives = cm.lastObjectives,
+        lastUnlockedIntel = cm.lastUnlockedIntel,
         postgame = record,
       }) then
         return

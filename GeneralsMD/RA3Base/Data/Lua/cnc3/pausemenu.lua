@@ -183,6 +183,24 @@ local function confirmExitMission()
   })
 end
 
+local function confirmRestartMission()
+  dialogs.confirm({
+    title = tr({ "GUI:TacticalPauseDialogRestartButton", "TacticalPauseDialog:Restart", "GUI:RestartMission", "APT:Restart" }, "Restart"),
+    message = tr({ "GUI:RestartConfirmation", "APT:RestartMissionPrompt", "GUI:ConfirmRestart" },
+      "Are you sure you want to restart the current mission?"),
+    onYes = function()
+      closeSubModals()
+      pausemenu.close()
+      local cm = game.campaignMission and game.campaignMission() or nil
+      if cm and cm.active and game.restartCampaignMission then
+        game.restartCampaignMission()
+      elseif game.restartTutorial then
+        game.restartTutorial()
+      end
+    end,
+  })
+end
+
 function pausemenu.quitNow()
   closeSubModals()
   pausemenu.close()
@@ -248,12 +266,17 @@ local pauseController = {
       false,
       nil
     )
+    local cm = game.campaignMission and game.campaignMission() or nil
+    local tut = game.tutorial and game.tutorial() or nil
+    local canRestart = (cm ~= nil and cm.active == true)
+      or (tut ~= nil and tut.active == true and (tonumber(tut.lesson) or 0) >= 1)
+
     s.buttons.Restart = wirePauseButton(
       screen,
       "Restart",
       tr({ "GUI:TacticalPauseDialogRestartButton", "TacticalPauseDialog:Restart", "GUI:RestartMission", "APT:Restart" }, "Restart"),
-      false,
-      nil
+      canRestart,
+      canRestart and confirmRestartMission or nil
     )
     s.buttons.ExitMission = wirePauseButton(
       screen,
@@ -306,6 +329,10 @@ function pausemenu.open()
   end
   if pausemenu.isStatusOpen() then
     pausemenu.closeStatus()
+  end
+  local okObj, objCtrl = pcall(require, "cnc3.objectives")
+  if okObj and objCtrl and objCtrl.isModalOpen and objCtrl.isModalOpen() then
+    objCtrl.closeModals()
   end
   return ui.show(PAUSE_SCREEN, nil, pauseController) ~= nil
 end

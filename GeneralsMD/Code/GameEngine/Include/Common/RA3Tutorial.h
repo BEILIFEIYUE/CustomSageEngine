@@ -228,6 +228,11 @@ struct State
 	std::vector<DisplayedCounter> displayedCounters;
 	std::string militaryCaption;
 	unsigned militaryCaptionExpireFrame = 0;		///< (0xA78170) as the scripts have it now: the milliseconds it still has, 0: it stays
+
+	std::string requestedQueueTab;					///< SWITCH_TO_PRODUCTION_QUEUE_TAB (0x57E290)
+	unsigned requestedQueueTabSerial = 0;
+	std::string lastNewIntelEntryId;				///< ADD_TO_INTELL_DATABASE tactical popup
+	unsigned newIntelPopupSerial = 0;
 };
 
 // --- Front-end catalogue & persistence ---
@@ -336,6 +341,10 @@ void notifyMovieFinished(const char *movieName);
 void setProposition(const char *name, bool on);
 void triggerScriptEvent(const char *name);
 void clearScriptEvent(const char *name);
+
+void requestProductionQueueTab(const char *tabName, int tabIndex);
+void pushNewIntelPopup(const char *entryId);
+void ackNewIntelPopup(unsigned serial);
 
 /// Canonical lowercase helper stripping optional "RA3_" prefix for template/power matching
 std::string normalizeName(const char *name);

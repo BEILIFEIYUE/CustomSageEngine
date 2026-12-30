@@ -5,6 +5,7 @@ local ui = require("ui")
 local aim = require("hud.aim")
 local bar = require("cnc3.commandbar")
 local helpbox = require("cnc3.helpbox")
+local objectives = require("cnc3.objectives")
 
 local selection = {}
 
@@ -646,6 +647,11 @@ local function refreshAbilitySlots(abilities)
         elseif e.type == "UNIT_BUILD" and e.queued then
           enabled = true
         end
+        if e.command and objectives.isAbilityDisabled(e.command, s and s.lead) then
+          enabled = false
+        elseif e.type == "UNIT_BUILD" and e.object and objectives.isBuildDisabled(e.object) then
+          enabled = false
+        end
         local wantState = enabled and "_up" or "_disabled"
         if slot.state ~= wantState then
           slot.state = wantState
@@ -913,6 +919,9 @@ local function updateSelectionAndCommon()
       en = (#s.orderIds > 0) and (anyStance[b.def.stance] == true)
       sel = en and (leadStance == b.def.stance)
     end
+    if en and objectives.isElementDisabled(name) then
+      en = false
+    end
     b.enabled = en
     b.selected = sel
     syncCommonButton(b)
@@ -1074,6 +1083,33 @@ end
 function selection.commandButton(name)
   local b = s and s.commonButtons and s.commonButtons[name]
   return b and b.clip or nil
+end
+
+function selection.abilityButtonFor(ref)
+  if not s or not ref then
+    return nil
+  end
+  if ref.objectId then
+    local matched = false
+    for _, id in ipairs(game.selection() or {}) do
+      if id == ref.objectId then
+        matched = true
+        break
+      end
+    end
+    if not matched then
+      return nil
+    end
+  end
+  local wantCmd = ref.command and string.lower(tostring(ref.command)) or nil
+  for _, slot in ipairs(s.abilitySlots or {}) do
+    if slot.stage and slot.stage.alive and slot.stage.visible and slot.entry then
+      if not wantCmd or wantCmd == "" or string.lower(tostring(slot.entry.command or "")) == wantCmd then
+        return slot.stage
+      end
+    end
+  end
+  return nil
 end
 
 return selection

@@ -336,6 +336,7 @@ public:
 	/// Attack priority stuff.
 	const AttackPriorityInfo *getDefaultAttackInfo();
 	const AttackPriorityInfo *getAttackInfo(const AsciiString& name);
+	AttackPriorityInfo *findAttackInfo(const AsciiString& name, Bool addIfNotFound);
 
 	const TCounter *getCounter(const AsciiString& counterName);
 
@@ -408,8 +409,6 @@ protected:
 
 	void particleEditorUpdate();
 	void updateFades();
-
-	AttackPriorityInfo *findAttackInfo(const AsciiString& name, Bool addIfNotFound);
 
 protected:
 	/// Stuff to execute scripts sequentially

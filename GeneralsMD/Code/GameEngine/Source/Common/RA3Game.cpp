@@ -8814,6 +8814,10 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		if (!later.empty())
 			fprintf(stderr, "[ra3squeeze] the magnetic singularity's arms: %u of %u imported\n", ok, (unsigned)later.size());
 	}
+	if (Sage::cc3CampaignMissionsOn() && RA3Tutorial::state().objectives.empty())
+	{
+		RA3CampaignData5::loadMapMissionObjectives(mapMgr);
+	}
 	// OpenCNC (T1): in single-player/tutorial games (where multiplayer CRC template-ID numbering does not apply),
 	// import any extra GameObjects and UpgradeTemplates referenced by map or library scripts.
 	if (TheGameLogic && TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER && RA3Scripts::hasRA3Scripts())
@@ -8823,20 +8827,35 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		unsigned scriptObjImported = 0, scriptUpgImported = 0;
 		for (const AsciiString &rawName : scriptObjs)
 		{
-			const Sage::Asset *a = TheSageAssetManager->find("GameObject", rawName.str());
+			SageAssetManager *srcMgr = TheSageAssetManager;
+			const Sage::Asset *a = nullptr;
+			if (Sage::cc3CampaignMissionsOn() && mapMgr)
+			{
+				a = mapMgr->find("GameObject", rawName.str());
+				if (a)
+					srcMgr = mapMgr;
+			}
+			if (!a)
+				a = TheSageAssetManager->find("GameObject", rawName.str());
 			if (!a)
 				continue;
 			const std::string own = a->instanceName();
 			if (TheThingFactory->findTemplate(Sage::objectName(own).c_str(), FALSE))
 				continue;
-			if (importOne(own, opt, done, false))
+			Sage::ImportOptions &sOpt = (srcMgr == TheRauAssetManager) ? rauOpt : opt;
+			std::set<std::string> &sDone = (srcMgr == TheRauAssetManager) ? rauDone : done;
+			if (importOne(own, sOpt, sDone, false, srcMgr))
 				++scriptObjImported;
 		}
 		if (TheRA3UpgradeCenter)
 		{
 			for (const AsciiString &rawUpg : scriptUpgrades)
 			{
-				const Sage::Asset *u = TheSageAssetManager->find("UpgradeTemplate", rawUpg.str());
+				const Sage::Asset *u = nullptr;
+				if (Sage::cc3CampaignMissionsOn() && mapMgr)
+					u = mapMgr->find("UpgradeTemplate", rawUpg.str());
+				if (!u)
+					u = TheSageAssetManager->find("UpgradeTemplate", rawUpg.str());
 				const std::string engName = Sage::definitionPrefix() + (u ? std::string(u->instanceName()) : std::string(rawUpg.str()));
 				if (TheRA3UpgradeCenter->findUpgrade(AsciiString(engName.c_str())))
 					continue;

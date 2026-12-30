@@ -106,7 +106,10 @@ const Waypoint *waypoint(const AsciiString &name) { return TheTerrainLogic->getW
 
 // ---- the switches; each set to 1: these go on to the older branches, as before 12-25
 
-Bool isNew(const char *oldSwitch) { return Sage::isRedAlert3Family() && !(oldSwitch != nullptr && oldSwitch[0] == '1'); }
+Bool isNew(const char *oldSwitch)
+{
+	return (Sage::isRedAlert3Family() || Sage::cc3CampaignMissionsOn()) && !(oldSwitch != nullptr && oldSwitch[0] == '1');
+}
 
 Bool always() { return TRUE; }
 /// several players for one name in what follows: each of them counts, or has it done to him
@@ -168,13 +171,13 @@ Bool condHasPower(const RA3ScriptCondition *c)
 
 Bool condParityMoreOn()
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
+	return TheGlobalData && TheGlobalData->m_ra3Only && (RA3Pathfinder::ra3Rules4Game() || Sage::cc3CampaignMissionsOn())
 		&& isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COND_PARITY_OLD"));
 }
 
 Bool opParityMoreOn()
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
+	return TheGlobalData && TheGlobalData->m_ra3Only && (RA3Pathfinder::ra3Rules4Game() || Sage::cc3CampaignMissionsOn())
 		&& isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD"));
 }
 
@@ -470,10 +473,20 @@ void opQuickVictory(const RA3ScriptAction *)
 	Lent::missionWon(1);
 }
 
-const RA3Tutorial::Objective *objective(const AsciiString &id)		// 0x4DFC60
+std::string objectiveIdMore(const RA3ScriptAction *a, Int i)
+{
+	const AsciiString &s = text(a, i);
+	if (s.isNotEmpty())
+		return s.str();
+	if (Sage::cc3CampaignMissionsOn())
+		return std::to_string(whole(a, i));
+	return std::string();
+}
+
+const RA3Tutorial::Objective *objective(const std::string &id)		// 0x4DFC60
 {
 	for (const RA3Tutorial::Objective &one : RA3Tutorial::state().objectives)
-		if (id == one.id.c_str())
+		if (id == one.id)
 			return &one;
 	return nullptr;
 }
@@ -481,7 +494,7 @@ const RA3Tutorial::Objective *objective(const AsciiString &id)		// 0x4DFC60
 /// 0x559E60: only a hidden one comes; 0x4DFB30: it is said when more than three frames have gone
 void opShowObjective(const RA3ScriptAction *a)
 {
-	const RA3Tutorial::Objective *one = objective(text(a, 0));
+	const RA3Tutorial::Objective *one = objective(objectiveIdMore(a, 0));
 	if (one != nullptr && one->status == RA3Tutorial::OBJECTIVE_HIDDEN)
 		RA3Tutorial::setObjectiveStatus(one->id.c_str(), RA3Tutorial::OBJECTIVE_ACTIVE, TheGameLogic->getFrame() > 3);
 }
@@ -489,7 +502,7 @@ void opShowObjective(const RA3ScriptAction *a)
 /// 0x559F60: one that is done is to be done again; nothing is said of that (0x4DFB30)
 void opObjectiveAgain(const RA3ScriptAction *a)
 {
-	const RA3Tutorial::Objective *one = objective(text(a, 0));
+	const RA3Tutorial::Objective *one = objective(objectiveIdMore(a, 0));
 	if (one != nullptr && one->status == RA3Tutorial::OBJECTIVE_COMPLETED)
 		RA3Tutorial::setObjectiveStatus(one->id.c_str(), RA3Tutorial::OBJECTIVE_ACTIVE, false);
 }
@@ -644,8 +657,8 @@ const std::unordered_map<std::string, MoreCondition> &conditions()
 	return s_conditions;
 }
 
-/// these are Red Alert 3's and Uprising's; GGC_RA3_SCRIPT_OPS_OLD=1, GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD=1: none of them
-Bool moreOn() { return Sage::isRedAlert3Family() && Lent::checked() && campaignScriptsP5On(); }
+/// these are SAGE 2.0's; GGC_RA3_SCRIPT_OPS_OLD=1, GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD=1: none of them
+Bool moreOn() { return (Sage::isRedAlert3Family() || Sage::cc3CampaignMissionsOn()) && Lent::checked() && campaignScriptsP5On(); }
 
 }	// namespace
 

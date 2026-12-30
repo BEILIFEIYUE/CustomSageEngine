@@ -251,6 +251,13 @@ public:
 	virtual void setFadeParameters(Int fadeFrames, Int direction) override;
 	virtual void set3DWireFrameMode(Bool enable) override { m_nextWireFrameEnabled = enable; }
 	virtual void forceCameraAreaConstraintRecalc() override { m_cameraAreaConstraintsValid = FALSE; }
+	virtual void restrictCameraToArea(const AsciiString &areaName) override
+	{
+		if (areaName.isNotEmpty())
+			setPolygonCameraConstraint112(areaName);
+		else
+			clearPolygonCameraConstraint112();
+	}
 	virtual void setGuardBandBias(const Coord2D *gb) override { m_guardBandBias.x = gb->x; m_guardBandBias.y = gb->y; }
 
 	// RA3 1.12 / CC3 1.9 camera diagnostics & polygon restriction API (used by scripts and ra3camera matrix tests)

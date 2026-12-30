@@ -9,6 +9,7 @@
 
 local ui = require("ui")
 local helpbox = require("cnc3.helpbox")
+local objectives = require("cnc3.objectives")
 
 local bar = {}
 
@@ -53,6 +54,15 @@ local PAGE_SLOTS = {
   SideBarInfantryPage            = 3,
   SideBarVehiclePage             = 4,
   SideBarAircraftPage            = 5,
+}
+
+local TAB_ELEMENTS = {
+  [0] = "selection_refinement_tab",
+  [1] = "main_structure_tab",
+  [2] = "other_structure_tab",
+  [3] = "infantry_tab",
+  [4] = "vehicle_tab",
+  [5] = "aircraft_tab",
 }
 
 local s = nil
@@ -182,6 +192,9 @@ local function tabSelectable(k)
   if not s or not s.pages[k] or not s.pages[k].stage then
     return false
   end
+  if TAB_ELEMENTS[k] and objectives.isElementDisabled(TAB_ELEMENTS[k]) then
+    return false
+  end
   if k == 0 then
     return s.chosen ~= nil and #s.chosen > 0
   end
@@ -285,6 +298,19 @@ end
 
 function bar.tab(k)
   return s and s.pages[k] and s.pages[k].tab
+end
+
+function bar.selectQueue(queueName)
+  if not s or not queueName or queueName == "" then
+    return false
+  end
+  local want = string.upper(tostring(queueName))
+  for k = 1, MAX_TAB do
+    if PAGES[k].queue == want then
+      return bar.select(k)
+    end
+  end
+  return false
 end
 
 local function hideListScrollPlaceholder(list)
@@ -766,6 +792,9 @@ local function showButton(slot, cmd, m)
   end
   slot.cmd, slot.making = cmd, m
   local enabled = (cmd.available or m ~= nil)
+  if cmd.name and objectives.isBuildDisabled(cmd.name) then
+    enabled = false
+  end
   if m and m.building and not m.ready and not m.held and b.clickDisabled then
     enabled = false
   end
@@ -1091,6 +1120,25 @@ end
 function bar.button(name)
   return (bar.findButton(function(cmd)
     return cmd.name == name
+  end))
+end
+
+function bar.buttonByNormalized(normTemplate)
+  if not normTemplate or normTemplate == "" then
+    return nil
+  end
+  local want = string.lower(tostring(normTemplate))
+  return (bar.findButton(function(cmd)
+    if not cmd.name then
+      return false
+    end
+    local low = string.lower(tostring(cmd.name))
+    if low:sub(1, 4) == "cc3_" or low:sub(1, 4) == "ra3_" then
+      low = low:sub(5)
+    elseif low:sub(1, 3) == "kw_" then
+      low = low:sub(4)
+    end
+    return low == want
   end))
 end
 

@@ -93,6 +93,7 @@
 #include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceLevelTemplate.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/GameLogic.h"
@@ -202,15 +203,16 @@ Bool scriptSwitchOn(const char *oldSwitch)
 }
 Bool scopeOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SCOPE_OLD")); }
 Bool firstEvalOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_FIRSTEVAL_OLD")); }
+Bool sage2ScriptsOn() { return Sage::isRedAlert3Family() || Sage::cc3CampaignMissionsOn(); }
 /// not set: the frame a script with a pause is asked first, and the team its conditions name, are settled as the map starts (0x57F610)
-Bool preparedOn() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_PREPARE_OLD")); }
+Bool preparedOn() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_PREPARE_OLD")); }
 /// not set: flags, counters and timers down to the last detail (0x58B390, 0x58AF90, 0x58AEC0, 0x591820, 0x600A80)
-Bool countersOn() { return Sage::isRedAlert3Family() && scopeOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COUNTER_OLD")); }
+Bool countersOn() { return sage2ScriptsOn() && scopeOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COUNTER_OLD")); }
 /// not set: what a map and its library maps say of scripts, cameras, objectives and hot spots is put together as the original does (0x868480,
 /// 0x530C70, 0x4DC4C0, 0x4EF950)
-Bool mapAsOriginal() { return Sage::isRedAlert3Family() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_MAP_OLD")); }
+Bool mapAsOriginal() { return sage2ScriptsOn() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_MAP_OLD")); }
 /// GGC_RA3_SCRIPT_LOOK_OLD (see RA3ScriptsMore.cpp): the way the camera went is what the player scrolled and turned (0x5EC230, 0x5EC4E0)
-Bool cameraTells() { return Sage::isRedAlert3Family() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_LOOK_OLD")); }
+Bool cameraTells() { return sage2ScriptsOn() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_LOOK_OLD")); }
 Bool sequenceOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEQ_OLD")); }
 Bool disabledRuleOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_DISABLED_OLD")); }
 Int s_handingOver = 0;	///< inside handOver (RA3ScriptOps.inl)
@@ -223,10 +225,14 @@ Bool rauScriptsOn()
 }
 /// GGC_RA3_SCRIPT_NAMES_OLD=1: the names in the scripts as before 12-25 (RA3ScriptsOld.inl). Not: as they are written, with the player they belong
 /// to (0x57FA80, 0x57F8E0, 0x573F90, 0x57FD70)
-Bool exactNames() { return Sage::isRedAlert3Family() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_NAMES_OLD")); }
+Bool exactNames() { return sage2ScriptsOn() && opsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_NAMES_OLD")); }
 Bool teamScriptsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_OLD")); }
 
-Bool ra3RulesOn() { return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family(); }
+Bool ra3RulesOn()
+{
+	return TheGlobalData && TheGlobalData->m_ra3Only
+		&& ((RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family()) || Sage::cc3CampaignMissionsOn());
+}
 Bool rauParityOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RAU_SCRIPT_PARITY_OLD")); }
 Bool coopNoStandInOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COOP_NO_STANDIN_OLD")); }
 Bool nameRefParityOn() { return ra3RulesOn() && exactNames() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_NAME_REF_OLD")); }
@@ -918,7 +924,7 @@ Bool isPointInsideTrigger(const Coord3D &pos, PolygonTrigger *trig)
 	ICoord3D pt;
 	// (85AB20's callers, E1) without the fraction. GGC_RA3_AREA_POINT_OLD=1: the nearest whole number
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AREA_POINT_OLD");
-	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
+	if (((RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame()) || Sage::cc3CampaignMissionsOn()) && !(old != nullptr && old[0] == '1'))
 	{
 		pt.x = (Int)pos.x;
 		pt.y = (Int)pos.y;
@@ -1835,7 +1841,7 @@ bool isUnitBusyInSequentialScript(const Object *u)
 			return true;
 	}
 	// (AI +1097: 73F6E0, 727930, 773E10)
-	if (Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SEQ_BUSY_OLD")))
+	if (sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SEQ_BUSY_OLD")))
 	{
 		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(u);
 		if (ai == nullptr)
@@ -1974,7 +1980,7 @@ void runActionsOnce(RA3Script *s, const RA3ScriptAction *actions)
 	* for every one there is of it, which is <This Team> meanwhile. A script of the kind that runs once is over, but for the rest of this round, when
 	* its conditions hold for one of them; the other list of actions ends it only when there is no such team. It goes from place to place, as they
 	* are then: one its own actions make at a place still to come has its turn too. GGC_RA3_SCRIPT_TEAM_LIVE_OLD=1: those there were as it began */
-Bool teamsLive() { return Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_LIVE_OLD")); }
+Bool teamsLive() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_LIVE_OLD")); }
 
 void askForEachTeam(RA3Script *s)
 {
@@ -3679,7 +3685,7 @@ Int activeMapBorderIndex()
 
 Bool mapBordersOn()
 {
-	return RA3Pathfinder::ra3Rules4Game() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_MAP_BORDER_OLD"));
+	return (RA3Pathfinder::ra3Rules4Game() || Sage::cc3CampaignMissionsOn()) && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_MAP_BORDER_OLD"));
 }
 
 Bool placeMapArea(Region3D &extent, Bool all)
@@ -3864,7 +3870,7 @@ Int specialPowerAvailabilityForPlayer(const Player *player, const char *powerNam
 
 Bool campaignScriptsP5On()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (!RA3Pathfinder::ra3Rules4Game() && !Sage::cc3CampaignMissionsOn()))
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD");
 	if (old && old[0] == '1')
@@ -4346,19 +4352,19 @@ Int counterOf(const std::string &key)
 Bool recheckedOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_RECHECK_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+	return sage2ScriptsOn() && !(old != nullptr && old[0] == '1');
 }
 
 Bool mostUsedOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_MOSTUSED_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+	return sage2ScriptsOn() && !(old != nullptr && old[0] == '1');
 }
 
 Bool sidesOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SIDES_OLD");
-	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+	return sage2ScriptsOn() && !(old != nullptr && old[0] == '1');
 }
 
 Bool checkedOpsOn()
@@ -4587,7 +4593,7 @@ Bool ownsTeamScripts()
 void forgetTeam(const Team &team)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_GONE_OLD");
-	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
+	if ((Sage::tiberiumGame() && !Sage::cc3CampaignMissionsOn()) || (old != nullptr && old[0] == '1'))
 		return;
 	MapScriptState &st = state();
 	std::vector<SequentialChain> &sequences = st.sequences;

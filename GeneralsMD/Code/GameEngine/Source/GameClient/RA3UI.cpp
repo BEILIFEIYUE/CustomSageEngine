@@ -1705,7 +1705,8 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 			|| m_player->root("saveload") != nullptr
 			|| m_player->root("yesnodialog") != nullptr
 			|| m_player->root("tacticalobjectivesdialog") != nullptr
-			|| m_player->root("tacticalplayerstatusdialog") != nullptr);
+			|| m_player->root("tacticalplayerstatusdialog") != nullptr
+			|| m_player->root("inteldatabase") != nullptr);
 		const bool modalOpen = cc3ModalOpen
 			|| m_player->root("igm_pausemenu") != nullptr
 			|| m_player->root("feg_m_optionssettings") != nullptr

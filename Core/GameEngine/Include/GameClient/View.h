@@ -287,6 +287,7 @@ public:
 
 	virtual Real getFXPitch() const { return 1.0f; }					///< returns the FX pitch angle
 	virtual void forceCameraAreaConstraintRecalc() {}
+	virtual void restrictCameraToArea( const AsciiString &areaName ) {}
 	virtual void setGuardBandBias( const Coord2D *gb ) = 0;
 
 protected:

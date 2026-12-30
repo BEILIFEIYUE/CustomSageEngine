@@ -2685,6 +2685,8 @@ bool resetSideCampaignProgress(const char *faction, bool testFile)
 		}
 		prefs.setInt(campIniKey(tag, "mission"), 1);
 	}
+	if (Sage::cc3CampaignMissionsOn() && !testFile)
+		RA3CampaignData5::clearCampaignFlags();
 	return prefs.write() != FALSE;
 }
 

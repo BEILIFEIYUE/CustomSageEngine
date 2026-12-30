@@ -232,13 +232,22 @@ struct ElementHotKeyGate
 
 const ElementHotKeyGate ELEMENT_HOTKEY_GATES[] = {
 	{"SellButton", "SellMode"},
+	{"SELL_BUTTON", "SellMode"},
 	{"RepairButton", "ToggleRepairMode"},
+	{"TOGGLE_REPAIR_BUTTON", "ToggleRepairMode"},
+	{"PowerButton", "TogglePowerMode"},
+	{"TOGGLE_POWER_BUTTON", "TogglePowerMode"},
 	{"SelectionRefinementTab", "SideBarSelectionRefinementPage"},
 	{"MainStructuresTab", "SideBarMainStructurePage"},
+	{"MAIN_STRUCTURE_TAB", "SideBarMainStructurePage"},
 	{"OtherStructuresTab", "SideBarOtherStructurePage"},
+	{"OTHER_STRUCTURE_TAB", "SideBarOtherStructurePage"},
 	{"InfantryTab", "SideBarInfantryPage"},
+	{"INFANTRY_TAB", "SideBarInfantryPage"},
 	{"VehicleTab", "SideBarVehiclePage"},
+	{"VEHICLE_TAB", "SideBarVehiclePage"},
 	{"AircraftTab", "SideBarAircraftPage"},
+	{"AIRCRAFT_TAB", "SideBarAircraftPage"},
 	{"WatercraftTab", "SideBarWatercraftPage"},
 	{"AttackMoveButton", "AttackMove"},
 	{"ForceAttackButton", "ForceAttack"},
@@ -611,6 +620,8 @@ void update()
 
 void onGameReset()
 {
+	if (Sage::cc3CampaignMissionsOn() && RA3CampaignData5::isMissionActive())
+		RA3CampaignData5::captureMissionEndObjectives();
 	RA3CampaignData5::clearHotSpotMarkers(false);
 	g_pendingSubtitles.clear();
 	if (g_state.active)
@@ -1847,6 +1858,45 @@ void clearScriptEvent(const char *name)
 			it = g_state.triggeredEvents.erase(it);
 		else
 			++it;
+	}
+}
+
+void requestProductionQueueTab(const char *tabName, int tabIndex)
+{
+	if (!g_state.active)
+		g_state.active = true;
+	if (tabName && *tabName)
+	{
+		g_state.requestedQueueTab = tabName;
+	}
+	else
+	{
+		static const char *const kQueueNames[] = {
+			"MAIN_STRUCTURE", "OTHER_STRUCTURE", "INFANTRY", "VEHICLE", "AIRCRAFT", "UPGRADE", "WATERCRAFT"
+		};
+		if (tabIndex >= 0 && tabIndex < static_cast<int>(sizeof(kQueueNames) / sizeof(kQueueNames[0])))
+			g_state.requestedQueueTab = kQueueNames[tabIndex];
+		else
+			g_state.requestedQueueTab.clear();
+	}
+	if (!g_state.requestedQueueTab.empty())
+		++g_state.requestedQueueTabSerial;
+}
+
+void pushNewIntelPopup(const char *entryId)
+{
+	if (!g_state.active)
+		g_state.active = true;
+	g_state.lastNewIntelEntryId = entryId ? entryId : "";
+	++g_state.newIntelPopupSerial;
+}
+
+void ackNewIntelPopup(unsigned serial)
+{
+	if (g_state.newIntelPopupSerial == serial)
+	{
+		g_state.newIntelPopupSerial = 0;
+		g_state.lastNewIntelEntryId.clear();
 	}
 }
 

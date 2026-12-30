@@ -22,6 +22,7 @@ local helpbox = require("cnc3.helpbox")
 local pausemenu = require("cnc3.pausemenu")
 local commandbar = require("cnc3.commandbar")
 local selection = require("cnc3.selection")
+local objectives = require("cnc3.objectives")
 
 local hud = {}
 
@@ -509,15 +510,17 @@ end
 
 local MODE_BUTTON_DEFS = {
   { name = "sellButton",         btn = "CommandModeButtonButton", bg = "CommandModeButtonBackground", img = "SellButtonImage",
-    mode = "sell",   enabled = true,  title = "NAME:SellMode",        desc = "DESC:SellMode",        slot = "SellMode",         fallback = "Sell" },
+    mode = "sell",   element = "sell_button",          enabled = true,  title = "NAME:SellMode",        desc = "DESC:SellMode",        slot = "SellMode",         fallback = "Sell" },
   { name = "powerButton",        btn = "CommandModeButtonButton", bg = "CommandModeButtonBackground", img = "PowerButtonImage",
-    mode = nil,      enabled = false, title = "NAME:TogglePowerMode", desc = "DESC:TogglePowerMode", slot = "TogglePowerMode",  fallback = "Toggle Power" },
+    mode = nil,      element = "toggle_power_button",  enabled = false, title = "NAME:TogglePowerMode", desc = "DESC:TogglePowerMode", slot = "TogglePowerMode",  fallback = "Toggle Power" },
   { name = "repairButton",       btn = "CommandModeButtonButton", bg = "CommandModeButtonBackground", img = "RepairButtonImage",
-    mode = "repair", enabled = true,  title = "NAME:RepairMode",      desc = "DESC:RepairMode",      slot = "ToggleRepairMode", fallback = "Repair" },
+    mode = "repair", element = "toggle_repair_button", enabled = true,  title = "NAME:RepairMode",      desc = "DESC:RepairMode",      slot = "ToggleRepairMode", fallback = "Repair" },
   { name = "intelDBButton",      btn = "ObjectivesButtonButton",  bg = "IDButtonBackground",          img = "IDButtonImage",
-    mode = nil,      enabled = false, title = "NAME:IntelDBButton",   desc = "DESC:IntelDBButton",   slot = nil,                fallback = "Intelligence Database" },
+    action = "intel", element = "intel_db_button",     enabled = false, title = "NAME:IntelDBButton",   desc = "DESC:IntelDBButton",   slot = nil,                fallback = "Intelligence Database" },
+  { name = "objectivesButton",   btn = "ObjectivesButtonButton",  bg = "ObjectivesButtonBackground",  img = "ObjectivesButtonImage",
+    action = "objectives", element = "objectives_button", enabled = true, title = "NAME:ObjectivesButton", desc = "DESC:ObjectivesButton", slot = nil,            fallback = "Mission Objectives" },
   { name = "playerStatusButton", btn = "ObjectivesButtonButton",  bg = "ObjectivesButtonBackground",  img = "PlayerStatusButtonImage",
-    action = "status", enabled = true, title = "TacticalPlayerStatusDialog:Title", desc = "DESC:PlayerStatusButton", slot = nil, fallback = "Player Status" },
+    action = "status", element = "player_status_button", enabled = true, title = "TacticalPlayerStatusDialog:Title", desc = "DESC:PlayerStatusButton", slot = nil, fallback = "Player Status" },
 }
 
 local modeState = nil
@@ -729,8 +732,7 @@ local function attachCommandModeBar(stage, skinFn, baseFaction)
     return
   end
   skinFn(stage)
-  -- Hide overlapping unused buttons & flashers at (102.3, 0) and (142.3, 0)
-  for _, hideName in ipairs({ "messengerButton", "objectivesButton", "objectivesButtonFlashyThingy", "intelDBButtonFlashyThingy" }) do
+  for _, hideName in ipairs({ "messengerButton", "objectivesButtonFlashyThingy", "intelDBButtonFlashyThingy" }) do
     local c = stage:child(hideName)
     if c then
       c:gotoAndStop(1)
@@ -747,6 +749,10 @@ local function attachCommandModeBar(stage, skinFn, baseFaction)
     mode = nil,
     buttons = {},
     byName = {},
+    objFlasher = stage:child("objectivesButtonFlashyThingy"),
+    intelFlasher = stage:child("intelDBButtonFlashyThingy"),
+    objFlashing = false,
+    intelFlashing = false,
   }
 
   for _, def in ipairs(MODE_BUTTON_DEFS) do
@@ -801,12 +807,68 @@ local function attachCommandModeBar(stage, skinFn, baseFaction)
           setCommandMode(def.mode)
         elseif def.action == "status" then
           pausemenu.toggleStatus()
+        elseif def.action == "objectives" then
+          objectives.toggleDialog()
+        elseif def.action == "intel" then
+          objectives.toggleIntel()
         end
       end)
       syncModeButton(b)
       modeState.buttons[#modeState.buttons + 1] = b
       modeState.byName[def.name] = b
     end
+  end
+end
+
+local function updateCommandModeBar()
+  if not modeState or not modeState.stage or not modeState.stage.alive then
+    return
+  end
+  local inMission = objectives.isMissionMode()
+  for _, b in ipairs(modeState.buttons) do
+    local def = b.def
+    local vis = true
+    local en = def.enabled == true
+    if def.name == "objectivesButton" then
+      vis = inMission
+      en = inMission
+    elseif def.name == "playerStatusButton" then
+      vis = not inMission
+      en = not inMission
+    elseif def.name == "intelDBButton" then
+      en = inMission
+    end
+    if en and def.element and objectives.isElementDisabled(def.element) then
+      en = false
+    end
+    if b.clip and b.clip.alive then
+      if b.clip.visible ~= vis then
+        b.clip.visible = vis
+      end
+      if b.enabled ~= en then
+        b.enabled = en
+        if not en and def.mode and modeState.mode == def.mode then
+          setCommandMode(nil)
+        end
+        syncModeButton(b)
+      end
+    end
+  end
+
+  local wantObjFlash = inMission and objectives.hasUnreadObjectives()
+  if modeState.objFlasher and modeState.objFlasher.alive and wantObjFlash ~= modeState.objFlashing then
+    modeState.objFlashing = wantObjFlash
+    modeState.objFlasher.enabled = false
+    modeState.objFlasher.visible = wantObjFlash
+    modeState.objFlasher:gotoAndPlay(wantObjFlash and "_play" or "_stop")
+  end
+
+  local wantIntelFlash = inMission and objectives.hasUnreadIntel()
+  if modeState.intelFlasher and modeState.intelFlasher.alive and wantIntelFlash ~= modeState.intelFlashing then
+    modeState.intelFlashing = wantIntelFlash
+    modeState.intelFlasher.enabled = false
+    modeState.intelFlasher.visible = wantIntelFlash
+    modeState.intelFlasher:gotoAndPlay(wantIntelFlash and "_play" or "_stop")
   end
 end
 
@@ -901,7 +963,7 @@ local function sendPlayerPower(source, powerName, t)
 end
 
 local function usePlayerPower(pw)
-  if not powerState or not pw or not pw.usable or (pw.ready or 0) < 1 then
+  if not powerState or not pw or not pw.usable or (pw.ready or 0) < 1 or objectives.isPowerDisabled(pw.name) then
     ui.sound("GuiDisabledCommandButtonClick")
     return false
   end
@@ -1040,7 +1102,7 @@ local function updatePowers(ms)
     if pw and bttn and bttn.alive then
       slot.power = pw
       local ready = pw.ready or 0
-      local enabled = pw.usable and ready >= 1
+      local enabled = pw.usable and ready >= 1 and not objectives.isPowerDisabled(pw.name)
       local want = enabled and "_up" or "_disabled"
       if slot.state ~= want then
         slot.state = want
@@ -1067,6 +1129,28 @@ local function updatePowers(ms)
       end
     end
   end
+end
+
+local function powerButtonByNormalized(normPower)
+  local ps = powerState
+  if not ps or not normPower or normPower == "" then
+    return nil
+  end
+  local want = string.lower(tostring(normPower))
+  for _, slot in ipairs(ps.slots or {}) do
+    if slot.power and slot.power.name and (slot.bttn or slot.stage) then
+      local low = string.lower(tostring(slot.power.name))
+      if low:sub(1, 4) == "cc3_" or low:sub(1, 4) == "ra3_" then
+        low = low:sub(5)
+      elseif low:sub(1, 3) == "kw_" then
+        low = low:sub(4)
+      end
+      if low == want then
+        return slot.bttn or slot.stage
+      end
+    end
+  end
+  return nil
 end
 
 -- --- Special Power Timers (`main.specialPowerTimerDisplay` -> TacticalHUDSpecialPowerTimers) -----
@@ -1243,20 +1327,31 @@ local function updateEndgame(ms)
     endgameState = { result = res, elapsed = 0, prompted = false, closed = false }
   end
   endgameState.elapsed = endgameState.elapsed + (ms or 0)
-  if not endgameState.prompted and endgameState.elapsed >= 2000 and not pausemenu.isOpen() and not dialogs.isOpen() then
-    endgameState.prompted = true
-    local titleKey = (res == "victory") and "APT:Victorious" or ((res == "defeat") and "APT:Defeat" or "APT:EndGameOver")
-    local fallbackTitle = (res == "victory") and "VICTORIOUS" or ((res == "defeat") and "DEFEATED" or "GAME OVER")
-    dialogs.confirm({
-      title = widgets.str(titleKey, fallbackTitle),
-      message = widgets.str("GUI:ReturnToMenu", fallbackTitle),
-      yesLabel = "$Continue",
-      noLabel = "$Cancel",
-      onYes = function()
-        if endgameState then endgameState.closed = true end
+  if not endgameState.prompted and not pausemenu.isOpen() and not dialogs.isOpen() and not objectives.isModalOpen() then
+    local cm = game.campaignMission and game.campaignMission() or nil
+    if res == "victory" and cm and cm.active then
+      if endgameState.elapsed >= 1500 and not (game.endScreenWaits and game.endScreenWaits()) then
+        endgameState.prompted = true
+        endgameState.closed = true
         game.exitGame()
-      end,
-    })
+      end
+      return
+    end
+    if endgameState.elapsed >= 2000 then
+      endgameState.prompted = true
+      local titleKey = (res == "victory") and "APT:Victorious" or ((res == "defeat") and "APT:Defeat" or "APT:EndGameOver")
+      local fallbackTitle = (res == "victory") and "VICTORIOUS" or ((res == "defeat") and "DEFEATED" or "GAME OVER")
+      dialogs.confirm({
+        title = widgets.str(titleKey, fallbackTitle),
+        message = widgets.str("GUI:ReturnToMenu", fallbackTitle),
+        yesLabel = "$Continue",
+        noLabel = "$Cancel",
+        onYes = function()
+          if endgameState then endgameState.closed = true end
+          game.exitGame()
+        end,
+      })
+    end
   end
 end
 
@@ -1338,6 +1433,27 @@ function hud.onShow(screen)
   )
   attachPowers(hud.parts["tacticalhudplayerpowersbar"], skinFn)
   attachTimers(hud.parts["tacticalhudspecialpowertimers"])
+  objectives.attach(
+    screen,
+    hud.parts["tacticalhudradar"],
+    radarState and radarState.panel,
+    radarState and radarState.surface,
+    skinFn,
+    fInfo.base,
+    {
+      hideHelp = function() helpbox.hide() end,
+      tab = function(k) return commandbar.tab(k) end,
+      selectedTab = function() return commandbar.selected() end,
+      selectQueue = function(q) return commandbar.selectQueue(q) end,
+      isPlacing = function() return commandbar.placing() ~= nil end,
+      buildButton = function(norm) return commandbar.buttonByNormalized(norm) end,
+      powerButton = function(norm) return powerButtonByNormalized(norm) end,
+      abilityButton = function(ref) return selection.abilityButtonFor(ref) end,
+      commonButton = function(nm) return selection.commandButton(nm) end,
+      modeButton = function(nm) return hud.modeButton(nm) end,
+    }
+  )
+  updateCommandModeBar()
 
   local p = game.player()
   if p then
@@ -1359,10 +1475,12 @@ function hud.onUpdate(screen, ms)
   selection.update(ms)
   updateRadar()
   updateTimers(ms)
+  updateCommandModeBar()
+  objectives.update(ms)
   if modeState and modeState.mode then
     updateModeCursor(ui.mouse())
   end
-  if pausemenu.isOpen() or pausemenu.isStatusOpen() then
+  if pausemenu.isOpen() or pausemenu.isStatusOpen() or objectives.isModalOpen() then
     helpbox.hide()
   else
     helpbox.update(ms)
@@ -1378,8 +1496,12 @@ function hud.toggle()
 end
 
 function hud.onKey(screen, key, down, repeated, shift, caps, ctrl, alt, slot)
-  if pausemenu.isOpen() or pausemenu.isStatusOpen() or dialogs.isOpen() then
+  if pausemenu.isOpen() or pausemenu.isStatusOpen() or dialogs.isOpen() or objectives.isModalOpen() then
     return false
+  end
+
+  if objectives.onKey(key, down, repeated, slot) then
+    return true
   end
 
   -- ESC cancels active building placement, targeted aim, or sell/repair mode first; otherwise opens Pause Menu
@@ -1408,10 +1530,24 @@ function hud.onKey(screen, key, down, repeated, shift, caps, ctrl, alt, slot)
     end
     if down and not repeated then
       if slot == "SellMode" then
-        setCommandMode("sell")
+        if not objectives.isElementDisabled("sell_button") then
+          setCommandMode("sell")
+        end
         return true
       elseif slot == "ToggleRepairMode" then
-        setCommandMode("repair")
+        if not objectives.isElementDisabled("toggle_repair_button") then
+          setCommandMode("repair")
+        end
+        return true
+      elseif slot == "ToggleObjectivesDialog" or slot == "OpenObjectives" then
+        if objectives.isMissionMode() then
+          objectives.toggleDialog()
+        end
+        return true
+      elseif slot == "ToggleIntelDB" or slot == "OpenIntelDB" then
+        if objectives.isMissionMode() and not objectives.isElementDisabled("intel_db_button") then
+          objectives.toggleIntel()
+        end
         return true
       end
       local pSlot = slot and tonumber(slot:match("^PlayerPowerButtonSlot(%d+)$"))
@@ -1439,6 +1575,7 @@ function hud.onHide()
   end
   pausemenu.close()
   pausemenu.closeStatus()
+  objectives.detach()
   commandbar.detach()
   selection.detach()
   helpbox.detach()
@@ -1465,6 +1602,10 @@ end
 
 function hud.pauseMenu()
   return pausemenu
+end
+
+function hud.objectives()
+  return objectives
 end
 
 function hud.mode()

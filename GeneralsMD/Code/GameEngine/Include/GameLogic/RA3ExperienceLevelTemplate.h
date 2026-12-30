@@ -153,6 +153,7 @@ public:
 	/// matching the current SP / MP game mode.
 	const RA3ExperienceLevelTemplate *findNextLevel(const ThingTemplate *tmpl, Int currentRank, Bool isSinglePlayer) const;
 	const RA3ExperienceLevelTemplate *findLevelByRank(const ThingTemplate *tmpl, Int rank, Bool isSinglePlayer) const;
+	const RA3ExperienceLevelTemplate *findByName(const char *name) const;
 
 	/// Count of contiguous ranks starting from Rank 1 (0 if template has no ExperienceLevelTemplate entries)
 	Int countContiguousRanks(const ThingTemplate *tmpl, Bool isSinglePlayer) const;

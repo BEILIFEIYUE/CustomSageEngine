@@ -2382,8 +2382,10 @@ local function summarySelectTab(tabId)
     s.sumBackFallback.visible = (tabSpec.aptLabel == "_stats")
   end
 
-  if tabId == "objectives" or tabId == "intel" then
-    summaryAttachAwards(s.msScreen, s.faction, s.difficulty, true, tabId == "intel")
+  if s.won ~= false then
+    local rib1 = (s.hasAllBonus == true) or (not s.hasRuntimeObjectives and tabId == "objectives")
+    local rib2 = (s.hasNewIntel == true) or (not s.hasRuntimeObjectives and tabId == "intel")
+    summaryAttachAwards(s.msScreen, s.faction, s.difficulty, rib1, rib2)
   end
 
   local th = widgets.theme()
@@ -2409,7 +2411,13 @@ local function summarySelectTab(tabId)
     rows[#rows + 1] = { cols = { "Faction / Theater", string.format("%s  —  %s", s.faction, s.sumActTitle) }, colColors = { th.textDim, widgets.factionInfo(s.faction).color }, disabled = true }
     rows[#rows + 1] = { cols = { "Difficulty", difficultyLabel(s.difficulty) }, colColors = { th.textDim, th.gold }, disabled = true }
     rows[#rows + 1] = { cols = { "Status", s.outcomeBanner }, colColors = { th.textDim, s.won == false and th.accentBright or th.gold }, disabled = true }
-    rows[#rows + 1] = { cols = { "Objectives Recorded", tostring(m and #(m.objectives or {}) or 0) }, colColors = { th.textDim, th.textBright }, disabled = true }
+    if s.hasRuntimeObjectives then
+      rows[#rows + 1] = { cols = { "Primary Objectives", string.format("%d / %d", s.primDone or 0, s.primTotal or 0) }, colColors = { th.textDim, th.textBright }, disabled = true }
+      rows[#rows + 1] = { cols = { "Bonus Objectives", (s.bonusTotal or 0) > 0 and string.format("%d / %d", s.bonusDone or 0, s.bonusTotal or 0) or "0 / 0" }, colColors = { th.textDim, s.hasAllBonus and th.gold or th.textBright }, disabled = true }
+      rows[#rows + 1] = { cols = { "New Intel Gathered", tostring(s.newIntelCount or 0) }, colColors = { th.textDim, (s.newIntelCount or 0) > 0 and th.gold or th.textBright }, disabled = true }
+    else
+      rows[#rows + 1] = { cols = { "Objectives Recorded", tostring(m and #(m.objectives or {}) or 0) }, colColors = { th.textDim, th.textBright }, disabled = true }
+    end
     rows[#rows + 1] = { cols = { "Faction Intel Entries", tostring(#(s.relatedIntel or {})) }, colColors = { th.textDim, th.textBright }, disabled = true }
     rows[#rows + 1] = { isHeader = true, cols = { "=== TACTICAL BRIEFING ===", "" }, color = th.gold }
     local brief = missionBriefingOf(m)
@@ -2418,34 +2426,65 @@ local function summarySelectTab(tabId)
     end
 
   elseif tabId == "objectives" then
-    rows[#rows + 1] = { isHeader = true, cols = { "=== MISSION OBJECTIVES ===", "STATUS" }, color = th.gold }
-    local objs = (m and m.objectives) or {}
-    if #objs > 0 then
-      for idx, rawObj in ipairs(objs) do
-        local txt = widgets.str(rawObj, rawObj)
-        local stStr = (s.won == true) and "[COMPLETED]" or ((s.won == false) and "[INCOMPLETE]" or "[ASSIGNED]")
-        local stCol = (s.won == true) and th.gold or ((s.won == false) and th.accentBright or th.text)
+    if s.hasRuntimeObjectives and s.lastObjectives and #s.lastObjectives > 0 then
+      local prim, bon = {}, {}
+      for _, o in ipairs(s.lastObjectives) do
+        if o.bonus then bon[#bon + 1] = o else prim[#prim + 1] = o end
+      end
+      local function emitRuntimeGroup(headerText, list)
+        if #list == 0 then return end
+        rows[#rows + 1] = { isHeader = true, cols = { headerText, "STATUS" }, color = th.gold }
+        for idx, o in ipairs(list) do
+          local rawKey = (o.title and o.title ~= "") and o.title or (o.description or "")
+          local txt = widgets.str(rawKey, rawKey)
+          local stStr, stCol
+          if o.status == "completed" then
+            stStr, stCol = "[COMPLETED]", th.gold
+          elseif o.status == "failed" then
+            stStr, stCol = "[FAILED]", th.accentBright
+          else
+            stStr, stCol = "[INCOMPLETE]", th.textDim
+          end
+          local ord = tonumber(o.ordinal) or idx
+          rows[#rows + 1] = {
+            cols = { string.format("%02d. %s", ord, txt), stStr },
+            colColors = { th.textBright, stCol },
+            disabled = true,
+          }
+        end
+      end
+      emitRuntimeGroup("=== PRIMARY OBJECTIVES ===", prim)
+      emitRuntimeGroup("=== BONUS OBJECTIVES ===", bon)
+    else
+      rows[#rows + 1] = { isHeader = true, cols = { "=== MISSION OBJECTIVES ===", "STATUS" }, color = th.gold }
+      local objs = (m and m.objectives) or {}
+      if #objs > 0 then
+        for idx, rawObj in ipairs(objs) do
+          local txt = widgets.str(rawObj, rawObj)
+          local stStr = (s.won == true) and "[COMPLETED]" or ((s.won == false) and "[INCOMPLETE]" or "[ASSIGNED]")
+          local stCol = (s.won == true) and th.gold or ((s.won == false) and th.accentBright or th.text)
+          rows[#rows + 1] = {
+            cols = { string.format("%d. %s", idx, txt), stStr },
+            colColors = { th.textBright, stCol },
+            disabled = true,
+          }
+        end
+      else
         rows[#rows + 1] = {
-          cols = { string.format("%d. %s", idx, txt), stStr },
-          colColors = { th.textBright, stCol },
+          cols = { "1. Complete all tactical directives in " .. s.sumMissionTitle, (s.won == true) and "[COMPLETED]" or "[ACTIVE]" },
+          colColors = { th.textBright, th.gold },
           disabled = true,
         }
       end
-    else
-      rows[#rows + 1] = {
-        cols = { "1. Complete all tactical directives in " .. s.sumMissionTitle, (s.won == true) and "[COMPLETED]" or "[ACTIVE]" },
-        colColors = { th.textBright, th.gold },
-        disabled = true,
-      }
     end
 
   elseif tabId == "intel" then
     rows[#rows + 1] = { isHeader = true, cols = { "=== RELATED INTELLIGENCE ARCHIVES ===", "CATEGORY" }, color = th.gold }
     for _, ie in ipairs(s.relatedIntel or {}) do
-      local tag = ie.unlocked and "[UNLOCKED] " or "[ARCHIVE] "
+      local tag = ie.newlyAcquired and "[NEWLY ACQUIRED] " or (ie.unlocked and "[UNLOCKED] " or "[ARCHIVE] ")
       rows[#rows + 1] = {
         cols = { tag .. tostring(ie.title or ie.entryId), tostring(ie.catTitle or ie.categoryId) },
-        colColors = { ie.unlocked and th.gold or th.textBright, th.textDim },
+        colColors = { (ie.newlyAcquired or ie.unlocked) and th.gold or th.textBright, th.textDim },
         disabled = true,
       }
       if ie.header and ie.header ~= "" and ie.header ~= ie.title then
@@ -2536,42 +2575,76 @@ local function setupMissionSummary(screen)
     end
   end
 
+  local summaryMusic = ""
   if cf and cf.tows and mObj then
     for _, tw in ipairs(cf.tows) do
-      if tonumber(tw.index) == tonumber(mObj.towIndex) and tw.summaryMusic and tw.summaryMusic ~= "" and game.music then
-        game.music(tw.summaryMusic)
+      if tonumber(tw.index) == tonumber(mObj.towIndex) and tw.summaryMusic and tw.summaryMusic ~= "" then
+        summaryMusic = tw.summaryMusic
+        if game.music then
+          game.music(summaryMusic)
+        end
         break
       end
     end
   end
 
-  -- Gather faction-related Intel entries from game.intelCatalog()
+  local newIntelList = (type(s.args.lastUnlockedIntel) == "table") and s.args.lastUnlockedIntel or {}
+  local newIntelSet = {}
+  for _, eid in ipairs(newIntelList) do
+    newIntelSet[string.lower(tostring(eid))] = true
+  end
+
+  -- Gather newly acquired + faction-related Intel entries from game.intelCatalog()
   local rawIntel = (game.intelCatalog and game.intelCatalog()) or { categories = {}, entries = {} }
   local catTitles = {}
   for _, c in ipairs(rawIntel.categories or {}) do
     catTitles[tostring(c.id or "")] = c.title or c.id
   end
-  local relIntel = {}
+  local newRelIntel, otherRelIntel = {}, {}
   for _, e in ipairs(rawIntel.entries or {}) do
+    local eidLow = string.lower(tostring(e.entryId or ""))
+    local isNew = (newIntelSet[eidLow] == true)
     local cid = string.lower(tostring(e.categoryId or ""))
     local wantLow = string.lower(fac)
-    if widgets.isKW() or cid:find(wantLow, 1, true) or (fac == "Alien" and cid:find("scrin", 1, true)) then
-      relIntel[#relIntel + 1] = {
+    if isNew or widgets.isKW() or cid:find(wantLow, 1, true) or (fac == "Alien" and cid:find("scrin", 1, true)) then
+      local rec = {
         categoryId = e.categoryId,
         catTitle = catTitles[tostring(e.categoryId or "")] or e.categoryId,
         entryId = e.entryId,
         title = e.title,
         header = e.header,
-        unlocked = e.unlocked,
+        unlocked = e.unlocked or isNew,
+        newlyAcquired = isNew,
       }
-      if #relIntel >= 16 then
-        break
+      if isNew then
+        newRelIntel[#newRelIntel + 1] = rec
+      elseif #otherRelIntel < 16 then
+        otherRelIntel[#otherRelIntel + 1] = rec
       end
+    end
+  end
+  local relIntel = {}
+  for _, r in ipairs(newRelIntel) do relIntel[#relIntel + 1] = r end
+  for _, r in ipairs(otherRelIntel) do
+    if #relIntel >= 20 then break end
+    relIntel[#relIntel + 1] = r
+  end
+
+  local lastObjectives = (type(s.args.lastObjectives) == "table") and s.args.lastObjectives or {}
+  local primDone, primTotal, bonusDone, bonusTotal = 0, 0, 0, 0
+  for _, o in ipairs(lastObjectives) do
+    if o.bonus then
+      bonusTotal = bonusTotal + 1
+      if o.status == "completed" then bonusDone = bonusDone + 1 end
+    else
+      primTotal = primTotal + 1
+      if o.status == "completed" then primDone = primDone + 1 end
     end
   end
 
   s.faction = fac
   s.cf = cf
+  s.summaryMusic = summaryMusic
   s.missionIdx = mIdx
   s.totalMissions = tonumber(s.args.missionCount) or totalMissions
   s.missionObj = mObj
@@ -2579,6 +2652,13 @@ local function setupMissionSummary(screen)
   s.won = s.args.won -- true / false / nil (debrief preview)
   s.postgame = s.args.postgame or (game.postgame and game.postgame()) or nil
   s.relatedIntel = relIntel
+  s.lastObjectives = lastObjectives
+  s.hasRuntimeObjectives = (#lastObjectives > 0)
+  s.primDone, s.primTotal = primDone, primTotal
+  s.bonusDone, s.bonusTotal = bonusDone, bonusTotal
+  s.hasAllBonus = (bonusTotal > 0 and bonusDone == bonusTotal)
+  s.newIntelCount = #newIntelList
+  s.hasNewIntel = (#newIntelList > 0)
   s.sumMissionTitle = missionTitleOf(mObj)
   s.sumActTitle = actTitle
   s.outcomeBanner = (s.won == true and "MISSION ACCOMPLISHED — VICTORY")
@@ -2671,6 +2751,71 @@ local function setupMissionSummary(screen)
   end
 
   summarySelectTab((s.args and s.args.tab) or "summary")
+
+  -- Fullscreen 16:9 letterboxed Victory / Campaign Finale FMV playback on fresh victory return from game
+  if s.args and s.args.fromGame == true and s.won == true and mObj then
+    local victoryMovies = {}
+    local seenMv = {}
+    local function addMovies(list, fallbackSingle)
+      if type(list) == "table" and #list > 0 then
+        for _, fn in ipairs(list) do
+          local low = string.lower(tostring(fn or ""))
+          if low ~= "" and not seenMv[low] then
+            seenMv[low] = true
+            victoryMovies[#victoryMovies + 1] = fn
+          end
+        end
+      elseif type(fallbackSingle) == "string" and fallbackSingle ~= "" then
+        local low = string.lower(fallbackSingle)
+        if not seenMv[low] then
+          seenMv[low] = true
+          victoryMovies[#victoryMovies + 1] = fallbackSingle
+        end
+      end
+    end
+
+    addMovies(mObj.victoryMovieFiles, mObj.victoryMovieName)
+    if s.missionIdx >= s.totalMissions and cf then
+      if s.args.useAlternateFinale == true and ((cf.alternateFinalMovieFiles and #cf.alternateFinalMovieFiles > 0) or (cf.alternateFinalMovieName and cf.alternateFinalMovieName ~= "")) then
+        addMovies(cf.alternateFinalMovieFiles, cf.alternateFinalMovieName)
+      else
+        addMovies(cf.finalMovieFiles, cf.finalMovieName)
+      end
+    end
+
+    if #victoryMovies > 0 then
+      s.cc3MovieBackdrop = widgets.rect(screen, 0, 0, 1024, 768, 0x000000, 1.0, 59995, "cc3VictoryMovieBackdrop")
+      if s.cc3MovieBackdrop then s.cc3MovieBackdrop.visible = false end
+      s.cc3MovieSurface = widgets.rect(screen, 0, 96, 1024, 576, 0xFFFFFF, 1.0, 60000, "cc3VictoryMovie")
+      if s.cc3MovieSurface then
+        s.cc3MovieSurface.image = nil
+        s.cc3MovieSurface.visible = false
+      end
+      s.cc3MovieHit = widgets.rect(screen, 0, 0, 1024, 768, 0x000000, 0.001, 60010, "cc3VictoryMovieHit")
+      if s.cc3MovieHit then
+        s.cc3MovieHit.visible = false
+        s.cc3MovieHit.enabled = false
+        s.cc3MovieHit:on("click", function()
+          cc3FinishFullScreenMovie()
+        end)
+      end
+      s.cc3SubBg = widgets.rect(screen, 200, CC3_SUBTITLE_Y, 100, 100, 0x000000, 0.72, 60020, "cc3VictorySubBg")
+      if s.cc3SubBg then s.cc3SubBg.visible = false end
+      s.cc3SubLbl = widgets.label(screen, "", 220, CC3_SUBTITLE_Y + 3, {
+        size = CC3_SUBTITLE_FONT,
+        color = 0xFFFFFF,
+        outline = true,
+        depth = 60021,
+      })
+      if s.cc3SubLbl then s.cc3SubLbl.setVisible(false) end
+
+      cc3StartFullScreenMovie(victoryMovies, "victory", function()
+        if s and s.summaryMusic and s.summaryMusic ~= "" and game.music then
+          game.music(s.summaryMusic)
+        end
+      end)
+    end
+  end
 end
 
 -- ===================================================================================================

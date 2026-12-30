@@ -32,6 +32,8 @@
 #include <string>
 #include <vector>
 
+class AsciiString;
+class SageAssetManager;
 class Snapshot;
 
 namespace RA3CampaignData5
@@ -85,12 +87,24 @@ struct SummaryStats
 	int activeHotSpotMarkers = 0;
 };
 
+struct MissionEndObjectiveSummary
+{
+	std::string id;
+	std::string title;
+	std::string description;
+	bool bonus = false;
+	int status = 0;
+	int ordinal = 0;
+};
+
 struct ActiveCampaignMission
 {
 	bool active = false;
 	bool wasCampaign = false;
 	bool lastWon = false;
+	bool useAlternateFinale = false;
 	std::string faction;
+	std::string missionId;
 	int mission = 0;
 	int missionCount = 0;
 	std::string difficulty;
@@ -102,6 +116,8 @@ struct ActiveCampaignMission
 	std::string commanderPortrait;
 	std::string commanderPersonality;
 	std::string commanderOverridePersonality;
+	std::vector<MissionEndObjectiveSummary> lastObjectives;
+	std::vector<std::string> lastUnlockedIntel;
 };
 
 Bool campaignData5On();
@@ -115,9 +131,9 @@ void onGameReset();
 SummaryStats summaryStats();
 
 // 3. Single-Player 3D Campaign Mission Launcher & Completion Flow (Route 3, GGC_RA3_CAMPAIGN_MISSION_R3_OLD)
-bool startMission(const char *faction, int mission1Based, const char *difficulty, class AsciiString &why,
+bool startMission(const char *faction, int mission1Based, const char *difficulty, AsciiString &why,
                   const char *commanderOverride = nullptr);
-bool restartMission(class AsciiString &why);
+bool restartMission(AsciiString &why);
 Snapshot *missionSnapshot();		///< (saved games) which mission is being played
 void notifyMissionVictory();
 void clearReturnToMenu();
@@ -141,5 +157,13 @@ ObjectID syncHotSpotMarker(const char *hotSpotId, bool visible, bool hasPos, con
                            ObjectID linkedObjId, bool allowWithoutMapScripts = false);
 ObjectID hotSpotMarkerObject(const char *hotSpotId);
 void clearHotSpotMarkers(bool destroyLiveObjects = true);
+
+// 4. CC3 1.9 MissionObjectiveList (0x6CDDC801), CampaignFlags (0x4D7640 / 0x4DAF50), and in-mission IntelDB unlocks
+int loadMapMissionObjectives(SageAssetManager *mapMgr);
+void captureMissionEndObjectives();
+void setCampaignFlag(int bitIndex, const char *flagName, bool value);
+bool testCampaignFlag(int bitIndex, const char *flagName);
+void clearCampaignFlags();
+bool recordMissionIntelUnlock(const char *entryId);
 
 } // namespace RA3CampaignData5

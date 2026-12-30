@@ -84,6 +84,8 @@ CampaignDataCache g_cache;
 ActiveCampaignMission g_activeMission;
 bool g_pendingRestartMission = false;
 bool g_victoryRecorded = false;
+UnsignedInt g_campaignFlagBits[8] = {0};
+std::set<std::string> g_campaignFlagNames;
 
 const std::vector<IntelDBEntrySpec> kEmptyIntelEntries;
 const std::vector<std::string> kEmptyIntelCategories;
@@ -160,7 +162,7 @@ Bool campaignData5On()
 
 Bool campaignMissionR3On()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (!RA3Pathfinder::ra3Rules4Game() && !Sage::cc3CampaignMissionsOn()))
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_MISSION_R3_OLD");
 	if (old && old[0] == '1')
@@ -622,12 +624,18 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 	const std::string diffName = normalizeCampaignDiff(difficulty, engineDiff);
 
 	RA3Tutorial::beginMission(0);
+	if (Sage::cc3CampaignMissionsOn())
+	{
+		const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
+		RA3Profile::syncCc3IntelUnlocks(inUiTest);
+	}
 
 	g_activeMission = ActiveCampaignMission();
 	g_activeMission.active = true;
 	g_activeMission.wasCampaign = false;
 	g_activeMission.lastWon = false;
 	g_activeMission.faction = chosenFaction->faction;
+	g_activeMission.missionId = cm.id;
 	g_activeMission.mission = mission1Based;
 	g_activeMission.missionCount = static_cast<int>(chosenFaction->missions.size());
 	g_activeMission.difficulty = diffName;
@@ -733,8 +741,8 @@ protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
 	{
-		XferVersion version = 1;
-		xfer->xferVersion( &version, 1 );
+		XferVersion version = 2;
+		xfer->xferVersion( &version, 2 );
 		ActiveCampaignMission &m = g_activeMission;
 		xfer->xferBool( &m.active );
 		if (!m.active)
@@ -748,10 +756,40 @@ protected:
 			xfer->xferAsciiString( &text );
 			*s = text.str();
 		}
+		if (version >= 2)
+		{
+			AsciiString midText = m.missionId.c_str();
+			xfer->xferAsciiString( &midText );
+			m.missionId = midText.str();
+			for (size_t wi = 0; wi < sizeof(g_campaignFlagBits) / sizeof(g_campaignFlagBits[0]); ++wi)
+				xfer->xferUnsignedInt( &g_campaignFlagBits[wi] );
+			Int nameCount = static_cast<Int>(g_campaignFlagNames.size());
+			xfer->xferInt( &nameCount );
+			if (xfer->getXferMode() == XFER_LOAD)
+			{
+				g_campaignFlagNames.clear();
+				for (Int ni = 0; ni < nameCount && ni < 512; ++ni)
+				{
+					AsciiString fn;
+					xfer->xferAsciiString( &fn );
+					if (fn.isNotEmpty())
+						g_campaignFlagNames.insert(fn.str());
+				}
+			}
+			else
+			{
+				for (const std::string &fnStr : g_campaignFlagNames)
+				{
+					AsciiString fn = fnStr.c_str();
+					xfer->xferAsciiString( &fn );
+				}
+			}
+		}
 		if (xfer->getXferMode() == XFER_LOAD)
 		{
 			m.wasCampaign = false;
 			m.lastWon = false;
+			m.useAlternateFinale = false;
 			g_victoryRecorded = false;
 		}
 	}
@@ -788,6 +826,8 @@ void notifyMissionVictory()
 		return;
 	g_victoryRecorded = true;
 	g_activeMission.lastWon = true;
+	if (Sage::cc3CampaignMissionsOn())
+		g_activeMission.useAlternateFinale = testCampaignFlag(0, "Use_Alternate_Campaign_Finale");
 	const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
 	const int nextMission = (g_activeMission.mission < g_activeMission.missionCount)
 		? (g_activeMission.mission + 1)
@@ -804,7 +844,7 @@ void notifyMissionVictory()
 		RA3Profile::recordMissionCompletion(
 			g_activeMission.faction.c_str(),
 			g_activeMission.mission,
-			nullptr,
+			g_activeMission.missionId.empty() ? nullptr : g_activeMission.missionId.c_str(),
 			g_activeMission.difficulty.c_str(),
 			inUiTest);
 	}
@@ -855,6 +895,9 @@ void clearReturnToMenu()
 {
 	g_activeMission.wasCampaign = false;
 	g_activeMission.lastWon = false;
+	g_activeMission.useAlternateFinale = false;
+	g_activeMission.lastObjectives.clear();
+	g_activeMission.lastUnlockedIntel.clear();
 }
 
 bool isMissionActive()
@@ -865,6 +908,160 @@ bool isMissionActive()
 const ActiveCampaignMission &activeMission()
 {
 	return g_activeMission;
+}
+
+// CC3 1.9 MissionObjectiveList (0x6CDDC801) -> MissionObjectiveTag (0x9E866109, 1-based indices "1".."N")
+int loadMapMissionObjectives(SageAssetManager *mapMgr)
+{
+	if (!Sage::cc3CampaignMissionsOn())
+		return 0;
+	SageAssetManager *mgr = mapMgr ? mapMgr : SageAssetManager::mapManager();
+	if (!mgr)
+		return 0;
+	Sage::ScopedGame sg(mgr->game());
+	const Sage::XmlLayout *layout = Sage::structLayout(mgr->game());
+	if (!layout)
+		return 0;
+	Sage::AssetDatabase &db = mgr->database();
+	const std::vector<const Sage::Asset *> lists = db.all(Sage::hash("MissionObjectiveList"));
+	if (lists.empty())
+		return 0;
+
+	int defined = 0;
+	for (size_t li = 0; li < lists.size(); ++li)
+	{
+		const Sage::Asset *listed = lists[li];
+		const Sage::Asset *a = listed ? db.find(listed->typeId, listed->instanceId) : nullptr;
+		if (!a || !db.ensureData(a) || !a->data || a->size == 0)
+			continue;
+		const Sage::XmlView v = Sage::XmlView::of(a, *layout);
+		if (!v.valid())
+			continue;
+		const std::vector<Sage::XmlView> tags = v.list("MissionObjectiveTag");
+		if (tags.empty())
+			continue;
+		if (!RA3Tutorial::isActive())
+			RA3Tutorial::setActive(true, 0);
+		for (size_t ti = 0; ti < tags.size(); ++ti)
+		{
+			const Sage::XmlView &tv = tags[ti];
+			const std::string idStr = std::to_string(ti + 1);
+			const std::string scriptKey = tv.string("Script");
+			const std::string descKey = tv.string("Description");
+			const bool isBonus = tv.boolean("IsBonusObjective", false);
+			const bool hasText = !scriptKey.empty() || !descKey.empty();
+			// Retail MapMissionObjectives reader (0x004EAC00) initializes objectives active; empty spacer slots stay hidden.
+			RA3Tutorial::defineObjective(
+				idStr.c_str(),
+				scriptKey.c_str(),
+				descKey.c_str(),
+				"Attack",
+				isBonus,
+				/*initialActive=*/hasText);
+			++defined;
+		}
+	}
+	if (defined > 0)
+	{
+		fprintf(stderr, "[cc3objectives] loaded %d MissionObjectiveTag entries from map stream\n", defined);
+		fflush(stderr);
+	}
+	return defined;
+}
+
+void captureMissionEndObjectives()
+{
+	if (!Sage::cc3CampaignMissionsOn() || !g_activeMission.active)
+		return;
+	g_activeMission.lastObjectives.clear();
+	const RA3Tutorial::State &st = RA3Tutorial::state();
+	for (size_t i = 0; i < st.objectives.size(); ++i)
+	{
+		const RA3Tutorial::Objective &obj = st.objectives[i];
+		if (obj.title.empty() && obj.description.empty())
+			continue;
+		if (obj.status == RA3Tutorial::OBJECTIVE_HIDDEN)
+			continue;
+		MissionEndObjectiveSummary sum;
+		sum.id = obj.id;
+		sum.title = obj.title;
+		sum.description = obj.description;
+		sum.bonus = obj.bonus;
+		sum.status = static_cast<int>(obj.status);
+		sum.ordinal = obj.ordinal;
+		g_activeMission.lastObjectives.push_back(std::move(sum));
+	}
+}
+
+// IDA 0x00556AD0 -> 0x004DAF50, 0x00556EA0 -> 0x004D7640 (CampaignFlag bitset in CampaignManager)
+void setCampaignFlag(int bitIndex, const char *flagName, bool value)
+{
+	if (bitIndex >= 0 && bitIndex < static_cast<int>(sizeof(g_campaignFlagBits) * 8))
+	{
+		const size_t word = static_cast<size_t>(bitIndex >> 5);
+		const UnsignedInt mask = (1u << (bitIndex & 31));
+		if (value)
+			g_campaignFlagBits[word] |= mask;
+		else
+			g_campaignFlagBits[word] &= ~mask;
+	}
+	if (flagName && *flagName)
+	{
+		const std::string low = Sage::lowerCase(flagName);
+		if (value)
+			g_campaignFlagNames.insert(low);
+		else
+			g_campaignFlagNames.erase(low);
+	}
+}
+
+bool testCampaignFlag(int bitIndex, const char *flagName)
+{
+	if (bitIndex >= 0 && bitIndex < static_cast<int>(sizeof(g_campaignFlagBits) * 8))
+	{
+		const size_t word = static_cast<size_t>(bitIndex >> 5);
+		const UnsignedInt mask = (1u << (bitIndex & 31));
+		if ((g_campaignFlagBits[word] & mask) != 0)
+			return true;
+	}
+	if (flagName && *flagName)
+	{
+		if (g_campaignFlagNames.count(Sage::lowerCase(flagName)) != 0)
+			return true;
+	}
+	return false;
+}
+
+void clearCampaignFlags()
+{
+	std::memset(g_campaignFlagBits, 0, sizeof(g_campaignFlagBits));
+	g_campaignFlagNames.clear();
+}
+
+bool recordMissionIntelUnlock(const char *entryId)
+{
+	if (!entryId || !*entryId)
+		return false;
+	const IntelDBEntrySpec *found = findIntelEntry(entryId);
+	if (!found)
+		return false;
+	const bool wasUnlocked = isIntelEntryUnlocked(found->entryId.c_str());
+	unlockIntelEntry(found->entryId.c_str());
+	const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
+	if (RA3Profile::cc3CampaignUiActive())
+		RA3Profile::persistCc3IntelUnlock(found->entryId.c_str(), inUiTest);
+	if (g_activeMission.active)
+	{
+		const bool alreadyRecorded = std::any_of(
+			g_activeMission.lastUnlockedIntel.begin(),
+			g_activeMission.lastUnlockedIntel.end(),
+			[&](const std::string &s) { return _stricmp(s.c_str(), found->entryId.c_str()) == 0; });
+		if (!alreadyRecorded)
+			g_activeMission.lastUnlockedIntel.push_back(found->entryId);
+	}
+	if (!wasUnlocked && TheGameLogic && TheGameLogic->getFrame() > 3)
+		RA3Tutorial::pushNewIntelPopup(found->entryId.c_str());
+	return true;
 }
 
 } // namespace RA3CampaignData5
