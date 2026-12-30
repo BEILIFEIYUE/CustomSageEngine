@@ -6234,7 +6234,10 @@ void RA3ModelDraw::poseNow()
 	const Player *local = obj || !ThePlayerList ? nullptr : ThePlayerList->getLocalPlayer();
 	r.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF)
 	            : local ? ((unsigned)local->getPlayerColor() & 0xFFFFFF) : 0x2060FF;
-	if (obj && !RA3Scripts::showsHouseColor(obj))
+	// (+196, 493A50, E2; the schema's default: false) a draw without OkToChangeModelColor keeps its texture's own colours: the wrecks and what is
+	// left of them. GGC_RA3_MODEL_COLOR_OLD=1: in its owner's colour, as before
+	static const bool s_colorsAll = getenv("GGC_RA3_MODEL_COLOR_OLD") && getenv("GGC_RA3_MODEL_COLOR_OLD")[0] == '1';
+	if ((obj && !RA3Scripts::showsHouseColor(obj)) || (!s_colorsAll && !Sage::tiberiumGame() && r.states && !r.states->okToChangeModelColor))
 		r.rgb |= RA3Render::NO_TEAM_COLOR;
 	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
 	                    cond.test(MODELCONDITION_FIRING_C);

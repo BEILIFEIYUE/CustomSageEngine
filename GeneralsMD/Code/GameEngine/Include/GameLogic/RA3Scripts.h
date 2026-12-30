@@ -89,6 +89,9 @@ Bool ParseNamedCamerasChunk(DataChunkInput &file, DataChunkInfo *info, void *use
 /// Multi-border support (HeightMapData v6 sub-rectangles in heightmap cells)
 void setMapBorders(const std::vector<IRegion2D> &borders);
 void switchMapBorder(Int borderIndex);
+Bool radarWaits();			///< the border has changed, the radar shows what it was till its cover is shut
+void remakeRadar();		///< the radar of what is played in now, at once
+void updateRadarWaits();	///< (each of the client's frames)
 Int activeMapBorderIndex();
 Bool activeMapBorderWorldRegion(Region3D &out);
 /// the map's borders are areas anywhere on it, and MAP_SWITCH_BORDER changes the one that is played in (GGC_RA3_MAP_BORDER_OLD)

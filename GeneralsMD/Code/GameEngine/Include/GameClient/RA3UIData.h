@@ -208,6 +208,15 @@ struct OverlayIcons
 	float healingIconScale = 1.0f;
 	float statusIconScale = 1.0f;
 	float healingIconDisplayTime = 0.0f;
+	/// (51C750, 51F070, E1) FactionVeterancy: a faction's picture for each rank; VeterancyIconScale
+	struct RankIcon
+	{
+		std::string faction;
+		int rank;
+		const Sage::Asset *image;
+	};
+	std::vector<RankIcon> rankIcons;
+	float rankIconScale = 1.0f;
 	bool valid = false;							///< the asset is there
 };
 const OverlayIcons &overlayIcons();
