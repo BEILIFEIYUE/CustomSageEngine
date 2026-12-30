@@ -648,6 +648,13 @@ local function updateModeVisuals()
     end
   end
 
+  -- Keep native $Standings header (depth 596) below summaryStrip and aligned with graphMetricBar
+  for _, ch in ipairs(s.tl:children()) do
+    if ch.depth == 596 and ch.kind == "text" then
+      ch.y = 8
+    end
+  end
+
   if s.axis and s.axis.alive then
     s.axis.visible = (view == "graph")
   end
@@ -786,18 +793,20 @@ function timeline.onShow(screen, args)
   if summaryStrip then
     widgets.rect(summaryStrip, 0, 0, 886, 26, th.bgAlt, 0.90, 1)
     widgets.drawBorder(summaryStrip, 0, 0, 886, 26, th.borderDim, 1)
-    widgets.label(summaryStrip, bannerStr, 10, 4, {
+    widgets.label(summaryStrip, bannerStr, 10, 0, {
       size = 14,
+      boxHeight = 26,
       color = (not anyLocal or localWon) and th.gold or th.accentBright,
       shadow = true,
       maxChars = 48,
       depth = 2,
     })
-    widgets.label(summaryStrip, metaStr, 445, 5, {
+    widgets.label(summaryStrip, metaStr, 420, 0, {
       size = 13,
+      boxHeight = 26,
       color = th.text,
       shadow = true,
-      maxChars = 56,
+      maxChars = 68,
       depth = 3,
     })
   end
@@ -832,7 +841,15 @@ function timeline.onShow(screen, args)
   local ovClip = widgets.container(tl, "overviewTabPill", 602, -68, 19020)
   if ovClip then
     local ovBg = widgets.rect(ovClip, 0, 0, ovW, 26, th.bgAlt, 0.95, 1)
-    local ovLbl = widgets.label(ovClip, "SUMMARY", 28, 5, { size = 13, color = th.textBright, shadow = true, depth = 2 })
+    local ovLbl = widgets.label(ovClip, "SUMMARY", 0, 0, {
+      size = 13,
+      align = "center",
+      width = ovW,
+      boxHeight = 26,
+      color = th.textBright,
+      shadow = true,
+      depth = 2,
+    })
     local ovHit = widgets.rect(ovClip, 0, 0, ovW, 26, 0x000000, 0.001, 5)
     s.overviewTogglePill = { clip = ovClip, bg = ovBg, lbl = ovLbl, w = ovW }
     ovHit:on("click", function()
@@ -866,7 +883,15 @@ function timeline.onShow(screen, args)
       local px = (idx - 1) * (pw + 6)
       local pc = widgets.container(mBar, "gm_" .. gm.id, px, 0, 10 + idx)
       local pBg = widgets.rect(pc, 0, 0, pw, 24, th.bgAlt, 0.94, 1)
-      local pLbl = widgets.label(pc, widgets.str(gm.label, gm.fallback or "Structures"), 12, 4, { size = 12, color = th.text, depth = 2, maxChars = 18 })
+      local pLbl = widgets.label(pc, widgets.str(gm.label, gm.fallback or "Structures"), 0, 0, {
+        size = 12,
+        align = "center",
+        width = pw,
+        boxHeight = 24,
+        color = th.text,
+        depth = 2,
+        maxChars = 18,
+      })
       local pHit = widgets.rect(pc, 0, 0, pw, 24, 0x000000, 0.001, 5)
       s.metricPills[#s.metricPills + 1] = { id = gm.id, clip = pc, bg = pBg, lbl = pLbl, w = pw }
       pHit:on("click", function()
@@ -938,7 +963,14 @@ function timeline.onShow(screen, args)
       local fx = (idx - 1) * (fw + 8)
       local fc = widgets.container(stBox, "tf_" .. tf.id, fx, 2, 10 + idx)
       local fBg = widgets.rect(fc, 0, 0, fw, 24, th.bgAlt, 0.95, 1)
-      local fLbl = widgets.label(fc, tf.label, 16, 4, { size = 13, color = th.text, depth = 2 })
+      local fLbl = widgets.label(fc, tf.label, 0, 0, {
+        size = 13,
+        align = "center",
+        width = fw,
+        boxHeight = 24,
+        color = th.text,
+        depth = 2,
+      })
       local fHit = widgets.rect(fc, 0, 0, fw, 24, 0x000000, 0.001, 5)
       s.filterPills[#s.filterPills + 1] = { id = tf.id, clip = fc, bg = fBg, lbl = fLbl, w = fw }
       fHit:on("click", function()

@@ -654,7 +654,7 @@ bool playDirectTrack(const char *event, bool forceRestart)
 		stopDirectTrack();
 		return true;
 	}
-	const bool validateCc3 = RA3Profile::cc3CampaignUiActive();
+	const bool validateCc3 = RA3Profile::tiberiumCampaignUiActive();
 	if (!forceRestart && g_directTrack.event == event && g_directTrack.playing)
 	{
 		if (!validateCc3 || !TheAudio || TheAudio->isCurrentlyPlaying(g_directTrack.handle))

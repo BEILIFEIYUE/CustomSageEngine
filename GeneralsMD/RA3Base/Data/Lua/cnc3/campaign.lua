@@ -392,11 +392,26 @@ local function createDifficultyRadioBar(parent, x, y, curDiff, onSelectDiff, opt
   }
 end
 
+local cc3BriefingMoviesOf
+local cc3IntroMoviesOf
+local cc3StartFullScreenMovie
+local cc3FinishFullScreenMovie
+local cc3ComputeProgression
+local mountFullScreenMovieOverlay
+local kwNativeSelectMission
+local kwNativeSetDifficulty
+local kwPlaySelectedMission
+local kwSyncAwardsOnMap
+local kwSyncTextOnPanel
+local kwUpdateTelemetry
+local kwSummarySetStep
+local setupKwMissionSummary
+
 -- ===================================================================================================
--- MODE A: Kane's Wrath "selectmission" (3 Acts / 13 Nod Missions + 9 World Region Holograms)
+-- MODE A: Kane's Wrath "selectmission" (Retail 100% Native APT + GGC_CC3_KW_CAMPAIGN_UI_OLD=1 Legacy)
 -- ===================================================================================================
 
-local function kwAttachRegionHologram(mapClip, regionName, isCompleted, diffId)
+local function kwLegacyAttachRegionHologram(mapClip, regionName, isCompleted, diffId)
   if not mapClip or not mapClip.alive then
     return
   end
@@ -445,7 +460,7 @@ local function kwAttachRegionHologram(mapClip, regionName, isCompleted, diffId)
   end
 end
 
-local function kwSelectMission(m)
+local function kwLegacySelectMission(m)
   if not s or not m then
     return
   end
@@ -455,7 +470,7 @@ local function kwSelectMission(m)
   local medalDiff = s.completedMedals and s.completedMedals[tostring(m.id or "")] or nil
   local isDone = (medalDiff ~= nil and medalDiff ~= "") or (mIdx < s.unlockedCount)
 
-  kwAttachRegionHologram(s.kwMapClip, region, isDone, medalDiff or s.difficulty)
+  kwLegacyAttachRegionHologram(s.kwMapClip, region, isDone, medalDiff or s.difficulty)
 
   local actTitle = s.towTitleByIdx[tonumber(m.towIndex) or -1] or ("Act " .. tostring((tonumber(m.towIndex) or 0) + 1))
   local mTitle = missionTitleOf(m)
@@ -500,7 +515,7 @@ local function kwSelectMission(m)
   end
 end
 
-local function kwRebuildMissionList()
+local function kwLegacyRebuildMissionList()
   if not s or not s.kwMissionList or not s.cf then
     return
   end
@@ -590,11 +605,11 @@ local function kwRebuildMissionList()
   local chosen = selectRowIdx or firstValidIdx
   s.kwMissionList:setItems(rows, chosen)
   if chosen and rows[chosen] and rows[chosen].mission then
-    kwSelectMission(rows[chosen].mission)
+    kwLegacySelectMission(rows[chosen].mission)
   end
 end
 
-local function setupKwSelectMission(screen)
+local function setupKwSelectMissionLegacy(screen)
   if (screen.frames or 1) >= 6 then
     screen:gotoAndStop(6) -- "_open" where CustomMap alpha = 1
   end
@@ -715,7 +730,7 @@ local function setupKwSelectMission(screen)
   })
   s.kwBrowseAllChk = widgets.checkbox(nil, s.browseAll, function(checked)
     s.browseAll = checked
-    kwRebuildMissionList()
+    kwLegacyRebuildMissionList()
   end, {
     rect = { parent = contents, x = 382, y = 146, w = 116, h = 22, screenName = screen.screen },
     name = "kwBrowseAll",
@@ -739,12 +754,12 @@ local function setupKwSelectMission(screen)
     fontSize = 13,
     onSelect = function(_, row)
       if row and row.mission then
-        kwSelectMission(row.mission)
+        kwLegacySelectMission(row.mission)
       end
     end,
     onDoubleClick = function(_, row)
       if row and row.mission then
-        kwSelectMission(row.mission)
+        kwLegacySelectMission(row.mission)
         launchCampaignMission("NOD", row.mission, s.difficulty)
       end
     end,
@@ -776,7 +791,7 @@ local function setupKwSelectMission(screen)
       local medalDiff = s.completedMedals and s.completedMedals[tostring(s.selectedMission.id or "")] or nil
       local isDone = (medalDiff ~= nil and medalDiff ~= "") or ((tonumber(s.selectedMission.index) or 1) < s.unlockedCount)
       local reg = KW_MISSION_REGIONS[s.selectedMission.id] or KW_MISSION_REGIONS[tonumber(s.selectedMission.index) or 1] or "SouthAmerica"
-      kwAttachRegionHologram(s.kwMapClip, reg, isDone, medalDiff or s.difficulty)
+      kwLegacyAttachRegionHologram(s.kwMapClip, reg, isDone, medalDiff or s.difficulty)
     end
   end
 
@@ -855,7 +870,814 @@ local function setupKwSelectMission(screen)
   end
 
   syncKwDifficulty(s.difficulty)
-  kwRebuildMissionList()
+  kwLegacyRebuildMissionList()
+end
+
+-- Retail selectmission.apt char 137 (0x570b0..0x5730a) scrolling red telemetry columns on CustomMap frame 29
+local KW_TELEMETRY_CHARS = "123456789123456789123456789ABabcdefghijklsnopqrstuvwxyz. &..."
+local KW_TELEMETRY_SPECS = {
+  [7]  = { count = 6,  maxLen = 20, speed = 1.0 },
+  [9]  = { count = 13, maxLen = 4,  speed = 0.5 },
+  [11] = { count = 20, maxLen = 13, speed = 0.5 },
+  [13] = { count = 6,  maxLen = 20, speed = 0.5 },
+}
+
+local function kwRandomTelemetryText(maxLen)
+  local span = math.max(1, (tonumber(maxLen) or 6) - 3)
+  local len = math.random(0, span - 1) + 3
+  local nChars = #KW_TELEMETRY_CHARS
+  local buf = {}
+  for i = 1, len do
+    local k = math.random(1, math.max(1, nChars - 1))
+    buf[i] = KW_TELEMETRY_CHARS:sub(k, k)
+  end
+  return table.concat(buf)
+end
+
+local function kwSetupTelemetryColumns(cm)
+  if not cm or not cm.alive or not s then
+    return
+  end
+  s.kwTelemetryCols = {}
+  s.kwTelemetryLastMs = ui.time()
+  s.kwTelemetryAccumMs = 0
+  for _, c in ipairs(cm:children()) do
+    local spec = (c.kind == "movieclip" and (c.name or "") == "") and KW_TELEMETRY_SPECS[c.depth] or nil
+    if spec then
+      local ref = c:child("Ref")
+      local rx, ry = 0, 0
+      if ref then
+        rx = ref.x or 0
+        ry = ref.y or 0
+        ref.visible = false
+      end
+      local col = {
+        clip = c,
+        rx = rx,
+        ry = ry,
+        count = spec.count,
+        maxLen = spec.maxLen,
+        speed = spec.speed,
+        timer = 15,
+        resetIdx = nil,
+        rows = {},
+      }
+      for i = 1, spec.count do
+        local prev = c:child("TextField" .. tostring(i - 1))
+        if prev and prev.alive then
+          prev:remove()
+        end
+        local item = c:attach("TextAnimeField", "TextField" .. tostring(i - 1), 10 + i)
+        if item then
+          local y0 = ry + 10 * (i - 1)
+          item.x = rx
+          item.y = y0
+          local tf = widgets.findText(item, 2)
+          if tf then
+            tf.text = (math.random(1, 10) == 1) and kwRandomTelemetryText(spec.maxLen) or ""
+          end
+          col.rows[#col.rows + 1] = { idx = i, clip = item, tf = tf, y = y0 }
+        end
+      end
+      s.kwTelemetryCols[#s.kwTelemetryCols + 1] = col
+    end
+  end
+end
+
+kwUpdateTelemetry = function()
+  if not s or not s.kwTelemetryCols then
+    return
+  end
+  local nowMs = ui.time()
+  local prevMs = s.kwTelemetryLastMs
+  s.kwTelemetryLastMs = nowMs
+  if prevMs == nil then
+    return
+  end
+  local dt = math.max(0, math.min(132, nowMs - prevMs))
+  s.kwTelemetryAccumMs = (s.kwTelemetryAccumMs or 0) + dt
+  if s.kwTelemetryAccumMs < 33 then
+    return
+  end
+  local steps = math.min(4, math.floor(s.kwTelemetryAccumMs / 33))
+  s.kwTelemetryAccumMs = s.kwTelemetryAccumMs - steps * 33
+  for _ = 1, steps do
+    for _, col in ipairs(s.kwTelemetryCols) do
+      col.timer = (col.timer or 0) + 1
+      for _, r in ipairs(col.rows) do
+        if r.clip and r.clip.alive then
+          r.y = r.y - col.speed
+          if r.y < -10 then
+            r.y = col.ry + 10 * col.count
+            col.resetIdx = r.idx
+            col.timer = 0
+          end
+          r.clip.y = r.y
+        end
+      end
+      if col.timer >= 5 and col.resetIdx then
+        local r = col.rows[col.resetIdx]
+        if r and r.tf and r.tf.alive then
+          r.tf.text = (math.random(1, 10) == 1) and kwRandomTelemetryText(col.maxLen) or ""
+        end
+      end
+    end
+  end
+end
+
+local KW_LISTITEM_STATES = {
+  "DisabledUpState",
+  "SelectedUpState",
+  "DownState",
+  "UpState",
+  "OverState",
+}
+
+local function kwWireNativeListItem(itemClip, m, playable, stStr, isSelectedFn, onClickFn)
+  if not itemClip or not itemClip.alive then
+    return nil
+  end
+  itemClip.visible = true
+  itemClip.alpha = 1.0
+
+  local hit = itemClip:child("Bttn") or itemClip
+  local textWrap = itemClip:child("Text")
+  local tf = textWrap and widgets.findText(textWrap, 2) or widgets.findText(itemClip, 2)
+
+  if not playable or not m then
+    -- Retail char 70 (0x56974): SetMode("Disabled"), ListText="", Bttn hidden & non-interactive
+    for _, nm in ipairs(KW_LISTITEM_STATES) do
+      local sc = itemClip:child(nm)
+      if sc then
+        sc.visible = (nm == "DisabledUpState")
+      end
+    end
+    if tf then
+      tf.text = ""
+    end
+    if textWrap then
+      textWrap.visible = false
+    end
+    if hit and hit ~= itemClip then
+      hit.visible = false
+      hit.enabled = false
+    end
+    itemClip.enabled = false
+    return {
+      clip = itemClip,
+      mission = m,
+      state = stStr or "Hidden",
+      playable = false,
+      title = "",
+      refresh = function() end,
+    }
+  end
+
+  itemClip.enabled = true
+  if hit then
+    hit.visible = true
+    hit.enabled = true
+  end
+  local title = missionTitleOf(m)
+  if textWrap then
+    textWrap.visible = true
+    if textWrap.kind == "movieclip" and (textWrap.frames or 1) > 1 then
+      textWrap:gotoAndStop(1)
+    end
+  end
+  if tf then
+    tf.text = title
+  end
+
+  local st = { over = false, down = false, lastVis = nil }
+
+  local function render(instant)
+    if not itemClip.alive then
+      return
+    end
+    local sel = isSelectedFn and isSelectedFn() or false
+    local visName = "UpState"
+    if sel and not st.down then
+      visName = "SelectedUpState"
+    elseif st.down then
+      visName = "DownState"
+    elseif st.over then
+      visName = "OverState"
+    end
+
+    for _, nm in ipairs(KW_LISTITEM_STATES) do
+      local sc = itemClip:child(nm)
+      if sc then
+        sc.visible = (nm == visName)
+      end
+    end
+
+    local vc = itemClip:child(visName) or itemClip:child("UpState")
+    if vc then
+      vc.visible = true
+      if vc.kind == "movieclip" and (vc.frames or 1) > 1 then
+        if instant then
+          vc:gotoAndStop(vc.frames)
+        elseif st.lastVis ~= visName then
+          vc:gotoAndPlay(1)
+        end
+      end
+    end
+    st.lastVis = visName
+    if textWrap then
+      textWrap.visible = true
+    end
+    if tf then
+      tf.text = title
+    end
+  end
+
+  hit:on("enter", function()
+    st.over = true
+    widgets.playSound("Gui_ShellMapMouseOver", "Gui_ShellButtonHover")
+    render(false)
+  end)
+  hit:on("leave", function()
+    st.over = false
+    st.down = false
+    widgets.playSound("Gui_ShellMapMouseOut", nil)
+    render(false)
+  end)
+  hit:on("press", function()
+    st.down = true
+    render(false)
+  end)
+  hit:on("releaseOutside", function()
+    st.down = false
+    st.over = false
+    render(false)
+  end)
+  hit:on("click", function()
+    st.down = false
+    widgets.playSound("Gui_ShellMapSelect", "Gui_ShellButtonClick")
+    if onClickFn then
+      onClickFn(m)
+    end
+  end)
+
+  render(true)
+  return {
+    clip = itemClip,
+    mission = m,
+    state = stStr or "Avail",
+    playable = true,
+    title = title,
+    refresh = render,
+  }
+end
+
+local function kwClearMapGraphics(mapClip)
+  if not mapClip or not mapClip.alive then
+    return
+  end
+  for _, holderName in ipairs({ "LastMap", "CurrentMap", "BlurMap" }) do
+    local h = mapClip:child(holderName)
+    if h and h.alive then
+      for _, childName in ipairs({ "graphic", "graphicBlur" }) do
+        local g = h:child(childName)
+        if g and g.alive then
+          g:remove()
+        end
+      end
+    end
+  end
+end
+
+kwSyncAwardsOnMap = function()
+  if not s or not s.kwNativeUi then
+    return true
+  end
+  local mapClip = s.kwMapClip
+  if not mapClip or not mapClip.alive then
+    s.kwAwardsSynced = true
+    return true
+  end
+  if not s.selectedMission then
+    s.kwAwardsSynced = true
+    return true
+  end
+
+  local medalHost = nil
+  for _, c in ipairs(mapClip:children()) do
+    if c.depth == 110 and c.kind == "movieclip" then
+      medalHost = c
+      break
+    end
+  end
+  if not medalHost then
+    return false
+  end
+
+  local ph = medalHost:child("PlaceHolder")
+  if ph then
+    ph.visible = false
+  end
+  for _, dynName in ipairs({ "Medal", "Ribbon1", "Ribbon2", "medalGraphic" }) do
+    local old = medalHost:child(dynName)
+    if old and old.alive then
+      old:remove()
+    end
+  end
+
+  -- Retail char 337 (0x573b2) + KW 1.2 (0x004684E7): attach earned MedalNod1..3 and RibbonNod1..2 ONLY when vMedal > 0
+  local mid = tostring(s.selectedMission.id or "")
+  local vMedal = tonumber(s.prog and s.prog.medalById and s.prog.medalById[mid]) or 0
+  local hasRib1 = (vMedal > 0) and (s.ribbon1ById and s.ribbon1ById[mid] == true) or false
+  local hasRib2 = (vMedal > 0) and (s.ribbon2ById and s.ribbon2ById[mid] == true) or false
+  s.kwSelectedMedal = vMedal
+  s.kwSelectedRibbon1 = hasRib1
+  s.kwSelectedRibbon2 = hasRib2
+
+  if vMedal > 0 then
+    medalHost:attach("MedalNod" .. tostring(math.min(3, vMedal)), "Medal", 1)
+    if hasRib1 then
+      medalHost:attach("RibbonNod1", "Ribbon1", 2)
+    end
+    if hasRib2 then
+      medalHost:attach("RibbonNod2", "Ribbon2", 3)
+    end
+  end
+
+  s.kwAwardsSynced = true
+  return true
+end
+
+kwSyncTextOnPanel = function()
+  if not s or not s.kwNativeUi then
+    return true
+  end
+  local textClip = s.kwTextClip
+  if not textClip or not textClip.alive then
+    s.kwBriefSynced = true
+    return true
+  end
+  if not s.selectedMission then
+    local tf = widgets.findText(textClip, 2)
+    if tf then
+      tf.text = ""
+    end
+    s.kwBriefSynced = true
+    return true
+  end
+
+  -- char 346 (MissionText at depth 11) is placed at 1-based frame 37..62 during SelectMission
+  local tf = widgets.findText(textClip, 2)
+  if not tf then
+    return false
+  end
+  tf.text = s.kwCurBriefText or ""
+  s.kwBriefSynced = true
+  return true
+end
+
+kwPlaySelectedMission = function(missionOverride)
+  if not s then
+    return
+  end
+  local m = missionOverride or s.selectedMission
+  if not m then
+    return
+  end
+  local fac = s.faction or "NOD"
+  local diff = s.difficulty
+  local preMissionMovies = {}
+  local seen = {}
+  for _, fn in ipairs(cc3IntroMoviesOf(m)) do
+    local key = string.lower(fn)
+    if not seen[key] then
+      seen[key] = true
+      preMissionMovies[#preMissionMovies + 1] = fn
+    end
+  end
+  if m.briefingMovieFullScreen then
+    for _, fn in ipairs(cc3BriefingMoviesOf(m)) do
+      local key = string.lower(fn)
+      if not seen[key] then
+        seen[key] = true
+        preMissionMovies[#preMissionMovies + 1] = fn
+      end
+    end
+  end
+  if #preMissionMovies > 0 then
+    cc3StartFullScreenMovie(preMissionMovies, "intro", function()
+      launchCampaignMission(fac, m, diff)
+    end)
+    return
+  end
+  launchCampaignMission(fac, m, diff)
+end
+
+local function kwSyncDifficultySpinner()
+  if not s then
+    return
+  end
+  if s.kwDiffSpinTf and s.kwDiffSpinTf.alive then
+    s.kwDiffSpinTf.text = difficultyLabel(s.difficulty) .. "&DropShadow"
+  end
+end
+
+kwNativeSetDifficulty = function(newDiff)
+  if not s then
+    return
+  end
+  s.difficulty = normalizeDifficulty(newDiff)
+  kwSyncDifficultySpinner()
+  if game.setCampaignState then
+    game.setCampaignState({ faction = "NOD", difficulty = s.difficulty })
+  end
+end
+
+local function kwSyncBottomNavBar()
+  if not s or not s.kwNavBar or not s.kwNavBar.alive then
+    return
+  end
+  local shell = require("cnc3.shell")
+  local navBar = s.kwNavBar
+  navBar.visible = true
+  navBar.alpha = 1.0
+
+  if s.selectedMission ~= nil then
+    -- Retail char 122 _selectedMission (settled frame 28): Cancel | < vDifficultyLevel > | PlayGame
+    if (navBar.frames or 1) >= 28 then
+      navBar:gotoAndStop(28)
+    else
+      navBar:gotoAndStop("_selectedMission")
+    end
+
+    local cancelClip = navBar:child("Cancel")
+    if cancelClip then
+      s.btnBack = widgets.button(cancelClip, widgets.str("$APT:Cancel", "CANCEL"), function()
+        kwNativeSelectMission(nil, false)
+      end, { visible = true, enabled = true })
+    end
+
+    local playClip = navBar:child("PlayGame")
+    if playClip then
+      s.btnPlay = widgets.button(playClip, widgets.str("$APT:PlayGame", "PLAY GAME"), function()
+        kwPlaySelectedMission()
+      end, { visible = true, enabled = true })
+    end
+
+    local arrowL = findDescendant(navBar, "DifficultyArrow_L", 3)
+    local arrowR = findDescendant(navBar, "DifficultyArrow_R", 3)
+    local spinContainer = arrowL and arrowL.parent or nil
+    if spinContainer and spinContainer.kind == "movieclip" then
+      spinContainer:gotoAndStop(1)
+    end
+    s.kwDiffSpinTf = spinContainer and widgets.findText(spinContainer:child("Text"), 2) or nil
+    kwSyncDifficultySpinner()
+
+    if arrowL then
+      widgets.button(arrowL, "", function()
+        local idx = difficultySpec(s.difficulty).idx
+        local prev = DIFFICULTIES[((idx - 2) % 3) + 1].id
+        kwNativeSetDifficulty(prev)
+      end, { isKick = true })
+    end
+    if arrowR then
+      widgets.button(arrowR, "", function()
+        local idx = difficultySpec(s.difficulty).idx
+        local nxt = DIFFICULTIES[(idx % 3) + 1].id
+        kwNativeSetDifficulty(nxt)
+      end, { isKick = true })
+    end
+  else
+    -- Retail char 122 _noMission (settled frame 13): MainMenu | LoadCampaign | Continue_Campaign
+    if (navBar.frames or 1) >= 13 then
+      navBar:gotoAndStop(13)
+    else
+      navBar:gotoAndStop("_noMission")
+    end
+    s.kwDiffSpinTf = nil
+
+    local mmClip = navBar:child("MainMenu")
+    if mmClip then
+      s.btnBack = widgets.button(mmClip, widgets.str("$APT:MainMenu", "MAIN MENU"), function()
+        shell.go("main")
+      end, { visible = true, enabled = true })
+    end
+
+    local loadClip = navBar:child("LoadCampaign")
+    if loadClip then
+      s.btnLoad = widgets.button(loadClip, widgets.str("$APT:LoadCampaign", "LOAD CAMPAIGN"), function()
+        shell.go("saveload", { mode = "load", tab = "campaign", from = "campaign" })
+      end, { visible = true, enabled = true })
+    end
+
+    local contClip = navBar:child("Continue_Campaign")
+    if contClip then
+      -- Retail char 122 (0x56d74 & 0x56ebc): ReplayMissionBttn if DidLoseGame, disabled if IsCampaignDone
+      local contLabel = (s.args.lostGame == true)
+        and widgets.str("$APT:ReplayMissionBttn", "REPLAY MISSION")
+        or widgets.str("$APT:Continue_Campaign", "CONTINUE CAMPAIGN")
+      local canCont = (not s.isComplete) and (s.nextMission ~= nil)
+      s.btnPlay = widgets.button(contClip, contLabel, function()
+        if s and s.nextMission then
+          kwNativeSelectMission(s.nextMission, true)
+          kwPlaySelectedMission(s.nextMission)
+        end
+      end, { visible = true, enabled = canCont })
+    end
+  end
+end
+
+kwNativeSelectMission = function(m, instant)
+  if not s or not s.kwNativeUi then
+    return
+  end
+  -- Retail char 355 SelectMission (0x575a8): clicking the already-selected mission toggles back to unselected (-1)
+  if not instant and m ~= nil and s.selectedMission ~= nil
+     and tonumber(s.selectedMission.index) == tonumber(m.index) then
+    m = nil
+  end
+
+  s.selectedMission = m
+  for _, item in ipairs(s.kwListItems or {}) do
+    item.refresh(instant == true)
+  end
+  kwSyncBottomNavBar()
+
+  local mapClip = s.kwMapClip
+  local textClip = s.kwTextClip
+
+  if m == nil then
+    -- Unselected state: spinning 3D Nod Globe (char 319) + 5-bar equalizer (char 327) on Map InitAnime + empty Text InitAnime
+    s.kwSelectedRegion = nil
+    s.kwSelectedMedal = 0
+    s.kwSelectedRibbon1 = false
+    s.kwSelectedRibbon2 = false
+    s.kwLastMapName = "GlobeMovieFrame1"
+    s.kwCurBriefText = ""
+    s.kwAwardsSynced = true
+    s.kwBriefSynced = true
+
+    if mapClip and mapClip.alive then
+      kwClearMapGraphics(mapClip)
+      if instant then
+        mapClip:gotoAndStop(29)
+      else
+        mapClip:gotoAndPlay("InitAnime")
+      end
+    end
+    if textClip and textClip.alive then
+      local tf = widgets.findText(textClip, 2)
+      if tf then
+        tf.text = ""
+      end
+      if instant then
+        textClip:gotoAndStop(28)
+      else
+        textClip:gotoAndPlay("InitAnime")
+      end
+    end
+    return
+  end
+
+  local mIdx = tonumber(m.index) or 1
+  local region = KW_MISSION_REGIONS[m.id] or KW_MISSION_REGIONS[mIdx] or "SouthAmerica"
+  -- Retail char 355 (0x57611) + KW 1.2 LoadVarCampaign (0x004555BE): swap Asia -> Africa when language is chinese_s
+  if region == "Asia" and s.inChinaTerritory then
+    region = "Africa"
+  end
+  s.kwSelectedRegion = region
+  s.kwCurBriefText = missionBriefingOf(m)
+
+  if mapClip and mapClip.alive then
+    kwClearMapGraphics(mapClip)
+    local prevMapName = s.kwLastMapName or "GlobeMovieFrame1"
+    if instant then
+      mapClip:gotoAndStop(63)
+    else
+      if (mapClip.frame or 1) < 29 then
+        mapClip:gotoAndStop(29)
+      end
+      mapClip:gotoAndPlay("SelectMission")
+    end
+    local lastMap = mapClip:child("LastMap")
+    local curMap = mapClip:child("CurrentMap")
+    local blurMap = mapClip:child("BlurMap")
+    if lastMap then
+      lastMap.visible = true
+      if prevMapName ~= "" then
+        lastMap:attach(prevMapName, "graphic", 1)
+      end
+    end
+    if curMap then
+      curMap.visible = true
+      curMap:attach(region, "graphic", 1)
+    end
+    if blurMap then
+      blurMap.visible = true
+      blurMap:attach(region, "graphic", 1)
+    end
+    s.kwLastMapName = region
+    s.kwAwardsSynced = false
+    kwSyncAwardsOnMap()
+  end
+
+  if textClip and textClip.alive then
+    if instant then
+      textClip:gotoAndStop(62)
+    else
+      textClip:gotoAndPlay("SelectMission")
+    end
+    s.kwBriefSynced = false
+    kwSyncTextOnPanel()
+  end
+end
+
+local function setupKwSelectMission(screen)
+  local cstate = (game.campaignState and game.campaignState()) or {}
+  if not cstate.uiActive then
+    return setupKwSelectMissionLegacy(screen)
+  end
+
+  s.kwNativeUi = true
+  if (screen.frames or 1) >= 6 then
+    screen:gotoAndStop(6) -- "_open" where CustomMap alpha = 1
+  end
+  local stub = screen:child("Campaign")
+  if stub then
+    stub.visible = false
+  end
+  hideDebugClips(screen, 0)
+
+  local shell = require("cnc3.shell")
+  local cm = screen:child("CustomMap") or screen
+  if cm ~= screen and (cm.frames or 1) >= 29 then
+    cm:gotoAndStop(29)
+  end
+  cm.alpha = 1
+
+  -- Native CustomeMapTitle (char 134 -> char 132 Header, height=36, align=right)
+  local titleClip = cm:child("CustomeMapTitle")
+  if titleClip then
+    if (titleClip.frames or 1) >= 6 then
+      titleClip:gotoAndStop(6)
+    end
+    titleClip.alpha = 1
+    widgets.setText(titleClip, widgets.str("$APT:SelectMissionTitle", "SELECT CAMPAIGN MISSION"), { shadow = true })
+  end
+
+  -- Hide 50x50 Ref placeholders on the 4 CustomMap char 137 telemetry columns (depths 7, 9, 11, 13) and drive TextAnimeField scroll
+  kwSetupTelemetryColumns(cm)
+
+  local allCampaigns = (game.campaigns and game.campaigns()) or {}
+  local cf = findCampaignByFaction(allCampaigns, "NOD")
+  local missions = (cf and cf.missions) or {}
+  local tows = (cf and cf.tows) or {}
+  local totalMissions = math.max(1, #missions)
+
+  s.faction = "NOD"
+  s.cf = cf
+  s.cstate = cstate
+  s.browseAll = (s.args.unlockAll == true)
+  s.difficulty = normalizeDifficulty(s.args.difficulty or cstate.difficulty or "medium")
+  s.unlockedCount = unlockedMissionCount(cstate, "NOD", totalMissions, s.browseAll)
+  s.inChinaTerritory = (cstate.inChinaTerritory == true)
+  if s.args.inChinaTerritory ~= nil then
+    s.inChinaTerritory = (s.args.inChinaTerritory == true)
+  end
+  s.ribbon1ById = type(cstate.completedRibbon1) == "table" and cstate.completedRibbon1 or {}
+  s.ribbon2ById = type(cstate.completedRibbon2) == "table" and cstate.completedRibbon2 or {}
+  s.prog = cc3ComputeProgression(cf, cstate, s.browseAll, difficultySpec(s.difficulty).medalIdx)
+  s.numAvailTows = s.prog.numAvailTows
+  s.kwLastMapName = "GlobeMovieFrame1"
+
+  -- SelectionScreenMusic from KW TheaterOfWarTemplate (0x0046C09B -> Music_BaseBuilding_Unknown)
+  s.currentSelectionMusic = (tows[1] and tows[1].selectionMusic ~= "" and tows[1].selectionMusic) or nil
+  if s.currentSelectionMusic and game.music then
+    if not game.music(s.currentSelectionMusic) then
+      shell.ensureMusic()
+    end
+  else
+    shell.ensureMusic()
+  end
+
+  -- Determine next playable mission & IsCampaignDone (0x00455499 / char 122 0x56ebc)
+  local doneCount = 0
+  local firstAvailNotDone = nil
+  for _, m in ipairs(missions) do
+    local stStr = s.prog.stateById[tostring(m.id or m.index)] or "Hidden"
+    if stStr == "Done" then
+      doneCount = doneCount + 1
+    elseif stStr == "Avail" and not firstAvailNotDone then
+      firstAvailNotDone = m
+    end
+  end
+  s.isComplete = (#missions > 0) and (doneCount >= #missions) and (firstAvailNotDone == nil)
+  local savedIdx = tonumber(cstate.nodMission or cstate.mission) or 0
+  local savedM = (savedIdx >= 1 and savedIdx <= #missions) and missions[savedIdx] or nil
+  if savedM and not s.isComplete then
+    local savedSt = s.prog.stateById[tostring(savedM.id or savedIdx)]
+    if savedSt == "Avail" then
+      s.nextMission = savedM
+    end
+  end
+  if not s.nextMission and not s.isComplete then
+    s.nextMission = firstAvailNotDone or missions[1]
+  end
+
+  -- Native Commander Welcome Banner (CustomMap.Difficulty char 131 settled at 1-based frame 24 "_commanderDone")
+  local cmdBanner = cm:child("Difficulty")
+  if cmdBanner then
+    if (cmdBanner.frames or 1) >= 24 then
+      cmdBanner:gotoAndStop(24)
+    end
+    local prof = (game.currentProfile and game.currentProfile()) or "Commander"
+    local welcome = widgets.formatCommander(prof, { "APT:WelcomeCommanderName", "APT:CommanderProfileName" }, "Commander")
+    widgets.setText(cmdBanner, welcome, { shadow = true })
+  end
+
+  local contents = cm:child("Contents") or cm
+  s.kwMapClip = contents:child("Map")
+  s.kwTextClip = contents:child("Text")
+
+  -- Settle native 13-button ListItem stagger clip (char 355 at depth 157) at frame 11 (0-based 10)
+  local listClip = nil
+  for _, c in ipairs(contents:children()) do
+    if c.kind == "movieclip" and (c.name or "") == "" and c.depth == 157 then
+      listClip = c
+      break
+    end
+  end
+  s.kwListClip = listClip
+  s.kwListItems = {}
+  if listClip then
+    listClip.visible = true
+    listClip.enabled = true
+    listClip.alpha = 1.0
+    if (listClip.frames or 1) >= 11 then
+      listClip:gotoAndStop(11)
+    end
+    for i = 1, 13 do
+      local itemClip = listClip:child(tostring(i))
+      local m = missions[i]
+      local mid = m and tostring(m.id or i) or tostring(i)
+      local stStr = (m and s.prog.stateById[mid]) or "Hidden"
+      local playable = (m ~= nil) and (stStr == "Done" or stStr == "Avail" or s.browseAll)
+      local entry = kwWireNativeListItem(
+        itemClip,
+        m,
+        playable,
+        stStr,
+        function()
+          return s and s.selectedMission ~= nil and m ~= nil and tonumber(s.selectedMission.index) == tonumber(m.index)
+        end,
+        function(clickedM)
+          kwNativeSelectMission(clickedM, false)
+        end
+      )
+      if entry then
+        s.kwListItems[i] = entry
+      end
+    end
+  end
+
+  -- Settle bottom NavBarAnim (char 123 frame 6 -> exposes Difficulty char 122)
+  local navAnim = cm:child("NavBarAnim")
+  if navAnim then
+    if (navAnim.frames or 1) >= 6 then
+      navAnim:gotoAndStop(6)
+    end
+    navAnim.alpha = 1.0
+    s.kwNavBar = navAnim:child("Difficulty") or navAnim:child("NavBar")
+  end
+
+  -- Mount shared 16:9 letterboxed movie surface + subtitles for pre-mission IntroMovie playback
+  mountFullScreenMovieOverlay(screen)
+
+  local startMode = tostring(s.args.startMode or "")
+  if startMode == "start_campaign" then
+    local firstM = missions[1]
+    kwNativeSelectMission(firstM, true)
+    if firstM then
+      kwPlaySelectedMission(firstM)
+    end
+  elseif startMode == "continue_campaign" then
+    local contM = s.nextMission or missions[1]
+    kwNativeSelectMission(contM, true)
+    if contM then
+      kwPlaySelectedMission(contM)
+    end
+  elseif startMode == "play_selected" and tonumber(s.args.selectMission) then
+    local targetM = missions[tonumber(s.args.selectMission)]
+    kwNativeSelectMission(targetM, true)
+    if targetM then
+      kwPlaySelectedMission(targetM)
+    end
+  elseif tonumber(s.args.selectMission) then
+    local targetM = missions[tonumber(s.args.selectMission)]
+    kwNativeSelectMission(targetM, s.args.instant ~= false)
+  else
+    -- Retail initial SelectMission state: unselected (-1) -> spinning 3D Nod Globe + equalizer + _noMission bottom bar
+    kwNativeSelectMission(nil, not (s.args.animateOpen == true))
+  end
 end
 
 -- ===================================================================================================
@@ -1086,7 +1908,7 @@ local function wireTowHotspot(tbClip, m, facKey, isDone, isAvail, medalIdx, isSe
   }
 end
 
-local function cc3BriefingMoviesOf(m)
+cc3BriefingMoviesOf = function(m)
   local out = {}
   if not m then
     return out
@@ -1104,7 +1926,7 @@ local function cc3BriefingMoviesOf(m)
   return out
 end
 
-local function cc3IntroMoviesOf(m)
+cc3IntroMoviesOf = function(m)
   local out = {}
   if not m then
     return out
@@ -1129,6 +1951,10 @@ local function cc3RestoreTowMusic()
   local tow = s.currentTow
   if tow and tow.selectionMusic and tow.selectionMusic ~= "" and game.music then
     game.music(tow.selectionMusic)
+  elseif s.currentSelectionMusic and s.currentSelectionMusic ~= "" and game.music then
+    if not game.music(s.currentSelectionMusic) then
+      require("cnc3.shell").ensureMusic()
+    end
   else
     require("cnc3.shell").ensureMusic()
   end
@@ -1297,7 +2123,7 @@ local function cc3UpdateMovieSubtitle(mv)
   s.cc3SubLbl.setVisible(true)
 end
 
-local function cc3StartFullScreenMovie(mvList, kind, onDone)
+cc3StartFullScreenMovie = function(mvList, kind, onDone)
   local queue = type(mvList) == "table" and mvList or ((type(mvList) == "string" and mvList ~= "") and { mvList } or {})
   if not s or #queue == 0 or not s.cc3MovieSurface or not s.cc3MovieSurface.alive then
     if onDone then onDone() end
@@ -1339,7 +2165,7 @@ local function cc3StartFullScreenMovie(mvList, kind, onDone)
   return true
 end
 
-local function cc3FinishFullScreenMovie()
+cc3FinishFullScreenMovie = function()
   if not s or not s.playingMovie then
     return
   end
@@ -1371,6 +2197,42 @@ local function cc3FinishFullScreenMovie()
   end
   if cb then
     cb()
+  end
+end
+
+mountFullScreenMovieOverlay = function(screen)
+  if not s or not screen or not screen.alive then
+    return
+  end
+  s.cc3MovieBackdrop = widgets.rect(screen, 0, 0, 1024, 768, 0x000000, 1.0, 59995, "cc3BriefMovieBackdrop")
+  if s.cc3MovieBackdrop then
+    s.cc3MovieBackdrop.visible = false
+  end
+  s.cc3MovieSurface = widgets.rect(screen, 0, 96, 1024, 576, 0xFFFFFF, 1.0, 60000, "cc3BriefMovie")
+  if s.cc3MovieSurface then
+    s.cc3MovieSurface.image = nil
+    s.cc3MovieSurface.visible = false
+  end
+  s.cc3MovieHit = widgets.rect(screen, 0, 0, 1024, 768, 0x000000, 0.001, 60010, "cc3BriefMovieHit")
+  if s.cc3MovieHit then
+    s.cc3MovieHit.visible = false
+    s.cc3MovieHit.enabled = false
+    s.cc3MovieHit:on("click", function()
+      cc3FinishFullScreenMovie()
+    end)
+  end
+  s.cc3SubBg = widgets.rect(screen, 200, CC3_SUBTITLE_Y, 100, 100, 0x000000, 0.72, 60020, "cc3BriefSubBg")
+  if s.cc3SubBg then
+    s.cc3SubBg.visible = false
+  end
+  s.cc3SubLbl = widgets.label(screen, "", 220, CC3_SUBTITLE_Y + 3, {
+    size = CC3_SUBTITLE_FONT,
+    color = 0xFFFFFF,
+    outline = true,
+    depth = 60021,
+  })
+  if s.cc3SubLbl then
+    s.cc3SubLbl.setVisible(false)
   end
 end
 
@@ -1456,12 +2318,10 @@ local function cc3PlaySelectedMission()
     end
   end
   if #preMissionMovies > 0 then
-    local started = cc3StartFullScreenMovie(preMissionMovies, "intro", function()
+    cc3StartFullScreenMovie(preMissionMovies, "intro", function()
       launchCampaignMission(fac, m, diff)
     end)
-    if started then
-      return
-    end
+    return
   end
   launchCampaignMission(fac, m, diff)
 end
@@ -1638,7 +2498,7 @@ cc3SelectMission = function(m)
 end
 
 -- Evaluate mission completion & prerequisite graph for a faction across all TOWs
-local function cc3ComputeProgression(cf, cstate, browseAll, defaultMedalIdx)
+cc3ComputeProgression = function(cf, cstate, browseAll, defaultMedalIdx)
   local missions = (cf and cf.missions) or {}
   local tows = (cf and cf.tows) or {}
   local medals = type(cstate and cstate.completedMedals) == "table" and cstate.completedMedals or nil
@@ -2193,36 +3053,7 @@ local function setupCc3MissionSelect(screen)
   end
 
   -- Fullscreen 16:9 letterboxed movie surface + backdrop + subtitles for Briefing / Intro FMV playback
-  s.cc3MovieBackdrop = widgets.rect(screen, 0, 0, 1024, 768, 0x000000, 1.0, 59995, "cc3BriefMovieBackdrop")
-  if s.cc3MovieBackdrop then
-    s.cc3MovieBackdrop.visible = false
-  end
-  s.cc3MovieSurface = widgets.rect(screen, 0, 96, 1024, 576, 0xFFFFFF, 1.0, 60000, "cc3BriefMovie")
-  if s.cc3MovieSurface then
-    s.cc3MovieSurface.image = nil
-    s.cc3MovieSurface.visible = false
-  end
-  s.cc3MovieHit = widgets.rect(screen, 0, 0, 1024, 768, 0x000000, 0.001, 60010, "cc3BriefMovieHit")
-  if s.cc3MovieHit then
-    s.cc3MovieHit.visible = false
-    s.cc3MovieHit.enabled = false
-    s.cc3MovieHit:on("click", function()
-      cc3FinishFullScreenMovie()
-    end)
-  end
-  s.cc3SubBg = widgets.rect(screen, 200, CC3_SUBTITLE_Y, 100, 100, 0x000000, 0.72, 60020, "cc3BriefSubBg")
-  if s.cc3SubBg then
-    s.cc3SubBg.visible = false
-  end
-  s.cc3SubLbl = widgets.label(screen, "", 220, CC3_SUBTITLE_Y + 3, {
-    size = CC3_SUBTITLE_FONT,
-    color = 0xFFFFFF,
-    outline = true,
-    depth = 60021,
-  })
-  if s.cc3SubLbl then
-    s.cc3SubLbl.setVisible(false)
-  end
+  mountFullScreenMovieOverlay(screen)
 
   local startFaction = s.args.faction or (s.cstate.faction ~= "" and s.cstate.faction) or "GDI"
   cc3SwitchFaction(startFaction, tonumber(s.args.towPos), tonumber(s.args.selectMission))
@@ -2302,11 +3133,21 @@ local function summaryContinueAction()
       end
     end
     if nextM then
+      if widgets.kwCampaignUiActive and widgets.kwCampaignUiActive() then
+        shell.go("campaign", {
+          faction = s.faction,
+          selectMission = tonumber(nextM.index),
+          difficulty = s.difficulty,
+          startMode = "play_selected",
+          instant = true,
+        })
+        return
+      end
       launchCampaignMission(s.faction, nextM, s.difficulty)
       return
     end
   end
-  shell.go("campaign", { faction = s.faction })
+  shell.go("campaign", { faction = s.faction, lostGame = (s.won == false) })
 end
 
 local function summaryReplayAction()
@@ -2321,7 +3162,7 @@ local function summaryBackAction()
     return
   end
   local shell = require("cnc3.shell")
-  shell.go("campaign", { faction = s.faction })
+  shell.go("campaign", { faction = s.faction, lostGame = (s.won == false) })
 end
 
 local function summaryWireNativeFrameButtons(msScreen)
@@ -2544,7 +3385,783 @@ local function summarySelectTab(tabId)
   s.sumList:setItems(rows, nil)
 end
 
+-- ===================================================================================================
+-- Retail KW 1.2 Native 4-Step MissionSummary.apt (_stats -> _primary -> _secondary -> _intel)
+-- (KW 1.2 0x004684E7, 0x0045DBC4, 0x0045DE28, 0x0045582C, 0x0046848C, 0x01657580..0x016576B9)
+-- ===================================================================================================
+
+local KW_SUMMARY_STEPS = {
+  { idx = 1, id = "stats",     frame = 1,  label = "_stats",     titleKey = "$APT:MissionSummaryTitle",    fallback = "Mission Summary" },
+  { idx = 2, id = "primary",   frame = 10, label = "_primary",   titleKey = "$APT:PrimaryObjectivesTitle", fallback = "Primary Objectives" },
+  { idx = 3, id = "secondary", frame = 20, label = "_secondary", titleKey = "$APT:BonusObjectivesTitle",   fallback = "Bonus Objectives" },
+  { idx = 4, id = "intel",     frame = 30, label = "_intel",     titleKey = "$APT:NewIntelGathered",       fallback = "New Intel Gathered" },
+}
+
+local function kwFormatSessionClock(seconds)
+  local sec = math.max(0, math.floor((tonumber(seconds) or 0) + 0.5))
+  local days = math.floor(sec / 86400)
+  local hours = math.floor((sec % 86400) / 3600)
+  local mins = math.floor((sec % 3600) / 60)
+  local secs = sec % 60
+  if days > 0 then
+    return string.format("%02d:%02d:%02d:%02d", days, hours, mins, secs)
+  end
+  return string.format("%02d:%02d:%02d", hours, mins, secs)
+end
+
+local function kwTryCsfString(rawKey)
+  if not rawKey or rawKey == "" then
+    return nil
+  end
+  local clean = tostring(rawKey):gsub("^%$", "")
+  local val = ui.string and ui.string(clean) or nil
+  if type(val) == "string" and val ~= "" and val ~= clean and val ~= ("$" .. clean) then
+    return val
+  end
+  return nil
+end
+
+local function kwSummaryContinueAction()
+  if not s then
+    return
+  end
+  local shell = require("cnc3.shell")
+  -- Retail Campaign.apt OnBttnContinueCampaign (0x3b80) + KW 1.2 OnMissionSummaryComplete (0x0046848C):
+  -- If player beat the frontier campaign mission and has not just completed mission 13/13, advance straight into next mission;
+  -- otherwise (replaying an earlier completed mission, or just completed 13/13) return to SelectMission.
+  if s.kwSumWonLastAvail and (not s.kwSumJustCompleted) and s.missionIdx < s.totalMissions and s.cf and s.cf.missions then
+    local nextM = nil
+    for _, m in ipairs(s.cf.missions) do
+      if tonumber(m.index) == s.missionIdx + 1 then
+        nextM = m
+        break
+      end
+    end
+    if nextM then
+      shell.go("campaign", {
+        faction = s.faction,
+        selectMission = tonumber(nextM.index),
+        difficulty = s.difficulty,
+        startMode = "play_selected",
+        instant = true,
+      })
+      return
+    end
+  end
+  shell.go("campaign", { faction = s.faction })
+end
+
+local function kwSummarySaveAction()
+  if not s then
+    return
+  end
+  local shell = require("cnc3.shell")
+  local saveMissionIdx = math.min(s.totalMissions, s.missionIdx + ((s.kwSumWonLastAvail and not s.kwSumJustCompleted) and 1 or 0))
+  local saveM = (s.cf and s.cf.missions and s.cf.missions[saveMissionIdx]) or s.missionObj
+  local slotName = string.format("%s - %s", s.faction, missionTitleOf(saveM))
+  -- Retail char 231 Save (0x18b88 -> Campaign.OnBttnSummarySave 0x3ce4): completes summary and opens Campaign Save screen
+  if shell.has("saveload") then
+    shell.go("saveload", {
+      mode = "save",
+      tab = "campaign",
+      saveType = "campaign",
+      faction = s.faction,
+      mission = saveMissionIdx,
+      difficulty = s.difficulty,
+      defaultName = slotName,
+      from = "campaign",
+      fromArgs = { faction = s.faction },
+    })
+    return
+  end
+  if game.saveCampaignSlot then
+    game.saveCampaignSlot(slotName, s.faction, saveMissionIdx, s.difficulty)
+  end
+  shell.go("campaign", { faction = s.faction })
+end
+
+local function kwSummarySyncAwards(msScreen, stepIdx)
+  if not s or not msScreen or not msScreen.alive then
+    return
+  end
+  local diffIdx = difficultySpec(s.difficulty).idx
+  local diffColor = (diffIdx == 1 and 0xFFCC6600) or (diffIdx == 3 and 0xFFFFCC00) or 0xFFCCCCCC
+  local diffRailFrame = (diffIdx == 1 and 2) or (diffIdx == 3 and 21) or 11
+  local exportFac = (s.faction == "GDI" and "GDI") or (s.faction == "Alien" and "Alien") or "NOD"
+  local mixedFac = cc3MixedFaction(s.faction)
+
+  -- 1. Right-top Difficulty panel (char 228 at depth 843)
+  local diffClip = msScreen:child("Difficulty")
+  if diffClip and diffClip.alive then
+    diffClip.visible = true
+    if (diffClip.frames or 1) >= 21 then
+      diffClip:gotoAndStop(21)
+    else
+      diffClip:gotoAndStop("_show")
+    end
+    local boxframe = diffClip:child("Boxframe")
+    if boxframe and boxframe.alive then
+      if (boxframe.frames or 1) >= 33 then
+        boxframe:gotoAndStop(33)
+      end
+      for _, rc in ipairs(boxframe:children()) do
+        if rc.kind == "movieclip" and (rc.frames or 1) == 30 then
+          rc:gotoAndStop(diffRailFrame)
+        end
+      end
+    end
+    local dTextWrap = diffClip:child("Text")
+    local dtf1 = dTextWrap and dTextWrap:child("Text") or nil
+    local dtf2 = dTextWrap and dTextWrap:child("Text2") or nil
+    if dtf1 then dtf1.textColor = diffColor end
+    if dtf2 then dtf2.textColor = diffColor end
+    if stepIdx == 2 then
+      local dKey = (diffIdx == 1 and "$APT:MissionCompletedEasy")
+        or (diffIdx == 3 and "$APT:MissionCompletedHard")
+        or "$APT:MissionCompletedMedium"
+      local rawStr = widgets.str(dKey, "Mission Completed")
+      if dtf1 then
+        dtf1.visible = true
+        dtf1.text = table.concat(wrapTextLines(rawStr, 21), "\n")
+      end
+      if dtf2 then
+        dtf2.visible = false
+        dtf2.text = ""
+      end
+    elseif stepIdx == 3 then
+      local sKey = s.kwSumSecondaryComplete and "$APT:BonusObjectivesCompleted" or "$APT:BonusObjectivesMissed"
+      local rawStr = widgets.str(sKey, s.kwSumSecondaryComplete and "All Bonus Objectives Completed" or "Bonus Objective Failed")
+      if dtf1 then
+        dtf1.visible = false
+        dtf1.text = ""
+      end
+      if dtf2 then
+        dtf2.visible = true
+        dtf2.text = table.concat(wrapTextLines(rawStr, 21), "\n")
+      end
+    else
+      local iKey = s.kwSumNewIntelComplete and "$APT:AllIntelligence" or "$APT:IntelligenceMissed"
+      local rawStr = widgets.str(iKey, s.kwSumNewIntelComplete and "All Intelligence Discovered" or "Intelligence Item Missed")
+      if dtf1 then
+        dtf1.visible = false
+        dtf1.text = ""
+      end
+      if dtf2 then
+        dtf2.visible = true
+        dtf2.text = table.concat(wrapTextLines(rawStr, 21), "\n")
+      end
+    end
+  end
+
+  -- 2. Right-bottom Medal & Ribbons panel (char 205 at depth 841; Award char 204 sits at depth 1)
+  local medalClip = msScreen:child("Medal")
+  if medalClip and medalClip.alive then
+    medalClip.visible = true
+    local mFrame = (stepIdx >= 4 and 29) or (stepIdx == 3 and 15) or 3
+    if (medalClip.frames or 1) >= mFrame then
+      medalClip:gotoAndStop(mFrame)
+    end
+    local center = medalClip:child("Center")
+    if center then
+      center.visible = false
+    end
+
+    for _, dynName in ipairs({ "Medal", "Ribbon1", "Ribbon2", "medalArt", "rib1Art", "rib2Art" }) do
+      local prev = medalClip:child(dynName)
+      if prev and prev.alive then
+        prev:remove()
+      end
+    end
+
+    local function settleAwardExport(holder, targetFrame)
+      if not holder or not holder.alive then
+        return
+      end
+      for _, ch in ipairs(holder:children()) do
+        if ch.kind == "movieclip" and (ch.frames or 1) >= targetFrame then
+          ch:gotoAndStop(targetFrame)
+        end
+      end
+    end
+
+    local mArt = medalClip:attach("Medal" .. exportFac .. tostring(diffIdx), "Medal", 10)
+    settleAwardExport(mArt, 58)
+
+    if stepIdx >= 3 and s.kwSumSecondaryComplete then
+      local r1Art = medalClip:attach("Ribbon" .. exportFac .. "1", "Ribbon1", 11)
+      settleAwardExport(r1Art, 10)
+    end
+    if stepIdx >= 4 and s.kwSumNewIntelComplete then
+      local r2Art = medalClip:attach("Ribbon" .. exportFac .. "2", "Ribbon2", 12)
+      settleAwardExport(r2Art, 10)
+    end
+
+    local award = medalClip:child("Award")
+    if award and award.alive then
+      if (award.frames or 1) >= 27 then
+        award:gotoAndStop(27)
+      end
+      local aTextWrap = award:child("Text")
+      local atf1 = aTextWrap and aTextWrap:child("Text") or nil
+      local atf2 = aTextWrap and aTextWrap:child("Text2") or nil
+      if atf1 then atf1.textColor = diffColor end
+      if atf2 then atf2.textColor = diffColor end
+      if stepIdx == 2 then
+        local mKey = (diffIdx == 1 and "$APT:MissionCompletedBronze")
+          or (diffIdx == 3 and "$APT:MissionCompletedGold")
+          or "$APT:MissionCompletedSilver"
+        local rawStr = widgets.str(mKey, "Medal Awarded")
+        if atf1 then
+          atf1.visible = true
+          atf1.text = table.concat(wrapTextLines(rawStr, 21), "\n")
+        end
+        if atf2 then
+          atf2.visible = false
+          atf2.text = ""
+        end
+      elseif stepIdx == 3 then
+        local r1Key = s.kwSumSecondaryComplete and ("$APT:BonusObjectiveRibbonAwarded" .. mixedFac) or "$APT:BonusObjectivesFailed"
+        local rawStr = widgets.str(r1Key, s.kwSumSecondaryComplete and "Mark of Loyalty Bestowed" or "Complete all Bonus Objectives to receive a Distinction")
+        if atf1 then
+          atf1.visible = false
+          atf1.text = ""
+        end
+        if atf2 then
+          atf2.visible = true
+          atf2.text = table.concat(wrapTextLines(rawStr, 21), "\n")
+        end
+      else
+        local r2Key = s.kwSumNewIntelComplete and ("$APT:IntelligenceRibbonAwarded" .. mixedFac) or "$APT:IntelligenceFailed"
+        local rawStr = widgets.str(r2Key, s.kwSumNewIntelComplete and "Order of the Grand Confessor Bestowed" or "Locate all Intelligence items to receive a Distinction")
+        if atf1 then
+          atf1.visible = false
+          atf1.text = ""
+        end
+        if atf2 then
+          atf2.visible = true
+          atf2.text = table.concat(wrapTextLines(rawStr, 21), "\n")
+        end
+      end
+    end
+  end
+end
+
+local function kwSummaryPopulateCompletedList(pageClip, rows)
+  if not pageClip or not pageClip.alive then
+    return
+  end
+  local listHost = nil
+  for _, c in ipairs(pageClip:children()) do
+    if c.kind == "movieclip" and c.depth == 5 then
+      listHost = c
+      break
+    end
+  end
+  if not listHost then
+    listHost = findDescendant(pageClip, "Guide", 3)
+    listHost = listHost and listHost.parent or nil
+  end
+  if not listHost or not listHost.alive then
+    return
+  end
+
+  local guide = listHost:child("Guide")
+  local gx, gy = 10.0, -41.0
+  if guide then
+    gx = guide.x or gx
+    gy = guide.y or gy
+    guide.visible = false
+  end
+
+  for i = 1, 24 do
+    local old = listHost:child("_" .. tostring(i))
+    if old and old.alive then
+      old:remove()
+    end
+  end
+
+  local n = #rows
+  if n == 0 then
+    return
+  end
+  local ySpace = (n > 8) and (328.0 / n) or 41.0
+  for i, row in ipairs(rows) do
+    local lineClip = listHost:attach("missionsummary:CompletedLine", "_" .. tostring(i), 10 + i)
+    if lineClip then
+      lineClip.x = gx
+      lineClip.y = gy + (i - 1) * ySpace
+      lineClip.visible = true
+      if row.completed then
+        if not lineClip:gotoAndStop(41) then
+          lineClip:gotoAndStop("_complete")
+        end
+        local tfClip = lineClip:child("TextFlash")
+        if tfClip then
+          tfClip:gotoAndStop(11)
+          local nameTf = tfClip:child("Name") or widgets.findText(tfClip, 2)
+          if nameTf then
+            nameTf.text = tostring(row.text or "")
+          end
+        end
+      else
+        if not lineClip:gotoAndStop(51) then
+          lineClip:gotoAndStop("_incomplete")
+        end
+        local tfClip = lineClip:child("TextFlash")
+        if tfClip then
+          if not tfClip:gotoAndStop(12) then
+            tfClip:gotoAndStop("_failure")
+          end
+          local nameTf = tfClip:child("Name") or widgets.findText(tfClip, 2)
+          if nameTf then
+            nameTf.text = tostring(row.text or "")
+          end
+        end
+      end
+    end
+  end
+end
+
+kwSummarySetStep = function(stepIdx)
+  if not s or not s.kwSummaryNative or not s.msScreen or not s.msScreen.alive then
+    return false
+  end
+  local idx = math.max(1, math.min(#KW_SUMMARY_STEPS, tonumber(stepIdx) or 1))
+  local spec = KW_SUMMARY_STEPS[idx]
+  s.kwSummaryStep = idx
+  s.summaryTab = spec.id
+
+  local msScreen = s.msScreen
+  if not msScreen:gotoAndStop(spec.frame) then
+    msScreen:gotoAndStop(spec.label)
+  end
+  hideDebugClips(msScreen, 0)
+
+  -- Header MissionName (char 180 at depth 871 on Screen, KW 1.2 0x004684E7 -> sub_45582C(1))
+  for _, c in ipairs(msScreen:children()) do
+    if c.kind == "text" and c.depth == 871 then
+      c.visible = true
+      c.text = s.sumMissionTitle or ""
+    end
+  end
+
+  if idx == 1 then
+    -- Step 1 (_stats): StatsPage (char 179 at depth 752) + 7 StatLineContainer rows + bottom Next button
+    local sp = msScreen:child("StatsPage")
+    if sp and sp.alive then
+      sp.visible = true
+      for _, c in ipairs(sp:children()) do
+        if c.kind == "text" then
+          c.visible = true
+          c.text = widgets.str(spec.titleKey, spec.fallback)
+        elseif c.kind == "movieclip" and c.depth == 7 and (c.frames or 1) >= 19 then
+          c:gotoAndStop(19)
+        end
+      end
+      local statsClip = sp:child("Stats")
+      if statsClip and statsClip.alive then
+        local guide = statsClip:child("Guide")
+        local gx, gy = 0.0, 0.0
+        if guide then
+          gx = guide.x or 0.0
+          gy = guide.y or 0.0
+          guide.visible = false
+        end
+        for i = 1, 12 do
+          local old = statsClip:child("_" .. tostring(i))
+          if old and old.alive then
+            old:remove()
+          end
+        end
+        local ySpace = 50.6
+        for i, pair in ipairs(s.kwSumStats or {}) do
+          local rowClip = statsClip:attach("missionsummary:StatLineContainer", "_" .. tostring(i), 10 + i)
+          if rowClip then
+            rowClip.x = gx
+            rowClip.y = gy + (i - 1) * ySpace
+            rowClip.visible = true
+            if not rowClip:gotoAndStop(2) then
+              rowClip:gotoAndStop("_show")
+            end
+            local innerGuide = rowClip:child("Guide")
+            if innerGuide then
+              if (innerGuide.frames or 1) >= 11 then
+                innerGuide:gotoAndStop(11)
+              end
+              local nameTf = innerGuide:child("Name")
+              local valTf = innerGuide:child("Value")
+              if nameTf then nameTf.text = tostring(pair[1] or "") end
+              if valTf then valTf.text = tostring(pair[2] or "") end
+            end
+          end
+        end
+      end
+    end
+
+    local navClip = nil
+    for _, c in ipairs(msScreen:children()) do
+      if c.kind == "movieclip" and c.depth == 750 then
+        navClip = c
+      elseif c.kind == "movieclip" and c.depth == 1 then
+        local bgBack = c:child("Back")
+        if bgBack then
+          bgBack.visible = false
+        end
+      end
+    end
+    local nextBtn = (navClip and navClip:child("Next")) or findDescendant(msScreen, "Next", 3)
+    if nextBtn then
+      s.btnPlay = widgets.button(nextBtn, widgets.str("$APT:NEXT", "NEXT"), function()
+        kwSummarySetStep(2)
+      end, { visible = true, enabled = true })
+    end
+    s.btnBack = nil
+    s.btnSave = nil
+  else
+    -- Steps 2..4 (_primary, _secondary, _intel): CompletedLine rows + Difficulty & Medal/Ribbons + Back/Next or Back/Save/Continue
+    local pageDepth = (idx == 4) and 825 or 789
+    local pageClip = nil
+    local navClip = nil
+    for _, c in ipairs(msScreen:children()) do
+      if c.kind == "movieclip" and c.depth == pageDepth then
+        pageClip = c
+      elseif c.kind == "movieclip" and c.depth == 751 then
+        navClip = c
+      elseif c.kind == "movieclip" and c.depth == 1 then
+        local bgBack = c:child("Back")
+        if bgBack then
+          bgBack.visible = false
+        end
+      end
+    end
+    if pageClip and pageClip.alive then
+      pageClip.visible = true
+      for _, c in ipairs(pageClip:children()) do
+        if c.kind == "text" then
+          c.visible = true
+          c.text = widgets.str(spec.titleKey, spec.fallback)
+        elseif c.kind == "movieclip" and c.depth == 7 and (c.frames or 1) >= 19 then
+          c:gotoAndStop(19)
+        end
+      end
+      local rows = (idx == 2 and s.kwSumPrimary)
+        or (idx == 3 and s.kwSumSecondary)
+        or s.kwSumIntel
+        or {}
+      kwSummaryPopulateCompletedList(pageClip, rows)
+    end
+
+    kwSummarySyncAwards(msScreen, idx)
+
+    local backBtn = (navClip and navClip:child("Back")) or findDescendant(msScreen, "Back", 3)
+    if backBtn then
+      s.btnBack = widgets.button(backBtn, widgets.str("$APT:Back", "BACK"), function()
+        kwSummarySetStep(idx - 1)
+      end, { visible = true, enabled = true })
+    end
+
+    if idx < 4 then
+      local nextBtn = (navClip and navClip:child("Next")) or findDescendant(msScreen, "Next", 3)
+      if nextBtn then
+        s.btnPlay = widgets.button(nextBtn, widgets.str("$APT:NEXT", "NEXT"), function()
+          kwSummarySetStep(idx + 1)
+        end, { visible = true, enabled = true })
+      end
+      s.btnSave = nil
+    else
+      local saveBtn = (navClip and navClip:child("Save")) or findDescendant(msScreen, "Save", 3)
+      if saveBtn then
+        s.btnSave = widgets.button(saveBtn, widgets.str("$APT:Save", "SAVE"), function()
+          kwSummarySaveAction()
+        end, { visible = true, enabled = true })
+      end
+      local contBtn = (navClip and navClip:child("Continue")) or findDescendant(msScreen, "Continue", 3)
+      if contBtn then
+        s.btnPlay = widgets.button(contBtn, widgets.str("$APT:Continue", "CONTINUE"), function()
+          kwSummaryContinueAction()
+        end, { visible = true, enabled = true })
+      end
+    end
+  end
+
+  return true
+end
+
+setupKwMissionSummary = function(screen)
+  hideDebugClips(screen, 0)
+  local shell = require("cnc3.shell")
+  shell.title(screen, "$APT:MissionDebrief")
+
+  local msRoot = screen:child("MissionSummary") or screen
+  if msRoot ~= screen and (msRoot.frames or 1) >= 1 then
+    msRoot:gotoAndStop(1) -- "_summary"
+  end
+  local msScreen = msRoot:child("Screen") or msRoot
+  s.msRoot = msRoot
+  s.msScreen = msScreen
+  s.kwSummaryNative = true
+
+  local allCampaigns = (game.campaigns and game.campaigns()) or {}
+  local cstate = (game.campaignState and game.campaignState()) or {}
+  local fac = normalizeFactionKey(s.args.faction or cstate.faction or "NOD")
+  local cf = findCampaignByFaction(allCampaigns, fac)
+  local missions = (cf and cf.missions) or {}
+  local totalMissions = math.max(1, #missions)
+  local mIdx = math.max(1, math.min(totalMissions, tonumber(s.args.mission or cstate.nodMission or cstate.mission or 1) or 1))
+  local mObj = nil
+  for _, m in ipairs(missions) do
+    if tonumber(m.index) == mIdx then
+      mObj = m
+      break
+    end
+  end
+  if not mObj then
+    mObj = missions[1]
+  end
+
+  local summaryMusicStarted = false
+  if cf and cf.tows and mObj then
+    for _, tw in ipairs(cf.tows) do
+      if tonumber(tw.index) == tonumber(mObj.towIndex) and tw.summaryMusic and tw.summaryMusic ~= "" and game.music then
+        if game.music(tw.summaryMusic) then
+          summaryMusicStarted = true
+        end
+        break
+      end
+    end
+  end
+  if not summaryMusicStarted then
+    shell.ensureMusic()
+  end
+
+  s.faction = fac
+  s.cf = cf
+  s.cstate = cstate
+  s.missionIdx = mIdx
+  s.totalMissions = tonumber(s.args.missionCount) or totalMissions
+  s.missionObj = mObj
+  s.difficulty = normalizeDifficulty(s.args.difficulty or cstate.difficulty or "medium")
+  s.won = (s.args.won ~= false)
+  s.postgame = s.args.postgame or (game.postgame and game.postgame()) or nil
+  s.sumMissionTitle = missionTitleOf(mObj)
+  s.kwSumWonLastAvail = (s.args.wonLastAvailMission ~= nil) and (s.args.wonLastAvailMission == true) or false
+  s.kwSumJustCompleted = (s.args.justCompletedCampaign ~= nil) and (s.args.justCompletedCampaign == true) or false
+
+  -- 1. Build 7 Stats rows per KW 1.2 sub_45DBC4 (0x0045DBC4)
+  local pg = s.postgame
+  local me = nil
+  if pg and type(pg.players) == "table" then
+    for _, p in ipairs(pg.players) do
+      if p["local"] then
+        me = p
+        break
+      end
+    end
+    if not me then
+      me = pg.players[1]
+    end
+  end
+  local st = (me and me.stats) or {}
+  local sessionSec = tonumber(me and me.length) or tonumber(pg and pg.length) or 0
+  local unitsKilled = tonumber(st.unitsKilled) or 0
+  local unitsLost = tonumber(st.unitsLost) or 0
+  local structuresKilled = tonumber(st.structuresKilled) or 0
+  local structuresLost = tonumber(st.structuresLost) or 0
+  local moneyEarned = tonumber(st.moneyEarned) or 0
+  -- Retail 0x0045DBC4: if (unitsLost != 0) ratio = unitsKilled / unitsLost; else ratio = 1.0f
+  local kdRatio = (unitsLost ~= 0) and (unitsKilled / unitsLost) or 1.0
+
+  s.kwSumStats = {
+    { widgets.str("$CSTAT:SESSION_LENGTH", "Session Length"), kwFormatSessionClock(sessionSec) },
+    { widgets.str("$CSTAT:UNIT_KILL_DEATH_RATIO", "Unit Kill/Death Ratio"), string.format("%.2f", kdRatio) },
+    { widgets.str("$CSTAT:NUM_ENEMY_UNITS_KILLED", "# Enemy Units Killed"), tostring(unitsKilled) },
+    { widgets.str("$CSTAT:NUM_UNITS_LOST", "# Units Lost"), tostring(unitsLost) },
+    { widgets.str("$CSTAT:NUM_ENEMY_STRUCTURES_DESTROYED", "# Enemy Structures Destroyed"), tostring(structuresKilled) },
+    { widgets.str("$CSTAT:NUM_STRUCTURES_LOST", "# Structures Lost"), tostring(structuresLost) },
+    { widgets.str("$CSTAT:TOTAL_RESOURCES_GATHERED", "Total Resources Gathered"), tostring(moneyEarned) },
+  }
+
+  -- 2. Build Primary & Secondary Objective rows (0x00465073 / 0x004650B1 / 0x01657580..0x01657662)
+  local mid = tostring((mObj and mObj.id) or "")
+  local primaryRows = {}
+  local secondaryRows = {}
+  local hiddenBonusCount = 0
+
+  if type(s.args.objectives) == "table" and #s.args.objectives > 0 then
+    for _, ob in ipairs(s.args.objectives) do
+      local stNum = tonumber(ob.status) or 1
+      local rawTxt = (type(ob.title) == "string" and ob.title ~= "" and ob.title)
+        or (type(ob.description) == "string" and ob.description ~= "" and ob.description)
+        or tostring(ob.id or "")
+      local resolvedTxt = widgets.str(rawTxt, rawTxt)
+      if ob.bonus == true then
+        if stNum == 0 then
+          hiddenBonusCount = hiddenBonusCount + 1
+        else
+          secondaryRows[#secondaryRows + 1] = {
+            text = resolvedTxt,
+            completed = (stNum == 2),
+          }
+        end
+      else
+        if stNum ~= 0 then
+          primaryRows[#primaryRows + 1] = {
+            text = resolvedTxt,
+            completed = (stNum == 2),
+          }
+        end
+      end
+    end
+  else
+    if mid ~= "" then
+      for i = 1, 8 do
+        local txt = kwTryCsfString(string.format("SCRIPT:%s_Obj_%d_Summary", mid, i))
+          or kwTryCsfString(string.format("SCRIPT:%s_Obj_%d", mid, i))
+        if txt then
+          primaryRows[#primaryRows + 1] = { text = txt, completed = (s.won ~= false) }
+        end
+      end
+      local secDoneDefault = (s.args.secondaryComplete == true)
+        or (s.args.secondaryComplete == nil and type(cstate.completedRibbon1) == "table" and cstate.completedRibbon1[mid] == true)
+      for i = 1, 4 do
+        local txt = kwTryCsfString(string.format("SCRIPT:%s_BonusObj_%d_Summary", mid, i))
+          or kwTryCsfString(string.format("SCRIPT:%s_BonusObj_%d", mid, i))
+        if txt then
+          secondaryRows[#secondaryRows + 1] = { text = txt, completed = secDoneDefault }
+        end
+      end
+    end
+    if #primaryRows == 0 and mObj and type(mObj.objectives) == "table" then
+      for _, rawObj in ipairs(mObj.objectives) do
+        primaryRows[#primaryRows + 1] = {
+          text = widgets.str(rawObj, rawObj),
+          completed = (s.won ~= false),
+        }
+      end
+    end
+  end
+
+  local computedSecComplete = (hiddenBonusCount == 0)
+  for _, sr in ipairs(secondaryRows) do
+    if not sr.completed then
+      computedSecComplete = false
+      break
+    end
+  end
+  if hiddenBonusCount > 0 then
+    local fmtKey = (hiddenBonusCount == 1)
+      and "$AptCampaign:OneBonusObjectiveNotFound"
+      or "$AptCampaign:BonusObjectivesNotFound"
+    secondaryRows[#secondaryRows + 1] = {
+      text = string.format(widgets.str(fmtKey, "%d bonus objectives missed"), hiddenBonusCount),
+      completed = false,
+    }
+  end
+
+  if s.args.secondaryComplete ~= nil then
+    s.kwSumSecondaryComplete = (s.args.secondaryComplete == true)
+  elseif type(s.args.objectives) == "table" and #s.args.objectives > 0 then
+    s.kwSumSecondaryComplete = computedSecComplete
+  else
+    s.kwSumSecondaryComplete = (#secondaryRows > 0 and computedSecComplete)
+      or (type(cstate.completedRibbon1) == "table" and cstate.completedRibbon1[mid] == true)
+      or false
+  end
+
+  s.kwSumPrimary = primaryRows
+  s.kwSumSecondary = secondaryRows
+
+  -- 3. Build Intel rows per KW 1.2 sub_45DE28 (0x0045DE28)
+  local intelRows = {}
+  local gathered = type(s.args.gatheredIntel) == "table" and s.args.gatheredIntel or {}
+  for _, ie in ipairs(gathered) do
+    local catId = tostring(ie.categoryId or "")
+    local entId = tostring(ie.entryId or "")
+    local titleTxt = (catId ~= "" and entId ~= "" and kwTryCsfString("IDB:" .. catId .. "_" .. entId .. "_title"))
+      or (entId ~= "" and kwTryCsfString("IDB:" .. entId .. "_title"))
+      or (type(ie.title) == "string" and ie.title ~= "" and ie.title)
+      or entId
+    if titleTxt ~= "" then
+      intelRows[#intelRows + 1] = {
+        text = titleTxt,
+        completed = true,
+      }
+    end
+  end
+  local missedIntel = tonumber(s.args.missedIntelCount) or 0
+  if missedIntel > 0 then
+    local fmtKey = (missedIntel == 1)
+      and "$AptCampaign:OneIntelNotFound"
+      or "$AptCampaign:IntelNotFound"
+    intelRows[#intelRows + 1] = {
+      text = string.format(widgets.str(fmtKey, "%d intel entries not discovered"), missedIntel),
+      completed = false,
+    }
+  end
+
+  if s.args.newIntelComplete ~= nil then
+    s.kwSumNewIntelComplete = (s.args.newIntelComplete == true)
+  elseif s.args.gatheredIntel ~= nil or s.args.missedIntelCount ~= nil then
+    s.kwSumNewIntelComplete = (missedIntel == 0)
+  else
+    s.kwSumNewIntelComplete = (type(cstate.completedRibbon2) == "table" and cstate.completedRibbon2[mid] == true) or false
+  end
+  s.kwSumIntel = intelRows
+
+  -- Initial step (1 = _stats, or explicit args.step / args.tab)
+  local initStep = tonumber(s.args.step)
+  if not initStep and type(s.args.tab) == "string" then
+    local wantTab = string.lower(s.args.tab)
+    for _, sp in ipairs(KW_SUMMARY_STEPS) do
+      if sp.id == wantTab or sp.label == wantTab then
+        initStep = sp.idx
+        break
+      end
+    end
+  end
+  kwSummarySetStep(initStep or 1)
+
+  -- 4. Optional pre-summary VictoryMovie (+ FinalMovie on campaign completion) fullscreen playback (0x0046C09B case 2)
+  mountFullScreenMovieOverlay(screen)
+  if s.args.fromLiveVictory == true and s.args.skipVictoryMovie ~= true then
+    local victoryMovies = {}
+    local seen = {}
+    local rawVic = (type(s.args.victoryMovieFiles) == "table" and #s.args.victoryMovieFiles > 0 and s.args.victoryMovieFiles)
+      or (mObj and type(mObj.victoryMovieFiles) == "table" and mObj.victoryMovieFiles)
+      or {}
+    for _, fn in ipairs(rawVic) do
+      local k = string.lower(tostring(fn or ""))
+      if k ~= "" and not seen[k] then
+        seen[k] = true
+        victoryMovies[#victoryMovies + 1] = fn
+      end
+    end
+    if s.kwSumJustCompleted and cf and type(cf.finalMovieFiles) == "table" then
+      for _, fn in ipairs(cf.finalMovieFiles) do
+        local k = string.lower(tostring(fn or ""))
+        if k ~= "" and not seen[k] then
+          seen[k] = true
+          victoryMovies[#victoryMovies + 1] = fn
+        end
+      end
+    end
+    if #victoryMovies > 0 then
+      if msRoot and msRoot ~= screen then
+        msRoot.visible = false
+      end
+      cc3StartFullScreenMovie(victoryMovies, "victory", function()
+        if s and s.msRoot and s.msRoot.alive then
+          s.msRoot.visible = true
+        end
+      end)
+    end
+  end
+end
+
 local function setupMissionSummary(screen)
+  if widgets.kwCampaignUiActive and widgets.kwCampaignUiActive() then
+    return setupKwMissionSummary(screen)
+  end
   hideDebugClips(screen, 0)
   local shell = require("cnc3.shell")
   shell.title(screen, "$APT:MissionDebrief")
@@ -2859,6 +4476,15 @@ function campaign.onUpdate(screen)
   if not s or s.screen ~= screen then
     return
   end
+  if s.kwNativeUi then
+    kwUpdateTelemetry()
+    if not s.kwAwardsSynced then
+      kwSyncAwardsOnMap()
+    end
+    if not s.kwBriefSynced then
+      kwSyncTextOnPanel()
+    end
+  end
   if s.cc3HotspotLabels then
     for _, item in ipairs(s.cc3HotspotLabels) do
       if not item.aligned and item.tf and item.tf.alive and item.tbox and item.tbox.alive then
@@ -2945,20 +4571,44 @@ function campaign.onKey(screen, key, down, repeated, shift, caps)
         cc3SelectMission(nil)
         return true
       end
+    elseif s.mode == "kw_select" and s.kwNativeUi then
+      if s.selectedMission ~= nil then
+        kwNativeSelectMission(nil, false)
+        return true
+      end
     end
     local shell = require("cnc3.shell")
     if s.mode == "summary" then
-      summaryBackAction()
+      if s.kwSummaryNative then
+        if (s.kwSummaryStep or 1) > 1 then
+          kwSummarySetStep((s.kwSummaryStep or 1) - 1)
+        else
+          shell.go("campaign", { faction = s.faction })
+        end
+      else
+        summaryBackAction()
+      end
     else
       shell.go("main")
     end
     return true
   elseif key == "ENTER" or key == "RETURN" then
     if s.mode == "summary" then
-      summaryContinueAction()
+      if s.kwSummaryNative then
+        if (s.kwSummaryStep or 1) < 4 then
+          kwSummarySetStep((s.kwSummaryStep or 1) + 1)
+        else
+          kwSummaryContinueAction()
+        end
+      else
+        summaryContinueAction()
+      end
       return true
     elseif s.mode == "cc3_select" and s.selectedMission then
       cc3PlaySelectedMission()
+      return true
+    elseif s.mode == "kw_select" and s.kwNativeUi and s.selectedMission then
+      kwPlaySelectedMission()
       return true
     elseif s.selectedMission then
       local mIdx = tonumber(s.selectedMission.index) or 1
@@ -2969,6 +4619,58 @@ function campaign.onKey(screen, key, down, repeated, shift, caps)
     end
   end
   return false
+end
+
+function campaign.selectMission(idxOrNil, instant)
+  if not s then
+    return false
+  end
+  if s.mode == "kw_select" and s.kwNativeUi then
+    if idxOrNil == nil or tonumber(idxOrNil) == nil or tonumber(idxOrNil) < 1 then
+      kwNativeSelectMission(nil, instant == true)
+      return true
+    end
+    local m = s.cf and s.cf.missions and s.cf.missions[tonumber(idxOrNil)] or nil
+    if not m then
+      return false
+    end
+    kwNativeSelectMission(m, instant == true)
+    return true
+  elseif s.mode == "cc3_select" then
+    if idxOrNil == nil then
+      cc3SelectMission(nil)
+      return true
+    end
+    for _, hs in ipairs(s.cc3Hotspots or {}) do
+      if hs.mission and tonumber(hs.mission.index) == tonumber(idxOrNil) then
+        cc3SelectMission(hs.mission)
+        return true
+      end
+    end
+  end
+  return false
+end
+
+function campaign.setDifficulty(diffId)
+  if not s then
+    return false
+  end
+  if s.mode == "kw_select" and s.kwNativeUi then
+    kwNativeSetDifficulty(diffId)
+    return true
+  end
+  s.difficulty = normalizeDifficulty(diffId)
+  if s.mode == "cc3_select" then
+    cc3SyncDifficultyLabel()
+  end
+  return true
+end
+
+function campaign.setSummaryStep(stepIdx)
+  if not s or not s.kwSummaryNative then
+    return false
+  end
+  return kwSummarySetStep(stepIdx)
 end
 
 function campaign.onHide()
@@ -2987,13 +4689,41 @@ function campaign.onHide()
 end
 
 function campaign.state()
+  local listItems = nil
+  if s and s.kwNativeUi and s.kwListItems then
+    listItems = {}
+    for i = 1, 13 do
+      local it = s.kwListItems[i]
+      listItems[i] = it and {
+        index = i,
+        id = it.mission and it.mission.id or nil,
+        state = it.state,
+        playable = it.playable,
+        title = it.title,
+      } or nil
+    end
+  end
   return s and {
     mode = s.mode,
+    nativeUi = s.kwNativeUi == true,
     screen = s.sname,
     faction = s.faction,
     difficulty = s.difficulty,
     unlockedCount = s.unlockedCount,
     numAvailTows = s.numAvailTows,
+    isComplete = s.isComplete == true,
+    inChinaTerritory = s.inChinaTerritory == true,
+    lastMapName = s.kwLastMapName,
+    selectedRegion = s.kwSelectedRegion,
+    selectedMedal = s.kwSelectedMedal or 0,
+    selectedRibbon1 = s.kwSelectedRibbon1 == true,
+    selectedRibbon2 = s.kwSelectedRibbon2 == true,
+    nextMission = s.nextMission and {
+      id = s.nextMission.id,
+      index = s.nextMission.index,
+      title = missionTitleOf(s.nextMission),
+    } or nil,
+    listItems = listItems,
     goToOpen = s.cc3GoToOpen == true,
     playingPipMovie = s.playingPipMovie == true,
     playingMovie = s.playingMovie == true,
@@ -3007,6 +4737,16 @@ function campaign.state()
       title = missionTitleOf(s.selectedMission),
     } or nil,
     summaryTab = s.summaryTab,
+    summaryNativeUi = s.kwSummaryNative == true,
+    summaryStep = s.kwSummaryStep,
+    secondaryComplete = s.kwSumSecondaryComplete,
+    newIntelComplete = s.kwSumNewIntelComplete,
+    wonLastAvailMission = s.kwSumWonLastAvail,
+    justCompletedCampaign = s.kwSumJustCompleted,
+    summaryStats = s.kwSumStats,
+    summaryPrimary = s.kwSumPrimary,
+    summarySecondary = s.kwSumSecondary,
+    summaryIntel = s.kwSumIntel,
   } or nil
 end
 

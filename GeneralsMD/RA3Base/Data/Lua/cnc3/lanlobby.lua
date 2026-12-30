@@ -701,8 +701,11 @@ local function rebuildLanStartMarkers()
     local marker = widgets.container(root, "lanspot_" .. tostring(k), cx - half, cy - half, 100 + k * 4)
     local fillCol = owner and lanSlotDisplayColor(owner) or th.bg
     widgets.rect(marker, 0, 0, badgeSize, badgeSize, fillCol, owner and 0.96 or 0.84, 1)
-    local lbl = widgets.label(marker, owner and tostring(owner) or "X", owner and 7 or 6, 3, {
+    local lbl = widgets.label(marker, owner and tostring(owner) or "X", 0, 0, {
       size = 13,
+      align = "center",
+      width = badgeSize,
+      boxHeight = badgeSize,
       color = owner and contrastTextColor(fillCol) or th.textDim,
       outline = owner == nil,
       shadow = owner ~= nil,
@@ -1627,8 +1630,11 @@ setViewMode = function(mode)
           if refRoot then
             local rw, rh = 168, 28
             local rBg = widgets.rect(refRoot, 0, 0, rw, rh, th.bgAlt, 0.94, 1)
-            local rLbl = widgets.label(refRoot, widgets.str("GUI:Refresh", "Refresh List"), 42, 6, {
+            local rLbl = widgets.label(refRoot, widgets.str("GUI:Refresh", "Refresh List"), 0, 0, {
               size = 13,
+              align = "center",
+              width = rw,
+              boxHeight = rh,
               color = th.textBright,
               depth = 2,
             })

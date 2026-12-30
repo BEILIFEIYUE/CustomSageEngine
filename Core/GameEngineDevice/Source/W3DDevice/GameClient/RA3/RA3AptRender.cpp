@@ -28,6 +28,7 @@
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
 #include "Common/PerfStats.h"
+#include "Common/RA3Profile.h"
 #include "Common/SageAssetDatabase.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
@@ -831,7 +832,11 @@ public:
 				return;
 			t.string->setFont(TheFontLibrary->getFont(face, points, bold));
 			if (wrapWidth > 0)
+			{
 				t.string->setWordWrap(wrapWidth);
+				if (align == 2 && RA3Profile::tiberiumCampaignUiActive())
+					t.string->setWordWrapCentered(TRUE);
+			}
 			t.string->setAlignLineStart(align == 0 ? TRUE : FALSE);
 			t.string->setText(text);
 			// OpenCNC (E225 12-11, UI-1: issues 6 / 17) Chinese / Japanese broken between their characters (ra3CjkLines; the
@@ -976,7 +981,7 @@ public:
 		// OpenCNC (E225 12-11, UI-1 phase B: a centred message box's Chinese text went off the window) a text broken into lines here:
 		// its widest line's width (its lines centred in it), not all its letters' in one line (was: const, getWidth only)
 		float textWidth = static_cast<float>(s->getWidth());
-		if (it->second.broken)
+		if (it->second.broken || (wrapWidth > 0 && RA3Profile::tiberiumCampaignUiActive()))
 		{
 			Int brokenW = 0, brokenH = 0;
 			s->getSize(&brokenW, &brokenH);

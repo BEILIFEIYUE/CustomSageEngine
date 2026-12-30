@@ -405,11 +405,18 @@ namespace
 {
 bool cc3SixChannelDownmixActive()
 {
-	const char *old = getenv("GGC_CC3_CAMPAIGN_UI_OLD");
-	if (old != nullptr && old[0] == '1')
-		return false;
-	return (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::TiberiumWars) ||
-	       Sage::currentGame() == Sage::Game::TiberiumWars;
+	const Sage::Game g = (TheSageAssetManager != nullptr) ? TheSageAssetManager->game() : Sage::currentGame();
+	if (g == Sage::Game::TiberiumWars)
+	{
+		const char *old = getenv("GGC_CC3_CAMPAIGN_UI_OLD");
+		return !(old != nullptr && old[0] == '1');
+	}
+	if (g == Sage::Game::KanesWrath)
+	{
+		const char *old = getenv("GGC_CC3_KW_CAMPAIGN_UI_OLD");
+		return !(old != nullptr && old[0] == '1');
+	}
+	return false;
 }
 
 Real currentMovieAudioVolume()

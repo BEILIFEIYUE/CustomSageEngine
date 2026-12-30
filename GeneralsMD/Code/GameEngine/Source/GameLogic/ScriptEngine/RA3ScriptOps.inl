@@ -5132,6 +5132,11 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "ATTACK_MOVE_TEAM_TO_NAMED_OBJECT", opTeamAttackMoveToNamed },
 		{ "SET_MISSION_OBJECTIVE_STATUS", [](const RA3ScriptAction *a) { opObjective(a, actInt(a, 1, 0)); } },
 		{ "MARK_MISSION_OBJECTIVE_COMPLETED", [](const RA3ScriptAction *a) { opObjective(a, RA3Tutorial::OBJECTIVE_COMPLETED); } },
+		{ "ADD_TO_INTELL_DATABASE", [](const RA3ScriptAction *a) {
+			const AsciiString raw = actStr(a, 0);
+			if (raw.isNotEmpty())
+				RA3CampaignData5::recordMissionIntelGathered(raw.str());
+		} },
 		{ "SET_MISSION_HOT_SPOT_ACTIVENESS", [](const RA3ScriptAction *a) { RA3Tutorial::setHotSpotActiveness(actStr(a, 0).str(), actBool(a, 1) != FALSE); } },	// 0x556B70, 0x4DF9B0
 		{ "FADE_OUT_TO_BLACK", [](const RA3ScriptAction *a) { RA3Tutorial::fadeToBlack(actReal(a, 0, 0.0f)); } },		// 0x577270
 		{ "FADE_IN_FROM_BLACK", [](const RA3ScriptAction *a) { RA3Tutorial::fadeInFromBlack(actReal(a, 0, 0.0f)); } },		// 0x577200

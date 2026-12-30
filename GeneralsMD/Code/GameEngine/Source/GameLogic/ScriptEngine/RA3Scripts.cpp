@@ -3362,6 +3362,13 @@ void scanScriptAssets(RA3Script *s, std::set<std::string> &objs, std::set<std::s
 					}
 		for (const RA3ScriptAction *actHead : {s->getAction(), s->getFalseAction()})
 			for (const RA3ScriptAction *a = actHead; a; a = a->getNext())
+			{
+				if (a->isRA3Enabled() && a->getRA3Name() == "ADD_TO_INTELL_DATABASE" && a->getNumParameters() >= 1)
+				{
+					if (const RA3ScriptParameter *p0 = a->getParameter(0))
+						if (p0->getString().isNotEmpty())
+							RA3CampaignData5::registerMissionScriptIntel(p0->getString().str());
+				}
 				for (Int i = 0; i < a->getNumParameters(); ++i)
 					if (const RA3ScriptParameter *p = a->getParameter(i))
 					{
@@ -3372,6 +3379,7 @@ void scanScriptAssets(RA3Script *s, std::set<std::string> &objs, std::set<std::s
 						else if (pt == RA3ScriptParameter::UPGRADE && p->getString().isNotEmpty())
 							upgrades.insert(p->getString().str());
 					}
+			}
 	}
 }
 

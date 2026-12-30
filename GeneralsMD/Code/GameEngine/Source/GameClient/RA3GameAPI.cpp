@@ -8136,8 +8136,11 @@ int gCampaignState(lua_State *L)
 	setString(L, "lastLaunchedFaction", st.lastLaunchedFaction.c_str());
 	setInteger(L, "lastLaunchedMission", st.lastLaunchedMission);
 	setString(L, "lastLaunchedDifficulty", st.lastLaunchedDifficulty.c_str());
-	if (RA3Profile::cc3CampaignUiActive())
+	if (RA3Profile::tiberiumCampaignUiActive())
 	{
+		setBool(L, "uiActive", true);
+		setBool(L, "inChinaTerritory", RA3Profile::isChineseSimplifiedTerritory());
+
 		lua_createtable(L, 0, static_cast<int>(st.completedMedals.size()));
 		for (const auto &kv : st.completedMedals)
 			setInteger(L, kv.first.c_str(), kv.second);
@@ -8147,6 +8150,16 @@ int gCampaignState(lua_State *L)
 		for (const auto &kv : st.playedMissions)
 			setBool(L, kv.first.c_str(), kv.second);
 		lua_setfield(L, -2, "playedMissions");
+
+		lua_createtable(L, 0, static_cast<int>(st.completedRibbon1.size()));
+		for (const auto &kv : st.completedRibbon1)
+			setBool(L, kv.first.c_str(), kv.second);
+		lua_setfield(L, -2, "completedRibbon1");
+
+		lua_createtable(L, 0, static_cast<int>(st.completedRibbon2.size()));
+		for (const auto &kv : st.completedRibbon2)
+			setBool(L, kv.first.c_str(), kv.second);
+		lua_setfield(L, -2, "completedRibbon2");
 	}
 	return 1;
 }
@@ -8179,7 +8192,7 @@ int gSetCampaignState(lua_State *L)
 	lua_getfield(L, 1, "resetProgress");
 	const bool resetProg = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
-	if (resetProg && RA3Profile::cc3CampaignUiActive())
+	if (resetProg && RA3Profile::tiberiumCampaignUiActive())
 	{
 		const bool resetAll = (fac.empty() || _stricmp(fac.c_str(), "ALL") == 0);
 		const bool resetOk = RA3Profile::resetSideCampaignProgress(fac.empty() ? nullptr : fac.c_str(), test);
@@ -8199,7 +8212,7 @@ int gSetCampaignState(lua_State *L)
 		test);
 
 	lua_getfield(L, 1, "completedMission");
-	if (!lua_isnil(L, -1) && RA3Profile::cc3CampaignUiActive())
+	if (!lua_isnil(L, -1) && RA3Profile::tiberiumCampaignUiActive())
 	{
 		const int compIdx = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
 		const std::string compId = (lua_type(L, -1) == LUA_TSTRING) ? lua_tostring(L, -1) : std::string();
@@ -8207,12 +8220,20 @@ int gSetCampaignState(lua_State *L)
 		lua_getfield(L, 1, "completedDifficulty");
 		const std::string compDiff = lua_isstring(L, -1) ? lua_tostring(L, -1) : diff;
 		lua_pop(L, 1);
+		lua_getfield(L, 1, "completedRibbon1");
+		const bool rib1 = lua_toboolean(L, -1) != 0;
+		lua_pop(L, 1);
+		lua_getfield(L, 1, "completedRibbon2");
+		const bool rib2 = lua_toboolean(L, -1) != 0;
+		lua_pop(L, 1);
 		RA3Profile::recordMissionCompletion(
 			fac.empty() ? nullptr : fac.c_str(),
 			compIdx,
 			compId.empty() ? nullptr : compId.c_str(),
 			compDiff.empty() ? nullptr : compDiff.c_str(),
-			test);
+			test,
+			rib1,
+			rib2);
 	}
 	else
 	{
@@ -8310,7 +8331,51 @@ int gCampaignMission(lua_State *L)
 	setString(L, "commanderPortrait", cm.commanderPortrait.c_str());
 	setString(L, "commanderPersonality", cm.commanderPersonality.c_str());
 	setString(L, "commanderOverridePersonality", cm.commanderOverridePersonality.c_str());
-	if (Sage::tiberiumCampaignMissionsOn())
+	if (RA3Profile::kwCampaignUiActive())
+	{
+		setBool(L, "lastDefeated", cm.lastDefeated);
+		setBool(L, "wonLastAvailMission", cm.wonLastAvailMission);
+		setBool(L, "justCompletedCampaign", cm.justCompletedCampaign);
+		setBool(L, "lastSecondaryComplete", cm.lastSecondaryComplete);
+		setBool(L, "lastNewIntelComplete", cm.lastNewIntelComplete);
+		setInteger(L, "lastMissedIntelCount", cm.lastMissedIntelCount);
+		pushStringList(L, "victoryMovieFiles", cm.victoryMovieFiles);
+
+		lua_createtable(L, static_cast<int>(cm.lastObjectives.size()), 0);
+		for (size_t oi = 0; oi < cm.lastObjectives.size(); ++oi)
+		{
+			const RA3CampaignData5::MissionObjectiveSummary &ob = cm.lastObjectives[oi];
+			lua_createtable(L, 0, 6);
+			setString(L, "id", ob.id.c_str());
+			setString(L, "title", ob.title.c_str());
+			setString(L, "description", ob.description.c_str());
+			setBool(L, "bonus", ob.bonus);
+			setInteger(L, "status", ob.status);
+			setInteger(L, "ordinal", ob.ordinal);
+			lua_rawseti(L, -2, static_cast<lua_Integer>(oi + 1));
+		}
+		lua_setfield(L, -2, "lastObjectives");
+
+		lua_createtable(L, static_cast<int>(cm.lastGatheredIntel.size()), 0);
+		for (size_t ii = 0; ii < cm.lastGatheredIntel.size(); ++ii)
+		{
+			const RA3CampaignData5::MissionIntelSummary &ie = cm.lastGatheredIntel[ii];
+			lua_createtable(L, 0, 2);
+			setString(L, "categoryId", ie.categoryId.c_str());
+			setString(L, "entryId", ie.entryId.c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(ii + 1));
+		}
+		lua_setfield(L, -2, "lastGatheredIntel");
+
+		lua_createtable(L, static_cast<int>(cm.lastUnlockedIntel.size()), 0);
+		for (size_t i = 0; i < cm.lastUnlockedIntel.size(); ++i)
+		{
+			lua_pushstring(L, cm.lastUnlockedIntel[i].c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		lua_setfield(L, -2, "lastUnlockedIntel");
+	}
+	else if (Sage::tiberiumCampaignMissionsOn())
 	{
 		lua_createtable(L, static_cast<int>(cm.lastObjectives.size()), 0);
 		for (size_t i = 0; i < cm.lastObjectives.size(); ++i)
@@ -8640,7 +8705,7 @@ int gResetScenarioState(lua_State *L)
 
 int gIntelCatalog(lua_State *L)
 {
-	if (RA3Profile::cc3CampaignUiActive())
+	if (RA3Profile::tiberiumCampaignUiActive())
 		RA3Profile::syncCc3IntelUnlocks(false);
 	auto fetchIdb = [](const std::string &key) -> std::string
 	{
@@ -8702,7 +8767,7 @@ int gIntelCatalog(lua_State *L)
 int gUnlockIntel(lua_State *L)
 {
 	const char *entryId = luaL_checkstring(L, 1);
-	if (RA3Profile::cc3CampaignUiActive())
+	if (RA3Profile::tiberiumCampaignUiActive())
 	{
 		lua_pushboolean(L, RA3Profile::persistCc3IntelUnlock(entryId, false) ? 1 : 0);
 		return 1;
@@ -9238,7 +9303,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 			const char *entryId = lua_tostring(L, 1);
 			if (lua_isboolean(L, 2) && lua_toboolean(L, 2))
 			{
-				if (RA3Profile::cc3CampaignUiActive())
+				if (RA3Profile::tiberiumCampaignUiActive())
 					RA3Profile::persistCc3IntelUnlock(entryId, false);
 				else
 					RA3CampaignData5::unlockIntelEntry(entryId);
