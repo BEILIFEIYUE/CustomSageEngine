@@ -1,0 +1,105 @@
+# cc3_build_placement_matrix -- Deterministic positive/negative CC3 1.9 IDA verification matrix
+# for GGC_CC3_BUILD_PLACEMENT_OLD on map_mp_2_bass1:
+#   1. Arbitrary continuous coordinates & unquantized rotation angles (0x7DE5F5 / 0x7DE2AD / 0x7DE739 / 0x643A6A)
+#   2. Zero 30x30 grid tiles + tightly adjacent non-overlapping 3D geometry vs RA3 30x30 rotated grid (0x65928B / 0x80E1F0)
+#   3. Circular ProjectedBuildabilityInfo 2D radius dx^2 + dy^2 < R^2 (ConYard R=360) vs RA3 rotated rectangle (0x5EE91F)
+#   4. ModelConditionsToReject="STRUCTURE_UNPACKING" on GDIMiniMCVOutpost (0x5EE91F / 0x47007A)
+#   5. StatusToReject="HAS_TIBERIUM_GROWTH_MOD", BuildInProximityToSamePlayerStucture="false",
+#      and BuildOnRequiredObjectKindOf="TIBERIUM_FIELD HARVESTABLE" on AlienSporePod (0x5EE91F / 0x66DF4D / 0x574068)
+#   6. Existing factory NaturalRallyPoint exit ray & new factory exit box collision rejection (0x65928B / 0x5CDA63 / 0x574068)
+#   7. Friendly mobile unit pass-through + nudge aside (0x574068 / 0x574D17) vs enemy mobile unit block
+# Passes in both d (GGC_CC3_BUILD_PLACEMENT_OLD unset) and o (GGC_CC3_BUILD_PLACEMENT_OLD=1).
+
+timebase: 15
+0: anchor at 1200 1000
+0: reveal
+0: money 50000
+0: spawn cy me GDIConstructionYard at 1200 1000 facing 315
+0: spawn pp_base me GDIPowerPlant at 1200 1180 facing 0
+0: spawn wf me GDIWarFactory at 940 1000 facing 0
+0: spawn dp me AlienDronePlatform at 1200 600 facing 0
+0: spawn atow me AlienTiberiumTower at 1120 600 facing 0
+0: spawn tib neutral TiberiumField at 1800 600 facing 0
+0: spawn surv me GDISurveyor at 750 750 facing 0
+0: spawn my_tank me GDIPredator at 1200 860 facing 0
+0: spawn foe_tank enemy NODScorpionBuggy at 1090 860 facing 0
+
+# --- Case 1 (UI placement snap, 6-pixel drag threshold, and continuous 360-deg drag rotation) ---
+2: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placesnap GDIPowerPlant 1323.7 1041.3 facing 17.3 expect 1323.70 1041.30 17.30
+2: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placedrag 5 0 no
+2: placedrag 6 0 yes
+2: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placerotate GDIPowerPlant 1323.7 1041.3 1423.7 1071.873 expect 1323.70 1041.30 17.00
+
+# --- Case 2: Zero 30x30 grid tiles + adjacent non-overlapping buildings (72.0 apart > 2*30.0=60.0 box MajorRadius) ---
+# In d mode (CC3 3D geom + 20-unit RA3Cell), 0 grid footprint cells and 12.0 units clear gap succeeds;
+# in o mode (RA3 45-deg rotated 30x30 grid), rotated grid footprints overlap and reject.
+3: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIPowerPlant 1272.0 1180.0 0 foot 0 place yes
+3: ifr4old GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIPowerPlant 1272.0 1180.0 0 place no
+# Negative control: true 3D box overlap (55.0 < 60.0) is rejected in both d and o modes.
+3: placegrid cy GDIPowerPlant 1255.0 1180.0 0 place no
+
+# --- Case 3: Circular ProjectedBuildabilityInfo radius (ConYard R=360 at 1200,1000 facing 315) ---
+# At (1445, 755), dx=245, dy=-245 -> dist = 346.48 < 360 -> inside circle -> allowed in d mode.
+# At (1545, 895), dx=345, dy=-105 -> dist = 360.62 > 360 (outside circle!), while in 315-deg rotated
+# square lx = 318.2 < 360, ly = 169.7 < 360 (inside RA3 360x360 rotated box!).
+4: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIPowerPlant 1445.0 755.0 0 place yes
+4: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIPowerPlant 1545.0 895.0 0 place no
+4: ifr4old GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIPowerPlant 1545.0 895.0 0 place yes
+
+# --- Case 6: Existing War Factory NaturalRallyPoint exit ray & new Barracks exit box ---
+5: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIPowerPlant 1020.0 1000.0 0 place no
+# New GDIBarracks at (1095, 1180) facing 0 points its +X exit box (+80 -> x=1175) into pp_base ([1170, 1230]);
+# facing 180 points its exit away into open ground (-X) and succeeds!
+5: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIBarracks 1095.0 1180.0 0 place no
+5: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIBarracks 1095.0 1180.0 180 place yes
+
+# --- Case 7: Enemy mobile unit blocks vs friendly mobile unit passes ---
+6: placegrid cy GDIPowerPlant 1090.0 860.0 0 place no
+6: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIPowerPlant 1200.0 860.0 29 place yes
+
+# --- Case 5: AlienSporePod on neutral TiberiumField (600 units away from DronePlatform!) ---
+# Allowed on neutral TiberiumField within R=25 (1800, 600), rejected 40 units away (1840, 600),
+# and normal GDIPowerPlant rejected on TiberiumField.
+7: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid dp AlienSporePod 1800.0 600.0 33 place yes
+7: placegrid dp AlienSporePod 1840.0 600.0 33 place no
+7: placegrid cy GDIPowerPlant 1800.0 600.0 0 place no
+
+# --- Case 1 & 7 execution: Build & place GDIPowerPlant at off-grid (1323.7, 1041.3) facing 17 deg ---
+8: cy build GDIPowerPlant
+10: surv ability CC3_SpecialPower_GrantUnpackUpgrade
+# GDIPowerPlant BuildCost=800, BuildTime=8s -> 120 frames at 15 fps -> ready around frame 135
+145: expect cy construct GDIPowerPlant ready
+146: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD cy place pp_free GDIPowerPlant at 1323.7 1041.3 facing 17
+148: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect pp_free alive
+148: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect pp_free distance at 1323.7 1041.3 < 0.5
+148: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect pp_free facing > 16.5
+148: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect pp_free facing < 17.5
+
+# --- Case 4: Unpacking GDIMiniMCVOutpost at (750, 750) has ModelConditionsToReject="STRUCTURE_UNPACKING" ---
+# Unpack started at frame 10 and lasts 30s = 450 frames (until ~frame 460). At frame 150 it is still unpacking!
+150: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid cy GDIPowerPlant 840.0 750.0 0 place no
+
+# Build second GDIPowerPlant and place right on friendly my_tank at (1200, 860) facing 29 deg (nudging my_tank aside)
+150: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD cy build GDIPowerPlant
+285: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect cy construct GDIPowerPlant ready
+286: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD cy place pp_nudge GDIPowerPlant at 1200.0 860.0 facing 29
+288: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect pp_nudge alive
+288: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect pp_nudge facing > 28.5
+288: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect pp_nudge facing < 29.5
+330: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect my_tank distance at 1200.0 860.0 > 25
+
+# Build AlienSporePod in dp and place on neutral TiberiumField at (1800, 600) facing 33 deg;
+# once placed and unpacked (UnpackTime=15s=225 frames -> frame 620), TiberiumField gains HAS_TIBERIUM_GROWTH_MOD,
+# rejecting any second AlienSporePod with "not where the player may build"!
+150: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD dp build AlienSporePod
+390: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect dp construct AlienSporePod ready
+391: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD dp place spore1 AlienSporePod at 1800.0 600.0 facing 33
+395: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect spore1 alive
+395: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect spore1 facing > 32.5
+395: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD expect spore1 facing < 33.5
+
+# At frame 500 (> 460), GDIMiniMCVOutpost at (750, 750) has finished unpacking -> now projects R=360!
+500: placegrid cy GDIPowerPlant 840.0 750.0 0 place yes
+# At frame 630, spore1 has finished unpacking -> TiberiumField has HAS_TIBERIUM_GROWTH_MOD -> rejected!
+630: ifr4new GGC_CC3_BUILD_PLACEMENT_OLD placegrid dp AlienSporePod 1815.0 600.0 0 place no
+640: quit

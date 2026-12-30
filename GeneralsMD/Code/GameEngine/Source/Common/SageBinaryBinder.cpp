@@ -6862,6 +6862,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				info.m_queueType = src.queueType.c_str();
 			if (src.hasBuildOn)
 				info.m_buildOn = src.buildOnMask;
+			info.m_buildInProximityToSamePlayerStructure = src.buildInProximityToSamePlayerStructure ? TRUE : FALSE;
+			assignAsciiVec(src.buildOnRequiredObjectKindOf, info.m_buildOnRequiredObjectKindOf);
 			for (const auto &as : src.areas)
 			{
 				RA3ProjectedBuildabilityInfo::Area a;
@@ -6870,6 +6872,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				a.heightVariation = iniQuantizeNum(as.heightVariation);
 				assignAsciiVec(as.types, a.types);
 				assignAsciiVec(as.objects, a.objects);
+				assignAsciiVec(as.statusToReject, a.statusToReject);
+				assignAsciiVec(as.modelConditionsToReject, a.modelConditionsToReject);
 				a.only = as.only ? TRUE : FALSE;
 				info.m_areas.push_back(std::move(a));
 			}

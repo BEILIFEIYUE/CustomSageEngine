@@ -29,6 +29,7 @@
 #include "GameLogic/Module/RA3WallPiece.h"
 #include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
+#include "Common/CC3BuildAssistant.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
@@ -538,6 +539,8 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 	Player *player = yard->getControllingPlayer();
 	if (!what || !player)
 		return "no such object";
+	if (CC3BuildAssistant::freePlacementOn())
+		return CC3BuildAssistant::whyNotHere(yard, what, pos, angle);
 	if (!RA3BuildabilityGrid::canPlace(what, pos, player, angle))
 		return "not where the player may build";
 	if (const Object *keeper = RA3BuildabilityGrid::restrictedBy(what, pos, angle))
@@ -727,13 +730,21 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 			pos.y += dy / length * spacing * i;
 		}
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-		if (!RA3BuildabilityGrid::canPlace(what, pos, player, angle))
-			continue;
-		const LegalBuildCode legal = TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
-			BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, yard, player);
-		// (as whyNotHere, or the first piece is refused where its ghost was green)
-		if (legal != LBC_OK && (placed > 0 || legal != LBC_OBJECTS_IN_THE_WAY || whyNotHere(what, pos, angle) != nullptr))
-			continue;
+		if (CC3BuildAssistant::freePlacementOn())
+		{
+			if (CC3BuildAssistant::whyNotHere(yard, what, pos, angle) != nullptr)
+				continue;
+		}
+		else
+		{
+			if (!RA3BuildabilityGrid::canPlace(what, pos, player, angle))
+				continue;
+			const LegalBuildCode legal = TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
+				BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, yard, player);
+			// (as whyNotHere, or the first piece is refused where its ghost was green)
+			if (legal != LBC_OK && (placed > 0 || legal != LBC_OBJECTS_IN_THE_WAY || whyNotHere(what, pos, angle) != nullptr))
+				continue;
+		}
 		if (placed > 0)
 		{
 			const UnsignedInt cost = what->calcCostToBuild(player);

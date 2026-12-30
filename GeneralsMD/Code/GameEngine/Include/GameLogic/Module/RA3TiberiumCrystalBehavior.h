@@ -65,6 +65,9 @@ public:
 	UnsignedInt getValuePerBox() const { return getRA3TiberiumCrystalBehaviorModuleData()->m_valuePerBox; }
 	Bool hasRadarColor() const { return getRA3TiberiumCrystalBehaviorModuleData()->m_hasRadarColor; }
 	const RGBAColorInt &getRadarColor() const { return getRA3TiberiumCrystalBehaviorModuleData()->m_radarColor; }
+	/// CC3 1.9 IDA 0x005F8336 + 0x005E3E84 -> 0x00471037/0x0047158F: client visual fullness in [0, 1]
+	/// (0 = underground / empty at last manual anim frame, 1 = fully emerged at manual anim frame 0)
+	Real visualFullnessFraction(Real subFrameAlpha = 0.0f) const;
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;

@@ -1343,6 +1343,8 @@ struct BinaryBuildabilitySpec
 		float heightVariation = 50.0f;
 		std::vector<std::string> types;
 		std::vector<std::string> objects;
+		std::vector<std::string> statusToReject;
+		std::vector<std::string> modelConditionsToReject;
 		bool only = false;
 	};
 	struct ShapeSpec
@@ -1355,6 +1357,8 @@ struct BinaryBuildabilitySpec
 	std::string queueType;
 	bool hasBuildOn = false;
 	uint32_t buildOnMask = 1u; ///< 1 LAND, 2 WATER, 4 DEEP_WATER
+	bool buildInProximityToSamePlayerStructure = true; ///< CC3 1.9 ThingTemplateShared +593 (0x66DF4D)
+	std::vector<std::string> buildOnRequiredObjectKindOf; ///< CC3 1.9 ThingTemplate +328 (0x574068)
 	std::vector<AreaSpec> areas;
 	ShapeSpec placementShape;
 };

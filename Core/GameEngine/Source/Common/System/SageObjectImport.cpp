@@ -800,6 +800,11 @@ static bool cc3WeaponNuggetsOn()
 	const char *old = GGC_LOGIC_ENV("GGC_CC3_WEAPON_NUGGETS_OLD");
 	return tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
+static bool cc3BuildPlacementOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_BUILD_PLACEMENT_OLD");
+	return tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
 
 /// (scanModule) GGC_CC3_SCANMAP_OLD=1, GGC_RA3_SCANMAP_OLD=1: not read, as before
 static bool scanMapOn()
@@ -18192,6 +18197,17 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 		area.radiusY = ry;
 		area.heightVariation = b.getFloat("AllowedBuildabilityHeightVariation", 50.0f);
 		area.types = std::move(types);
+		if (cc3BuildPlacementOn())
+		{
+			const std::vector<uint32_t> rejSt = b.getFlags("StatusToReject", ObjectStatusWords);
+			for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+				if (flagSet(rejSt, e->value))
+					area.statusToReject.push_back(e->name);
+			const std::vector<uint32_t> rejMc = b.getFlags("ModelConditionsToReject", ModelConditionWords);
+			for (const EnumName *e = ModelConditionNames; e->name; ++e)
+				if (flagSet(rejMc, e->value))
+					area.modelConditionsToReject.push_back(e->name);
+		}
 		const TokenObject f = b.object("AllowedObjectFilter");
 		if (f.valid())
 		{
@@ -18249,6 +18265,14 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 		{
 			bSpec->hasBuildOn = true;
 			bSpec->buildOnMask = buildOnMask;
+		}
+		if (cc3BuildPlacementOn())
+		{
+			bSpec->buildInProximityToSamePlayerStructure = t.getBool("BuildInProximityToSamePlayerStucture", true);
+			const std::vector<uint32_t> reqKind = t.getFlags("BuildOnRequiredObjectKindOf", KindOfWords);
+			for (const EnumName *e = KindOfNames; e->name; ++e)
+				if (flagSet(reqKind, e->value))
+					bSpec->buildOnRequiredObjectKindOf.push_back(e->name);
 		}
 		{
 			const TokenObject geo = t.object("Geometry");
