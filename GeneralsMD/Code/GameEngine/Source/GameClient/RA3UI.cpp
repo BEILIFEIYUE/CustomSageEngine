@@ -388,6 +388,15 @@ int objectIndex(lua_State *L)
 		else
 			lua_pushnil(L);
 	}
+	else if (strcmp(key, "noGutter") == 0)
+		lua_pushboolean(L, o->noGutter);
+	else if (strcmp(key, "vcenter") == 0)
+	{
+		if (o->vcenter < 0)
+			lua_pushnil(L);
+		else
+			lua_pushboolean(L, o->vcenter != 0);
+	}
 	else if (strcmp(key, "textColor") == 0)
 	{
 		if (o->textColor)
@@ -540,6 +549,10 @@ int objectNewIndex(lua_State *L)
 		o->font = lua_isnoneornil(L, 3) ? std::string() : std::string(luaL_checkstring(L, 3));
 	else if (strcmp(key, "fontHeight") == 0)
 		o->fontHeight = lua_isnoneornil(L, 3) ? 0.0f : static_cast<float>(luaL_checknumber(L, 3));
+	else if (strcmp(key, "noGutter") == 0)
+		o->noGutter = lua_toboolean(L, 3) != 0;
+	else if (strcmp(key, "vcenter") == 0)
+		o->vcenter = lua_isnoneornil(L, 3) ? -1 : (lua_toboolean(L, 3) != 0 ? 1 : 0);
 	else if (strcmp(key, "textColor") == 0)
 		o->textColor = lua_isnoneornil(L, 3) ? 0u : (0xff000000u | (static_cast<uint32_t>(luaL_checkinteger(L, 3)) & 0x00ffffffu));
 	else if (strcmp(key, "text") == 0)

@@ -29,6 +29,21 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-30：凯恩之怒与泰伯利亚之战前端动态文本摆放位置、行背景遮挡与中英文多行居中修正（分支 cc3数据导入）
+
+- **现象**：凯恩之怒与泰伯利亚之战（尤其简体中文下）遭遇战地图列表框、玩家矩阵下拉框及展开的阵营弹层等前端动态文本整体向右下方偏移，每行汉字与带下伸笔画字母底部约 5–7 像素被下一行背景裁切；自定义地图过滤页签、局域网刷新按钮、主菜单档案徽章、小地图出生点标记等有框按钮/标签文字偏上偏右；多行确认对话框（`yesnodialog`）传入已拼接文本时正文为空，英文自动换行居中弹窗整体偏左，且遭遇战/自定义地图中文描述无空格时不自动折行。
+- **原因**：
+  1. `cnc3/widgets.lua` 的 `widgets.label` 挂载 `options:GraphicsSliderContent1`（`OptionName` 原生框 `(-2, -2, 181.8, 20.85)`）并按目标宽高非等比拉伸（例如 `sx = 5.01, sy = 1.58`，`scaleOf(m) = 2.81`），虽已用 `-bx0 * sx` / `-by0 * sy` 抵消原生 `-2` 边距，但 `RA3Apt.cpp` 在覆盖 `fontHeight > 0` 时未走 `cc3NativeText` 无内边距与垂直居中分支，额外叠加了 `gutter = 2.0 * scaleOf(m) = +5.62` 舞台单位偏移；同时简体中文 `fontsubstitution.ini` 将 `RussellSquare` 映射至 `微软雅黑`（Win32 GDI 含 `tmInternalLeading = 4px` 实测像素高度达 `20px`），叠加上层 `textY` 固定估算偏移后超出 `22–24px` 行高，且 `combobox`/`listbox` 按行交错分配深度使第 `r + 1` 行不透明背景 `rBg` 压在第 `r` 行文字之上，直接削掉上一行文字底部。
+  2. `widgets.utf8Truncate` 与遭遇战/自定义地图 `wrapLines` 原先按 UTF-8 字节数与 ASCII 空白 `%S+` 切分，未按 CJK 双列视觉宽度度量与断行；`cnc3/dialogs.lua` 对正文调用 `widgets.str(msg, "")` 导致非 `$Token` 的直传文本在词表未命中时退回空串 `""`；`RA3AptRender.cpp` 在非 CJK 自动换行居中文本框（`wrapWidth > 0 && align == 2`）上未调用 `setWordWrapCentered(TRUE)` 且仍用未折行单行总宽 `s->getWidth()` 计算水平起点，导致多行英文弹窗整体左移出框。
+- **修改**（将军、红警 3、起义时刻代码路径 0 变化）：
+  - **APT 动态文本无内边距、GDI 实测行高垂直居中与多行居中宽度对齐**（`RA3Apt.h/.cpp`、`RA3UI.cpp`、`RA3AptRender.cpp`）：为 `RA3AptObject` 新增并向 Lua 导出 `noGutter`（布尔）与 `vcenter`（`nil`/布尔三态，默认保持原行为），支持动态覆盖 `fontHeight` 的 `widgets.label` 关闭 `2 * scaleOf(m)` 额外内边距并在指定行高 `boxHeight` 内按 GDI 实际渲染高度 `m_lastTextHeight` 精确垂直居中；在 `RA3AptRender.cpp` 对 CC3/KW（`RA3Profile::tiberiumCampaignUiActive()`）启用自动换行文本框 `align == 2` 时的 `setWordWrapCentered(TRUE)` 及折行后实际包围宽 `s->getSize` 水平对齐。
+  - **通用控件分层深度、CJK 视觉列宽截断折行与各前端面板对齐**（`cnc3/widgets.lua`、`cnc3/mainmenu.lua`、`cnc3/skirmish.lua`、`cnc3/custommap.lua`、`cnc3/lanlobby.lua`、`cnc3/timeline.lua`、`cnc3/dialogs.lua`）：在 `widgets.label` 默认启用 `noGutter = true` 与 `boxHeight` 垂直居中；重构 `widgets.combobox`、`widgets.listbox`、`widgets.checkbox`、`widgets.textinput` 使用整行 `boxHeight` 居中，并将弹层/列表所有行背景 `rBg` 统一置于低深度层、所有色块与文字统一置于高深度层以彻底消除跨行遮挡；新增 `widgets.displayCols` 与 `widgets.wrapLines` 统一处理 UTF-8/CJK 视觉列宽截断与无空格中文换行；对齐主菜单档案徽章、遭遇战/局域网小地图出生点与过滤页签、时间线摘要栏与 `$Standings` 标题位置，并在 `dialogs.lua` 保留直传提示文本且启用正文垂直居中。
+- **提交**：本条所在的提交。
+- **验证**：
+  - 全量 64 位 `xmake -y -j 4` 编译链接 0 错误；`ggc_memory_test`、`wwmath_test`（57,955 项）与红警 3 无头 Lua 自检 `-ra3luatest`（66 项）全部 0 失败；修改的 4 个 C/C++ 文件全部纯 ASCII（`NonASCII=0`），全部修改文件保持原有 `CRLF` 行尾（`BareLF=0`），`StateMachine.cpp` 未触碰。
+  - 将军绝命时刻 5 条必过回放（`zh_replays.sh`：`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）全部 `ok`、**0 bad**。
+  - 实机窗口（`-win -xres 1280 -yres 720`）Vulkan 渲染并逐张核验凯恩之怒简体中文（12 张）、凯恩之怒英文（12 张）、泰伯利亚之战简体中文（12 张）共 36 张前端界面截图（覆盖主菜单、遭遇战地图列表与展开阵营下拉框、遭遇战规则页、自定义地图/自制地图弹窗、图形设置、局域网大厅、载入存档、档案统计、影片播放记录、赛后时间线、战役选关与确认弹窗）：所有中英文文字均完整无裁切且水平/垂直居中对齐。
+
 ## 2026-12-30：凯恩之怒战役选关面板（SelectMission）、赛后四步任务汇报（MissionSummary）、原生情报数据库与局内脚本情报解锁全流程复刻（分支 cc3数据导入）
 
 - **现象**：进入凯恩之怒战役任务章节选择界面（`SelectMission`）时，画面叠着早期临时的 Lua 自绘列表框、“Browse All”复选框、底部三枚难度药丸框与“Mission Debrief”杂项按钮，右侧露出 4 个黄色 `50x50` `Ref` 调试方块，未选中时看不到原版旋转 3D Nod 地球仪，选中关卡后也不显示已获铜/银/金奖章与次要目标/情报双绶带；战役结束后进入的汇报界面（`MissionSummary`）仍是红警 3 式的自绘四页签列表框而非原版四步递进式汇报面板（缺原版难度光框、立体奖章与绶带挂载、漏捡红叉计数及存档/续战流转），战败或中途退出也误进汇报页；情报数据库（`IntelDatabase`）在凯恩之怒下未切入原版手风琴折叠目录，局内地图脚本 `ADD_TO_INTELL_DATABASE` 尚未接通，且凯恩之怒切游戏后 `video.ini` 未重读、720p VP6 过场与 6 声道 `.snd` 音轨及主菜单 `ShellLowLOD` 配乐/按钮音效未启用。

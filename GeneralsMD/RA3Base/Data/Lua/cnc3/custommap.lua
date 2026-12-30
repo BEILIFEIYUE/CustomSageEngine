@@ -105,31 +105,7 @@ local function gadgetRectIn(holder, targetParent, defaultW, defaultH)
 end
 
 local function wrapLines(text, maxChars, maxLines)
-  local out = {}
-  local raw = tostring(text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
-  for para in (raw .. "\n"):gmatch("([^\n]*)\n") do
-    local line = ""
-    for word in para:gmatch("%S+") do
-      if line == "" then
-        line = word
-      elseif #line + 1 + #word <= maxChars then
-        line = line .. " " .. word
-      else
-        out[#out + 1] = line
-        if maxLines and #out >= maxLines then
-          return out
-        end
-        line = word
-      end
-    end
-    if line ~= "" or #out == 0 then
-      out[#out + 1] = line
-      if maxLines and #out >= maxLines then
-        return out
-      end
-    end
-  end
-  return out
+  return widgets.wrapLines(text, maxChars, maxLines)
 end
 
 local function mapDescriptionText(m)
@@ -342,7 +318,14 @@ function custommap.onShow(screen, args)
         local tx = (idx - 1) * (tabW + gap)
         local tRoot = widgets.container(filterBar, "ftab_" .. ts.id, tx, 0, 10 + idx)
         local tBg = widgets.rect(tRoot, 0, 0, tabW, tabH, th.bgAlt, 0.94, 1)
-        local tLbl = widgets.label(tRoot, ts.text, 10, 5, { size = 12, color = th.text, depth = 2 })
+        local tLbl = widgets.label(tRoot, ts.text, 0, 0, {
+          size = 12,
+          align = "center",
+          width = tabW,
+          boxHeight = tabH,
+          color = th.text,
+          depth = 2,
+        })
         local tHit = widgets.rect(tRoot, 0, 0, tabW, tabH, 0x000000, 0.001, 4)
         local active = (ts.id == s.filterMode)
         local over = false

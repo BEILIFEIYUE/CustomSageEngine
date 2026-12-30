@@ -312,31 +312,63 @@ function widgets.drawBorder(canvas, x, y, w, h, colorHex, lineWidth)
   }, colorHex or widgets.theme().border, lineWidth or 1)
 end
 
-function widgets.utf8Truncate(str, maxBytes, ellipsis)
+function widgets.displayCols(str)
   local s = tostring(str or "")
-  if not maxBytes or #s <= maxBytes then
+  local i, n, cols = 1, #s, 0
+  while i <= n do
+    local b = s:byte(i)
+    if b < 0x80 then
+      cols = cols + 1.0
+      i = i + 1
+    elseif b >= 0xF0 then
+      cols = cols + 1.85
+      i = i + 4
+    elseif b >= 0xE0 then
+      cols = cols + 1.85
+      i = i + 3
+    elseif b >= 0xC0 then
+      cols = cols + 1.1
+      i = i + 2
+    else
+      i = i + 1
+    end
+  end
+  return cols
+end
+
+function widgets.utf8Truncate(str, maxCols, ellipsis)
+  local s = tostring(str or "")
+  if not maxCols or widgets.displayCols(s) <= maxCols then
     return s
   end
   local ell = (ellipsis ~= nil) and tostring(ellipsis) or ".."
-  local cut = math.max(1, maxBytes - #ell)
-  if cut >= #s then
-    return s
-  end
-  -- If byte at `cut + 1` is a UTF-8 continuation byte (10xxxxxx), step `cut` back to the start of that codepoint
-  local nextByte = s:byte(cut + 1)
-  if nextByte and nextByte >= 0x80 and nextByte < 0xC0 then
-    while cut > 0 do
-      local b = s:byte(cut)
-      cut = cut - 1
-      if not b or b < 0x80 or b >= 0xC0 then
-        break
-      end
+  local budget = math.max(1.0, maxCols - widgets.displayCols(ell))
+  local i, n, cols, lastEnd = 1, #s, 0.0, 0
+  while i <= n do
+    local b = s:byte(i)
+    local step, w
+    if b < 0x80 then
+      step, w = 1, 1.0
+    elseif b >= 0xF0 then
+      step, w = 4, 1.85
+    elseif b >= 0xE0 then
+      step, w = 3, 1.85
+    elseif b >= 0xC0 then
+      step, w = 2, 1.1
+    else
+      step, w = 1, 0.0
     end
+    if cols + w > budget then
+      break
+    end
+    cols = cols + w
+    lastEnd = math.min(n, i + step - 1)
+    i = i + step
   end
-  if cut <= 0 then
+  if lastEnd <= 0 then
     return ell
   end
-  return s:sub(1, cut) .. ell
+  return s:sub(1, lastEnd) .. ell
 end
 
 function widgets.utf8Backspace(str)
@@ -354,6 +386,96 @@ function widgets.utf8Backspace(str)
     i = i - 1
   end
   return s:sub(1, i - 1)
+end
+
+-- UTF-8 & CJK display-column line wrapper so Chinese sentences wrap cleanly without spaces
+function widgets.wrapLines(rawText, maxCols, maxLines)
+  local out = {}
+  local sText = tostring(rawText or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+  if sText == "" then
+    return out
+  end
+  local limit = math.max(8, maxCols or 38)
+  for para in (sText .. "\n"):gmatch("([^\n]*)\n") do
+    local trimmed = para:gsub("%s+$", "")
+    if trimmed == "" then
+      out[#out + 1] = ""
+      if maxLines and #out >= maxLines then
+        return out
+      end
+    else
+      local tokens = {}
+      local i, n = 1, #trimmed
+      local asciiBuf = {}
+      local function flushAscii()
+        if #asciiBuf > 0 then
+          tokens[#tokens + 1] = { text = table.concat(asciiBuf), cols = #asciiBuf, cjk = false }
+          asciiBuf = {}
+        end
+      end
+      while i <= n do
+        local b = trimmed:byte(i)
+        if b == 32 or b == 9 then
+          flushAscii()
+          tokens[#tokens + 1] = { text = " ", cols = 1.0, space = true }
+          i = i + 1
+        elseif b < 0x80 then
+          asciiBuf[#asciiBuf + 1] = trimmed:sub(i, i)
+          i = i + 1
+        else
+          flushAscii()
+          local step = (b >= 0xF0 and 4) or (b >= 0xE0 and 3) or (b >= 0xC0 and 2) or 1
+          local ch = trimmed:sub(i, math.min(n, i + step - 1))
+          tokens[#tokens + 1] = { text = ch, cols = (step >= 3 and 1.85 or 1.1), cjk = (step >= 3) }
+          i = i + step
+        end
+      end
+      flushAscii()
+
+      local cur, curCols = "", 0.0
+      for _, tk in ipairs(tokens) do
+        if tk.space then
+          if cur ~= "" and curCols + 1.0 <= limit then
+            cur = cur .. " "
+            curCols = curCols + 1.0
+          end
+        elseif curCols + tk.cols <= limit then
+          cur = cur .. tk.text
+          curCols = curCols + tk.cols
+        else
+          if cur ~= "" then
+            out[#out + 1] = (cur:gsub("%s+$", ""))
+            if maxLines and #out >= maxLines then
+              return out
+            end
+          end
+          if tk.cols > limit and not tk.cjk then
+            local rem = tk.text
+            local intLim = math.max(1, math.floor(limit))
+            while #rem > intLim do
+              out[#out + 1] = rem:sub(1, intLim)
+              if maxLines and #out >= maxLines then
+                return out
+              end
+              rem = rem:sub(intLim + 1)
+            end
+            cur = rem
+            curCols = #rem
+          else
+            cur = tk.text
+            curCols = tk.cols
+          end
+        end
+      end
+      if cur ~= "" then
+        out[#out + 1] = (cur:gsub("%s+$", ""))
+        if maxLines and #out >= maxLines then
+          return out
+        end
+      end
+    end
+  end
+  return out
 end
 
 function widgets.formatCommander(profileName, keys, fallbackPrefix)
@@ -440,6 +562,7 @@ function widgets.label(parent, text, x, y, opts)
   local curSize = opts.size or opts.fontHeight or 14
   local styleSuffix = opts.outline and "&Outline" or (opts.shadow ~= false and "&DropShadow" or "")
   local fontScale = 1.0
+  local useVCenter = (opts.vcenter == true) or (opts.boxHeight ~= nil)
 
   if tf and tf.kind == "text" then
     tf.x = 0
@@ -450,7 +573,7 @@ function widgets.label(parent, text, x, y, opts)
     local baseW = (bx1 and bx0 and (bx1 - bx0) > 4) and (bx1 - bx0) or 160
     local baseH = (by1 and by0 and (by1 - by0) > 4) and (by1 - by0) or 22
     local wantW = opts.width or (wantCenter and 260 or 920)
-    local wantH = opts.height or math.max(36, curSize * 2.6)
+    local wantH = opts.boxHeight or opts.height or math.max(36, curSize * 2.6)
     local sx = math.max(0.1, wantW / baseW)
     local sy = math.max(0.1, wantH / baseH)
     fontScale = math.sqrt(math.max(1e-6, sx * sy))
@@ -458,6 +581,8 @@ function widgets.label(parent, text, x, y, opts)
     tf.scaleY = sy
     tf.x = -(bx0 or 0) * sx
     tf.y = -(by0 or 0) * sy
+    tf.noGutter = true
+    tf.vcenter = useVCenter
     tf.fontHeight = curSize / fontScale
     tf.textColor = curColor
     if opts.font then
@@ -472,9 +597,11 @@ function widgets.label(parent, text, x, y, opts)
       return
     end
     local s = tostring(str or "")
-    if opts.maxChars and #s > opts.maxChars then
+    if opts.maxChars and widgets.displayCols(s) > opts.maxChars then
       s = widgets.utf8Truncate(s, opts.maxChars)
     end
+    tf.noGutter = true
+    tf.vcenter = useVCenter
     tf.fontHeight = curSize / fontScale
     tf.textColor = curColor
     tf.text = (s ~= "" and (s .. styleSuffix)) or ""
@@ -852,8 +979,9 @@ function widgets.checkbox(holder, checked, onChange, opts)
   local mark = widgets.rect(root, 4, boxY + 4, boxSize - 8, boxSize - 8, th.accentBright, 1.0, 2)
   local lbl = nil
   if opts.label then
-    lbl = widgets.label(root, widgets.str(opts.label), boxSize + 8, math.max(0, boxY - 1), {
+    lbl = widgets.label(root, widgets.str(opts.label), boxSize + 8, boxY, {
       size = opts.fontSize or 14,
+      boxHeight = boxSize,
       color = th.text,
       depth = 3,
     })
@@ -1222,9 +1350,9 @@ function widgets.combobox(holder, items, selectedIdx, onChange, opts)
   swatch.visible = false
 
   local fontSize = opts.fontSize or math.min(14, math.max(11, math.floor(h * 0.56)))
-  local textY = math.max(1, math.floor((h - fontSize - 4) * 0.5))
-  local lbl = widgets.label(root, "", 6, textY, {
+  local lbl = widgets.label(root, "", 6, 0, {
     size = fontSize,
+    boxHeight = h,
     color = th.textBright,
     depth = 4,
   })
@@ -1280,7 +1408,7 @@ function widgets.combobox(holder, items, selectedIdx, onChange, opts)
       else
         local txt = cur and cur.label or (opts.placeholder or "")
         local mc = maxCharsForWidth(w - arrowW - textX - 4)
-        if #txt > mc then
+        if widgets.displayCols(txt) > mc then
           txt = widgets.utf8Truncate(txt, mc)
         end
         lbl.setColor(self.enabled and (self.over and th.gold or th.textBright) or th.textDim)
@@ -1354,7 +1482,7 @@ function widgets.combobox(holder, items, selectedIdx, onChange, opts)
     widgets.playSound("Gui_ShellDropdownOpen", "GuiShellDropdownOpenClick")
 
     local visCount = math.min(#self.items, self.maxVisible)
-    local rowH = math.max(20, math.min(24, h))
+    local rowH = math.max(22, math.min(25, h))
     local popW = math.max(w, opts.popupWidth or w)
     local popH = visCount * rowH + 4
     local openUp = opts.up or ((sy + h + popH > 756) and (sy - popH >= 8))
@@ -1421,7 +1549,7 @@ function widgets.combobox(holder, items, selectedIdx, onChange, opts)
           else
             local txt = item.label
             local mc = maxCharsForWidth(popW - sbW - tx - 6)
-            if #txt > mc then
+            if widgets.displayCols(txt) > mc then
               txt = widgets.utf8Truncate(txt, mc)
             end
             slot.lbl.setColor(item.disabled and th.textDim or ((isSel or slot.over) and th.textBright or th.text))
@@ -1433,15 +1561,16 @@ function widgets.combobox(holder, items, selectedIdx, onChange, opts)
 
     for r = 1, visCount do
       local ry = 2 + (r - 1) * rowH
-      local rBg = widgets.rect(pop, 2, ry, popW - sbW - 4, rowH, th.popupBg, 1.0, 10 + r * 4)
-      local rSw = widgets.rect(pop, 6, ry + 4, rowH - 4, rowH - 8, th.accent, 1.0, 11 + r * 4)
+      local rBg = widgets.rect(pop, 2, ry, popW - sbW - 4, rowH, th.popupBg, 1.0, 10 + r)
+      local rSw = widgets.rect(pop, 6, ry + 4, rowH - 4, rowH - 8, th.accent, 1.0, 100 + r * 4)
       rSw.visible = false
-      local rLbl = widgets.label(pop, "", 6, ry + math.max(1, math.floor((rowH - fontSize - 3) * 0.5)), {
+      local rLbl = widgets.label(pop, "", 6, ry, {
         size = fontSize,
+        boxHeight = rowH,
         color = th.text,
-        depth = 12 + r * 4,
+        depth = 101 + r * 4,
       })
-      local rHit = widgets.rect(pop, 2, ry, popW - sbW - 4, rowH, 0x000000, 0.001, 13 + r * 4)
+      local rHit = widgets.rect(pop, 2, ry, popW - sbW - 4, rowH, 0x000000, 0.001, 102 + r * 4)
       local slot = { bg = rBg, sw = rSw, lbl = rLbl, hit = rHit, over = false, idx = r }
       rows[r] = slot
 
@@ -1718,7 +1847,7 @@ function widgets.listbox(holder, opts)
               if clbl then
                 local val = tostring(colsData[c] or "")
                 local mc = colSpec.maxChars or math.max(4, math.floor(((colSpec.width or 100) - 6) / math.max(5.5, fontSize * 0.52)))
-                if #val > mc then
+                if widgets.displayCols(val) > mc then
                   val = widgets.utf8Truncate(val, mc)
                 end
                 clbl.setColor((type(row) == "table" and row.colColors and row.colColors[c]) or rowColor)
@@ -1738,7 +1867,7 @@ function widgets.listbox(holder, opts)
             end
             slot.colLabels[1].clip.x = tx
             local mc = opts.maxChars or math.max(4, math.floor((cw - tx - 4) / math.max(5.5, fontSize * 0.52)))
-            if #text > mc then
+            if widgets.displayCols(text) > mc then
               text = widgets.utf8Truncate(text, mc)
             end
             slot.colLabels[1].setColor(rowColor)
@@ -1766,29 +1895,30 @@ function widgets.listbox(holder, opts)
 
   for r = 1, visCount do
     local ry = 2 + (r - 1) * rowH
-    local rBg = widgets.rect(root, 2, ry, w - 4, rowH - 1, th.bg, 0.75, 20 + r * 12)
-    local rSw = widgets.rect(root, 6, ry + 4, 12, rowH - 9, th.accent, 1.0, 21 + r * 12)
+    local rBg = widgets.rect(root, 2, ry, w - 4, rowH - 1, th.bg, 0.75, 20 + r)
+    local rSw = widgets.rect(root, 6, ry + 4, 12, rowH - 9, th.accent, 1.0, 120 + r * 16)
     rSw.visible = false
     local colLabels = {}
-    local textY = ry + math.max(1, math.floor((rowH - fontSize - 3) * 0.5))
     if columns and #columns > 0 then
       local cx = 6
       for c, colSpec in ipairs(columns) do
-        colLabels[c] = widgets.label(root, "", cx + (colSpec.left or 0), textY, {
+        colLabels[c] = widgets.label(root, "", cx + (colSpec.left or 0), ry, {
           size = colSpec.fontSize or fontSize,
+          boxHeight = rowH,
           color = th.text,
-          depth = 22 + r * 12 + c,
+          depth = 121 + r * 16 + c,
         })
         cx = cx + (colSpec.width or 100)
       end
     else
-      colLabels[1] = widgets.label(root, "", 6, textY, {
+      colLabels[1] = widgets.label(root, "", 6, ry, {
         size = fontSize,
+        boxHeight = rowH,
         color = th.text,
-        depth = 22 + r * 12,
+        depth = 121 + r * 16,
       })
     end
-    local rHit = widgets.rect(root, 2, ry, w - 4, rowH, 0x000000, 0.001, 30 + r * 12)
+    local rHit = widgets.rect(root, 2, ry, w - 4, rowH, 0x000000, 0.001, 134 + r * 16)
     local slot = { y = ry, bg = rBg, sw = rSw, colLabels = colLabels, hit = rHit, over = false, idx = r }
     slots[r] = slot
 
@@ -1980,8 +2110,9 @@ function widgets.textinput(holder, initialText, onChange, opts)
   local w, h = math.max(40, m.w), math.max(18, m.h)
   local fontSize = opts.fontSize or math.min(14, math.max(12, math.floor(h * 0.56)))
   local bg = widgets.rect(root, 0, 0, w, h, th.bg, 0.96, 1)
-  local lbl = widgets.label(root, "", 6, math.max(1, math.floor((h - fontSize - 4) * 0.5)), {
+  local lbl = widgets.label(root, "", 6, 0, {
     size = fontSize,
+    boxHeight = h,
     color = th.textBright,
     depth = 2,
   })

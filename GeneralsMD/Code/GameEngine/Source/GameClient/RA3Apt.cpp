@@ -310,6 +310,8 @@ void RA3AptObject::take(RA3AptObject &o)
 	textColor = o.textColor;
 	font = std::move(o.font);
 	fontHeight = o.fontHeight;
+	noGutter = o.noGutter;
+	vcenter = o.vcenter;
 	textHeight = o.textHeight;	// (E182 12-07)
 	textWidth = o.textWidth;	// (E225 12-11)
 	hoverDisabled = o.hoverDisabled;
@@ -1022,6 +1024,8 @@ RA3AptObject *RA3AptPlayer::duplicate(RA3AptObject &o, const char *instanceName,
 	made->textColor = o.textColor;
 	made->font = o.font;
 	made->fontHeight = o.fontHeight;
+	made->noGutter = o.noGutter;
+	made->vcenter = o.vcenter;
 	made->xrotation = o.xrotation;
 	made->yrotation = o.yrotation;
 	made->z = o.z;
@@ -2533,8 +2537,8 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			// (R10.7) inside Flash's gutter: 2 units of the field's all round (the window's pixels: times its scale).
 			// CC3 1.9 / KW 1.2 W3DAptDisplayString (0x00793586 / 0x007812C8): native EditText uses raw ch.bounds without a 2px
 			// gutter, wraps only when ch.wordWrap != 0, and vertically centers when (!ch.multiline || !ch.wordWrap).
-			const bool cc3NativeText = RA3Profile::tiberiumCampaignUiActive() && !(object && object->fontHeight > 0);
-			float gutter = cc3NativeText ? 0.0f : (2.0f * scaleOf(m));
+			const bool cc3NativeText = RA3Profile::tiberiumCampaignUiActive();
+			float gutter = (cc3NativeText || (object && object->noGutter)) ? 0.0f : (2.0f * scaleOf(m));
 			if (x1 - x0 <= 2 * gutter || y1 - y0 <= 2 * gutter)
 				gutter = 0;
 			// OpenCNC (Playtest-6 #6: the help box's Chinese lines touched, Flash's EditText lines 2 units apart) a wrapped
@@ -2542,8 +2546,11 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			static const bool leadingOld = getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") && getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD")[0] == '1';
 			if ((c >> 24) != 0 && TheGlobalData && TheGlobalData->m_ra3Only && !leadingOld && (ch.wordWrap || ch.multiline))
 				canvas.textLeading(2.0f * scaleOf(m));
-			const bool wrapText = RA3Profile::tiberiumCampaignUiActive() ? ch.wordWrap : (ch.wordWrap || ch.multiline);
-			if ((c >> 24) != 0 && cc3NativeText && (!ch.multiline || !ch.wordWrap))
+			const bool wrapText = cc3NativeText ? ch.wordWrap : (ch.wordWrap || ch.multiline);
+			const bool wantVCenter = (object && object->vcenter >= 0)
+				? (object->vcenter != 0)
+				: (cc3NativeText && (!ch.multiline || !ch.wordWrap));
+			if ((c >> 24) != 0 && wantVCenter)
 				canvas.textVerticalCenter(true);
 			if ((c >> 24) != 0)
 				canvas.text(text, font, height, c, x0 + gutter, y0 + gutter, x1 - gutter, y1 - gutter, ch.align,

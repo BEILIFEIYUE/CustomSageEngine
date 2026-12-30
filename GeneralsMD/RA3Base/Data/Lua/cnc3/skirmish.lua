@@ -134,31 +134,7 @@ local function gadgetRectIn(holder, targetParent, defaultW, defaultH)
 end
 
 local function wrapLines(text, maxChars, maxLines)
-  local out = {}
-  local raw = tostring(text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
-  for para in (raw .. "\n"):gmatch("([^\n]*)\n") do
-    local line = ""
-    for word in para:gmatch("%S+") do
-      if line == "" then
-        line = word
-      elseif #line + 1 + #word <= maxChars then
-        line = line .. " " .. word
-      else
-        out[#out + 1] = line
-        if maxLines and #out >= maxLines then
-          return out
-        end
-        line = word
-      end
-    end
-    if line ~= "" or #out == 0 then
-      out[#out + 1] = line
-      if maxLines and #out >= maxLines then
-        return out
-      end
-    end
-  end
-  return out
+  return widgets.wrapLines(text, maxChars, maxLines)
 end
 
 -- --- Skirmish model & persistence ------------------------------------------------------------------
@@ -840,8 +816,11 @@ local function rebuildStartMarkers()
     local bg = widgets.rect(marker, 0, 0, badgeSize, badgeSize, fillCol, fillAlpha, 1)
     local txtStr = owner and tostring(owner) or "X"
     local txtCol = owner and contrastTextColor(fillCol) or th.textDim
-    local lbl = widgets.label(marker, txtStr, owner and 7 or 6, 3, {
+    local lbl = widgets.label(marker, txtStr, 0, 0, {
       size = 13,
+      align = "center",
+      width = badgeSize,
+      boxHeight = badgeSize,
       color = txtCol,
       outline = owner == nil,
       shadow = owner ~= nil,
@@ -1226,7 +1205,14 @@ local function openMapModal()
     local bw, bh = 140, 28
     local bRoot = widgets.container(modal, "mfilter_" .. fd.id, bx, by, 30 + idx)
     local bBg = widgets.rect(bRoot, 0, 0, bw, bh, th.bgAlt, 0.95, 1)
-    local bLbl = widgets.label(bRoot, fd.label, 14, 6, { size = 13, color = th.text, depth = 2 })
+    local bLbl = widgets.label(bRoot, fd.label, 0, 0, {
+      size = 13,
+      align = "center",
+      width = bw,
+      boxHeight = bh,
+      color = th.text,
+      depth = 2,
+    })
     local bHit = widgets.rect(bRoot, 0, 0, bw, bh, 0x000000, 0.001, 4)
     local active = false
     local over = false

@@ -8,17 +8,35 @@ local dialogs = {}
 local activeOpts = nil
 local notifyTimer = nil
 
-local function setAllDescendantText(clip, str)
+local function resolveDialogText(val, defaultVal)
+  if val == nil or val == "" then
+    return defaultVal or ""
+  end
+  local raw = tostring(val)
+  local trimmed = raw:gsub("^%s+", ""):gsub("[%s\r\n]+$", "")
+  if trimmed == "" then
+    return defaultVal or ""
+  end
+  if trimmed:sub(1, 1) == "$" or trimmed:match("^[%w_]+:[%w_]+$") then
+    return widgets.str(trimmed, trimmed)
+  end
+  return raw
+end
+
+local function setAllDescendantText(clip, str, vcenter)
   if not clip or not clip.alive then
     return
   end
   if clip.kind == "text" then
+    if vcenter ~= nil then
+      clip.vcenter = vcenter
+    end
     clip.text = str
     return
   end
   if clip.kind == "movieclip" then
     for _, child in ipairs(clip:children()) do
-      setAllDescendantText(child, str)
+      setAllDescendantText(child, str, vcenter)
     end
   end
 end
@@ -27,7 +45,7 @@ local function bindPopupButton(btn, label, onClick)
   if not btn or not btn.alive then
     return
   end
-  local textStr = widgets.str(label or "$OK", "OK")
+  local textStr = resolveDialogText(label or "$OK", "OK")
   local over = false
   local down = false
 
@@ -90,10 +108,10 @@ local yesNoController = {
     end
     popup:gotoAndStop(28)
 
-    local titleStr = widgets.str(opts.title or "$Warning", "CONFIRM")
-    local msgStr = widgets.str(opts.message or opts.prompt or "", "")
-    setAllDescendantText(popup:child("txtTitle"), titleStr)
-    setAllDescendantText(popup:child("txtMessage"), msgStr)
+    local titleStr = resolveDialogText(opts.title or "$Warning", "CONFIRM")
+    local msgStr = resolveDialogText(opts.message or opts.prompt, "")
+    setAllDescendantText(popup:child("txtTitle"), titleStr, true)
+    setAllDescendantText(popup:child("txtMessage"), msgStr, true)
 
     local nav = popup:child("navSearching")
     if nav then
@@ -197,7 +215,7 @@ local notifyController = {
   onShow = function(screen, opts)
     opts = opts or {}
     screen:gotoAndStop(6)
-    local msg = widgets.str(opts.message or "", "")
+    local msg = resolveDialogText(opts.message, "")
     for _, c in ipairs(screen:children()) do
       c.alpha = 1
       local tf = widgets.findText(c, 4)

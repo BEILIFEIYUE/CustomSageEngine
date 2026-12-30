@@ -206,6 +206,8 @@ struct RA3AptObject
 	uint32_t textColor = 0;						///< (R7.7) an edit text's colour instead of its own (ARGB; 0: its own)
 	std::string font;							///< (R7.7) an edit text's font instead of its own ("": its own)
 	float fontHeight = 0;						///< (R7.7) ... and its height (0: its own)
+	bool noGutter = false;						///< an edit text drawn without Flash's 2-unit gutter (dynamic unscaled labels)
+	int8_t vcenter = -1;						///< an edit text's vertical centering override (-1: automatic, 0: top, 1: center)
 	/// OpenCNC (E182 12-07, the interface package) an edit text: how tall its text came out when last drawn (its lines wrapped, the
 	/// gutter's 2 above and below with it), in its own units; -1: not drawn yet (hud/helpbox.lua sizes its blocks by it)
 	mutable float textHeight = -1;

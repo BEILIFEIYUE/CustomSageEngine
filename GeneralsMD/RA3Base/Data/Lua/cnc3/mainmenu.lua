@@ -404,9 +404,10 @@ local function buildHudBadges(screen, mainMenu)
   widgets.rect(hud, badgeX, badgeY, 3, badgeH, th.accent, 0.95, 2, "profile_accent")
   widgets.drawBorder(hud, badgeX, badgeY, badgeW, badgeH, th.borderDim, 1)
 
-  s.profileLabel = widgets.label(hud, "", badgeX + 11, badgeY + 6, {
+  s.profileLabel = widgets.label(hud, "", badgeX + 10, badgeY, {
     size = 13,
-    width = badgeW - 18,
+    width = badgeW - 16,
+    boxHeight = badgeH,
     color = th.textBright,
     maxChars = 42,
     depth = 3,
@@ -1221,8 +1222,11 @@ function controller.openDifficulty()
   }
   for idx, r in ipairs(rows) do
     local rBg = widgets.rect(ov, bx + 40, r.y, bw - 80, 40, th.bgAlt, 0.95, 10 + idx * 3)
-    local rLbl = widgets.label(ov, r.label, bx + 64, r.y + 11, {
+    local rLbl = widgets.label(ov, r.label, bx + 40, r.y, {
       size = 15,
+      align = "center",
+      width = bw - 80,
+      boxHeight = 40,
       color = th.textBright,
       depth = 11 + idx * 3,
     })
@@ -1462,8 +1466,10 @@ function controller.openCredits()
       local exBg = widgets.rect(ov, exX, exY, exW, exH, th.bg, 0.84, 30, "credits_exit_bg")
       widgets.rect(ov, exX, exY, 3, exH, th.accent, 1.0, 31, "credits_exit_bar")
       widgets.drawBorder(ov, exX, exY, exW, exH, th.border, 1)
-      local exLbl = widgets.label(ov, resolveStr({ "APT:Exit", "APT:Back" }, "Exit") .. " (ESC)", exX + 18, exY + 8, {
+      local exLbl = widgets.label(ov, resolveStr({ "APT:Exit", "APT:Back" }, "Exit") .. " (ESC)", exX + 14, exY, {
         size = 13,
+        width = exW - 18,
+        boxHeight = exH,
         color = th.textBright,
         depth = 32,
       })
