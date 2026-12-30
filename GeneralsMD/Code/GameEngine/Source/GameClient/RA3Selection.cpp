@@ -312,6 +312,7 @@ Bool RA3Selection::all()
 	{
 		select( draws, TRUE );
 		CommandXlatExtension::get().onSelectionChanged();
+		TheInGameUI->message( "GUI:SelectedAcrossMap" );
 	}
 	return TRUE;
 }

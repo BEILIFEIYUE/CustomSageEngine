@@ -259,7 +259,8 @@ void RA3World::drawBlended(CameraClass &camera, Bool wholeScene) const
 	// (R10.15) and the radius cursor of a power being aimed, under the mouse
 	if (wholeScene)
 	{
-		RA3ModelDraw::renderPlacementGrid(&camera);
+		if (drawsPlacementGrid())
+			RA3ModelDraw::renderPlacementGrid(&camera);
 		RA3ModelDraw::renderRadiusCursor(&camera);
 	}
 	// the models' blended parts, before the sorted translucent polygons drawn over them
@@ -474,6 +475,11 @@ Bool RA3World::drawsOrderFeedback() const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LINE_DASH_OLD");
 	return RA3OrderFeedback::orderFeedbackOn() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3World::drawsPlacementGrid() const
+{
+	return TRUE;
 }
 
 Bool RA3World::picksWaterSurface() const

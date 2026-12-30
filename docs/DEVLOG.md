@@ -24,8 +24,8 @@
 - **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎、战术摄像机引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
 - **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
-- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面、`CC3View` 战术摄像机引擎、单位步态/16 轮旋转扬尘/履带滚动与转弯车辙动画、Manifest v5 全 15 类 `FXNugget` + `BuffNugget` / `DamageFX` / GPU 粒子系统、原版 8-bit 伽马空间 `2.0x` 过亮打光与 3D LUT + 双遍 Bloom 后处理，以及 `CC3WeaponSet` / `CC3ActionManager` 原版友军/中立与同小队攻击拦截均已接通；每一包没做的部分写在各自的条目里。
-- **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则（与 CC3 共用 `CC3View` 战术摄像机），开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
+- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面、`CC3View` 战术摄像机引擎、单位步态/16 轮旋转扬尘/履带滚动与转弯车辙动画、Manifest v5 全 15 类 `FXNugget` + `BuffNugget` / `DamageFX` / GPU 粒子系统、原版 8-bit 伽马空间 `2.0x` 过亮打光与 3D LUT + 双遍 Bloom 后处理、`CC3WeaponSet` / `CC3ActionManager` 原版友军/中立与同小队攻击拦截、`CC3BuildAssistant` 原版连续坐标自由摆放/360° 拖拽旋转/圆形 `DecalCloud` 建造范围圈，以及泰伯利亚绿矿/蓝矿 3D `Tiberium.fx` 晶体与阴影/水面反射渲染、生长/采掘 `MODE_MANUAL` 沉降动画和 `TIBERIUM_ROOT` 地面裂纹极坐标能量贴花均已接通；每一包没做的部分写在各自的条目里。
+- **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则（与 CC3 共用 `CC3View` 战术摄像机、`CC3BuildAssistant` 自由建造摆放与泰伯利亚 3D 晶体/`TIBERIUM_ROOT` 渲染），开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
@@ -50,6 +50,63 @@
     - 24 路同相 `2.0` 增益合成音源极限过载压测：`92,295` 帧进入主动压限，输出峰值精确钉在 **`max_abs=0.95000`**（`kCeiling`），硬削顶 **`0`** 采样。
     - 将军 `6v6` 实机窗口 3D 混音录制（`866,880` 帧）：硬削顶 **`0`**、陡跳 **`0`**（`max_abs=0.28863, max_dx=0.0440`），正常周期 `late=0`。
   - **单元测试、场景套件与将军 5 回放回归**：`ggc_memory_test`、`wwmath_test`（57955/0）、`ra3mover_test`、`ra3push_test`（9490/0）、`ra3ballistic_test`（137/0）、`-ra3luatest`（66/66）、`ra3_audio_decouple_matrix`（85/85）、`voices`（27/27）、`phase4_audio_parity`（47/47）、`crush`（2/2）、`production`（26/26）及 CC3 `cc3_squads`（11/11，`GGC_SAGE_ASSERT_NO_SNIPPET=1`）全部通过；将军绝命时刻 5 个回放 `test1`（100/100）、`6v6`（180/180）、`6v6m2`（181/181）、`test1x`（100/100）、`6v6x`（180/180）共 **741 个检查点全部 0 差（`0 bad`）**。
+
+## 2026-12-29：教程第 2、3 课对照原版的 8 处差别（分支 jing-2）
+
+- **来由**：用户的问题报告第 9–16 条，带原版和我们的截图。
+- **第 2 课**
+  - **基地车展开后建造栏不亮、没有锁标志**：我们把任务禁止的项目整个去掉，页是空的，分页也就不亮。原版保留按钮，换成本阵营的锁图（`LockedImage`；AB7070、AD4740、83EA70，E1）。`GGC_RA3_LOCKED_BUTTONS_OLD`。
+- **第 3 课**
+  - **米格、冷冻直升机停在地图边上不走**：脚本叫它们去地图外，悬停类飞机另有一套选落点的办法，又把目标拉回图内。脚本下令去图外的不再拉回（6114D0、690AD0，E1）。`GGC_RA3_AIR_OFFMAP_OLD`。
+  - **水翼船不打米格**：自己找目标时要求对方玩家是敌人。我们只看对方的默认队伍，而脚本刚把那支队伍设成友好。原版的敌我表（CE89C8，由 84A940 填，E1）在脚本改过队伍关系以后，看对方的每一支队伍，有一支是敌人就算。`GGC_RA3_PICK_TEAMS_OLD`。
+  - **血条旁没有等级标志**：原来只找将军的图，红警 3 没有，所以一直不画。改用 `UnitOverlayIconSettings` 的 `FactionVeterancy`，贴在血条左边（527B40、51F070，E1）。`GGC_RA3_RANK_ICON_OLD`。
+  - **残骸带阵营色**：`OkToChangeModelColor` 读了但没有用。没有写它的模型不再染色（493A50 的 +196，E2）。`GGC_RA3_MODEL_COLOR_OLD`。
+  - **小地图的标点**：改用原版影片里的 `Ping…`（黄圈白叉），不再自己画圆圈（表在 C849D4）。`GGC_RA3_RADAR_PINGS_OLD`。
+  - **“全地图选择。”没有了**：`2bc15be9f` 起丢的，补回。
+  - **地图扩大时雷达没有过渡**：遮板先合上，换图，再打开（影片的 `_closing`、`_opening`，AE58B0、AE5920）。**原版由什么触发没有找到**，“换边界时触发”是按用户的描述推定的。`GGC_RA3_RADAR_COVER_OLD`。
+- **顺带**：截图里原版第 3 课的电力条是满绿，我们只有一格。原版在发电和用电都是 0 时不通知影片，影片开头就是 38 格全绿（AEE9E0，E1；影片的 `Initialize`）。`GGC_RA3_ENERGY_FIRST_OLD`。
+- **测试工具**：场景里按名字找单位时，也认地图脚本起的名字。
+- 开关都是 `=1` 照旧。画面逐条截图看过，和用户的原版截图一致；雷达过渡没有原版画面可比。
+- **验证**：3 个将军回放末帧校验值不变。场景 821 个，820 个与上次相同；不同的 `ai_rush_gate` 是场景自己改过期望，关掉本次的逻辑开关结果一样；另补跑 10 个。`evacuate` 5 项不过、`battle5k` 超时，都和以前一样。窗口测试 109 个通过，六课教程（红警 3 和起义时刻）都打到结算。
+
+## 2026-12-29：CC3 与凯恩之怒泰伯利亚矿物 3D 晶体渲染、生长/采掘沉降动画与地面裂纹能量贴花（分支 skirmishai-split）
+
+- **现象**：CC3（泰伯利亚之战）和凯恩之怒局内小地图上能看到绿色/蓝色泰伯利亚矿物标记，矿脉中心的土坑和烟雾/闪电粒子也能看见，但地面上的 3D 泰伯利亚绿矿/蓝矿晶体模型和晶体底部的发光地面裂纹贴花完全不可见（连同使用 `DefaultW3D.fx` 的采矿车履带、建筑自发光灯带等子网格也一并缺失）。
+- **原因**：
+  1. CC3 / 凯恩之怒原版 `Tiberium.fx`（`VS_U` 与 `_CreateShadowMap` 的 `CreateShadowMapVS`）及 `DefaultW3D.fx` 顶点着色器使用 `mul(float4(worldPosition, 1), mul(View, Projection))` 变换顶点，同时引用 `ViewI : ViewInverse`、`WorldIT : WorldInverseTranspose` 与编译期固定 1 盏 `Sas.PointLight[0]`（不含 `Sas.NumPointLights`）；而此前 `RA3ModelDraw.cpp:viewOf` 未填充 `view.viewMat` / `view.proj`（`hasCameraMatrices == false`），`RA3Shadows.cpp` 与 `RA3WaterRender.cpp` 拷贝主相机 `View` 后也只改了 `viewProj` 未同步 `viewMat` / `proj`，导致 `View` 与 `Projection` 常量寄存器全为 0，所有泰伯利亚晶体顶点全部退化到裁剪空间 `(0,0,0,0)`。
+  2. 原版 `TiberiumCrystal.xml` / `TiberiumCrystalBlue.xml` 的生长与被采掘下沉动画采用 `AnimationMode="MANUAL"`，由 `TiberiumCrystalBehavior`（CC3 1.9 IDA `0x005F8336` + `0x005E3E84` → `0x00471037` → `0x007856E6`）按阶段生长进度或剩余矿箱比例实时驱动动画帧百分比，此前 `RA3ModelDraw.cpp:animationFrame` 对 `MODE_MANUAL` 仅静态停在第 0 帧。
+  3. 原版晶体底部 `ShadowInfo Type="TIBERIUM_ROOT"`（CC3 枚举值 `9`，凯恩之怒新增 `TIBERIUM_ROOT_METAGAME = 10`）在 `0x00795067` / `0x0078E2DF` / `0x00787516` 中走 `Decal.fx` 的 `TiberiumRoot` 技术（`Texture` 绑 `Decal.BaseTexture` / `GlowSampler` Wrap，`AdditionalTexture` 绑 `Decal.MaskTexture` / `MaskSampler` Clamp，随晶体朝向旋转，透明度由 `0x0047158F` → `0x0077C123` 跟随晶体满度同步增减），而此前 `applyShadowInfo` 只接收 `Type 2..6`，直接丢弃了 `Type 9/10`，且 `RA3EffectData.cpp` 内置的红警 3 `Decal.fx` 已删掉 CC3 专有的 `TiberiumRoot` 技术。
+- **修改**（全部依据 CC3 1.9 IDA `cnc3_1.9.analysis.exe.i64` E1/E2 证据及 CC3/凯恩之怒原版 `Tiberium.fx`、`Decal.fx`、`TiberiumCrystal*.xml` 实现，零 `STAND-IN`，注册并置于开关 `GGC_CC3_TIBERIUM_RENDER_OLD` 后面，默认启用新做法，`=1` 完全恢复 HEAD；将军、红警 3、起义时刻代码路径 0 变化）：
+  - **主相机、太阳阴影贴图与水面反射三通道相机矩阵及 `WorldIT` / `ViewI` / `PointLight` 常量上传**（`RA3ModelDraw.cpp`、`RA3Render.cpp`、`RA3Shadows.cpp`、`RA3WaterRender.cpp`）：在 `viewOf`、`RA3Shadows::render`（含 texel snap 偏移）与 `RA3WaterRender::reflectionView` 中同步填充 `viewMat`、`proj` 与 `hasCameraMatrices = true`，保证三遍渲染均满足 `viewMat * proj == viewProj`；在 `RA3Render.cpp:uploadRegisters` 中补齐 3×3 `WorldInverseTranspose`（`WorldIT`）求逆转置、CC3/凯恩之怒下的完整 `ViewInverse`（`ViewI`）矩阵求逆，以及无 `Sas.NumPointLights` 参数时的固定数组 `PointLight` 上传。
+  - **晶体生长与采掘沉降 `MODE_MANUAL` 动画满度计算**（`RA3TiberiumCrystalBehavior.h/.cpp`、`RA3ModelDraw.cpp`）：按 CC3 1.9 `0x005F8336` 与 `0x005E3E84` 实现 `RA3TiberiumCrystalBehavior::visualFullnessFraction`，在阶段生长期间按 `(m_stage + elapsed / growFrames) / GrowthStages` 平滑推进 `animFrac = 1.0 - v11`（晶体从地下逐阶破土长出），在满熟或被采矿车采掘期间按 `(m_stage / GrowthStages) * (m_boxes / m_maxBoxes)` 驱动 `animFrac = 1.0 - full`（随矿箱减少平滑沉入地下，兼容未调用 `start()` 的独立摆放晶体），并在 `RA3ModelDraw.cpp:animationFrame` 的 `MODE_MANUAL` 分支接入。
+  - **`TIBERIUM_ROOT` 地面裂纹与极坐标滚动能量贴花**（`RA3Render.cpp`、`RA3ModelDraw.cpp`、`CC3World.cpp`）：在 `RA3Render.cpp` 按原版 `Decal.fx` `TiberiumVS` / `TiberiumPS` 构建独立 `CC3TiberiumRoot` SPIR-V 1.0 管线（`MaskSampler` Clamp 采样 `TiberiumCracks01` / `TiberiumCracksBlue01` 并将 alpha 乘 2 限幅，`GlowSampler` Wrap 以极坐标 `(atan2 + π)/(2π)` 与径向 `-Time * 0.06` 滚动采样 `TiberiumCrystal02Energy`，`SrcAlpha / InvSrcAlpha` 混合使能量流光严格限制在裂纹内部），在 `CC3World::overridesPassGammaOutput` 纳入原生伽马白名单；`applyShadowInfo` 解析 `Type == 9 / 10` 与 `AdditionalTexture` 并开启随物体旋转，绘制时逐顶点计算原版 `TiberiumVS` 方向光 + 高光（`Shininess=25`，`ColorSpecular=(0.45, 1.0, 0.70)*0.75`）且贴花透明度同步乘以 `visualFullnessFraction`。
+- **提交**：本条所在的提交。
+- **验证**：
+  - 全量 64 位 `xmake -y -j 4` 编译链接 0 错误，`ggc_memory_test`、`wwmath_test`（57955 项）全过，7 个 C++ 文件全部 `NonASCII=0` 且保持原有换行符，`StateMachine.cpp` 未触碰。
+  - 将军绝命时刻 5 个必过回放（`zh_replays.sh`：`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）**0 bad**。
+  - 无头回归：CC3（`cc3_harvester` `d1`/`d2`/`o` 11/11 全过、`cc3_harvester_rear` `d`/`o` 2/2 全过、`cc3_build_placement_matrix` 34/34 全过）、凯恩之怒（`kw_harvester` `d`/`o` 11/11 全过）、红警 3（`construction` 26/26、`build_cell20` 5/5）与起义时刻（`rau_p0_foundation` 3/3）全部 0 失败，`GGC_CC3_TIBERIUM_RENDER_OLD` 开启前后逻辑结果 100% 一致。
+  - 实机 `-win`（1280×720 Vulkan 窗口）在 CC3（默认新模式与 `GGC_CC3_TIBERIUM_RENDER_OLD=1` 旧模式对照）和凯恩之怒两套原版数据下实拍绿矿脉、蓝矿脉、独立绿/蓝晶体、生长中小矿脉以及 GDI 采矿车实时采掘全过程并逐图核验：旧模式只有小地图标记而地面晶体全空；新模式下绿矿/蓝矿 3D 晶体切面反光、太阳投影、底部旋转裂纹与裂纹内极坐标流光、以及采矿车采掘时晶体同步下沉与裂纹渐隐均与原版一致（同时修复了 `DefaultW3D.fx` 采矿车履带与建筑自发光灯带显示）。
+
+## 2026-12-29：CC3 与凯恩之怒建筑自由摆放、360° 连续拖拽旋转与圆形建造范围圈（分支 skirmishai-split）
+
+- **现象**：CC3（泰伯利亚之战）和凯恩之怒在局内选建筑摆放时，仍然跟着红警 3 的 45° 旋转 30×30 方格网吸附走，地面画出红警 3 的 30×30 绿/灰/红格子，旋转也按 `45° + 90°n` 四向锁死，不能像 CC3 原版那样任意连续坐标摆放和 360° 自由拖拽旋转。
+- **原因**：之前 CC3 / 凯恩之怒直接共用了红警 3 的 `RA3BuildAssistant`、`RA3BuildabilityGrid` 和 `RA3PlacementAssist`：客户端 `gSnap` / `gSnapRotate` / `gGrid` 强行按 30×30 旋转网格吸附并生成方格，渲染层 `RA3World::drawsPlacementGrid` 画出 30×30 建造网格且将 `DecalCloud` 的 `Add` 叠加通道绑死在 `boxAddOn` 上，逻辑层 `RA3ConstructionQueue` / `RA3SpecialAbilityUpdate` / `RA3AIBuild*` 也把落点、朝向和可建区全部锁到红警 3 网格与矩形区域上，同时缺少原版 `ProjectedBuildabilityInfo` 的 `StatusToReject`、`ModelConditionsToReject`、`BuildInProximityToSamePlayerStucture` 和 `BuildOnRequiredObjectKindOf` 字段导入。
+- **修改**（全部按 CC3 1.9 IDA `cnc3_1.9.analysis.exe.i64` E1/E2 证据实现，放在开关 `GGC_CC3_BUILD_PLACEMENT_OLD` 后面，默认启用新做法，`=1` 完全恢复 HEAD；将军、红警 3、起义时刻代码路径 0 变化）：
+  - **原版数据导入与全局建造参数**（`SageObjectImport.h/.cpp`、`RA3ProjectedBuildabilityInfo.h`、`SageBinaryBinder.cpp`、`SageUnitAISettings.cpp`）：在 `__declspec(noinline)` 的 `collectCommandSetAndBuildability` 中导入 `StatusToReject`（如 `TiberiumField` 的 `HAS_TIBERIUM_GROWTH_MOD`）、`ModelConditionsToReject`（各阵营/子阵营 `*MiniMCVOutpost` 的 `STRUCTURE_UNPACKING`）、`BuildInProximityToSamePlayerStucture`（`0x66DF4D` `ThingTemplateShared+593`，默认 `true`，`AlienSporePod` / `AlienTibHive` 为 `false`）和 `BuildOnRequiredObjectKindOf`（`0x574068` `+328`，`TIBERIUM_FIELD HARVESTABLE`）；从 CC3 与凯恩之怒原版 `data\ini\gamedata.ini` 绑定 `MinDistFromEdgeOfMapForBuild = 30.0`（`0x56F5B7` `+2760`）、`SupplyBuildBorder = 20.0`（`0x57472E` `+2764`）、`AllowedHeightVariationForBuilding = 10.0`（`+2768`）。
+  - **`CC3BuildAssistant` 独立派生类**（新增 `CC3BuildAssistant.h/.cpp`，`RA3BuildAssistant.h/.cpp`，`xmake/targets.lua`）：按 CC3 1.9 `0x57472E`（`isLocationLegalToBuild`）逐项实现：
+    1. 圆形 `ProjectedBuildabilityInfo` 严格 `<` 二维圆心距离判定（`0x5EE91F`：`dx² + dy² < R²`，CC3 主基地 `R=360`、凯恩之怒主基地 `R=450`），校验迷雾可见性 `OBJECTSHROUD_CLEAR`、`StatusToReject`（`0x4962F9`）、`ModelConditionsToReject`（`0x47007A`）、`BuildInProximityToSamePlayerStucture`（`0x66DF4D`）与非战役盟友 `PROJECT_BUILDABILITY_FOR_ALLIES`（`0x5E0F46`，KindOf bit 269）。
+    2. 3D 几何体精确碰撞与产兵建筑出兵走廊双向拦截（`0x574068`、`0x65928B`、`0x80E1F0`、`0x80D0B0`、`0x5CDA63`）：已有建筑的 `NaturalRallyPoint` 出兵射线与新建筑二维包围盒相交即拒收；新产兵建筑沿朝向伸出 `NaturalRallyPoint + 20` 出兵盒检测地形可通行度（`0x6FC3D8`）与其他建筑碰撞；支持 `BuildOnRequiredObjectKindOf` 豁免、迷雾下未侦测隐形单位不泄密，以及友方/中立可移动单位放行并在落成时按 `0x574D17` 推开、可推倒装饰物按 `0x568F7F` / `0x571106` 倾倒或清除。
+    3. 双遍足迹地形采样（`0x567057` 先 `30.0f` 后 `10.0f` 调 `0x56F3B9`）：在 SAGE 2.0 的 20 单位 `RA3Cell` 上检查地形可建性、`isNoBuildCell`、高度起伏 `<= 10.0` 及地图边缘距离 `>= 30.0`，并通过 `hasGameKindOfBit(gameKindOfBit(...))` 兼容 CC3/凯恩之怒独立运行时的 `m_gameKindOf` 位表。
+  - **客户端自由鼠标定位、连续 360° 拖拽旋转与圆形 `DecalCloud` 建造圈**（`RA3GameAPI.cpp`、`W3DWorldExtension.h`、`RA3World.h/.cpp`、`CC3World.h/.cpp`、`RA3ModelDraw.cpp`）：
+    - 初始预览朝向取建筑 `PlacementViewAngle`（`0xA1036D`），地面坐标保持连续浮点值不做 30×30 网格量化（`0x7DE5F5`）；按住左键拖拽位移 `dx² + dy² >= 36.0`（6 像素，`0x7DE2AD`）进入连续旋转，朝向取 `atan2(dy, dx)` 全 360° 连续弧度（`0x7DE739` → `0x568B23`）。
+    - `CC3World::drawsPlacementGrid()` 返回 `FALSE`（`0x7DEFEC`），`gGrid` / `RA3PlacementGrid::judge` 不生成任何 30×30 方格；`rangeCircles` 按 `0x7DDF6D` → `0x7DDE79` / `0x7DDDB1` 为建造场摆放绘制实时生效投影源的圆形并集轮廓（正在展开的勘探者前哨站不投影，MCV/勘探者自身展开预览显示自身圈，干扰塔预览隐形圈），并在 `RA3ModelDraw.cpp` 按原版 `Decal.fx` 的 `Add`（`SrcBlend=One, DestBlend=One`）叠加通道配合伽马空间阵营色绘制平滑发光圆弧。
+  - **建造队列、基地车/勘探者展开与遭遇战 AI 去网格化**（`RA3ConstructionQueue.cpp`、`RA3SpecialAbilityUpdate.cpp`、`RA3AIBase.cpp`、`RA3AIBuildChoice.cpp`、`RA3AIBuildPlace.cpp`）：队列落点/合法性改走 `CC3BuildAssistant` 且保留连续坐标与连续角度；展开能力（`0x5DD15E`）不再吸附 45° 网格角；AI 选址不再对齐 30×30 网格或占用 `s.kept` 网格集，直接按 3D 几何体与 `CC3BuildAssistant` 校验。
+- **提交**：本条所在的提交。
+- **验证**：
+  - 全量 64 位 `xmake` 编译链接 0 错误，`ggc_memory_test`、`wwmath_test`（57955 项）全过。
+  - 将军绝命时刻 5 个必过回放（`zh_replays.sh`：`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）**0 bad**。
+  - 新增正反例矩阵场景 `tools/ra3/scenarios/cc3_build_placement_matrix.txt`：CC3 在 `d1`、`d2`（34 项期望全过，帧级逻辑 CRC 100% 一致）与 `o`（`GGC_CC3_BUILD_PLACEMENT_OLD=1`，9 项全过）全部 0 失败、0 `SNIPPET_FALLBACK`；凯恩之怒子阵营与 `AlienTibHive` / `R=450` 矩阵（`d` 15 项、`o` 4 项）全过；已有 CC3（`cc3_deploy`、`cc3_capture`、`cc3_combat`）、凯恩之怒（`kw_harvester`）、红警 3（`construction`、`build_cell20`、`ai_refinery_spot`、`allies_playtest17_parity`）与起义时刻（`rau_p0_foundation`、`rau_tier1_low`）回归 0 新增失败。
+  - 实机 `-win`（1280×720 Vulkan 窗口）在 CC3、凯恩之怒、红警 3 三套原版数据下驱动 TacticalHUD 选建筑、非网格坐标移动、斜向 `21.19°`/`21.17°` 连续拖拽旋转并落成截图逐帧核对：CC3 与凯恩之怒无 30×30 方格、圆形 `DecalCloud` 叠加发光圈与连续斜向建筑落成完全正常，红警 3 仍保持 30×30 旋转网格与 45° 朝向对齐不变。
 
 ## 2026-12-29：按 1.12 修复教程坦克与任务对白无声问题（子混音压低、豁免与视频/音乐联动，分支 jing）
 

@@ -1602,6 +1602,17 @@ Mouse::MouseCursor engineCursorForRA3(const char *ra3CursorName)
 }
 
 //-------------------------------------------------------------------------------------------------
+std::string lockedImageOf(const char *faction)
+{
+	ensureLoaded();
+	const int which = factionIndexOfName(faction);
+	for (const CommandButtonFactionSpec &f : g_ui.cmdButtonFactions)
+		if (f.faction == which)
+			return f.lockedImage;
+	return std::string();
+}
+
+//-------------------------------------------------------------------------------------------------
 std::string sellEngineCursorName(const char *faction, bool validTarget)
 {
 	ensureLoaded();

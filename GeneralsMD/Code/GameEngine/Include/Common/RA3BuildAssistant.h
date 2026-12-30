@@ -63,6 +63,10 @@ public:
 
 	static Bool judgesGround( const ThingTemplate *build, const Coord3D &at, Int cellType, Real &z, Bool &allows );
 
+protected:
+	void dropPathsThrough( const Coord3D &pos, Real radius ) const;		///< 551B90's head: the paths through the place go
+	void onToldAside( Object *obj ) const;		///< AI+496: 551B90 sends it off the place
+
 private:
 	LegalBuildCode isLocationClearOfObjects( const Coord3D *worldPos, const ThingTemplate *build, Real angle, const Object *builderObject,
 	                                         UnsignedInt options, Player *thePlayer );
@@ -75,9 +79,7 @@ private:
 	/// clear the area of removable objects for construction
 	void clearRemovableForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle );
 
-	void dropPathsThrough( const Coord3D &pos, Real radius ) const;		///< 551B90's head: the paths through the place go
 	void beforeMovingObjects( const ThingTemplate *build, const Coord3D &pos ) const;
-	void onToldAside( Object *obj ) const;		///< AI+496: 551B90 sends it off the place
 
 	/// will move objects that can move out of the way.
 	/// will return false if there are objects that cannot be moved out of the way.

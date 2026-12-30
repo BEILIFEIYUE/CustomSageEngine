@@ -46,6 +46,7 @@
 #include "GameLogic/RA3AIBuild.h"
 
 #include "Common/BuildAssistant.h"
+#include "Common/CC3BuildAssistant.h"
 #include "Common/Energy.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
@@ -932,6 +933,8 @@ Bool RA3AIPlayer::placeAllowed( const ThingTemplate *t, const Object *builder, B
 /// (544E30, 544E40) the corner of its footprint on the grid's lines. GGC_RA3_AI_BUILD_OLD=1: its middle
 static void snapBuilding( const ThingTemplate *t, Coord3D &at, Real &angle )
 {
+	if (CC3BuildAssistant::freePlacementOn())
+		return;
 	if (RA3AIBuild::on())
 		RA3BuildabilityGrid::snapToGrid(t, at, angle);
 	else

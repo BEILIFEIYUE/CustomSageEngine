@@ -72,6 +72,7 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
+#include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/LookAtXlat.h"
@@ -85,6 +86,7 @@
 #include "GameClient/RA3Eva.h"
 #include "Common/FramePacer.h"
 #include "GameClient/RA3Music.h"
+#include "GameClient/RA3UI.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
@@ -565,8 +567,11 @@ MapScriptState &state()
 	return s;
 }
 
+UnsignedInt s_radarWaitsSince = 0;		///< the client's frame since when the radar waits for its cover to shut (0: it does not)
+
 void clearRuntimeState(MapScriptState &st)
 {
+	s_radarWaitsSince = 0;
 	st.activeBorder = 0;
 	st.currentSidePlayer = nullptr;
 	st.scope.clear();
@@ -3602,6 +3607,38 @@ void setMapBorders(const std::vector<IRegion2D> &borders)
 	state().activeBorder = 0;
 }
 
+Bool radarWaits()
+{
+	return s_radarWaitsSince != 0;
+}
+
+void remakeRadar()
+{
+	s_radarWaitsSince = 0;
+	if (TheRadar == nullptr || TheTerrainLogic == nullptr)
+		return;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		TheRadar->removeObject(obj);
+	TheRadar->newMap(TheTerrainLogic);
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		TheRadar->addObject(obj);
+}
+
+/// the interface shuts it within a second; without one that does, it changes all the same
+void updateRadarWaits()
+{
+	const UnsignedInt LONGEST = 60;
+	if (s_radarWaitsSince != 0 && TheGameClient->getFrame() - s_radarWaitsSince > LONGEST)
+		remakeRadar();
+}
+
+/** The radar's cover shuts, the radar changes, the cover opens again (its movie's "_closing" and "_opening", AE58B0, AE5920). What asks for it
+	* as the border changes (a listener of 0x85E430's) was not found. GGC_RA3_RADAR_COVER_OLD=1: the radar changes at once */
+static Bool radarShutsFirst()
+{
+	return RA3UI::instance() != nullptr && !TheGlobalData->m_headless && RA3ObjectExtension::isNew( getenv("GGC_RA3_RADAR_COVER_OLD") );
+}
+
 /** 0x85FF10 (a border that ends at 0 is none): the part of the map that is played on is another one from now on. In turn: the things' tree
 	* (0x995260), the shroud (0x992920) and what the player sees of it (0x992120), each thing whether it is on the map now (0x6FC1A0), the
 	* camera's bounds (0x5EAD70). Here the radar is made anew too. (What listens to the terrain, 0x85E430, is told first; ours asks when it needs
@@ -3624,17 +3661,11 @@ void switchMapBorder(Int borderIndex)
 		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 			all.push_back(obj);
 		for (Object *obj : all)
-		{
 			obj->friend_noteMapArea();
-			if (TheRadar)
-				TheRadar->removeObject(obj);
-		}
-		if (TheRadar)
-		{
-			TheRadar->newMap(TheTerrainLogic);
-			for (Object *obj : all)
-				TheRadar->addObject(obj);
-		}
+		if (radarShutsFirst())
+			s_radarWaitsSince = std::max(TheGameClient->getFrame(), 1u);
+		else
+			remakeRadar();
 		ThePartitionManager->refreshShroudForLocalPlayer();
 	}
 	if (TheTacticalView)

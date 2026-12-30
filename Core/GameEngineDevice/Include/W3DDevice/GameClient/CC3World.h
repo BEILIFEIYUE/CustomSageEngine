@@ -33,6 +33,7 @@ public:
 
 	virtual void beginLoad(DataChunkInput &file) const override;
 	virtual Bool usesFloatScene() const override;
+	virtual Bool drawsPlacementGrid() const override;
 	virtual void drawBlended(CameraClass &camera, Bool wholeScene) const override;
 	virtual void drawOutlines(CameraClass &camera) const override;
 	virtual void styleDragBox(Real &width, UnsignedInt &color) const override;

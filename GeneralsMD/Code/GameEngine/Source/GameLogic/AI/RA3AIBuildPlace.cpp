@@ -33,6 +33,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/CC3BuildAssistant.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/ThingFactory.h"
@@ -851,7 +852,9 @@ Int RA3AIBuild::place( Item &item )
 		{
 			for (const RA3AIPlayer::RebuildSlot &r : m_ai.m_rebuildSlots)
 				if (r.liveId == INVALID_ID && r.tmpl == t && !TheTerrainLogic->isNoBuildCell( r.pos.x, r.pos.y ) &&
-				    RA3BuildAssistant::placeCode( r.pos, t, r.angle, PLACE_BY_AI, yard, player() ) == 0)
+				    (CC3BuildAssistant::freePlacementOn()
+				         ? TheBuildAssistant->isLocationLegalToBuild( &r.pos, t, r.angle, CC3BuildAssistant::CC3_AI_PLACE_OPTIONS, yard, player() ) == LBC_OK
+				         : RA3BuildAssistant::placeCode( r.pos, t, r.angle, PLACE_BY_AI, yard, player() ) == 0))
 				{
 					item.at = r.pos;
 					item.angle = r.angle;
@@ -1076,8 +1079,11 @@ Real RA3AIBuild::facingAt( const Site &s, const Coord3D &at ) const
 		a = node != nullptr && square( *node->getPosition(), at ) > 0.0001f ? DETMATH_atan2f( node->getPosition()->y - at.y, node->getPosition()->x - at.x ) : PI;
 	}
 	a += info.rotation;
-	Coord3D none = at;
-	RA3BuildabilityGrid::snapToGrid( none, a );		// (544E30: to 45 + 90 n degrees)
+	if (!CC3BuildAssistant::freePlacementOn())
+	{
+		Coord3D none = at;
+		RA3BuildabilityGrid::snapToGrid( none, a );		// (544E30: to 45 + 90 n degrees)
+	}
 	return a;
 }
 
@@ -1091,6 +1097,18 @@ static Bool middleMayNotBeBuiltOn( const Coord3D &at )
 /// (89F360) on the grid, and free. cells: those it takes, and which of them are not
 Bool RA3AIBuild::fits( Site &s, Coord3D &at, Real &angle, Cells *cells ) const
 {
+	if (CC3BuildAssistant::freePlacementOn())
+	{
+		if (cells != nullptr)
+			cells->clear();
+		if (s.unit != nullptr)
+			return fitsUnpacked( s, at, angle, nullptr );
+		// CC3 1.9 0x6E44AB lines 2375-2376: isNoBuildCell + TheBuildAssistant->isLocationLegalToBuild (options 0x0405)
+		if (TheTerrainLogic->isNoBuildCell( at.x, at.y ))
+			return FALSE;
+		return TheBuildAssistant->isLocationLegalToBuild(
+			&at, s.what, angle, CC3BuildAssistant::CC3_AI_PLACE_OPTIONS, s.builder, player() ) == LBC_OK;
+	}
 	RA3BuildabilityGrid::snapToGrid( s.what, at, angle );
 	if (s.unit != nullptr)
 		return fitsUnpacked( s, at, angle, cells );
@@ -1228,7 +1246,8 @@ std::vector<std::pair<Coord3D, Real> > RA3AIBuild::refinerySites( const ThingTem
 		Real angle = 0.0f;
 		if (node == nullptr || !m_ai.ra3SuggestedSpot( refinery, node, at, angle ))
 			continue;
-		RA3BuildabilityGrid::snapToGrid( refinery, at, angle );
+		if (!CC3BuildAssistant::freePlacementOn())
+			RA3BuildabilityGrid::snapToGrid( refinery, at, angle );
 		out.push_back( {at, angle} );
 	}
 	return out;
@@ -1513,6 +1532,24 @@ Bool RA3AIBuild::fitsUnpacked( Site &s, Coord3D &at, Real &angle, Cells *cells )
 {
 	const RA3SpecialAbilityUpdate *ability = RA3SpecialAbilityUpdate::replacingInto( s.unit, s.what );
 	const Bool free = ability != nullptr && ability->canReplaceAt( at, angle );
+	const Bool byExit = std::any_of( s.exits.begin(), s.exits.end(), [&]( const Coord3D &e ) { return square( e, at ) < sqr( s.clear ); } );
+	if (CC3BuildAssistant::freePlacementOn())
+	{
+		if (cells != nullptr)
+			cells->clear();
+		if (!free || byExit)
+			return FALSE;
+		for (const std::pair<const ObjectID, Unpacking> &u : m_unpacking)
+		{
+			if (u.first == s.unit->getID() || u.second.building == nullptr)
+				continue;
+			if (ThePartitionManager->geomCollidesWithGeom(
+					&at, s.what->getTemplateGeometryInfo(), angle,
+					&u.second.at, u.second.building->getTemplateGeometryInfo(), u.second.angle ))
+				return FALSE;
+		}
+		return const_cast<Object *>(s.unit)->getAI() != nullptr && const_cast<Object *>(s.unit)->getAI()->isQuickPathAvailable( &at );
+	}
 	std::vector<std::pair<Int, Int> > his;
 	RA3BuildabilityGrid::footprintCells( s.what, at, angle, his );
 	std::vector<UnsignedByte> verdicts( his.size(), 0 );
@@ -1521,7 +1558,6 @@ Bool RA3AIBuild::fitsUnpacked( Site &s, Coord3D &at, Real &angle, Cells *cells )
 	Bool kept = FALSE;
 	if (cells != nullptr)
 		cells->clear();
-	const Bool byExit = std::any_of( s.exits.begin(), s.exits.end(), [&]( const Coord3D &e ) { return square( e, at ) < sqr( s.clear ); } );
 	for (size_t i = 0; i < his.size(); ++i)
 	{
 		const Bool taken = free && !byExit && s.kept.count( his[i] ) != 0;
@@ -1813,8 +1849,11 @@ void RA3AIBuild::whereToUnpack( Object *unit, const RA3SpecialPowerTemplate *pow
 		if (nearest != nullptr)
 			angle = DETMATH_atan2f( nearest->getPosition()->y - from.y, nearest->getPosition()->x - from.x );
 	}
-	Coord3D none = from;
-	RA3BuildabilityGrid::snapToGrid( none, angle );		// (its angle)
+	if (!CC3BuildAssistant::freePlacementOn())
+	{
+		Coord3D none = from;
+		RA3BuildabilityGrid::snapToGrid( none, angle );		// (its angle)
+	}
 
 	at = from;
 	const Object *node = nullptr;
@@ -1841,7 +1880,8 @@ void RA3AIBuild::whereToUnpack( Object *unit, const RA3SpecialPowerTemplate *pow
 		c.x += DETMATH_cosf( a ) * d;
 		c.y += DETMATH_sinf( a ) * d;
 		Real turned = unit->getOrientation();
-		RA3BuildabilityGrid::snapToGrid( unit->getTemplate(), c, turned );
+		if (!CC3BuildAssistant::freePlacementOn())
+			RA3BuildabilityGrid::snapToGrid( unit->getTemplate(), c, turned );
 		if ((!asOrder || RA3SpecialPowerModule::usableAt( unit, power, &c, angle )) && ability->canReplaceAt( c, angle ) && square( c, from ) <= best)
 		{
 			best = square( c, from );

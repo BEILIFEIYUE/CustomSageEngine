@@ -149,6 +149,22 @@ void SageUnitAISettings::setFromGameDataIni(const std::map<std::string, float> &
 		g.m_MaxLowEnergyProductionSpeed = m_maxLowEnergyProductionSpeed;
 	if (get("LowEnergyPenaltyModifier", m_lowEnergyPenaltyModifier, 1.0f))
 		g.m_LowEnergyPenaltyModifier = m_lowEnergyPenaltyModifier;
+	// CC3 1.9 GlobalData FieldParse 0xA639E0 (+0xAC8 / +0xACC / +0xAD0 / +0xAF4, E1 + E2: read in 0x56F3B9 & 0x57472E)
+	const char *placeOld = GGC_LOGIC_ENV("GGC_CC3_BUILD_PLACEMENT_OLD");
+	if (!(placeOld != nullptr && placeOld[0] == '1'))
+	{
+		if (get("MinDistFromEdgeOfMapForBuild", m_minDistFromEdgeOfMapForBuild, 1.0f))
+			g.m_MinDistFromEdgeOfMapForBuild = m_minDistFromEdgeOfMapForBuild;
+		if (get("SupplyBuildBorder", m_supplyBuildBorder, 1.0f))
+			g.m_SupplyBuildBorder = m_supplyBuildBorder;
+		get("AllowedHeightVariationForBuilding", g.m_allowedHeightVariationForBuilding, 1.0f);
+		Real maxLine = 0.0f;
+		if (get("MaxLineBuildObjects", maxLine, 1.0f) && maxLine > 0.0f)
+		{
+			m_maxLineBuildObjects = (Int)maxLine;
+			g.m_maxLineBuildObjects = m_maxLineBuildObjects;
+		}
+	}
 }
 
 Real SageUnitAISettings::garrisonedReach(const Object *obj, Real multiplier, Real reach) const

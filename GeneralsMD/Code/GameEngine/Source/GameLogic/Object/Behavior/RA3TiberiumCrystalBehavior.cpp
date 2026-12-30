@@ -117,6 +117,43 @@ void RA3TiberiumCrystalBehavior::showBoxes() const
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3TiberiumCrystalBehavior::visualFullnessFraction(Real subFrameAlpha) const
+{
+	const RA3TiberiumCrystalBehaviorModuleData *d = getRA3TiberiumCrystalBehaviorModuleData();
+	const UnsignedInt stages = d ? d->m_growthStages : 0;
+	// CC3 1.9 IDA 0x005E3E84 LABEL_21: when harvested (m_heldBy != 0) or once full-grown (!m_growing),
+	// fullness = (m_stage / GrowthStages) * (m_boxes / m_maxBoxes).
+	if (!m_growing || isHeld())
+	{
+		if (m_maxBoxes == 0)
+			return 1.0f;
+		const double stageRatio = (stages > 0 && (m_growing || m_stage > 0)) ? (double)m_stage / (double)stages : 1.0;
+		const double boxRatio = (double)m_boxes / (double)m_maxBoxes;
+		const double full = stageRatio * boxRatio;
+		return full <= 0.0 ? 0.0f : (full >= 1.0 ? 1.0f : (Real)full);
+	}
+	// CC3 1.9 IDA 0x005F8336 + 0x005E3E84 lines 107-160: smooth stage emergence over GrowthTimePerStage
+	if (stages == 0)
+		return 1.0f;
+	if (!m_stageDone && m_stage < stages)
+	{
+		const UnsignedInt growFrames = wholeFrames(d->m_growthTimePerStage);
+		const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : m_stageFrame;
+		if (growFrames > 0 && m_stageFrame + growFrames > now)
+		{
+			const double elapsed = (double)(now >= m_stageFrame ? (now - m_stageFrame) : 0) + (double)subFrameAlpha;
+			const double stageFrac = elapsed <= 0.0 ? 0.0 : (elapsed >= (double)growFrames ? 1.0 : elapsed / (double)growFrames);
+			const double v11 = ((double)m_stage + stageFrac) / (double)stages;
+			return v11 <= 0.0 ? 0.0f : (v11 >= 1.0 ? 1.0f : (Real)v11);
+		}
+		const double nextFull = (double)(m_stage + 1) / (double)stages;
+		return nextFull >= 1.0 ? 1.0f : (Real)nextFull;
+	}
+	const double pausedFull = (double)m_stage / (double)stages;
+	return pausedFull <= 0.0 ? 0.0f : (pausedFull >= 1.0 ? 1.0f : (Real)pausedFull);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3TiberiumCrystalBehavior::start(Bool fullGrown)
 {
 	const UnsignedInt stages = getRA3TiberiumCrystalBehaviorModuleData()->m_growthStages;

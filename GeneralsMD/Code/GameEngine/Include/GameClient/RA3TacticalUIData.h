@@ -379,6 +379,7 @@ Mouse::MouseCursor engineCursorForRA3(const char *ra3CursorName);
 /// UIMouseTacticalCommandSell (0xB11B70) & UIMouseTacticalCommandToggleSelfRepair (0xB11C80)
 /// Returns engine MouseCursor INI name ("SellSoviet", "CantSellJapan", "DoRepair", "CantRepair")
 std::string sellEngineCursorName(const char *faction, bool validTarget);
+std::string lockedImageOf(const char *faction);	///< (A8DE80) the picture on a button that is not allowed; "" without one
 std::string repairEngineCursorName(bool validTarget);
 
 /// IDA 0xB107E0 (Attack), 0xB10E60 (Enter), 0xB110B0 (GetCrate), 0xB11160 (Dock), 0xB11200 (MineOre),

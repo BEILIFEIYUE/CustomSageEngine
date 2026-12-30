@@ -27,6 +27,7 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
+#include "Common/CC3BuildAssistant.h"
 #include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
@@ -1754,7 +1755,7 @@ Real RA3SpecialAbilityUpdate::s_orderAngle = INVALID_ANGLE;
 /// (StartAbilityRange 2 short of it: the naval yard and a power plant ordered side by side then overlapped by 2 units)
 void RA3SpecialAbilityUpdate::replacePlace(Coord3D &pos) const
 {
-	if (m_atPos && (m_angle != INVALID_ANGLE || replaceSnapOn()))
+	if (m_atPos && (m_angle != INVALID_ANGLE || replaceSnapOn() || CC3BuildAssistant::freePlacementOn()))
 	{
 		pos.x = m_targetPos.x;
 		pos.y = m_targetPos.y;

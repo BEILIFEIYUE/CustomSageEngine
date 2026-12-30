@@ -24,6 +24,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "Common/CC3BuildAssistant.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
@@ -151,7 +152,11 @@ static Bool isDocking( const AIUpdateInterface *ai )
 BuildAssistant *BuildAssistant::create()
 {
 	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		if (CC3BuildAssistant::freePlacementOn())
+			return NEW CC3BuildAssistant;
 		return NEW RA3BuildAssistant;
+	}
 	return NEW ZHBuildAssistant;
 }
 

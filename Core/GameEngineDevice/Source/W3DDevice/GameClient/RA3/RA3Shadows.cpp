@@ -22,6 +22,7 @@
 #include <windows.h>
 
 #include "Common/GameCommon.h"
+#include "Common/SageGame.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Shadows.h"
@@ -159,7 +160,9 @@ void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 	const float back = radius + HEADROOM;
 	const float eye[3] = {middle[0] + sun[0] * back, middle[1] + sun[1] * back, middle[2] + sun[2] * back};
 	const float up[3] = {0, fabsf(sun[2]) > 0.99f ? 1.0f : 0.0f, fabsf(sun[2]) > 0.99f ? 0.0f : 1.0f};
-	Mat lightViewProj = RA3Render::lookAtRH(eye, middle, up) * RA3Render::orthoRH(2 * radius, 2 * radius, 1, back + radius + 200);
+	const Mat lightView = RA3Render::lookAtRH(eye, middle, up);
+	Mat lightProj = RA3Render::orthoRH(2 * radius, 2 * radius, 1, back + radius + 200);
+	Mat lightViewProj = lightView * lightProj;
 	// whole texels: the world's origin falls on a texel corner, so every point keeps its place in
 	// the map's grid while the camera moves (the light does not turn)
 	{
@@ -169,7 +172,9 @@ void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 		for (int i = 0; i < 2; ++i)
 		{
 			const float texels = o[i] * (SIZE / 2.0f);
-			lightViewProj.m[3][i] += (floorf(texels + 0.5f) - texels) * (2.0f / SIZE);
+			const float snap = (floorf(texels + 0.5f) - texels) * (2.0f / SIZE);
+			lightViewProj.m[3][i] += snap;
+			lightProj.m[3][i] += snap;
 		}
 	}
 
@@ -188,6 +193,13 @@ void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 		return;
 	RA3Render::View light = view;
 	light.viewProj = lightViewProj;
+	const char *tibRenderOld = getenv("GGC_CC3_TIBERIUM_RENDER_OLD");
+	if (Sage::tiberiumGame() && !(tibRenderOld != nullptr && tibRenderOld[0] == '1'))
+	{
+		light.viewMat = lightView;
+		light.proj = lightProj;
+		light.hasCameraMatrices = true;
+	}
 	for (int i = 0; i < 3; ++i)
 		light.eye[i] = eye[i];
 	light.x = light.y = 0;

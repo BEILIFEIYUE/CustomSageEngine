@@ -1209,6 +1209,11 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			icons.healingIconScale = v.real("HealingIconScale", 1.0f);
 			icons.statusIconScale = v.real("StatusIconScale", 1.0f);
 			icons.healingIconDisplayTime = v.real("HealingIconDisplayTime", 0.0f);
+			icons.rankIconScale = v.real("VeterancyIconScale", 1.0f);
+			for (const Sage::TokenObject &faction : Sage::TokenObject::root(*a).list("FactionVeterancy"))
+				for (const Sage::TokenObject &icon : faction.list("RankIcon"))
+					if (const Sage::Asset *image = icon.getRef("Image"))
+						icons.rankIcons.push_back({ faction.getString("Faction"), icon.getInt("Rank", 0), image });
 		}
 	}
 	return icons;

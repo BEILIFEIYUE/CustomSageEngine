@@ -828,6 +828,8 @@ void RA3Radar::ra3DrawEvents( const ICoord2D &ul, Int width, Int height )
 			TheAudio->addAudioEvent(&eventSound);
 		}
 		ev.soundPlayed = TRUE;
+		if (lookAsOriginal( "GGC_RA3_RADAR_PINGS_OLD" ))	// (the interface shows them: hud/radar.lua)
+			continue;
 		Real cx = 0.0f, cy = 0.0f;
 		ra3PixelOf(&ev.worldLoc, ul, width, height, cx, cy);
 		const UnsignedInt span = ev.dieFrame > ev.createFrame ? (ev.dieFrame - ev.createFrame) : 1u;
