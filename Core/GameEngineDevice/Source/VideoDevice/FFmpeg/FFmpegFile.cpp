@@ -28,11 +28,55 @@
 
 #include "VideoDevice/FFmpeg/FFmpegFile.h"
 #include "Common/File.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
+
+#include <cstdlib>
+#include <cstring>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/channel_layout.h>
 }
+
+namespace
+{
+bool cc3VideoSeekActive()
+{
+	const char *old = getenv("GGC_CC3_CAMPAIGN_UI_OLD");
+	if (old != nullptr && old[0] == '1')
+		return false;
+	return (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::TiberiumWars) ||
+	       Sage::currentGame() == Sage::Game::TiberiumWars;
+}
+
+int64_t seekFilePacket(void *opaque, int64_t offset, int whence)
+{
+	File *file = static_cast<File *>(opaque);
+	if (file == nullptr)
+		return AVERROR(EINVAL);
+	if (whence == AVSEEK_SIZE)
+		return static_cast<int64_t>(file->size());
+	const int baseWhence = whence & ~AVSEEK_FORCE;
+	Int res = -1;
+	switch (baseWhence)
+	{
+		case SEEK_SET:
+			res = file->seek(static_cast<Int>(offset), File::START);
+			break;
+		case SEEK_CUR:
+			res = file->seek(static_cast<Int>(offset), File::CURRENT);
+			break;
+		case SEEK_END:
+			res = file->seek(file->size() + static_cast<Int>(offset), File::START);
+			break;
+		default:
+			return AVERROR(EINVAL);
+	}
+	return res >= 0 ? static_cast<int64_t>(res) : AVERROR(EIO);
+}
+} // namespace
 
 
 FFmpegFile::FFmpegFile() {}
@@ -78,7 +122,8 @@ Bool FFmpegFile::open(File *file)
 		return false;
 	}
 
-	m_avioCtx = avio_alloc_context(buffer, avio_ctx_buffer_size, 0, file, &readPacket, nullptr, nullptr);
+	m_avioCtx = avio_alloc_context(buffer, avio_ctx_buffer_size, 0, file, &readPacket, nullptr,
+	                               cc3VideoSeekActive() ? &seekFilePacket : nullptr);
 	if (m_avioCtx == nullptr) {
 		DEBUG_LOG(("Failed to alloc AVIOContext"));
 		close();
@@ -90,6 +135,8 @@ Bool FFmpegFile::open(File *file)
 
 	int result = avformat_open_input(&m_fmtCtx, nullptr, nullptr, nullptr);
 	if (result < 0) {
+		if (cc3VideoSeekActive() && openEaSchlAudio(file))
+			return true;
 		char error_buffer[1024];
 		av_strerror(result, error_buffer, sizeof(error_buffer));
 		DEBUG_LOG(("Failed 'avformat_open_input': %s", error_buffer));
@@ -199,15 +246,174 @@ void FFmpegFile::close()
 		m_file->close();
 		m_file = nullptr;
 	}
+	m_eaSchlMode = false;
+}
+
+Bool FFmpegFile::openEaSchlAudio(File *file)
+{
+	if (file == nullptr)
+		return false;
+
+	// Release custom AVIO buffer left behind when avformat_open_input failed.
+	if (m_avioCtx != nullptr) {
+		av_freep(&m_avioCtx->buffer);
+		avio_context_free(&m_avioCtx);
+	}
+
+	if (file->seek(0, File::START) != 0)
+		return false;
+
+	uint8_t hdr[8];
+	if (file->read(hdr, 8) != 8 || memcmp(hdr, "SCHl", 4) != 0)
+		return false;
+
+	const uint32_t schlSize = static_cast<uint32_t>(hdr[4]) |
+	                          (static_cast<uint32_t>(hdr[5]) << 8) |
+	                          (static_cast<uint32_t>(hdr[6]) << 16) |
+	                          (static_cast<uint32_t>(hdr[7]) << 24);
+	if (schlSize < 16 || schlSize > 256)
+		return false;
+
+	const uint32_t blkLen = schlSize - 8;
+	uint8_t blk[256];
+	if (file->read(blk, static_cast<Int>(blkLen)) != static_cast<Int>(blkLen))
+		return false;
+
+	uint32_t pos = 0;
+	if (blkLen >= 8 && memcmp(blk, "GSTR", 4) == 0)
+		pos = 8;
+	else if (blkLen >= 4 && memcmp(blk, "PT", 2) == 0)
+		pos = 4;
+	else
+		return false;
+
+	int sampleRate = -1;
+	int channels = 1;
+	int rev2 = -1;
+	while (pos < blkLen) {
+		const uint8_t tag = blk[pos++];
+		if (tag == 0xFD)
+			continue;
+		if (tag == 0xFF || tag == 0xFE)
+			break;
+		if (pos >= blkLen)
+			break;
+		const uint8_t count = blk[pos++];
+		uint32_t val = 0;
+		for (uint8_t i = 0; i < count && pos < blkLen; ++i)
+			val = (val << 8) | blk[pos++];
+		if (tag == 0x80)
+			rev2 = static_cast<int>(val);
+		else if (tag == 0x82)
+			channels = static_cast<int>(val);
+		else if (tag == 0x84)
+			sampleRate = static_cast<int>(val);
+	}
+
+	if (channels < 1 || channels > 8)
+		return false;
+	if (sampleRate <= 0)
+		sampleRate = 48000;
+
+	AVCodecID codecId = AV_CODEC_ID_NONE;
+	if (rev2 == 1)
+		codecId = AV_CODEC_ID_ADPCM_EA_R1;
+	else if (rev2 == 2)
+		codecId = AV_CODEC_ID_ADPCM_EA_R2;
+	else if (rev2 == 3)
+		codecId = AV_CODEC_ID_ADPCM_EA_R3;
+	else
+		return false;
+
+	const AVCodec *input_codec = avcodec_find_decoder(codecId);
+	if (input_codec == nullptr)
+		return false;
+
+	AVCodecContext *codec_ctx = avcodec_alloc_context3(input_codec);
+	if (codec_ctx == nullptr)
+		return false;
+
+	av_channel_layout_default(&codec_ctx->ch_layout, channels);
+	codec_ctx->sample_rate = sampleRate;
+	if (avcodec_open2(codec_ctx, input_codec, nullptr) < 0) {
+		avcodec_free_context(&codec_ctx);
+		return false;
+	}
+
+	m_streams.resize(1);
+	FFmpegStream &output_stream = m_streams[0];
+	output_stream.codec_ctx = codec_ctx;
+	output_stream.codec = input_codec;
+	output_stream.stream_type = AVMEDIA_TYPE_AUDIO;
+	output_stream.stream_idx = 0;
+	output_stream.frame = av_frame_alloc();
+	m_packet = av_packet_alloc();
+	m_eaSchlMode = true;
+	return true;
+}
+
+Bool FFmpegFile::decodeEaSchlPacket()
+{
+	if (m_file == nullptr || m_packet == nullptr || m_streams.empty())
+		return false;
+
+	uint8_t hdr[8];
+	for (;;) {
+		if (m_file->read(hdr, 8) != 8)
+			return false;
+		const uint32_t chunkSize = static_cast<uint32_t>(hdr[4]) |
+		                           (static_cast<uint32_t>(hdr[5]) << 8) |
+		                           (static_cast<uint32_t>(hdr[6]) << 16) |
+		                           (static_cast<uint32_t>(hdr[7]) << 24);
+		if (chunkSize < 8)
+			return false;
+		if (memcmp(hdr, "SCEl", 4) == 0)
+			return false;
+
+		const Int payloadSize = static_cast<Int>(chunkSize - 8);
+		if (memcmp(hdr, "SCDl", 4) != 0) {
+			if (payloadSize > 0 && m_file->seek(payloadSize, File::CURRENT) < 0)
+				return false;
+			continue;
+		}
+		if (payloadSize <= 0 || av_new_packet(m_packet, payloadSize) < 0)
+			return false;
+		if (m_file->read(m_packet->data, payloadSize) != payloadSize) {
+			av_packet_unref(m_packet);
+			return false;
+		}
+
+		FFmpegStream &stream = m_streams[0];
+		AVCodecContext *codec_ctx = stream.codec_ctx;
+		int result = avcodec_send_packet(codec_ctx, m_packet);
+		av_packet_unref(m_packet);
+		if (result == AVERROR(EAGAIN))
+			return true;
+		if (result < 0)
+			return false;
+
+		while (result >= 0) {
+			result = avcodec_receive_frame(codec_ctx, stream.frame);
+			if (result == AVERROR(EAGAIN))
+				return true;
+			if (result < 0)
+				return false;
+			if (m_frameCallback != nullptr)
+				m_frameCallback(stream.frame, 0, AVMEDIA_TYPE_AUDIO, m_userData);
+		}
+		return true;
+	}
 }
 
 Bool FFmpegFile::decodePacket()
 {
+	if (m_eaSchlMode)
+		return decodeEaSchlPacket();
 	DEBUG_ASSERTCRASH(m_fmtCtx != nullptr, ("null format context"));
 	DEBUG_ASSERTCRASH(m_packet != nullptr, ("null packet pointer"));
 
 	int result = av_read_frame(m_fmtCtx, m_packet);
-	if (result == AVERROR_EOF)
+	if (result == AVERROR_EOF || (cc3VideoSeekActive() && result < 0))
 		return false;
 
 	const int stream_idx = m_packet->stream_index;

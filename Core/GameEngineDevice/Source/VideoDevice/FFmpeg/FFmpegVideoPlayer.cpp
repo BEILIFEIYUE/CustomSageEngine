@@ -39,6 +39,8 @@
 #include "Common/GlobalData.h"
 #include "Common/Registry.h"
 #include "Common/FileSystem.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 
 #include "VideoDevice/FFmpeg/FFmpegFile.h"
 
@@ -57,7 +59,9 @@ extern "C" {
 #include "MilesEmulation.h"
 #endif
 
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 
 //----------------------------------------------------------------------------
 //         Externals
@@ -377,6 +381,10 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file, FFmpegFile* soundtrack)
 FFmpegVideoStream::~FFmpegVideoStream()
 {
 #ifdef GGC_MILES_EMULATION
+	if (m_notifiedMovieDucking) {
+		RA3AudioEngine::notifyMovieAudioStopped();
+		m_notifiedMovieDucking = false;
+	}
 	MilesEmu::videoAudioClose(static_cast<MilesEmu::VideoAudio *>(m_audioSink));
 	m_audioSink = nullptr;
 #endif
@@ -395,6 +403,15 @@ FFmpegVideoStream::~FFmpegVideoStream()
 #ifdef GGC_MILES_EMULATION
 namespace
 {
+bool cc3SixChannelDownmixActive()
+{
+	const char *old = getenv("GGC_CC3_CAMPAIGN_UI_OLD");
+	if (old != nullptr && old[0] == '1')
+		return false;
+	return (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::TiberiumWars) ||
+	       Sage::currentGame() == Sage::Game::TiberiumWars;
+}
+
 Real currentMovieAudioVolume()
 {
 	if (const RA3AudioManager *ra3 = RA3AudioManager::tryGet())
@@ -428,32 +445,61 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 		const int frames = frame->nb_samples;
 		if (channels <= 0 || frames <= 0)
 			return;
+		const bool downmixEa51 = (channels == 6 && cc3SixChannelDownmixActive());
+		const int outChannels = downmixEa51 ? 2 : channels;
 		if (videoStream->m_audioSink == nullptr) {
-			videoStream->m_audioSink = MilesEmu::videoAudioOpen(channels, frame->sample_rate);
+			videoStream->m_audioSink = MilesEmu::videoAudioOpen(outChannels, frame->sample_rate);
 			if (videoStream->m_audioSink == nullptr)
 				return;
+			if (!videoStream->m_notifiedMovieDucking && RA3AudioEngine::duckingOn()) {
+				RA3AudioEngine::notifyMovieAudioStarted();
+				videoStream->m_notifiedMovieDucking = true;
+			}
 			MilesEmu::videoAudioSetVolume(static_cast<MilesEmu::VideoAudio *>(videoStream->m_audioSink),
 				currentMovieAudioVolume());
 		}
-		const size_t bytes = size_t(frames) * channels * sizeof(float);
+		const size_t bytes = size_t(frames) * outChannels * sizeof(float);
 		videoStream->m_audioBuffer = static_cast<uint8_t *>(av_realloc(videoStream->m_audioBuffer, bytes));
 		if (videoStream->m_audioBuffer == nullptr)
 			return;
 		float *out = reinterpret_cast<float *>(videoStream->m_audioBuffer);
 		const AVSampleFormat fmt = static_cast<AVSampleFormat>(frame->format);
-		for (int i = 0; i < frames; ++i) {
-			for (int c = 0; c < channels; ++c) {
-				float v = 0.0f;
-				switch (fmt) {
-					case AV_SAMPLE_FMT_FLTP: v = reinterpret_cast<const float *>(frame->extended_data[c])[i]; break;
-					case AV_SAMPLE_FMT_FLT:  v = reinterpret_cast<const float *>(frame->extended_data[0])[i * channels + c]; break;
-					case AV_SAMPLE_FMT_S16P: v = reinterpret_cast<const int16_t *>(frame->extended_data[c])[i] / 32768.0f; break;
-					case AV_SAMPLE_FMT_S16:  v = reinterpret_cast<const int16_t *>(frame->extended_data[0])[i * channels + c] / 32768.0f; break;
-					case AV_SAMPLE_FMT_S32P: v = reinterpret_cast<const int32_t *>(frame->extended_data[c])[i] / 2147483648.0f; break;
-					case AV_SAMPLE_FMT_S32:  v = reinterpret_cast<const int32_t *>(frame->extended_data[0])[i * channels + c] / 2147483648.0f; break;
-					default: return;
+		auto readSample = [&](int c, int i, bool &ok) -> float {
+			ok = true;
+			switch (fmt) {
+				case AV_SAMPLE_FMT_FLTP: return reinterpret_cast<const float *>(frame->extended_data[c])[i];
+				case AV_SAMPLE_FMT_FLT:  return reinterpret_cast<const float *>(frame->extended_data[0])[i * channels + c];
+				case AV_SAMPLE_FMT_S16P: return reinterpret_cast<const int16_t *>(frame->extended_data[c])[i] / 32768.0f;
+				case AV_SAMPLE_FMT_S16:  return reinterpret_cast<const int16_t *>(frame->extended_data[0])[i * channels + c] / 32768.0f;
+				case AV_SAMPLE_FMT_S32P: return reinterpret_cast<const int32_t *>(frame->extended_data[c])[i] / 2147483648.0f;
+				case AV_SAMPLE_FMT_S32:  return reinterpret_cast<const int32_t *>(frame->extended_data[0])[i * channels + c] / 2147483648.0f;
+				default: ok = false; return 0.0f;
+			}
+		};
+		if (downmixEa51) {
+			// EA GSTR 6-channel movies use [0]=FL, [1]=FC (dialogue), [2]=FR, [3]=BL, [4]=BR, [5]=LFE.
+			constexpr float kMix = 0.70710678f;
+			for (int i = 0; i < frames; ++i) {
+				bool ok = true;
+				const float fl = readSample(0, i, ok);
+				if (!ok)
+					return;
+				const float fc = readSample(1, i, ok);
+				const float fr = readSample(2, i, ok);
+				const float bl = readSample(3, i, ok);
+				const float br = readSample(4, i, ok);
+				out[i * 2 + 0] = std::max(-1.0f, std::min(1.0f, fl + kMix * (fc + bl)));
+				out[i * 2 + 1] = std::max(-1.0f, std::min(1.0f, fr + kMix * (fc + br)));
+			}
+		} else {
+			for (int i = 0; i < frames; ++i) {
+				for (int c = 0; c < channels; ++c) {
+					bool ok = true;
+					const float v = readSample(c, i, ok);
+					if (!ok)
+						return;
+					out[i * channels + c] = v;
 				}
-				out[i * channels + c] = v;
 			}
 		}
 		MilesEmu::videoAudioPush(static_cast<MilesEmu::VideoAudio *>(videoStream->m_audioSink), out, unsigned(frames));

@@ -799,6 +799,15 @@ void notifyMissionVictory()
 		1,
 		false,
 		inUiTest);
+	if (RA3Profile::cc3CampaignUiActive())
+	{
+		RA3Profile::recordMissionCompletion(
+			g_activeMission.faction.c_str(),
+			g_activeMission.mission,
+			nullptr,
+			g_activeMission.difficulty.c_str(),
+			inUiTest);
+	}
 }
 
 void update()

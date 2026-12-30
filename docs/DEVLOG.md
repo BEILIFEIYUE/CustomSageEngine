@@ -68,6 +68,46 @@
   - 新增正反例矩阵场景 `tools/ra3/scenarios/cc3_build_placement_matrix.txt`：CC3 在 `d1`、`d2`（34 项期望全过，帧级逻辑 CRC 100% 一致）与 `o`（`GGC_CC3_BUILD_PLACEMENT_OLD=1`，9 项全过）全部 0 失败、0 `SNIPPET_FALLBACK`；凯恩之怒子阵营与 `AlienTibHive` / `R=450` 矩阵（`d` 15 项、`o` 4 项）全过；已有 CC3（`cc3_deploy`、`cc3_capture`、`cc3_combat`）、凯恩之怒（`kw_harvester`）、红警 3（`construction`、`build_cell20`、`ai_refinery_spot`、`allies_playtest17_parity`）与起义时刻（`rau_p0_foundation`、`rau_tier1_low`）回归 0 新增失败。
   - 实机 `-win`（1280×720 Vulkan 窗口）在 CC3、凯恩之怒、红警 3 三套原版数据下驱动 TacticalHUD 选建筑、非网格坐标移动、斜向 `21.19°`/`21.17°` 连续拖拽旋转并落成截图逐帧核对：CC3 与凯恩之怒无 30×30 方格、圆形 `DecalCloud` 叠加发光圈与连续斜向建筑落成完全正常，红警 3 仍保持 30×30 旋转网格与 45° 朝向对齐不变。
 
+## 2026-12-29：按 1.12 修复教程坦克与任务对白无声问题（子混音压低、豁免与视频/音乐联动，分支 jing）
+
+- **现象**：进入红警 3 教程后，教程教官坦克与全部战役/起义时刻任务对白（`MissionDialogue.xml` 中继承自 `BaseMissionDialogue` 的 2,149 条红警 3 与 1,108 条起义时刻语音，如 `MT01_Hammer01`、`MT01_Guardian01`）几乎完全听不见（硬件增益掉到约 `0.0012`，`-58.7 dB`）。
+- **原因**：`BaseMissionDialogue` 定义了 4 条 `<VolumeSliderMultiplier>`（`VOICE=0.4`、`SOUNDFX=0.7`、`MUSIC=0.7`、`AMBIENT=0.7`），原版语义是在该对白播放期间**压低其他声音**的对应子混音；`RA3AudioManager::calcSubmixMultiplier`（`8468b2e62`）把语义写反，拿这 4 项连乘压低了这条声音自己的子混音（`0.70 * (0.70*0.4) * (0.75*0.7) * (0.50*0.7) * (0.60*0.7) = 0.0151 -> pow(..., 1.6667) = 0.0012`）。对照红警 3 `1.12` IDA（E1）顺带核清同机制族其余 4 处缺口：
+  1. **在播声道子混音压低与豁免（`0x004FE2F0`、`0x00503980`、`0x00509880`、`0x00507A20`、`0x005078B0`、`0x0050FC50`、`0x0050CFD0`，E1）**：每个子混音 `slider`（`0..4`）维护 `duckMultiplier[slider]`，等于当前在播声道（不含排队延迟与休眠循环）中匹配 `slider` 的 `VolumeSliderMultiplier` 乘积并夹到 `[0, 1]`；`0x00503980`（`if (v7[60] == v7[61]) v5 |= 2u`）仅对**自身 `m_volumeSliderMultipliers` 为空**的声音乘 `duckMultiplier[slider]`，凡自身带任意 `VolumeSliderMultiplier` 条目的声音（含任务对白及带 `Slider="NONE" Multiplier="1.0"` 豁免标记的 `VolumeSampleVoice` / `VolumeSampleMovie`）一律**豁免被压低**。
+  2. **影片音轨全局压低（`0x004FE840`、`0x004FE8B0`、`0x004FE2F0`，E1）**：带音轨的视频流打开时递增 `dword_CDAEC0`、关闭时递减（无音轨静默视频不计），当计数 `> 0` 时按二进制 `TheAudioSettings` `+208/+212` 的 `VolumeSliderMultiplierForMovie`（`VOICE=0.35`、`SOUNDFX=0.60`、`MUSIC=0.60`、`AMBIENT=0.70`）叠加一次压低。
+  3. **动态音乐 `PathMusic` 同步受 `MUSIC` 压低（`0x00504840`，E1）**：`AudioPath_gain` 读取 `dword_CDB0CC`（含 `duckMultiplier[AVS_MUSIC]` 与 `VolumeMultiplierFor2DSounds`），此前 `RA3Music::update()` 只读了未压低的滑条值。
+  4. **`AVS_NONE` 全旁路与 `ST_VOICE` 缺省子混音路由（`0x004FE180`、`0x005B1140`，E1）**：`slider == AVS_NONE (5)` 时原版直接置子混音表 4 项全为 `1.0`（旁路滑条、2D/3D 全局乘子、镜头拉近增益、压低与脚本淡出）；未显式写 `SubmixSlider` 的资产在 `0x005B1140` 中优先看 `ST_VOICE`（`this[29] & 8`）归入 `AVS_VOICE (1)`，此前 `SageAudioEventImport.cpp` 将未写 `SubmixSlider` 的 `AudioEvent` 一律写死为 `AVS_SOUNDFX (0)`。
+- **修改**（开关 `GGC_RA3_AUDIO_DUCKING_OLD` 已先登记 `proposed.txt`；默认走 1.12 行为，`=1` 与改动前 `HEAD` 完全一致，将军与 CC3 代码路径不变）：
+  - `SageAudioSettings.h/.cpp`：从二进制 `TheAudioSettings` 读取 `VolumeSliderMultiplierForMovie`；新增 `RA3AudioEngine::duckingOn()` 及压低倍率查询、视频音轨启停桥接接口。
+  - `SageAudioEventImport.cpp`：在 `duckingOn()` 下对未显式指定 `SubmixSlider` 且带 `ST_VOICE` 的资产按 `0x005B1140` 归入 `AVS_VOICE`。
+  - `RA3AudioManager.h/.cpp`：按 `0x004FE2F0` 实时汇总在播声道与在播有声视频的 `getSubmixDuckMultiplier(slider)`；`calcSubmixMultiplier` 按 `0x004FE180` + `0x00503980` + `0x005B1140` 实现 `AVS_NONE` 全旁路与 `!m_volumeSliderMultipliers.empty()` 压低豁免，并在压低源声道起播/释放、视频音轨启停及滑条变动时即时刷新在播声道硬件增益。
+  - `FFmpegVideoPlayer.h/.cpp`、`RA3Music.cpp`、`RA3Game.cpp`：`FFmpegVideoStream` 在实际打开/关闭音轨输出时配对通知 `notifyMovieAudioStarted` / `Stopped`；`RA3Music::update()` 乘入 `AVS_MUSIC` 压低系数；扩展 `ra3audio` 场景验证指令与压低诊断指标。
+- **提交**：本条所在的提交。
+- **验证**：
+  - 全目标 64 位 `xmake` 编译 0 错误，28 个 `.exe`/`.dll` 全部通过 `verify-pe.py` PE32+ x64 校验；全部修改源码与日志保留 `CRLF` 行尾（`BareLF=0`），C++ 源码纯 ASCII（`NonASCII=0`），`StateMachine.cpp` 与内存池表未动。
+  - **教程第 1 课实机窗口硬件 PCM 波形对比**（`TUTORIAL_Controls_Smith.map`，仅开 `VOICE=0.70`，`MILES_EMU_RECORD` 录制 `620,160` 采样）：`d` 档教官坦克开场语音清晰响亮（`peak=0.44959, rms=0.02930`），`o` 档（`GGC_RA3_AUDIO_DUCKING_OLD=1`）重现旧版近乎无声（`rms=0.00096`）。
+  - **子混音压低正反过程矩阵与套件回归**：独立过程矩阵场景 `ra3_audio_ducking_matrix` 在 `d1`（91/91）、`d2` 复跑（91/91）与 `o` 档（42/42）全部 `0 failed` 且逻辑 CRC `D898E894` 完全一致；`ra3_audio_decouple_matrix`（`d`/`o` 均 85/85）、`voices`（`d`/`o` 均 27/27）、`phase4_audio_parity`（`d`/`o` 均 47/47）、`death_eva`（10/10）、`eva_detected`（4/4）、`evaobj`（12/12）、`evaplayer`（22/22）、`-ra3luatest`（66/66）、13 个快速场景、起义时刻 `rau_futuretank`（19/19）及 CC3 `cc3_squads`（11/11，`snip=0`）全部 `exit 0`、`0 failed`。
+  - **将军绝命时刻 5 个回放**：`test1`（100/100）、`6v6`（180/180）、`6v6m2`（181/181）、`test1x`（100/100，带 `-ra3game`）、`6v6x`（180/180，带 `-ra3game`）共 **741 个检查点全部 0 差（`0 bad`）**。
+
+## 2026-12-29：教程第 1 课的攻击移动对照原版：不用改（分支 jing-2，没有改代码）
+
+- **来由**：上一条的“寻路两条没有改”缺原版录像。用户补了三段（都是全选、按 A、点停车场左上角的草地边），并确认海啸停在半路原版也一样，只是原版渐黑得早，看不明显。
+- **做法**：录像逐帧解码，按地面标记点把像素换成地图坐标（误差约 5）；我们在同一点（约 495, 2198）下令，1 到 3 号步兵先挪到录像里的起点，按“下令后几秒”对比。
+- **一致**：坦克、海啸的走线，4 到 9 号步兵的位置，前 8 秒大多只差几个单位；第 2、3 段里 8 到 12 号到 +10.4 秒沿路位置也一致。
+- **原版每次都不一样**，路口被堵是坦克停在路口开火造成的，原版也有：
+
+| | 队尾 3 人 | 下令到打完 |
+|---|---|---|
+| 原版第 1 段 | 11、12 号约 +6.5 秒和 1 到 3 号里的一个相撞，落后很多，到路口时没堵 | 23.8 秒 |
+| 原版第 2 段 | 基本没堵 | 23.6 秒 |
+| 原版第 3 段 | 堵在守护者后面约 2.5 秒 | 27.4 秒 |
+| 我们 11 次 | 堵约 2 到 3 秒 | 23.3 到 24.4 秒 |
+
+- **接触判定不用改**：现在的 `RA3ContactManager`（9980E0、6FBE70、9881D0，E1）和 1.12 一致。只看第 1 段时，`GGC_RA3_PART_CONTACT_OLD=1` 更像原版；拆开测，起作用的只有旧判定里按速度前后各多扫一步的那段（`contactBound`），它每次都让 9 到 12 号在 +9 秒落后 53 到 75 单位，和三段录像都对不上。只换判定时机（`GGC_RA3_FRAME_CONTACTS_OLD=1`）结果完全不变；旧判定去掉外扩（再加 `GGC_RA3_CONTACT_BOUND_OLD=1`）只有 12 号差 7。
+- **碰撞箱**：维和步兵圆柱半径 7，海啸方盒 22 × 11、前移 2，和官方 XML 一致。
+- **走过的弯路**：只凭一段录像就怀疑规则；比“最后 3 个人”却没有核对是谁（1 到 3 号的起点每次不同），得出过不存在的“早到半秒”。以后对比走位要按人核对，录像至少三段。
+- **没测**：坦克挤开步兵的位移没有能单独切换的开关，没有单独测。
+- **提交**：本条所在的提交。
+
 ## 2026-12-29：教程第 1 课对照原版：小地图、渐黑、目标标记（分支 jing-2）
 
 - **现象**（用户对照原版通关第 1 课，8 条）：开局、拉近、结束的镜头不对；目标说明文字不对；小地图不对；攻击移动时步兵被堵；结尾海啸坦克停在半路；切结束画面时先摆好步兵才切镜头。
@@ -80,7 +120,7 @@
 - **目标标记**（`hud/objectives.lua`）：浮窗写目标的标题，不是做法说明；先在屏幕外出现过的目标，进屏幕后图案停在“攻击”，现在屏内、屏外、小地图各记各的。
 - **寻路两条没有改**：
   - 用的是红警 3 的 `RA3Pathfinder`（规则 4），不是将军的。
-  - 攻击移动：三辆坦克先进射程，并排停在路口开火，步兵从旁边绕。没有原版录像，不能确定原版差多少。
+  - 攻击移动：三辆坦克先进射程，并排停在路口开火，步兵从旁边绕。当时没有原版录像；后来对照过，不用改，见上一条。
   - 结尾：海啸走到了路径终点（最后一点取到格子上，691500）；81ADD0、817C90、70CDE0、6A1B90 和我们的一致。原版这时画面在 5 秒渐黑，以前没有黑屏才看得见它们停住。
 - **字幕框**（`RA3Tutorial.cpp`；536880、5343A0、51BC70、52A9F0，E1）：框高 7 行，行高 h = 框高 / 7；段与段之间空半行，文字离四边半行并在那里裁掉；仍然是贴底往上排。新的一条从下面滚上来，每秒 30 次、每次 h / 7，前一条滚完才轮到下一条；最后一条到时间后整框一起消失，以前是各行自己消失。字幕层（57）在黑幕层（53）上面，黑屏时仍看得见。`GGC_RA3_SUBTITLE_BOX_OLD=1` 恢复。
 - **没做**：用户的简体文本里，原版字幕的字比我们大约大 12%，每行少两个字。`FontSubstitution` 没有改大小，可能是缺字时两边换的字体不同，没有查到依据，没有改。

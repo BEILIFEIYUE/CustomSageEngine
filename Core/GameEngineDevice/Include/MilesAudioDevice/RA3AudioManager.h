@@ -121,6 +121,9 @@ public:
 	virtual Real getVolume(AudioAffect whichToGet) override;
 	void setSubmixVolume(AudioVolumeSlider slider, Real volume, Bool systemSetting);
 	Real getSubmixVolume(AudioVolumeSlider slider) const;
+	Real getSubmixDuckMultiplier(AudioVolumeSlider slider) const;
+	void notifyMovieAudioStarted();
+	void notifyMovieAudioStopped();
 	Real getEffectiveMovieVolume() const;
 
 	// Listener (0x4FCBB0 returns Volume Microphone position)
@@ -240,6 +243,7 @@ private:
 	Bool startVoiceForEvent(RefCountPtr<DynamicAudioEventRTS> event, AudioHandle handle, Bool fadeInOnStart, Bool isAmbientStream);
 	Bool startCurrentPortionOnVoice(ActiveVoice &voice);
 	void applyVoiceMix(ActiveVoice &voice, Real dtSec);
+	void refreshActiveVoiceSubmixGains();
 	void stopAndReleaseVoice(size_t index, Bool allowDecay);
 	void processCompletedCallbacks();
 	void updateQueuedStarts(Real dtMs);
@@ -258,8 +262,10 @@ private:
 
 	Bool m_headless = FALSE;
 	Bool m_deviceOpened = FALSE;
+	Bool m_closingDevice = FALSE;
 	Bool m_milesLoaded = FALSE;
 	Bool m_ambientPaused = FALSE;
+	Int m_activeMovieCount = 0;
 	HDIGDRIVER m_digitalHandle = nullptr;
 	UnsignedInt m_speakerType = 0;
 	AsciiString m_prefProvider;

@@ -24,6 +24,7 @@
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
+#include "Common/RA3Profile.h"
 #include "GameClient/Display.h"
 #include "GameClient/VideoPlayer.h"
 
@@ -162,8 +163,10 @@ void update()
 		g_ended = TRUE;
 		return;
 	}
+	const Int prevFrame = g_stream->frameIndex();
 	g_stream->frameNext();
-	if (count <= 0 && g_stream->frameIndex() == 0)
+	if ((count <= 0 && g_stream->frameIndex() == 0) ||
+	    (RA3Profile::cc3CampaignUiActive() && g_stream->frameIndex() == prevFrame))
 	{
 		g_endSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_startTime).count();
 		g_ended = TRUE;

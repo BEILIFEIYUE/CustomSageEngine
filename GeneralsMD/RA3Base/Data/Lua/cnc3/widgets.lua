@@ -84,6 +84,18 @@ function widgets.playSound(primary, fallback)
   if fallback and ui.sound(fallback) then
     return true
   end
+  if widgets.isCC3() then
+    -- Retail CC3 0x0041ABC8 + MiscAudio:TheMiscAudio maps $OverButton/$OutButton/$ClickButton
+    -- to Gui_ShellMapMouseOver / Gui_ShellMapMouseOut / Gui_ShellMapSelect.
+    local tag = string.lower(tostring(primary or fallback or ""))
+    if tag:find("hover", 1, true) or tag:find("over", 1, true) then
+      return ui.sound("Gui_ShellMapMouseOver") == true
+    elseif tag:find("out", 1, true) then
+      return ui.sound("Gui_ShellMapMouseOut") == true
+    elseif tag:find("click", 1, true) or tag:find("select", 1, true) then
+      return ui.sound("Gui_ShellMapSelect") == true
+    end
+  end
   return false
 end
 

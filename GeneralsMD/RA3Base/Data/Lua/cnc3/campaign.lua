@@ -52,6 +52,21 @@ local DEBUG_STRINGS = {
   ["Tow Content"] = true,
 }
 
+local PROTECTED_CONTAINER_NAMES = {
+  ["replace"] = true,
+  ["buttons"] = true,
+  ["startmap"] = true,
+  ["endmap"] = true,
+  ["radarmap"] = true,
+  ["missions"] = true,
+  ["pipwindows"] = true,
+  ["pipminimap"] = true,
+  ["pipmovie"] = true,
+  ["radarsweep"] = true,
+  ["goto"] = true,
+  ["gotoframe"] = true,
+}
+
 local function hideDebugClips(clip, depth)
   if not clip or not clip.alive or (depth or 0) > 6 then
     return
@@ -65,11 +80,19 @@ local function hideDebugClips(clip, depth)
   end
   if clip.kind == "movieclip" then
     for _, c in ipairs(clip:children()) do
-      local tf = (c.kind == "text" and c) or (c.kind == "movieclip" and #c:children() == 1 and c:children()[1])
-      if tf and tf.kind == "text" then
-        local t = tostring(tf.text or ""):gsub("[\r\n]+$", "")
+      local cname = string.lower(c.name or "")
+      if c.kind == "text" then
+        local t = tostring(c.text or ""):gsub("[\r\n]+$", "")
         if DEBUG_STRINGS[t] then
           c.visible = false
+        end
+      elseif c.kind == "movieclip" and not PROTECTED_CONTAINER_NAMES[cname] and #c:children() == 1 then
+        local tf = c:children()[1]
+        if tf and tf.kind == "text" then
+          local t = tostring(tf.text or ""):gsub("[\r\n]+$", "")
+          if DEBUG_STRINGS[t] then
+            c.visible = false
+          end
         end
       end
       hideDebugClips(c, (depth or 0) + 1)
@@ -839,38 +862,142 @@ local TOW_BTN_STATES = {
   "AvailDownState", "AvailRollOutTrans", "AvailOverState", "AvailUpState",
 }
 
+local function cc3MixedFaction(facKey)
+  if facKey == "NOD" then
+    return "Nod"
+  elseif facKey == "Alien" then
+    return "Alien"
+  end
+  return "Gdi"
+end
+
 local function setTowLogoFaction(clip, logoLabel, depth)
-  if not clip or not clip.alive or (depth or 0) > 4 then
+  if not clip or not clip.alive or (depth or 0) > 5 then
     return
   end
   if clip.kind == "movieclip" then
-    clip:gotoAndStop(logoLabel)
+    local frames = clip.frames or 1
+    if frames == 28 or frames == 30 then
+      clip:gotoAndStop(logoLabel)
+    end
     for _, c in ipairs(clip:children()) do
       setTowLogoFaction(c, logoLabel, (depth or 0) + 1)
     end
   end
 end
 
-local function wireTowHotspot(tbClip, m, facKey, isDone, isAvail, isSelectedFn, onSelect, onHover)
+local function settleTowStateClip(stateClip, showName, facKey, medalIdx)
+  if not stateClip or not stateClip.alive then
+    return
+  end
+  local logoLabel = "_" .. cc3MixedFaction(facKey)
+  local frames = stateClip.frames or 1
+
+  if showName == "DoneUpState" then
+    -- Frame 2 is the settled completed medal frame (frames 3..33 are _newMedal shine animation)
+    if frames >= 2 then
+      stateClip:gotoAndStop(2)
+    end
+  elseif frames > 1 then
+    -- e.g. AvailUpState (10 frames: places Handle at frame 2 and FactionLogo at frame 5..10)
+    stateClip:gotoAndStop(frames)
+  end
+
+  -- Settle inner Handle / prong clips (_done at frame 15 on 54-frame AvailSelectedUpState prong clip, or last frame on 10/11/15-frame handles)
+  for _, c in ipairs(stateClip:children()) do
+    if c.kind == "movieclip" then
+      local cf = c.frames or 1
+      if not c:gotoAndStop("_done") then
+        if c.name == "Handle" and cf > 1 then
+          c:gotoAndStop(cf)
+        elseif cf == 10 or cf == 11 or cf == 15 or cf == 54 then
+          c:gotoAndStop(cf)
+        end
+      end
+    end
+  end
+
+  setTowLogoFaction(stateClip, logoLabel, 0)
+
+  -- Attach earned faction medal onto Done*State's PlaceHolder parent
+  if showName:sub(1, 4) == "Done" then
+    local ph = findDescendant(stateClip, "PlaceHolder", 4)
+    if ph then
+      ph.visible = false
+      local host = ph.parent or stateClip
+      local vFac = cc3MixedFaction(facKey)
+      local mNum = math.max(1, math.min(3, tonumber(medalIdx) or 2))
+      local isDown = (showName:find("Down", 1, true) ~= nil)
+      local exportName = string.format("TowButtons:Medal%s%d%s", vFac, mNum, isDown and "_down" or "")
+      local prev = host:child("cc3MedalArt")
+      if prev and prev.alive then
+        prev:remove()
+      end
+      local art = host:attach(exportName, "cc3MedalArt", 15)
+      if not art and isDown then
+        art = host:attach(string.format("TowButtons:Medal%s%d", vFac, mNum), "cc3MedalArt", 15)
+      end
+      if art then
+        art.x = ph.x
+        art.y = ph.y
+      end
+    end
+  end
+end
+
+local function wireTowHotspot(tbClip, m, facKey, isDone, isAvail, medalIdx, isSelectedFn, onSelect, onHover)
   if not tbClip or not tbClip.alive then
     return nil
   end
-  local logoLabel = (facKey == "NOD" and "_Nod") or (facKey == "Alien" and "_Alien") or "_Gdi"
+  if not isAvail and not isDone then
+    -- Retail CC3 "Hidden" state (0x00452DE3): missions whose prerequisites are not yet met are completely hidden
+    tbClip.visible = false
+    tbClip.enabled = false
+    return nil
+  end
+
+  tbClip.visible = true
+  tbClip.enabled = true
+  tbClip.alpha = 1.0
+
+  local logoLabel = "_" .. cc3MixedFaction(facKey)
   setTowLogoFaction(tbClip, logoLabel, 0)
 
   local params = tbClip:params() or {}
-  local textPos = params.TextPosition or "RightCenter"
+  local textPos = tostring(params.TextPosition or "RightCenter")
   local textWrap = tbClip:child("Text")
   if textWrap then
-    local marker = textWrap:child(textPos) or textWrap:child("RightCenter")
+    textWrap.visible = true
+    local lc = textWrap:child("LeftCenter")
+    local rc = textWrap:child("RightCenter")
+    local tc = textWrap:child("TopCenter")
+    local bc = textWrap:child("BottomCenter")
+    if lc then lc.visible = false end
+    if rc then rc.visible = false end
+    if tc then tc.visible = false end
+    if bc then bc.visible = false end
+
+    local marker = textWrap:child(textPos) or rc or lc
     local tbox = textWrap:child("TextBox")
+    local isLeft = (textPos:find("Left", 1, true) ~= nil)
     if marker and tbox then
+      -- Retail TowButtons char 164 (0x227b8): TextBox._x = position._x; TextBox._y = position._y;
+      -- Vertical centering inside [-2,-2..140,73.05] is handled natively by CC3 W3DAptDisplayString (0x007812C8).
       tbox.x = marker.x
       tbox.y = marker.y
     end
     local tf = widgets.findText(tbox or textWrap, 3)
     if tf then
-      tf.text = missionTitleOf(m) .. "&Outline"
+      tf.text = missionTitleOf(m) .. "&DropShadow"
+      if marker and tbox and isLeft and s then
+        s.cc3HotspotLabels = s.cc3HotspotLabels or {}
+        s.cc3HotspotLabels[#s.cc3HotspotLabels + 1] = {
+          tf = tf,
+          tbox = tbox,
+          baseX = marker.x,
+          aligned = false,
+        }
+      end
     end
   end
 
@@ -887,10 +1014,8 @@ local function wireTowHotspot(tbClip, m, facKey, isDone, isAvail, isSelectedFn, 
       end
     end
     local sel = isSelectedFn and isSelectedFn() or false
-    local showName = "UnavailUpState"
-    if not isAvail then
-      showName = "UnavailUpState"
-    elseif isDone then
+    local showName
+    if isDone then
       if st.down then
         showName = sel and "DoneSelectedDownState" or "DoneDownState"
       elseif st.over then
@@ -907,18 +1032,17 @@ local function wireTowHotspot(tbClip, m, facKey, isDone, isAvail, isSelectedFn, 
         showName = sel and "AvailSelectedUpState" or "AvailUpState"
       end
     end
-    local target = tbClip:child(showName) or tbClip:child("AvailUpState") or tbClip:child("UnavailUpState")
+    local target = tbClip:child(showName) or tbClip:child("AvailUpState")
     if target then
       target.visible = true
+      settleTowStateClip(target, showName, facKey, medalIdx)
     end
-    tbClip.alpha = isAvail and 1.0 or 0.55
   end
 
   local hit = tbClip:child("Bttn") or tbClip
   hit:on("enter", function()
-    if not isAvail then return end
     st.over = true
-    widgets.playSound("Gui_ShellButtonHover", "GuiShellButtonHover")
+    widgets.playSound("TOW_MouseOverMissions", "Gui_ShellButtonHover")
     render()
     if onHover then onHover(true) end
   end)
@@ -929,7 +1053,6 @@ local function wireTowHotspot(tbClip, m, facKey, isDone, isAvail, isSelectedFn, 
     if onHover then onHover(false) end
   end)
   hit:on("press", function()
-    if not isAvail then return end
     st.down = true
     render()
   end)
@@ -937,137 +1060,861 @@ local function wireTowHotspot(tbClip, m, facKey, isDone, isAvail, isSelectedFn, 
     st.down = false
     st.over = false
     render()
+    if onHover then onHover(false) end
   end)
   hit:on("click", function()
-    if not isAvail then return end
     st.down = false
-    widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick")
-    render()
+    widgets.playSound("TOW_SelectMission", "Gui_ShellButtonClick")
     if onSelect then onSelect(m) end
+    render()
   end)
 
   render()
-  return { clip = tbClip, refresh = render, mission = m }
+  return {
+    clip = tbClip,
+    refresh = render,
+    mission = m,
+    isDone = isDone,
+    isAvail = true,
+  }
 end
 
-local function cc3UpdatePipBriefing(m)
+local function cc3BriefingMoviesOf(m)
+  local out = {}
+  if not m then
+    return out
+  end
+  if type(m.briefingMovieFiles) == "table" then
+    for _, f in ipairs(m.briefingMovieFiles) do
+      if type(f) == "string" and f ~= "" then
+        out[#out + 1] = f
+      end
+    end
+  end
+  if #out == 0 and type(m.briefingMovie) == "string" and m.briefingMovie ~= "" then
+    out[1] = m.briefingMovie
+  end
+  return out
+end
+
+local function cc3IntroMoviesOf(m)
+  local out = {}
+  if not m then
+    return out
+  end
+  if type(m.introMovieFiles) == "table" then
+    for _, f in ipairs(m.introMovieFiles) do
+      if type(f) == "string" and f ~= "" then
+        out[#out + 1] = f
+      end
+    end
+  end
+  if #out == 0 and type(m.introMovieName) == "string" and m.introMovieName ~= "" then
+    out[1] = m.introMovieName
+  end
+  return out
+end
+
+local function cc3RestoreTowMusic()
   if not s then
     return
   end
-  local pipMovie = s.cc3PipMovie
-  if pipMovie and pipMovie.alive then
-    if m then
-      if not pipMovie:gotoAndStop(47) then
-        pipMovie:gotoAndStop("_text")
-      end
-      -- Tint logo watermark to active faction
-      local logoLabel = (s.faction == "NOD" and "Nod") or (s.faction == "Alien" and "Alien") or "Gdi"
-      for _, c in ipairs(pipMovie:children()) do
-        if c.kind == "movieclip" and c.name == "" then
-          c:gotoAndStop(logoLabel)
-        end
-      end
-      -- Populate briefing text field
-      local brief = missionBriefingOf(m)
-      local header = string.format("%02d. %s\n\n%s", tonumber(m.index) or 1, missionTitleOf(m), brief)
-      for _, c in ipairs(pipMovie:children()) do
-        if c.kind == "text" then
-          c.text = header
-        end
-      end
-      local replayClip = pipMovie:child("ReplayMovie")
-      if replayClip then
-        local mvFile = (m.briefingMovieFiles and m.briefingMovieFiles[1])
-          or (m.introMovieFiles and m.introMovieFiles[1])
-          or (m.briefingMovie ~= "" and m.briefingMovie)
-          or (m.introMovieName ~= "" and m.introMovieName)
-          or nil
-        widgets.button(replayClip, widgets.str("$VIDEO:Play", "BRIEFING"), function()
-          if not mvFile or mvFile == "" then
-            dialogs.notify("No FMV briefing clip associated with this mission.")
-            return
-          end
-          local ok = game.playMovie and game.playMovie(mvFile)
-          if not ok then
-            dialogs.notify("Movie file not available in current archive: " .. tostring(mvFile))
-          elseif s.cc3MovieSurface and s.cc3MovieSurface.alive then
-            if game.music then game.music("") end
-            s.cc3MovieSurface.image = nil
-            s.cc3MovieSurface.imageFits = false
-            s.cc3MovieSurface.surface = "movie"
-            s.cc3MovieSurface.visible = true
-            if s.cc3MovieHit and s.cc3MovieHit.alive then
-              s.cc3MovieHit.visible = true
-              s.cc3MovieHit.enabled = true
-            end
-            s.playingMovie = true
-          end
-        end, { enabled = (mvFile ~= nil and mvFile ~= ""), visible = true })
-      end
-    else
-      if not pipMovie:gotoAndStop(27) then
-        pipMovie:gotoAndStop("_logo")
-      end
-    end
-  end
-
-  -- Also update crisp scrollable briefing overlay list if mounted
-  if s.cc3BriefList and m then
-    local th = widgets.theme()
-    local rows = {
-      { isHeader = true, label = string.format("%02d. %s", tonumber(m.index) or 1, missionTitleOf(m)), color = th.gold },
-    }
-    local brief = missionBriefingOf(m)
-    for _, ln in ipairs(wrapTextLines(brief ~= "" and brief or "Select Launch to begin mission.", 28)) do
-      rows[#rows + 1] = { label = ln, color = th.text, disabled = true }
-    end
-    s.cc3BriefList.scrollOffset = 0
-    s.cc3BriefList:setItems(rows, nil)
+  local tow = s.currentTow
+  if tow and tow.selectionMusic and tow.selectionMusic ~= "" and game.music then
+    game.music(tow.selectionMusic)
+  else
+    require("cnc3.shell").ensureMusic()
   end
 end
 
-local function cc3SelectMission(m)
+local function cc3StopPipMovie()
+  if not s then
+    return
+  end
+  if s.playingPipMovie then
+    s.playingPipMovie = false
+    s.pipMovieQueue = nil
+    s.pipMovieQueueIdx = 0
+    if s.pipSurfaceClip and s.pipSurfaceClip.alive then
+      s.pipSurfaceClip.surface = nil
+    end
+    s.pipSurfaceClip = nil
+    if game.stopMovie then
+      game.stopMovie()
+    end
+    cc3RestoreTowMusic()
+  end
+end
+
+local function cc3SetPipLogoFaction(pipMovie, facKey)
+  if not pipMovie or not pipMovie.alive then
+    return
+  end
+  local vFac = cc3MixedFaction(facKey)
+  local settledFrame = (facKey == "NOD" and 20) or (facKey == "Alien" and 30) or 10
+  for _, c in ipairs(pipMovie:children()) do
+    if c.kind == "movieclip" and c.name == "" and (c.frames or 1) == 30 then
+      if not c:gotoAndStop(settledFrame) then
+        c:gotoAndStop(vFac)
+      end
+    end
+  end
+end
+
+local function cc3ShowPipLogo()
+  if not s then
+    return
+  end
+  cc3StopPipMovie()
+  local pipMovie = s.cc3PipMovie
+  if pipMovie and pipMovie.alive then
+    if not pipMovie:gotoAndStop(27) then
+      pipMovie:gotoAndStop("_logo")
+    end
+    cc3SetPipLogoFaction(pipMovie, s.faction)
+    local replayClip = pipMovie:child("ReplayMovie")
+    if replayClip then
+      replayClip.visible = false
+    end
+  end
+end
+
+local cc3PlayBriefingMovie
+
+local function cc3ShowPipText(m, allowReplay)
+  if not s or not m then
+    cc3ShowPipLogo()
+    return
+  end
+  cc3StopPipMovie()
+  local pipMovie = s.cc3PipMovie
+  if not pipMovie or not pipMovie.alive then
+    return
+  end
+  if not pipMovie:gotoAndStop(47) then
+    pipMovie:gotoAndStop("_text")
+  end
+  cc3SetPipLogoFaction(pipMovie, s.faction)
+
+  local brief = missionBriefingOf(m)
+  for _, c in ipairs(pipMovie:children()) do
+    if c.kind == "text" then
+      c.text = brief
+    end
+  end
+
+  local replayClip = pipMovie:child("ReplayMovie")
+  if replayClip then
+    local mvFiles = cc3BriefingMoviesOf(m)
+    local showReplay = (allowReplay == true) and (#mvFiles > 0)
+    if showReplay then
+      widgets.button(replayClip, widgets.str("$VIDEO:Play", "PLAY"), function()
+        if s and s.selectedMission then
+          cc3PlayBriefingMovie(s.selectedMission, true)
+        end
+      end, { visible = true, enabled = true })
+    else
+      replayClip.visible = false
+      replayClip.enabled = false
+    end
+  end
+end
+
+local CC3_SUBTITLE_Y = 700
+local CC3_SUBTITLE_FONT = 16
+
+local function cc3EstimateSubtitleWidth(str, fontSize)
+  local w = 0
+  local i, len = 1, #(str or "")
+  while i <= len do
+    local b = str:byte(i)
+    local step = (b >= 0xF0 and 4) or (b >= 0xE0 and 3) or (b >= 0xC0 and 2) or 1
+    w = w + ((step >= 3) and (fontSize * 1.02) or (fontSize * 0.58))
+    i = i + step
+  end
+  return math.max(24, w)
+end
+
+local function cc3HideMovieSubtitle()
+  if not s then
+    return
+  end
+  s.cc3CurSubtitle = nil
+  if s.cc3SubBg and s.cc3SubBg.alive then
+    s.cc3SubBg.visible = false
+  end
+  if s.cc3SubLbl then
+    s.cc3SubLbl.setVisible(false)
+  end
+end
+
+local function cc3UpdateMovieSubtitle(mv)
+  if not s or not s.cc3SubLbl then
+    return
+  end
+  if not (mv and mv.playing) or mv.showSubtitles == false or not s.cc3MovieSubtitles or #s.cc3MovieSubtitles == 0 then
+    cc3HideMovieSubtitle()
+    return
+  end
+  local sec = tonumber(mv.seconds) or 0
+  local active = nil
+  for _, sub in ipairs(s.cc3MovieSubtitles) do
+    if sec >= sub.startTime and sec < sub.endTime then
+      active = sub.text
+    end
+  end
+  if active then
+    active = tostring(active):gsub("^%*%s*", "")
+  end
+  if not active or active == "" then
+    cc3HideMovieSubtitle()
+    return
+  end
+  if s.cc3CurSubtitle ~= active then
+    s.cc3CurSubtitle = active
+    s.cc3SubLbl.setText(active)
+  end
+  local tw = cc3EstimateSubtitleWidth(active, CC3_SUBTITLE_FONT)
+  local boxW = math.min(980, tw + 20)
+  if s.cc3SubBg and s.cc3SubBg.alive then
+    s.cc3SubBg.x = 512 - boxW * 0.5
+    s.cc3SubBg.y = CC3_SUBTITLE_Y
+    s.cc3SubBg.scaleX = boxW / 100.0
+    s.cc3SubBg.scaleY = 26 / 100.0
+    s.cc3SubBg.visible = true
+  end
+  if s.cc3SubLbl.clip and s.cc3SubLbl.clip.alive then
+    s.cc3SubLbl.clip.x = math.max(24, 512 - tw * 0.5)
+    s.cc3SubLbl.clip.y = CC3_SUBTITLE_Y + 3
+  end
+  s.cc3SubLbl.setVisible(true)
+end
+
+local function cc3StartFullScreenMovie(mvList, kind, onDone)
+  local queue = type(mvList) == "table" and mvList or ((type(mvList) == "string" and mvList ~= "") and { mvList } or {})
+  if not s or #queue == 0 or not s.cc3MovieSurface or not s.cc3MovieSurface.alive then
+    if onDone then onDone() end
+    return false
+  end
+  cc3StopPipMovie()
+  local startIdx = nil
+  for i, fn in ipairs(queue) do
+    if game.playMovie and game.playMovie(fn) then
+      startIdx = i
+      break
+    end
+  end
+  if not startIdx then
+    if onDone then onDone() end
+    return false
+  end
+  if game.music then
+    game.music("")
+  end
+  if s.cc3MovieBackdrop and s.cc3MovieBackdrop.alive then
+    s.cc3MovieBackdrop.visible = true
+  end
+  s.cc3MovieSurface.image = nil
+  s.cc3MovieSurface.imageFits = false
+  s.cc3MovieSurface.surface = "movie"
+  s.cc3MovieSurface.visible = true
+  if s.cc3MovieHit and s.cc3MovieHit.alive then
+    s.cc3MovieHit.visible = true
+    s.cc3MovieHit.enabled = true
+  end
+  cc3HideMovieSubtitle()
+  s.cc3MovieSubtitles = (game.movieSubtitles and game.movieSubtitles(queue[startIdx])) or {}
+  s.playingMovie = true
+  s.movieQueue = queue
+  s.movieQueueIdx = startIdx
+  s.movieKind = kind or "briefing"
+  s.onMovieFinished = onDone
+  return true
+end
+
+local function cc3FinishFullScreenMovie()
+  if not s or not s.playingMovie then
+    return
+  end
+  s.playingMovie = false
+  s.movieQueue = nil
+  s.movieQueueIdx = 0
+  s.cc3MovieSubtitles = nil
+  local cb = s.onMovieFinished
+  local kind = s.movieKind
+  s.onMovieFinished = nil
+  s.movieKind = nil
+  if game.stopMovie then
+    game.stopMovie()
+  end
+  cc3HideMovieSubtitle()
+  if s.cc3MovieBackdrop and s.cc3MovieBackdrop.alive then
+    s.cc3MovieBackdrop.visible = false
+  end
+  if s.cc3MovieSurface and s.cc3MovieSurface.alive then
+    s.cc3MovieSurface.surface = nil
+    s.cc3MovieSurface.visible = false
+  end
+  if s.cc3MovieHit and s.cc3MovieHit.alive then
+    s.cc3MovieHit.visible = false
+    s.cc3MovieHit.enabled = false
+  end
+  if kind ~= "intro" then
+    cc3RestoreTowMusic()
+  end
+  if cb then
+    cb()
+  end
+end
+
+cc3PlayBriefingMovie = function(m, allowFullScreen)
   if not s or not m then
     return
+  end
+  local mvFiles = cc3BriefingMoviesOf(m)
+  if #mvFiles == 0 then
+    cc3ShowPipText(m, false)
+    return
+  end
+  if m.briefingMovieFullScreen then
+    if allowFullScreen == true then
+      cc3StartFullScreenMovie(mvFiles, "briefing", function()
+        if s and s.selectedMission and tonumber(s.selectedMission.index) == tonumber(m.index) then
+          cc3ShowPipText(m, true)
+        end
+      end)
+    else
+      -- Full-screen pre-mission cutscenes (1280x720, BriefingMovieFullScreen=true) are NOT 192x192 adjutant PIP videos;
+      -- show localized text briefing in PipMovie on hotspot selection and play full-screen on mission start (or Play click).
+      cc3ShowPipText(m, true)
+    end
+    return
+  end
+
+  -- PIP small adjutant talking-head briefing movie (192x192, BriefingMovieFullScreen=false) inside PipMovie frame 28 (_movie)
+  cc3StopPipMovie()
+  local pipMovie = s.cc3PipMovie
+  if not pipMovie or not pipMovie.alive then
+    return
+  end
+  if not pipMovie:gotoAndStop(28) then
+    pipMovie:gotoAndStop("_movie")
+  end
+  local innerPip = findDescendant(pipMovie, "PipMovie", 3)
+  local startIdx = nil
+  if innerPip and game.playMovie then
+    for i, fn in ipairs(mvFiles) do
+      if game.playMovie(fn) then
+        startIdx = i
+        break
+      end
+    end
+  end
+  if innerPip and startIdx then
+    innerPip.surface = "movie"
+    s.playingPipMovie = true
+    s.pipMovieQueue = mvFiles
+    s.pipMovieQueueIdx = startIdx
+    s.pipSurfaceClip = innerPip
+    s.pipMovieMission = m
+  else
+    cc3ShowPipText(m, true)
+  end
+end
+
+local function cc3PlaySelectedMission()
+  if not s or not s.selectedMission then
+    return
+  end
+  local m = s.selectedMission
+  local fac = s.faction
+  local diff = s.difficulty
+  cc3StopPipMovie()
+  local preMissionMovies = {}
+  local seen = {}
+  for _, fn in ipairs(cc3IntroMoviesOf(m)) do
+    local key = string.lower(fn)
+    if not seen[key] then
+      seen[key] = true
+      preMissionMovies[#preMissionMovies + 1] = fn
+    end
+  end
+  if m.briefingMovieFullScreen then
+    for _, fn in ipairs(cc3BriefingMoviesOf(m)) do
+      local key = string.lower(fn)
+      if not seen[key] then
+        seen[key] = true
+        preMissionMovies[#preMissionMovies + 1] = fn
+      end
+    end
+  end
+  if #preMissionMovies > 0 then
+    local started = cc3StartFullScreenMovie(preMissionMovies, "intro", function()
+      launchCampaignMission(fac, m, diff)
+    end)
+    if started then
+      return
+    end
+  end
+  launchCampaignMission(fac, m, diff)
+end
+
+local function cc3SyncDifficultyLabel()
+  if not s then
+    return
+  end
+  if s.cc3DiffSpinTf and s.cc3DiffSpinTf.alive then
+    s.cc3DiffSpinTf.text = difficultyLabel(s.difficulty) .. "&DropShadow"
+  end
+end
+
+local cc3SelectMission
+
+local function cc3SyncBottomNavBar()
+  if not s or not s.cc3NavClip or not s.cc3NavClip.alive then
+    return
+  end
+  local shell = require("cnc3.shell")
+  local navClip = s.cc3NavClip
+  navClip.visible = true
+  navClip.alpha = 1.0
+
+  if s.selectedMission ~= nil then
+    -- Settled _showPlay bar (frame 31): Cancel | < Difficulty > | PlayMission
+    if (navClip.frames or 1) >= 31 then
+      navClip:gotoAndStop(31)
+    else
+      navClip:gotoAndStop("_showPlay")
+    end
+    s.cc3TowTitleTf = navClip:child("TowTitle") or s.cc3TowTitleTf
+    if s.cc3TowTitleTf and s.cc3TowTitleTf.alive and s.currentTowTitle then
+      s.cc3TowTitleTf.text = s.currentTowTitle .. "&DropShadow"
+    end
+
+    local diffBar = navClip:child("Difficulty")
+    if diffBar then
+      diffBar.visible = true
+      diffBar.alpha = 1.0
+      local cancelClip = diffBar:child("Cancel")
+      if cancelClip then
+        s.btnBack = widgets.button(cancelClip, widgets.str("$APT:Cancel", "CANCEL"), function()
+          cc3SelectMission(nil)
+        end, { visible = true, enabled = true })
+      end
+      local playClip = diffBar:child("PlayMission")
+      if playClip then
+        local playLabel = widgets.str("$APT:PlayMission", widgets.str("$GUI:Play", "PLAY"))
+        s.btnPlay = widgets.button(playClip, playLabel, function()
+          cc3PlaySelectedMission()
+        end, { visible = true, enabled = true })
+      end
+      local arrowL = findDescendant(diffBar, "DifficultyArrow_L", 3)
+      local arrowR = findDescendant(diffBar, "DifficultyArrow_R", 3)
+      local spinParent = arrowL and arrowL.parent or nil
+      s.cc3DiffSpinTf = spinParent and widgets.findText(spinParent:child("Text"), 2) or nil
+      cc3SyncDifficultyLabel()
+      if arrowL then
+        widgets.button(arrowL, "", function()
+          local idx = difficultySpec(s.difficulty).idx
+          s.difficulty = DIFFICULTIES[((idx - 2) % 3) + 1].id
+          cc3SyncDifficultyLabel()
+        end, { isKick = true })
+      end
+      if arrowR then
+        widgets.button(arrowR, "", function()
+          local idx = difficultySpec(s.difficulty).idx
+          s.difficulty = DIFFICULTIES[(idx % 3) + 1].id
+          cc3SyncDifficultyLabel()
+        end, { isKick = true })
+      end
+    end
+  else
+    -- Settled Main Bar (frame 14): MainMenu | IntelDatabase | Stats | SaveGame | LoadGame
+    if (navClip.frames or 1) >= 14 then
+      navClip:gotoAndStop(14)
+    end
+    s.cc3TowTitleTf = navClip:child("TowTitle") or s.cc3TowTitleTf
+    if s.cc3TowTitleTf and s.cc3TowTitleTf.alive and s.currentTowTitle then
+      s.cc3TowTitleTf.text = s.currentTowTitle .. "&DropShadow"
+    end
+
+    local mainBar = nil
+    for _, c in ipairs(navClip:children()) do
+      if c.kind == "movieclip" and c:child("MainMenu") then
+        mainBar = c
+        break
+      end
+    end
+    if mainBar then
+      mainBar.visible = true
+      mainBar.alpha = 1.0
+      local fromArgs = function()
+        return { faction = s.faction, towPos = s.towPos }
+      end
+
+      local mmBtn = mainBar:child("MainMenu")
+      if mmBtn then
+        widgets.button(mmBtn, widgets.str("$APT:MainMenu", "MAIN MENU"), function()
+          shell.go("main")
+        end, { visible = true, enabled = true })
+      end
+
+      local idbBtn = mainBar:child("IntelDatabase")
+      if idbBtn then
+        widgets.button(idbBtn, widgets.str("$APT:IntelDatabase", "INTEL DATABASE"), function()
+          shell.go("inteldatabase", { faction = s.faction, from = "campaign", fromArgs = fromArgs() })
+        end, { visible = true, enabled = true })
+      end
+
+      local statsBtn = mainBar:child("Stats")
+      if statsBtn then
+        widgets.button(statsBtn, widgets.str("$APT:Stats", "STATS"), function()
+          shell.go("profilestats", { tab = "campaign", from = "campaign", fromArgs = fromArgs() })
+        end, { visible = true, enabled = true })
+      end
+
+      local saveBtn = mainBar:child("SaveGame")
+      if saveBtn then
+        widgets.button(saveBtn, widgets.str("$APT:SaveGame", "SAVE"), function()
+          local saveM = nil
+          for _, hs in ipairs(s.cc3Hotspots or {}) do
+            if hs.isAvail and not hs.isDone then
+              saveM = hs.mission
+              break
+            end
+          end
+          if not saveM and s.cc3Hotspots and s.cc3Hotspots[1] then
+            saveM = s.cc3Hotspots[1].mission
+          end
+          local mIdx = (saveM and tonumber(saveM.index)) or 1
+          shell.go("saveload", {
+            mode = "save",
+            tab = "campaign",
+            saveType = "campaign",
+            faction = s.faction,
+            mission = mIdx,
+            difficulty = s.difficulty,
+            defaultName = saveM and string.format("%s - %s", s.faction, missionTitleOf(saveM)) or "",
+            from = "campaign",
+          })
+        end, { visible = true, enabled = true })
+      end
+
+      local loadBtn = mainBar:child("LoadGame")
+      if loadBtn then
+        widgets.button(loadBtn, widgets.str("$APT:LoadGame", "LOAD"), function()
+          shell.go("saveload", { mode = "load", tab = "campaign", from = "campaign" })
+        end, { visible = true, enabled = true })
+      end
+    end
+  end
+end
+
+cc3SelectMission = function(m)
+  if not s then
+    return
+  end
+  -- Clicking the already-selected hotspot unselects it (Campaign.tac OnTowBttn)
+  if m and s.selectedMission and tonumber(s.selectedMission.index) == tonumber(m.index) then
+    m = nil
   end
   s.selectedMission = m
   for _, hs in ipairs(s.cc3Hotspots or {}) do
     hs.refresh()
   end
-  cc3UpdatePipBriefing(m)
-  local mIdx = tonumber(m.index) or 1
-  local canPlay = (mIdx <= s.unlockedCount) or s.browseAll
-  if s.btnPlay then
-    s.btnPlay.setEnabled(canPlay)
+  cc3SyncBottomNavBar()
+  if m then
+    cc3PlayBriefingMovie(m, false)
+  else
+    cc3ShowPipLogo()
   end
-  if s.cc3MissionList then
-    for idx, r in ipairs(s.cc3MissionList.rows or {}) do
-      if r.mission and tonumber(r.mission.index) == mIdx then
-        if s.cc3MissionList:selected() ~= idx then
-          s.cc3MissionList:select(idx)
-        end
-        break
+end
+
+-- Evaluate mission completion & prerequisite graph for a faction across all TOWs
+local function cc3ComputeProgression(cf, cstate, browseAll, defaultMedalIdx)
+  local missions = (cf and cf.missions) or {}
+  local tows = (cf and cf.tows) or {}
+  local medals = type(cstate and cstate.completedMedals) == "table" and cstate.completedMedals or nil
+  local unlockedLinear = unlockedMissionCount(cstate or {}, cf and cf.faction or "GDI", #missions, browseAll)
+
+  local doneById = {}
+  local medalById = {}
+  local hasAnyMedal = false
+  if medals then
+    for mid, mv in pairs(medals) do
+      local mNum = tonumber(mv) or 0
+      if mNum >= 1 then
+        doneById[tostring(mid)] = true
+        medalById[tostring(mid)] = math.min(3, mNum)
+        hasAnyMedal = true
       end
+    end
+  end
+  if not hasAnyMedal and not browseAll then
+    -- Fallback to linear unlocked count if profile has legacy linear progress without per-mission medals
+    for _, m in ipairs(missions) do
+      local mi = tonumber(m.index) or 1
+      if mi < unlockedLinear and m.id and m.id ~= "" then
+        doneById[m.id] = true
+        medalById[m.id] = defaultMedalIdx or 2
+      end
+    end
+  end
+
+  local numAvailTows = 1
+  local stateById = {}
+  for tPos, tw in ipairs(tows) do
+    local wantTowIdx = tonumber(tw.index) or tPos
+    local towMissions = {}
+    for _, m in ipairs(missions) do
+      if tonumber(m.towIndex) == wantTowIdx then
+        towMissions[#towMissions + 1] = m
+      end
+    end
+    local towReachable = (tPos <= numAvailTows) or browseAll
+    if not towReachable then
+      for _, m in ipairs(towMissions) do
+        if doneById[m.id] or ((tonumber(m.index) or 1) <= unlockedLinear) then
+          towReachable = true
+          numAvailTows = math.max(numAvailTows, tPos)
+          break
+        end
+      end
+    end
+
+    local allRequiredDone = (#towMissions > 0)
+    for spot0, m in ipairs(towMissions) do
+      local mid = tostring(m.id or spot0)
+      if doneById[mid] then
+        stateById[mid] = "Done"
+      else
+        if m.requiredToCompleteTow ~= false then
+          allRequiredDone = false
+        end
+        if browseAll then
+          stateById[mid] = "Avail"
+        elseif not towReachable then
+          stateById[mid] = "Hidden"
+        else
+          local prereqOk = true
+          for _, pre in ipairs(m.prerequisites or {}) do
+            local p0 = tonumber(pre) or -1
+            if p0 >= 0 then
+              local preM = nil
+              for _, cand in ipairs(towMissions) do
+                if tonumber(cand.towMissionIndex) == p0 + 1 then
+                  preM = cand
+                  break
+                end
+              end
+              if not preM then
+                preM = towMissions[p0 + 1]
+              end
+              if preM and not doneById[tostring(preM.id or "")] then
+                prereqOk = false
+                break
+              end
+            end
+          end
+          stateById[mid] = prereqOk and "Avail" or "Hidden"
+        end
+      end
+    end
+
+    if towReachable and allRequiredDone and tPos < #tows then
+      numAvailTows = math.max(numAvailTows, tPos + 1)
+    end
+  end
+
+  if browseAll and #tows > 0 then
+    numAvailTows = #tows
+  end
+
+  return {
+    numAvailTows = math.max(1, math.min(math.max(1, #tows), numAvailTows)),
+    stateById = stateById,
+    medalById = medalById,
+  }
+end
+
+local cc3LoadTow
+
+local function cc3PreviewMiniMap(towPos)
+  if not s or not s.cc3MiniMap or not s.cc3MiniMap.alive then
+    return
+  end
+  local targetFrame = math.max(1, math.min(s.cc3MiniMap.frames or 1, tonumber(towPos) or s.towPos or 1))
+  s.cc3MiniMap:gotoAndStop(targetFrame)
+end
+
+local function cc3LocalizeGoToTexts(goToClip)
+  if not goToClip or not goToClip.alive then
+    return
+  end
+  local label = widgets.str("$APT:GoTo", "GO TO")
+  local bc = goToClip:child("ButtonContent")
+  if bc then
+    local tf = widgets.findText(bc, 3)
+    if tf then
+      tf.text = label
+    end
+  end
+  local function walk(clip, depth)
+    if not clip or not clip.alive or depth > 4 then
+      return
+    end
+    for _, c in ipairs(clip:children()) do
+      if c.kind == "text" then
+        local raw = tostring(c.text or ""):gsub("[\r\n%s]+$", "")
+        if raw == "GO TO" or raw == "$GoTo" or raw == label then
+          c.text = label
+        end
+      elseif c.kind == "movieclip" then
+        walk(c, depth + 1)
+      end
+    end
+  end
+  walk(goToClip, 0)
+end
+
+local function cc3CloseGoTo()
+  if not s or not s.cc3GoTo or not s.cc3GoTo.alive then
+    return
+  end
+  s.cc3GoToOpen = false
+  if (s.numAvailTows or 1) <= 1 then
+    s.cc3GoTo:gotoAndStop("_hide")
+    s.cc3GoTo.visible = false
+    return
+  end
+  s.cc3GoTo.visible = true
+  if not s.cc3GoTo:gotoAndStop(9) then
+    s.cc3GoTo:gotoAndStop("_up")
+  end
+  cc3LocalizeGoToTexts(s.cc3GoTo)
+  cc3PreviewMiniMap(s.towPos)
+
+  for _, c in ipairs(s.cc3GoTo:children()) do
+    if c.kind == "button" then
+      c:on("click", function()
+        widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick")
+        if s and not s.cc3GoToOpen then
+          -- Open GoTo popup at settled _over frame 20
+          s.cc3GoToOpen = true
+          if not s.cc3GoTo:gotoAndStop(20) then
+            s.cc3GoTo:gotoAndStop("_over")
+          end
+          cc3LocalizeGoToTexts(s.cc3GoTo)
+
+          -- Background dismiss button sits at depth 1 on frame 20, trigger button at depth 141
+          for _, btn in ipairs(s.cc3GoTo:children()) do
+            if btn.kind == "button" then
+              btn:on("click", function()
+                widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick")
+                cc3CloseGoTo()
+              end)
+            end
+          end
+
+          local gf = s.cc3GoTo:child("GotoFrame")
+          if gf then
+            local tows = (s.cf and s.cf.tows) or {}
+            local numAvail = math.max(1, math.min(6, math.min(#tows, s.numAvailTows or 1)))
+
+            -- Resize GotoFrame middle & bottom to Location<numAvail> (MissionSelect.tac SetSize)
+            local loc = gf:child("Location" .. tostring(numAvail))
+            local bottom = gf:child("bottom")
+            local middle = gf:child("middle")
+            if middle and not s.cc3GoToBaseMidH then
+              local _, my0, _, my1 = middle:localBounds()
+              s.cc3GoToBaseMidH = (my0 and my1 and (my1 - my0) > 0.1) and (my1 - my0) or 9.3
+              s.cc3GoToBaseMidScaleY = middle.scaleY or 1.0
+            end
+            if loc and bottom then
+              bottom.y = loc.y
+            end
+            if loc and middle and s.cc3GoToBaseMidH then
+              local wantH = math.max(1.0, loc.y - middle.y)
+              middle.scaleY = (s.cc3GoToBaseMidScaleY or 1.0) * (wantH / s.cc3GoToBaseMidH)
+            end
+
+            for k = 0, 5 do
+              local guide = gf:child("Location" .. tostring(k + 1))
+              if guide then
+                guide.visible = false
+              end
+              local b = gf:child(tostring(k))
+              local tw = tows[k + 1]
+              if b then
+                if tw and (k + 1) <= numAvail then
+                  local lbl = widgets.str(tw.displayNameKey, tw.displayName ~= "" and tw.displayName or ("TOW " .. tostring(k + 1)))
+                  widgets.button(b, lbl, function()
+                    cc3CloseGoTo()
+                    cc3LoadTow(k + 1)
+                  end, {
+                    visible = true,
+                    enabled = true,
+                    onEnter = function()
+                      cc3PreviewMiniMap(k + 1)
+                    end,
+                    onLeave = function()
+                      cc3PreviewMiniMap(s and s.towPos or 1)
+                    end,
+                  })
+                  local hitB = b:child("Bttn") or b
+                  hitB:on("enter", function()
+                    widgets.playSound("Gui_ShellButtonHover", "GuiShellButtonHover")
+                    local ov = b:child("OverState")
+                    local up = b:child("UpState")
+                    if ov then ov.visible = true end
+                    if up then up.visible = false end
+                    cc3PreviewMiniMap(k + 1)
+                  end)
+                  hitB:on("leave", function()
+                    local ov = b:child("OverState")
+                    local dn = b:child("DownState")
+                    local up = b:child("UpState")
+                    if ov then ov.visible = false end
+                    if dn then dn.visible = false end
+                    if up then up.visible = true end
+                    cc3PreviewMiniMap(s and s.towPos or 1)
+                  end)
+                else
+                  b.visible = false
+                  b.enabled = false
+                end
+              end
+            end
+          end
+        end
+      end)
     end
   end
 end
 
-local function cc3LoadTow(towPos)
+cc3LoadTow = function(towPos)
   if not s or not s.cf then
     return
   end
+  cc3StopPipMovie()
+  local shell = require("cnc3.shell")
   local tows = s.cf.tows or {}
   local missions = s.cf.missions or {}
   local chosenPos = math.max(1, math.min(math.max(1, #tows), tonumber(towPos) or 1))
   s.towPos = chosenPos
   local tow = tows[chosenPos]
   s.currentTow = tow
+  s.selectedMission = nil
+  s.cc3HotspotLabels = {}
 
-  local facTitle = widgets.str(s.cf.displayNameKey, s.cf.displayName ~= "" and s.cf.displayName or s.faction)
-  local towTitle = tow and widgets.str(tow.displayNameKey, tow.displayName ~= "" and tow.displayName or tow.id) or "Campaign"
-  if s.cc3TowTitleTf and s.cc3TowTitleTf.alive then
-    s.cc3TowTitleTf.text = string.format("%s  —  %s", facTitle, towTitle) .. "&DropShadow"
+  if shell.setArgs then
+    shell.setArgs({ faction = s.faction, towPos = chosenPos })
   end
+
+  -- Retail Campaign.tac GetTowTitle(): localized Theater of War title ONLY (e.g. "Europe" / "欧洲")
+  local towTitle = tow and widgets.str(tow.displayNameKey, tow.displayName ~= "" and tow.displayName or tow.id)
+    or widgets.str(s.cf.displayNameKey, s.cf.displayName or s.faction)
+  s.currentTowTitle = towTitle
 
   if tow and tow.selectionMusic and tow.selectionMusic ~= "" and game.music then
     game.music(tow.selectionMusic)
@@ -1076,7 +1923,7 @@ local function cc3LoadTow(towPos)
   -- Collect missions belonging to this TOW
   local towMissions = {}
   if tow then
-    local wantTowIdx = tonumber(tow.index) or (chosenPos - 1)
+    local wantTowIdx = tonumber(tow.index) or chosenPos
     for _, m in ipairs(missions) do
       if tonumber(m.towIndex) == wantTowIdx then
         towMissions[#towMissions + 1] = m
@@ -1084,7 +1931,7 @@ local function cc3LoadTow(towPos)
     end
     if #towMissions == 0 and tow.missionIndices then
       for _, rawMi in ipairs(tow.missionIndices) do
-        local m = missions[(tonumber(rawMi) or 0) + 1] or missions[tonumber(rawMi) or 1]
+        local m = missions[tonumber(rawMi) or 1]
         if m then
           towMissions[#towMissions + 1] = m
         end
@@ -1109,6 +1956,9 @@ local function cc3LoadTow(towPos)
     local target = holder:child("Replace") or holder
     if aptSwfLower ~= "" and target:loadMovie(aptSwfLower) then
       holder.visible = (vis ~= false)
+      holder.alpha = 1.0
+      target.visible = true
+      target.alpha = 1.0
       target:gotoAndStop(labelName)
       hideDebugClips(target, 0)
       return target
@@ -1123,6 +1973,14 @@ local function cc3LoadTow(towPos)
     loadTowLayer(s.radarSweep:child("RadarMap"), "_radarMap", false)
     loadTowLayer(s.radarSweep:child("EndMap"), "_endMap", true)
     local missionsWrap = s.radarSweep:child("Missions")
+    if missionsWrap then
+      missionsWrap.visible = true
+      missionsWrap.alpha = 1.0
+      local dbgTf = missionsWrap:child("Text")
+      if dbgTf and dbgTf.kind == "text" then
+        dbgTf.visible = false
+      end
+    end
     local btnHolder = missionsWrap and missionsWrap:child("Buttons") or nil
     local btnMovie = loadTowLayer(btnHolder, "_buttons", true)
     if btnMovie then
@@ -1131,13 +1989,21 @@ local function cc3LoadTow(towPos)
         if not innerBtns:gotoAndStop("_revealAll") and (innerBtns.frames or 1) >= 61 then
           innerBtns:gotoAndStop(61)
         end
+        innerBtns.visible = true
+        innerBtns.alpha = 1.0
+        local innerDbg = innerBtns:child("Text")
+        if innerDbg and innerDbg.kind == "text" then
+          innerDbg.visible = false
+        end
         hideDebugClips(innerBtns, 0)
+
         for spotIdx = 0, 5 do
           local tb = innerBtns:child(tostring(spotIdx))
           if tb then
+            -- Note: m.towMissionIndex from C++ is 1-based (1..N), whereas APT TowButton names are 0-based ("0".."5")
             local matchedM = nil
             for _, m in ipairs(towMissions) do
-              if tonumber(m.towMissionIndex) == spotIdx then
+              if tonumber(m.towMissionIndex) == spotIdx + 1 then
                 matchedM = m
                 break
               end
@@ -1146,16 +2012,19 @@ local function cc3LoadTow(towPos)
               matchedM = towMissions[spotIdx + 1]
             end
             if matchedM then
-              tb.visible = true
               local mIdx = tonumber(matchedM.index) or 1
-              local isDone = (mIdx < s.unlockedCount)
-              local isAvail = (mIdx <= s.unlockedCount) or s.browseAll
+              local mid = tostring(matchedM.id or "")
+              local stStr = (s.prog and s.prog.stateById[mid]) or "Avail"
+              local isDone = (stStr == "Done")
+              local isAvail = isDone or (stStr == "Avail")
+              local medalIdx = (s.prog and s.prog.medalById[mid]) or difficultySpec(s.difficulty).medalIdx
               local hs = wireTowHotspot(
                 tb,
                 matchedM,
                 s.faction,
                 isDone,
                 isAvail,
+                medalIdx,
                 function()
                   return s and s.selectedMission and tonumber(s.selectedMission.index) == mIdx
                 end,
@@ -1163,10 +2032,14 @@ local function cc3LoadTow(towPos)
                   cc3SelectMission(clickedM)
                 end,
                 function(hoverOn)
+                  -- Retail Campaign.tac RollOverTowBttn / RollOutTowBttn: preview briefing text ONLY when unselected
+                  if not s or s.selectedMission ~= nil then
+                    return
+                  end
                   if hoverOn then
-                    cc3UpdatePipBriefing(matchedM)
-                  elseif s and s.selectedMission then
-                    cc3UpdatePipBriefing(s.selectedMission)
+                    cc3ShowPipText(matchedM, false)
+                  else
+                    cc3ShowPipLogo()
                   end
                 end
               )
@@ -1175,6 +2048,7 @@ local function cc3LoadTow(towPos)
               end
             else
               tb.visible = false
+              tb.enabled = false
             end
           end
         end
@@ -1189,54 +2063,32 @@ local function cc3LoadTow(towPos)
       or "towminimapgdi"
     if s.cc3MiniMap:loadMovie(mmSwf) then
       s.cc3MiniMap.visible = true
+      s.cc3MiniMap.alpha = 1.0
       local targetFrame = math.max(1, math.min(s.cc3MiniMap.frames or 1, chosenPos))
       s.cc3MiniMap:gotoAndStop(targetFrame)
     end
   end
 
-  if s.cc3TowCombo and #tows > 0 then
-    s.cc3TowCombo:select(chosenPos)
-  end
+  cc3CloseGoTo()
 
-  -- 3. Populate left-docked TOW Mission ListBox so every mission is inspectable & clickable
-  local th = widgets.theme()
-  local rows = {}
-  local selRow = nil
-  local firstAvailRow = nil
-  for _, m in ipairs(towMissions) do
-    local mIdx = tonumber(m.index) or 1
-    local isDone = (mIdx < s.unlockedCount)
-    local isAvail = (mIdx <= s.unlockedCount) or s.browseAll
-    local badge = isDone and "[DONE]" or ((mIdx == s.unlockedCount) and "[NEXT]" or (s.browseAll and "[OPEN]" or "[LOCK]"))
-    rows[#rows + 1] = {
-      label = string.format("%02d. %s %s", mIdx, missionTitleOf(m), badge),
-      color = not isAvail and th.textDim or (mIdx == s.unlockedCount and th.gold or th.textBright),
-      swatch = isAvail and widgets.factionInfo(s.faction).color or th.borderDim,
-      disabled = not isAvail,
-      mission = m,
-    }
-    if isAvail and not firstAvailRow then
-      firstAvailRow = #rows
-    end
-    if isAvail and s.preferredMissionIdx and mIdx == s.preferredMissionIdx then
-      selRow = #rows
-    end
-  end
-  s.preferredMissionIdx = nil
+  -- 3. Default state on entering a Theater of War: unselected (5-button Main Bar + glowing faction emblem in PipMovie),
+  -- unless s.preferredMissionIdx was explicitly requested via args.selectMission.
+  cc3SyncBottomNavBar()
+  cc3ShowPipLogo()
 
-  local pick = selRow or firstAvailRow or (#rows > 0 and 1 or nil)
-  if s.cc3MissionList then
-    s.cc3MissionList:setItems(rows, pick)
-  end
-  if pick and rows[pick] and rows[pick].mission then
-    cc3SelectMission(rows[pick].mission)
-  else
-    s.selectedMission = nil
-    cc3UpdatePipBriefing(nil)
+  if s.preferredMissionIdx then
+    local wantIdx = s.preferredMissionIdx
+    s.preferredMissionIdx = nil
+    for _, hs in ipairs(s.cc3Hotspots or {}) do
+      if hs.mission and tonumber(hs.mission.index) == wantIdx then
+        cc3SelectMission(hs.mission)
+        break
+      end
+    end
   end
 end
 
-local function cc3SwitchFaction(facKey, keepMissionIdx)
+local function cc3SwitchFaction(facKey, explicitTowPos, selectMissionIdx)
   if not s then
     return
   end
@@ -1250,97 +2102,26 @@ local function cc3SwitchFaction(facKey, keepMissionIdx)
   local missions = cf.missions or {}
   local tows = cf.tows or {}
   s.unlockedCount = unlockedMissionCount(s.cstate, s.faction, #missions, s.browseAll)
+  s.prog = cc3ComputeProgression(cf, s.cstate, s.browseAll, difficultySpec(s.difficulty).medalIdx)
+  s.numAvailTows = s.prog.numAvailTows
 
-  -- Highlight active faction pill
-  local th = widgets.theme()
-  for _, fp in ipairs(s.cc3FactionPills or {}) do
-    local act = (string.lower(fp.id) == string.lower(s.faction))
-    fp.clip:clearLines()
-    fp.bg.image = string.format("color:%06x", act and th.bgSelected or th.bgAlt)
-    fp.bg.imageFits = true
-    fp.lbl.setColor(act and th.gold or th.text)
-    widgets.drawBorder(fp.clip, 0, 0, fp.w, 22, act and th.accentBright or th.borderDim, 1)
-  end
-
-  -- Determine highest unlocked TOW or TOW containing keepMissionIdx
-  local targetMissionIdx = keepMissionIdx or s.unlockedCount
-  s.preferredMissionIdx = targetMissionIdx
-  local startTowPos = 1
-  local maxUnlockedTowPos = 1
-  for tPos, tw in ipairs(tows) do
-    local twIdx = tonumber(tw.index) or (tPos - 1)
-    for _, m in ipairs(missions) do
-      if tonumber(m.towIndex) == twIdx then
-        local mi = tonumber(m.index) or 1
-        if mi <= s.unlockedCount or s.browseAll then
-          maxUnlockedTowPos = math.max(maxUnlockedTowPos, tPos)
-        end
-        if mi == targetMissionIdx then
-          startTowPos = tPos
-        end
-      end
-    end
-  end
-
-  -- Populate Act / TOW ComboBox + native GoTo menu
-  local towItems = {}
-  for tPos, tw in ipairs(tows) do
-    local tTitle = widgets.str(tw.displayNameKey, tw.displayName ~= "" and tw.displayName or tw.id)
-    local locked = (tPos > maxUnlockedTowPos) and not s.browseAll
-    towItems[#towItems + 1] = {
-      label = string.format("Act %d: %s%s", tPos, tTitle, locked and " (Locked)" or ""),
-      value = tPos,
-      side = s.faction,
-      disabled = locked,
-    }
-  end
-  if #towItems == 0 then
-    towItems[1] = { label = widgets.str(cf.displayNameKey, cf.displayName or s.faction), value = 1, side = s.faction }
-  end
-  if s.cc3TowCombo then
-    s.cc3TowCombo:setItems(towItems, startTowPos)
-  end
-
-  -- Wire native PipMiniMap.GoTo popup menu
-  if s.cc3GoTo and s.cc3GoTo.alive then
-    if #tows <= 1 then
-      s.cc3GoTo:gotoAndStop("_hide")
-    else
-      if not s.cc3GoTo:gotoAndStop(9) then
-        s.cc3GoTo:gotoAndStop("_up")
-      end
-      s.cc3GoTo:on("click", function()
-        if not s or not s.cc3GoTo or not s.cc3GoTo.alive then return end
-        local openNow = (s.cc3GoTo.frame or 1) < 15
-        if openNow then
-          if not s.cc3GoTo:gotoAndStop(20) then s.cc3GoTo:gotoAndStop("_over") end
-          local gf = s.cc3GoTo:child("GotoFrame")
-          if gf then
-            for k = 0, 5 do
-              local loc = gf:child("Location" .. tostring(k + 1))
-              if loc then loc.visible = false end
-              local b = gf:child(tostring(k))
-              local tw = tows[k + 1]
-              if b then
-                if tw and ((k + 1) <= maxUnlockedTowPos or s.browseAll) then
-                  local lbl = widgets.str(tw.displayNameKey, tw.displayName ~= "" and tw.displayName or ("Act " .. tostring(k + 1)))
-                  widgets.button(b, lbl, function()
-                    s.cc3GoTo:gotoAndStop(9)
-                    cc3LoadTow(k + 1)
-                  end, { visible = true, enabled = true, fontSize = 12 })
-                else
-                  b.visible = false
-                  b.enabled = false
-                end
-              end
-            end
+  local startTowPos = tonumber(explicitTowPos)
+  if not startTowPos then
+    if selectMissionIdx then
+      for tPos, tw in ipairs(tows) do
+        local twIdx = tonumber(tw.index) or tPos
+        for _, m in ipairs(missions) do
+          if tonumber(m.towIndex) == twIdx and tonumber(m.index) == selectMissionIdx then
+            startTowPos = tPos
+            break
           end
-        else
-          s.cc3GoTo:gotoAndStop(9)
         end
-      end)
+      end
     end
+    startTowPos = startTowPos or s.numAvailTows
   end
+  startTowPos = math.max(1, math.min(math.max(1, #tows), startTowPos))
+  s.preferredMissionIdx = selectMissionIdx
 
   cc3LoadTow(startTowPos)
 end
@@ -1353,6 +2134,12 @@ local function setupCc3MissionSelect(screen)
   local radarSweep = screen:child("RadarSweep") or screen
   if radarSweep ~= screen and (radarSweep.frames or 1) >= 100 then
     radarSweep:gotoAndStop(100) -- "_done"
+    -- Settle RadarSweep's 60-frame initial flash wipe sprite (character 64 at depth 17) to its stopped end frame (40)
+    for _, c in ipairs(radarSweep:children()) do
+      if c.kind == "movieclip" and c.name == "" and (c.frames or 1) == 60 then
+        c:gotoAndStop(40)
+      end
+    end
   end
   hideDebugClips(radarSweep, 0)
   s.radarSweep = radarSweep
@@ -1365,200 +2152,45 @@ local function setupCc3MissionSelect(screen)
   -- Locate PipWindows (PipMiniMap & PipMovie) and bottom nav clip (depth 33, character 95)
   local pipWin = radarSweep:child("PipWindows")
   if pipWin then
+    if (pipWin.frames or 1) >= 2 then
+      pipWin:gotoAndStop(2)
+    end
+    pipWin.visible = true
+    pipWin.alpha = 1.0
+    local pipDbg = pipWin:child("Text")
+    if pipDbg and pipDbg.kind == "text" then
+      pipDbg.visible = false
+    end
     local pipMini = pipWin:child("PipMiniMap")
     if pipMini then
       if (pipMini.frames or 1) >= 10 then
         pipMini:gotoAndStop(10)
       end
+      pipMini.visible = true
+      pipMini.alpha = 1.0
       s.cc3MiniMap = pipMini:child("MiniMap")
       s.cc3GoTo = pipMini:child("GoTo")
     end
     s.cc3PipMovie = pipWin:child("PipMovie")
     if s.cc3PipMovie then
-      -- Mount a clean scrollable text list over PipMovie's text box so long localized briefings scroll effortlessly
-      local bWrap = widgets.container(s.cc3PipMovie, "cc3PipReader", -180, -50, 19400)
-      if bWrap then
-        s.cc3BriefList = widgets.listbox(nil, {
-          rect = { parent = bWrap, x = 0, y = 0, w = 186, h = 172, screenName = screen.screen },
-          name = "cc3PipBriefList",
-          rowHeight = 17,
-          fontSize = 11,
-          showBorder = false,
-        })
-      end
+      s.cc3PipMovie.visible = true
+      s.cc3PipMovie.alpha = 1.0
     end
   end
 
-  local navClip = nil
   for _, c in ipairs(radarSweep:children()) do
     if c.kind == "movieclip" and c:child("TowTitle") then
-      navClip = c
+      s.cc3NavClip = c
       break
     end
   end
 
-  local function syncCc3Difficulty(newDiff)
-    s.difficulty = normalizeDifficulty(newDiff)
-    if s.cc3DiffSpinTf and s.cc3DiffSpinTf.alive then
-      s.cc3DiffSpinTf.text = difficultyLabel(s.difficulty) .. "&DropShadow"
-    end
-    if s.cc3DiffRadios then
-      s.cc3DiffRadios.setDifficulty(s.difficulty)
-    end
+  -- Fullscreen 16:9 letterboxed movie surface + backdrop + subtitles for Briefing / Intro FMV playback
+  s.cc3MovieBackdrop = widgets.rect(screen, 0, 0, 1024, 768, 0x000000, 1.0, 59995, "cc3BriefMovieBackdrop")
+  if s.cc3MovieBackdrop then
+    s.cc3MovieBackdrop.visible = false
   end
-
-  if navClip then
-    navClip.alpha = 1
-    -- Jump to _showPlay (frame 31) so PlayMission, Cancel/Back, and Difficulty spinner are active
-    if (navClip.frames or 1) >= 31 then
-      navClip:gotoAndStop(31)
-    end
-    s.cc3TowTitleTf = navClip:child("TowTitle")
-    local diffBar = navClip:child("Difficulty")
-    if diffBar then
-      diffBar.alpha = 1
-      local backClip = diffBar:child("Cancel")
-      if backClip then
-        s.btnBack = widgets.button(backClip, "$Back", function()
-          shell.go("main")
-        end, { visible = true, enabled = true })
-      end
-      local playClip = diffBar:child("PlayMission")
-      if playClip then
-        s.btnPlay = widgets.button(playClip, "$Play", function()
-          if s and s.selectedMission then
-            launchCampaignMission(s.faction, s.selectedMission, s.difficulty)
-          end
-        end, { visible = true, enabled = true })
-      end
-      local arrowL = findDescendant(diffBar, "DifficultyArrow_L", 3)
-      local arrowR = findDescendant(diffBar, "DifficultyArrow_R", 3)
-      local spinParent = arrowL and arrowL.parent or nil
-      s.cc3DiffSpinTf = spinParent and widgets.findText(spinParent:child("Text"), 2) or nil
-      if arrowL then
-        widgets.button(arrowL, "", function()
-          local idx = difficultySpec(s.difficulty).idx
-          syncCc3Difficulty(DIFFICULTIES[((idx - 2) % 3) + 1].id)
-        end, { isKick = true })
-      end
-      if arrowR then
-        widgets.button(arrowR, "", function()
-          local idx = difficultySpec(s.difficulty).idx
-          syncCc3Difficulty(DIFFICULTIES[(idx % 3) + 1].id)
-        end, { isKick = true })
-      end
-    end
-  end
-
-  -- Docked Left Control Panel under PipMiniMap (x=18, y=282..656):
-  -- Faction Switcher (GDI / NOD / Alien), Act/TOW ComboBox, Mission ListBox, Browse All toggle, Difficulty radios, & Debrief/Intel shortcuts!
-  local th = widgets.theme()
-  local sideDock = widgets.container(screen, "cc3SideDock", 18, 282, 19500)
-  if sideDock then
-    widgets.rect(sideDock, 0, 0, 224, 370, th.bg, 0.90, 1)
-    widgets.drawBorder(sideDock, 0, 0, 224, 370, th.border, 1.2)
-
-    -- Faction switcher pills
-    s.cc3FactionPills = {}
-    local playableFactions = {}
-    for _, cf in ipairs(s.allCampaigns) do
-      if #(cf.missions or {}) > 0 then
-        playableFactions[#playableFactions + 1] = cf
-      end
-    end
-    local fCount = math.max(1, math.min(4, #playableFactions))
-    local fW = math.floor((212 - (fCount - 1) * 4) / fCount)
-    for idx = 1, fCount do
-      local cf = playableFactions[idx]
-      local fk = normalizeFactionKey(cf.faction)
-      local shortLbl = (fk == "Alien" and "SCRIN") or (fk == "Tutorial" and "BOOT") or fk:upper()
-      local fc = widgets.container(sideDock, "fac_" .. fk, 6 + (idx - 1) * (fW + 4), 6, 10 + idx)
-      local fBg = widgets.rect(fc, 0, 0, fW, 22, th.bgAlt, 0.95, 1)
-      local fLbl = widgets.label(fc, shortLbl, 6, 4, { size = 11, color = th.text, depth = 2, maxChars = 7 })
-      local fHit = widgets.rect(fc, 0, 0, fW, 22, 0x000000, 0.001, 5)
-      s.cc3FactionPills[#s.cc3FactionPills + 1] = { id = fk, clip = fc, bg = fBg, lbl = fLbl, w = fW }
-      fHit:on("click", function()
-        widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick")
-        cc3SwitchFaction(fk, nil)
-      end)
-    end
-
-    -- Act / Theater of War ComboBox
-    s.cc3TowCombo = widgets.combobox(nil, {}, 1, function(selIdx)
-      cc3LoadTow(selIdx)
-    end, {
-      rect = { parent = sideDock, x = 6, y = 34, w = 212, h = 24, screenName = screen.screen },
-      name = "cc3TowCombo",
-      maxVisible = 8,
-    })
-
-    -- Missions in selected TOW ListBox
-    s.cc3MissionList = widgets.listbox(nil, {
-      rect = { parent = sideDock, x = 6, y = 64, w = 212, h = 166, screenName = screen.screen },
-      name = "cc3TowMissionList",
-      rowHeight = 23,
-      fontSize = 12,
-      onSelect = function(_, row)
-        if row and row.mission then
-          cc3SelectMission(row.mission)
-        end
-      end,
-      onDoubleClick = function(_, row)
-        if row and row.mission then
-          cc3SelectMission(row.mission)
-          launchCampaignMission(s.faction, row.mission, s.difficulty)
-        end
-      end,
-    })
-
-    -- Browse All checkbox
-    widgets.checkbox(nil, s.browseAll, function(checked)
-      s.browseAll = checked
-      cc3SwitchFaction(s.faction, s.selectedMission and tonumber(s.selectedMission.index) or nil)
-    end, {
-      rect = { parent = sideDock, x = 8, y = 236, w = 200, h = 20, screenName = screen.screen },
-      name = "cc3BrowseAll",
-      label = "Unlock / Browse All",
-      fontSize = 12,
-      depth = 40,
-    })
-
-    -- Difficulty Easy / Medium / Hard radios
-    s.cc3DiffRadios = createDifficultyRadioBar(sideDock, 6, 264, s.difficulty, function(dId)
-      syncCc3Difficulty(dId)
-    end, { name = "cc3DiffRadios", pillWidth = 68, pillHeight = 22, gap = 4, depth = 50 })
-
-    -- Quick action buttons: Intel DB & Mission Debrief (plus Launch fallback if navClip absent)
-    local function smallDockBtn(bx, by, bw, labelStr, fn)
-      local bc = widgets.container(sideDock, nil, bx, by, widgets.allocDepth(sideDock, 60))
-      local bg = widgets.rect(bc, 0, 0, bw, 26, th.bgAlt, 0.95, 1)
-      local lb = widgets.label(bc, labelStr, 8, 5, { size = 12, color = th.gold, shadow = true, depth = 2 })
-      widgets.drawBorder(bc, 0, 0, bw, 26, th.border, 1)
-      local ht = widgets.rect(bc, 0, 0, bw, 26, 0x000000, 0.001, 5)
-      ht:on("enter", function() bg.image = string.format("color:%06x", th.bgHover); bg.imageFits = true; lb.setColor(th.textBright) end)
-      ht:on("leave", function() bg.image = string.format("color:%06x", th.bgAlt); bg.imageFits = true; lb.setColor(th.gold) end)
-      ht:on("click", function() widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick"); fn() end)
-    end
-
-    smallDockBtn(6, 296, 102, "INTEL DB", function()
-      shell.go("inteldatabase")
-    end)
-    smallDockBtn(116, 296, 102, "DEBRIEF", function()
-      local mIdx = (s.selectedMission and tonumber(s.selectedMission.index)) or 1
-      shell.go("missionsummary", { faction = s.faction, mission = mIdx, difficulty = s.difficulty })
-    end)
-    smallDockBtn(6, 330, 102, widgets.str("$Back", "MAIN MENU"), function()
-      shell.go("main")
-    end)
-    smallDockBtn(116, 330, 102, widgets.str("$Play", "LAUNCH"), function()
-      if s and s.selectedMission then
-        launchCampaignMission(s.faction, s.selectedMission, s.difficulty)
-      end
-    end)
-  end
-
-  -- Fullscreen movie surface for Briefing FMV preview
-  s.cc3MovieSurface = widgets.rect(screen, 0, 0, 1024, 768, 0xFFFFFF, 1.0, 60000, "cc3BriefMovie")
+  s.cc3MovieSurface = widgets.rect(screen, 0, 96, 1024, 576, 0xFFFFFF, 1.0, 60000, "cc3BriefMovie")
   if s.cc3MovieSurface then
     s.cc3MovieSurface.image = nil
     s.cc3MovieSurface.visible = false
@@ -1568,23 +2200,25 @@ local function setupCc3MissionSelect(screen)
     s.cc3MovieHit.visible = false
     s.cc3MovieHit.enabled = false
     s.cc3MovieHit:on("click", function()
-      if s and s.playingMovie then
-        s.playingMovie = false
-        if game.stopMovie then game.stopMovie() end
-        if s.cc3MovieSurface and s.cc3MovieSurface.alive then
-          s.cc3MovieSurface.surface = nil
-          s.cc3MovieSurface.visible = false
-        end
-        s.cc3MovieHit.visible = false
-        s.cc3MovieHit.enabled = false
-        shell.ensureMusic()
-      end
+      cc3FinishFullScreenMovie()
     end)
   end
+  s.cc3SubBg = widgets.rect(screen, 200, CC3_SUBTITLE_Y, 100, 100, 0x000000, 0.72, 60020, "cc3BriefSubBg")
+  if s.cc3SubBg then
+    s.cc3SubBg.visible = false
+  end
+  s.cc3SubLbl = widgets.label(screen, "", 220, CC3_SUBTITLE_Y + 3, {
+    size = CC3_SUBTITLE_FONT,
+    color = 0xFFFFFF,
+    outline = true,
+    depth = 60021,
+  })
+  if s.cc3SubLbl then
+    s.cc3SubLbl.setVisible(false)
+  end
 
-  syncCc3Difficulty(s.difficulty)
   local startFaction = s.args.faction or (s.cstate.faction ~= "" and s.cstate.faction) or "GDI"
-  cc3SwitchFaction(startFaction, tonumber(s.args.mission))
+  cc3SwitchFaction(startFaction, tonumber(s.args.towPos), tonumber(s.args.selectMission))
 end
 
 -- ===================================================================================================
@@ -1695,7 +2329,8 @@ local function summaryWireNativeFrameButtons(msScreen)
   end
   for _, c in ipairs(msScreen:children()) do
     if c.kind == "text" then
-      c.text = s.sumHeaderTitle .. "&DropShadow"
+      c.text = ""
+      c.visible = false
     elseif c.kind == "movieclip" and c.name == "" and (c.depth >= 780 and c.depth <= 835) then
       c.visible = false
     end
@@ -1866,7 +2501,7 @@ end
 local function setupMissionSummary(screen)
   hideDebugClips(screen, 0)
   local shell = require("cnc3.shell")
-  shell.title(screen, "$MissionDebrief")
+  shell.title(screen, "$APT:MissionDebrief")
 
   local msRoot = screen:child("MissionSummary") or screen
   local msScreen = msRoot:child("Screen") or msRoot
@@ -2072,20 +2707,67 @@ function campaign.onUpdate(screen)
   if not s or s.screen ~= screen then
     return
   end
+  if s.cc3HotspotLabels then
+    for _, item in ipairs(s.cc3HotspotLabels) do
+      if not item.aligned and item.tf and item.tf.alive and item.tbox and item.tbox.alive then
+        local tw = item.tf.textWidth
+        if tw and tw > 0 then
+          -- Retail TowButtons char 164 (0x22803) sets tf.align = "right" across x=[0..142] when TextPosition contains "Left"
+          item.tbox.x = item.baseX + 142.0 - tw
+          item.aligned = true
+        end
+      end
+    end
+  end
+  if s.playingPipMovie then
+    local mv = game.movie and game.movie() or nil
+    if not mv or mv.ended then
+      local q = s.pipMovieQueue
+      local nxt = (s.pipMovieQueueIdx or 0) + 1
+      local advanced = false
+      if q and game.playMovie then
+        while nxt <= #q do
+          if game.playMovie(q[nxt]) then
+            s.pipMovieQueueIdx = nxt
+            advanced = true
+            break
+          end
+          nxt = nxt + 1
+        end
+      end
+      if not advanced then
+        local doneM = s.pipMovieMission or s.selectedMission
+        s.pipMovieMission = nil
+        cc3StopPipMovie()
+        if doneM and s.selectedMission and tonumber(doneM.index) == tonumber(s.selectedMission.index) then
+          cc3ShowPipText(doneM, true)
+        end
+      end
+    end
+  end
   if s.playingMovie then
     local mv = game.movie and game.movie() or nil
     if not mv or mv.ended then
-      s.playingMovie = false
-      if game.stopMovie then game.stopMovie() end
-      if s.cc3MovieSurface and s.cc3MovieSurface.alive then
-        s.cc3MovieSurface.surface = nil
-        s.cc3MovieSurface.visible = false
+      local q = s.movieQueue
+      local nxt = (s.movieQueueIdx or 0) + 1
+      local advanced = false
+      if q and game.playMovie then
+        while nxt <= #q do
+          if game.playMovie(q[nxt]) then
+            s.movieQueueIdx = nxt
+            cc3HideMovieSubtitle()
+            s.cc3MovieSubtitles = (game.movieSubtitles and game.movieSubtitles(q[nxt])) or {}
+            advanced = true
+            break
+          end
+          nxt = nxt + 1
+        end
       end
-      if s.cc3MovieHit and s.cc3MovieHit.alive then
-        s.cc3MovieHit.visible = false
-        s.cc3MovieHit.enabled = false
+      if not advanced then
+        cc3FinishFullScreenMovie()
       end
-      require("cnc3.shell").ensureMusic()
+    else
+      cc3UpdateMovieSubtitle(mv)
     end
   end
 end
@@ -2099,18 +2781,18 @@ function campaign.onKey(screen, key, down, repeated, shift, caps)
   end
   if key == "ESC" or key == "ESCAPE" then
     if s.playingMovie then
-      s.playingMovie = false
-      if game.stopMovie then game.stopMovie() end
-      if s.cc3MovieSurface and s.cc3MovieSurface.alive then
-        s.cc3MovieSurface.surface = nil
-        s.cc3MovieSurface.visible = false
-      end
-      if s.cc3MovieHit and s.cc3MovieHit.alive then
-        s.cc3MovieHit.visible = false
-        s.cc3MovieHit.enabled = false
-      end
-      require("cnc3.shell").ensureMusic()
+      cc3FinishFullScreenMovie()
       return true
+    end
+    if s.mode == "cc3_select" then
+      if s.cc3GoToOpen then
+        cc3CloseGoTo()
+        return true
+      end
+      if s.selectedMission ~= nil then
+        cc3SelectMission(nil)
+        return true
+      end
     end
     local shell = require("cnc3.shell")
     if s.mode == "summary" then
@@ -2122,6 +2804,9 @@ function campaign.onKey(screen, key, down, repeated, shift, caps)
   elseif key == "ENTER" or key == "RETURN" then
     if s.mode == "summary" then
       summaryContinueAction()
+      return true
+    elseif s.mode == "cc3_select" and s.selectedMission then
+      cc3PlaySelectedMission()
       return true
     elseif s.selectedMission then
       local mIdx = tonumber(s.selectedMission.index) or 1
@@ -2135,11 +2820,16 @@ function campaign.onKey(screen, key, down, repeated, shift, caps)
 end
 
 function campaign.onHide()
-  if s and s.playingMovie then
-    if game.stopMovie then
-      game.stopMovie()
+  if s then
+    if s.playingPipMovie then
+      cc3StopPipMovie()
     end
-    s.playingMovie = false
+    if s.playingMovie then
+      if game.stopMovie then
+        game.stopMovie()
+      end
+      s.playingMovie = false
+    end
   end
   s = nil
 end
@@ -2151,8 +2841,14 @@ function campaign.state()
     faction = s.faction,
     difficulty = s.difficulty,
     unlockedCount = s.unlockedCount,
+    numAvailTows = s.numAvailTows,
+    goToOpen = s.cc3GoToOpen == true,
+    playingPipMovie = s.playingPipMovie == true,
+    playingMovie = s.playingMovie == true,
     browseAll = s.browseAll,
     towPos = s.towPos,
+    towTitle = s.currentTowTitle,
+    hotspotCount = #(s.cc3Hotspots or {}),
     selectedMission = s.selectedMission and {
       id = s.selectedMission.id,
       index = s.selectedMission.index,

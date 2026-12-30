@@ -176,6 +176,815 @@ end
 -- 1. INTEL DATABASE ("inteldatabase")
 -- ===================================================================================================
 
+local function collectTextFields(clip, out, maxDepth)
+  out = out or {}
+  if not clip or not clip.alive or (maxDepth or 0) < 0 then
+    return out
+  end
+  for _, c in ipairs(clip:children()) do
+    if c.kind == "text" then
+      out[#out + 1] = c
+    elseif c.kind == "movieclip" and (maxDepth or 0) > 0 then
+      collectTextFields(c, out, (maxDepth or 0) - 1)
+    end
+  end
+  return out
+end
+
+local function setupCc3IntelDatabase(screen)
+  if (screen.frames or 1) >= 9 then
+    screen:gotoAndStop(9)
+  end
+  hideDebugClips(screen, 0)
+
+  local shell = require("cnc3.shell")
+  shell.title(screen, "$APT:IntelligenceDatabase")
+
+  local idb = screen:child("IntelDatabase") or screen
+  idb.alpha = 1
+  local th = widgets.theme()
+
+  -- Ensure top banner title (character 163 inside depth 92 clip) is localized
+  for _, c in ipairs(idb:children()) do
+    if c.name == "" and c.kind == "movieclip" then
+      local tf = widgets.findText(c, 3)
+      if tf then
+        local cur = tostring(tf.text or "")
+        if cur:sub(1, 1) == "$" or cur:find("Intelligence", 1, true) then
+          tf.text = widgets.str("$APT:IntelligenceDatabase",
+            widgets.str("$IDB:IntelligenceDatabse", "INTELLIGENCE DATABASE"))
+        end
+      end
+    end
+  end
+
+  -- Bottom Back button
+  local backClip = findDescendant(idb, "Back", 3)
+  if backClip then
+    s.btnBack = widgets.button(backClip, "$Back", function()
+      shell.back((s and s.args and s.args.from) or "main", s and s.args and s.args.fromArgs)
+    end)
+  end
+
+  -- Load & organize game.intelCatalog()
+  local raw = (game.intelCatalog and game.intelCatalog()) or { categories = {}, entries = {} }
+  local catMap = {}
+  local allCategories = {}
+  for _, c in ipairs(raw.categories or {}) do
+    local cid = tostring(c.id or "")
+    if cid ~= "" and not catMap[cid] then
+      local obj = {
+        id = cid,
+        title = (c.title and c.title ~= "" and c.title) or widgets.str("IDB:" .. cid, cid),
+        faction = inferCategoryFaction(cid),
+        entries = {},
+        unlockedCount = 0,
+      }
+      catMap[cid] = obj
+      allCategories[#allCategories + 1] = obj
+    end
+  end
+
+  for _, e in ipairs(raw.entries or {}) do
+    local cid = tostring(e.categoryId or "General")
+    local cat = catMap[cid]
+    if not cat then
+      cat = {
+        id = cid,
+        title = widgets.str("IDB:" .. cid, cid),
+        faction = inferCategoryFaction(cid),
+        entries = {},
+        unlockedCount = 0,
+      }
+      catMap[cid] = cat
+      allCategories[#allCategories + 1] = cat
+    end
+    local item = {
+      categoryId = cid,
+      categoryTitle = cat.title,
+      faction = cat.faction,
+      entryId = tostring(e.entryId or ""),
+      textureId = tostring(e.textureId or ""),
+      title = (e.title and e.title ~= "" and e.title) or tostring(e.entryId or ""),
+      header = tostring(e.header or ""),
+      body = tostring(e.body or ""),
+      footer = tostring(e.footer or ""),
+      unlocked = e.unlocked and true or false,
+      read = false,
+    }
+    if item.unlocked then
+      cat.unlockedCount = cat.unlockedCount + 1
+    end
+    cat.entries[#cat.entries + 1] = item
+  end
+
+  -- Retail 0x0044591A: opening IntelDatabase from Campaign filters to that campaign's faction;
+  -- opening from MainMenu shows all factions' categories.
+  local wantFac = nil
+  if s.args and s.args.from == "campaign" and s.args.faction then
+    local fl = string.lower(tostring(s.args.faction))
+    if fl == "gdi" then
+      wantFac = "GDI"
+    elseif fl == "nod" then
+      wantFac = "NOD"
+    elseif fl == "alien" or fl == "scrin" then
+      wantFac = "Alien"
+    end
+  end
+
+  local categories = {}
+  for _, c in ipairs(allCategories) do
+    if #c.entries > 0 and (not wantFac or c.faction == wantFac) then
+      categories[#categories + 1] = c
+    end
+  end
+  if #categories == 0 then
+    for _, c in ipairs(allCategories) do
+      if #c.entries > 0 then
+        categories[#categories + 1] = c
+      end
+    end
+  end
+  s.intelCategories = categories
+
+  -- Right-side ActiveIntelWindow: frame 9 is settled _show, frame 20 is settled _hide ($IDB:IntelDbInstructions)
+  local activeWin = idb:child("ActiveIntelWindow")
+  local proseSlots = {}
+  local VIS_PROSE = 13
+  local PROSE_LINE_H = 21
+  local PROSE_W = 432
+  local PROSE_H = 286
+  local proseReader = nil
+  local proseSbTrack, proseSbThumb, proseSbUp, proseSbDn = nil, nil, nil, nil
+  local proseState = {
+    lines = {},
+    scroll = 0,
+    dragging = false,
+    dragGrabY = 0,
+  }
+
+  local function syncActiveWinMode(showEntry)
+    if not activeWin or not activeWin.alive then
+      return nil
+    end
+    if showEntry then
+      if not activeWin:gotoAndStop(9) then
+        activeWin:gotoAndStop("_show")
+      end
+      local entryHolder = activeWin:child("ActiveIntelEntry")
+      if entryHolder then
+        entryHolder.visible = false
+        entryHolder.enabled = false
+      end
+      local imgClip = nil
+      for _, c in ipairs(activeWin:children()) do
+        local p = c.kind == "movieclip" and c:params() or nil
+        if (p and p._imageMap == "ActiveIntelDBImage") or (p and p._type == "RenderImage") then
+          imgClip = c
+          break
+        end
+      end
+      if not imgClip then
+        for _, c in ipairs(activeWin:children()) do
+          if c.depth == 2 and c.kind == "movieclip" then
+            imgClip = c
+            break
+          end
+        end
+      end
+      s.intelImageClip = imgClip
+      if proseReader and proseReader.alive then
+        proseReader.visible = true
+      end
+      return imgClip
+    else
+      if proseReader and proseReader.alive then
+        proseReader.visible = false
+      end
+      if not activeWin:gotoAndStop(20) then
+        activeWin:gotoAndStop("_hide")
+      end
+      local instrTf = widgets.findText(activeWin, 3)
+      if instrTf then
+        local instr = widgets.str("$IDB:IntelDbInstructions",
+          "Please select a file from the menu to view stored intelligence.")
+        local wrappedInstr = wrapTextLines(instr, 36)
+        instrTf.text = table.concat(wrappedInstr, "\n")
+      end
+      return nil
+    end
+  end
+
+  local function renderProse()
+    if not proseReader or not proseReader.alive then
+      return
+    end
+    proseReader:clearLines()
+    local total = #proseState.lines
+    local maxScroll = math.max(0, total - VIS_PROSE)
+    proseState.scroll = math.max(0, math.min(maxScroll, proseState.scroll))
+    local hasScroll = total > VIS_PROSE
+
+    if proseSbTrack and proseSbTrack.alive then
+      proseSbTrack.visible = hasScroll
+      proseSbThumb.visible = hasScroll
+      proseSbUp.visible = hasScroll
+      proseSbDn.visible = hasScroll
+      if hasScroll then
+        local sbX = PROSE_W - 13
+        local trackY, trackH = 15, PROSE_H - 30
+        local cx = sbX + 6
+        proseReader:drawLine({ cx - 3, 9, cx, 4, cx + 3, 9 }, th.accentBright, 1.4)
+        proseReader:drawLine({ cx - 3, PROSE_H - 9, cx, PROSE_H - 4, cx + 3, PROSE_H - 9 }, th.accentBright, 1.4)
+        local thH = math.max(18, math.floor(trackH * VIS_PROSE / total))
+        local thY = trackY + math.floor((trackH - thH) * (proseState.scroll / math.max(1, maxScroll)))
+        proseSbThumb.y = thY
+        proseSbThumb.scaleY = thH / 100.0
+      end
+    end
+
+    for i = 1, VIS_PROSE do
+      local slot = proseSlots[i]
+      local ln = proseState.lines[proseState.scroll + i]
+      if slot then
+        if ln then
+          slot.setColor(ln.color or th.textBright)
+          slot.setText(ln.text or "")
+          slot.setVisible(true)
+        else
+          slot.setText("")
+          slot.setVisible(false)
+        end
+      end
+    end
+  end
+
+  local function scrollProseBy(delta)
+    local maxScroll = math.max(0, #proseState.lines - VIS_PROSE)
+    local nxt = math.max(0, math.min(maxScroll, proseState.scroll + delta))
+    if nxt ~= proseState.scroll then
+      proseState.scroll = nxt
+      renderProse()
+    end
+  end
+
+  if activeWin then
+    syncActiveWinMode(true)
+    proseReader = widgets.container(activeWin, "cc3IntelProse", 183, 24, 19500)
+    if proseReader then
+      local wheelCatch = widgets.rect(proseReader, 0, 0, PROSE_W, PROSE_H, 0x000000, 0.001, 1)
+      if wheelCatch then
+        wheelCatch:on("wheel", function(notches)
+          scrollProseBy(-(tonumber(notches) or 0) * 2)
+        end)
+      end
+      for i = 1, VIS_PROSE do
+        local lbl = widgets.label(proseReader, "", 4, (i - 1) * PROSE_LINE_H, {
+          size = 13,
+          color = th.textBright,
+          shadow = true,
+          maxChars = 256,
+          depth = 10 + i,
+        })
+        proseSlots[i] = lbl
+      end
+      local sbX = PROSE_W - 13
+      proseSbTrack = widgets.rect(proseReader, sbX, 15, 12, PROSE_H - 30, th.track, 0.85, 40)
+      proseSbThumb = widgets.rect(proseReader, sbX + 1, 16, 10, 24, th.accent, 0.92, 41)
+      proseSbUp = widgets.rect(proseReader, sbX, 0, 12, 14, th.bgAlt, 0.92, 42)
+      proseSbDn = widgets.rect(proseReader, sbX, PROSE_H - 14, 12, 14, th.bgAlt, 0.92, 43)
+      if proseSbUp then
+        proseSbUp:on("click", function() scrollProseBy(-1) end)
+        proseSbUp:on("wheel", function(n) scrollProseBy(-(tonumber(n) or 0) * 2) end)
+      end
+      if proseSbDn then
+        proseSbDn:on("click", function() scrollProseBy(1) end)
+        proseSbDn:on("wheel", function(n) scrollProseBy(-(tonumber(n) or 0) * 2) end)
+      end
+      if proseSbTrack then
+        proseSbTrack:on("click", function()
+          local _, ry = widgets.mouseInClip(proseReader, wheelCatch)
+          if proseSbThumb and ry < proseSbThumb.y then
+            scrollProseBy(-VIS_PROSE)
+          else
+            scrollProseBy(VIS_PROSE)
+          end
+        end)
+        proseSbTrack:on("wheel", function(n) scrollProseBy(-(tonumber(n) or 0) * 2) end)
+      end
+      if proseSbThumb then
+        proseSbThumb:on("wheel", function(n) scrollProseBy(-(tonumber(n) or 0) * 2) end)
+      end
+    end
+  end
+
+  -- Select & display an IntelDB entry per retail 0x004480B6 (Header, Body, optional Footer, ActiveIntelDBImage)
+  local entryNodes = {}
+  local function refreshEntryStates()
+    for _, en in ipairs(entryNodes) do
+      en.render()
+    end
+  end
+
+  local function selectCc3Entry(entry)
+    if not s then
+      return
+    end
+    s.selectedIntel = entry
+    if not entry then
+      syncActiveWinMode(false)
+      refreshEntryStates()
+      return
+    end
+    entry.read = true
+    local imgClip = syncActiveWinMode(true)
+
+    -- Build clean multi-line prose (53 display cols -> ~28 CJK chars/line so 25..27-char CSF lines never leave 1..2-char orphans)
+    local lines = {}
+    local hdr = (entry.header and entry.header ~= "") and entry.header or entry.title or ""
+    if hdr ~= "" then
+      for _, ln in ipairs(wrapTextLines(hdr, 53)) do
+        lines[#lines + 1] = { text = ln, color = th.gold }
+      end
+      lines[#lines + 1] = { text = "", color = th.text }
+    end
+
+    local bodySrc = (entry.body and entry.body ~= "") and entry.body
+      or widgets.str("IDB:" .. tostring(entry.categoryId) .. "_" .. tostring(entry.entryId) .. "_body",
+        widgets.str("IDB:" .. tostring(entry.entryId) .. "_body", ""))
+    for _, ln in ipairs(wrapTextLines(bodySrc, 53)) do
+      lines[#lines + 1] = { text = ln, color = th.textBright }
+    end
+
+    if entry.footer and entry.footer ~= "" then
+      lines[#lines + 1] = { text = "", color = th.text }
+      for _, ln in ipairs(wrapTextLines(entry.footer, 53)) do
+        lines[#lines + 1] = { text = ln, color = th.accentBright }
+      end
+    end
+
+    proseState.lines = lines
+    proseState.scroll = 0
+    renderProse()
+
+    if imgClip and imgClip.alive then
+      local tex = tostring(entry.textureId or ""):gsub("^%s+", ""):gsub("%s+$", "")
+      if tex ~= "" then
+        imgClip.visible = true
+        imgClip.imageFits = true
+        imgClip.image = tex
+      else
+        imgClip.image = nil
+        imgClip.visible = false
+      end
+    end
+
+    refreshEntryStates()
+  end
+
+  -- Left-side native IntelDbInterface (Mask + IntelList + CategoryNode + ListEntryButton + ScrollBar)
+  local leftPane = idb:child("IntelDbInterface")
+  if not leftPane then
+    return
+  end
+  local maskClip = leftPane:child("Mask")
+  local intelList = leftPane:child("IntelList")
+  local scrollBar = leftPane:child("ScrollBar")
+  if maskClip then maskClip.visible = true end
+  if intelList then
+    intelList.visible = true
+    intelList.y = 0.2
+    -- Hide only the design-time "IntelDbList" placeholder inside IntelList (depth 1)
+    for _, ch in ipairs(intelList:children()) do
+      ch.visible = false
+      ch.enabled = false
+    end
+  end
+  if scrollBar then scrollBar.visible = true end
+
+  local LINE_H = 35
+  local VIS_ROWS = 17 -- Math.floor(596 / 35) in retail IntelDatabase.apt char 88
+  local BAR_Y = 26
+  local BAR_H = 544
+
+  local listState = {
+    totalRows = 0,
+    scrollRow = 0,
+    thumbDragging = false,
+    thumbGrabOffset = 0,
+  }
+
+  local sbBarBg = scrollBar and scrollBar:child("BarBg") or nil
+  local sbBar = scrollBar and scrollBar:child("Bar") or nil
+  local sbUp = scrollBar and scrollBar:child("UpButton") or nil
+  local sbDown = scrollBar and scrollBar:child("DownButton") or nil
+  local sbThumb = scrollBar and scrollBar:child("Thumb") or nil
+
+  local function syncLeftScrollBar()
+    if not intelList or not intelList.alive then
+      return
+    end
+    local maxRow = math.max(0, listState.totalRows - VIS_ROWS)
+    listState.scrollRow = math.max(0, math.min(maxRow, listState.scrollRow))
+    intelList.y = 0.2 - listState.scrollRow * LINE_H
+
+    if not scrollBar or not scrollBar.alive then
+      return
+    end
+    local enabled = listState.totalRows > VIS_ROWS
+    if not enabled then
+      if sbBarBg then if not sbBarBg:gotoAndStop(20) then sbBarBg:gotoAndStop("_disabled") end end
+      if sbUp then if not sbUp:gotoAndStop(9) then sbUp:gotoAndStop("_disabled") end end
+      if sbDown then if not sbDown:gotoAndStop(9) then sbDown:gotoAndStop("_disabled") end end
+      if sbThumb then sbThumb.visible = false end
+      return
+    end
+
+    if sbBarBg then if not sbBarBg:gotoAndStop(9) then sbBarBg:gotoAndStop("_enabled") end end
+    if sbUp then if not sbUp:gotoAndStop(18) then sbUp:gotoAndStop("_up") end end
+    if sbDown then if not sbDown:gotoAndStop(18) then sbDown:gotoAndStop("_up") end end
+    if sbThumb then
+      sbThumb.visible = true
+      if not sbThumb:gotoAndStop(9) then
+        sbThumb:gotoAndStop("_enabled")
+      end
+      local inc = BAR_H / math.max(1, listState.totalRows)
+      local thumbH = math.max(24.0, math.min(BAR_H, inc * VIS_ROWS))
+      local contact = sbThumb:child("Contact")
+      local art = sbThumb:child("Art")
+      if contact then
+        contact.scaleY = thumbH / 24.0
+      end
+      if art then
+        local top = art:child("Top")
+        local mid = art:child("Middle")
+        local bot = art:child("Bottom")
+        local midMask = art:child("MiddleMask")
+        if top then top.y = 0 end
+        if mid then mid.y = 3 end
+        if bot then bot.y = thumbH - 4 end
+        if midMask then
+          midMask.y = 3
+          midMask.scaleY = math.max(0.01, (thumbH - 6) / 544.0)
+        end
+      end
+      local availTrack = math.max(0.0, BAR_H - thumbH)
+      local ratio = (maxRow > 0) and (listState.scrollRow / maxRow) or 0.0
+      sbThumb.y = BAR_Y + availTrack * ratio
+      listState.thumbH = thumbH
+    end
+  end
+
+  local function scrollLeftBy(deltaRows)
+    local maxRow = math.max(0, listState.totalRows - VIS_ROWS)
+    local nxt = math.max(0, math.min(maxRow, listState.scrollRow + deltaRows))
+    if nxt ~= listState.scrollRow then
+      listState.scrollRow = nxt
+      syncLeftScrollBar()
+    end
+  end
+
+  local onLeftWheel = function(notches)
+    scrollLeftBy(-(tonumber(notches) or 0) * 2)
+  end
+
+  -- Wheel catcher behind IntelList inside IntelDbInterface (depth 2, below IntelList at depth 3)
+  local leftWheelBg = widgets.rect(leftPane, 0, 0, 464, 596, 0x000000, 0.001, 2, "cc3IdbWheelBg")
+  if leftWheelBg then
+    leftWheelBg:on("wheel", onLeftWheel)
+  end
+
+  -- Wire native ScrollBar UpButton, DownButton, Bar track, and Thumb drag
+  local function wireScrollArrow(arrowClip, delta)
+    if not arrowClip then return end
+    arrowClip:on("wheel", onLeftWheel)
+    for _, ch in ipairs(arrowClip:children()) do
+      if ch.kind == "button" then
+        ch:on("wheel", onLeftWheel)
+        ch:on("enter", function()
+          if listState.totalRows > VIS_ROWS then
+            if not arrowClip:gotoAndStop(27) then arrowClip:gotoAndStop("_over") end
+          end
+        end)
+        ch:on("leave", function()
+          if listState.totalRows > VIS_ROWS then
+            if not arrowClip:gotoAndStop(18) then arrowClip:gotoAndStop("_up") end
+          end
+        end)
+        ch:on("press", function()
+          if listState.totalRows > VIS_ROWS then
+            if not arrowClip:gotoAndStop(40) then arrowClip:gotoAndStop("_press") end
+          end
+        end)
+        ch:on("click", function()
+          if listState.totalRows > VIS_ROWS then
+            widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick")
+            scrollLeftBy(delta)
+            if not arrowClip:gotoAndStop(27) then arrowClip:gotoAndStop("_over") end
+          end
+        end)
+      end
+    end
+  end
+
+  if sbUp then
+    if not sbUp:gotoAndStop(18) then sbUp:gotoAndStop("_up") end
+    wireScrollArrow(sbUp, -2)
+  end
+  if sbDown then
+    if not sbDown:gotoAndStop(18) then sbDown:gotoAndStop("_up") end
+    wireScrollArrow(sbDown, 2)
+  end
+  if sbBar then
+    sbBar:on("wheel", onLeftWheel)
+    for _, ch in ipairs(sbBar:children()) do
+      if ch.kind == "movieclip" then
+        -- Retail IntelDatabase.apt char 94 frame 0 sets this._visible = false (design-time cyan guide box)
+        ch.visible = false
+      elseif ch.kind == "button" then
+        ch:on("wheel", onLeftWheel)
+        ch:on("press", function()
+          if listState.totalRows <= VIS_ROWS or not sbThumb then return end
+          local _, ry = widgets.mouseInClip(scrollBar, sbBar)
+          local barLocalY = BAR_Y + ry * (BAR_H / 24.0)
+          if barLocalY < sbThumb.y then
+            scrollLeftBy(-VIS_ROWS)
+          elseif barLocalY > sbThumb.y + (listState.thumbH or 24) then
+            scrollLeftBy(VIS_ROWS)
+          end
+        end)
+      end
+    end
+  end
+  if sbThumb then
+    if not sbThumb:gotoAndStop(9) then sbThumb:gotoAndStop("_enabled") end
+    local contact = sbThumb:child("Contact")
+    local art = sbThumb:child("Art")
+    local function setThumbVisual(labelFrame)
+      if not art then return end
+      for _, partName in ipairs({ "Top", "Middle", "Bottom" }) do
+        local p = art:child(partName)
+        if p then p:gotoAndStop(labelFrame) end
+      end
+    end
+    setThumbVisual(9) -- settled _up
+    local hitBtn = contact and contact:children()[1] or contact
+    if hitBtn then
+      hitBtn:on("wheel", onLeftWheel)
+      hitBtn:on("enter", function() if not listState.thumbDragging then setThumbVisual(19) end end)
+      hitBtn:on("leave", function() if not listState.thumbDragging then setThumbVisual(9) end end)
+      hitBtn:on("press", function()
+        if listState.totalRows <= VIS_ROWS then return end
+        setThumbVisual(30)
+        local _, my = ui.mouse()
+        listState.thumbDragging = true
+        listState.thumbStartMouseY = my
+        listState.thumbStartRow = listState.scrollRow
+      end)
+      hitBtn:on("click", function()
+        listState.thumbDragging = false
+        setThumbVisual(19)
+      end)
+      hitBtn:on("releaseOutside", function()
+        listState.thumbDragging = false
+        setThumbVisual(9)
+      end)
+    end
+  end
+
+  s.cc3UpdateScrollDrag = function()
+    if not listState.thumbDragging or not scrollBar or not scrollBar.alive then
+      return
+    end
+    if listState.totalRows <= VIS_ROWS then
+      listState.thumbDragging = false
+      return
+    end
+    local _, my = ui.mouse()
+    local _, wy0, _, wy1 = scrollBar:bounds()
+    if not wy0 or wy1 <= wy0 then
+      return
+    end
+    local stageScaleY = (wy1 - wy0) / 596.0
+    local dyStage = (my - (listState.thumbStartMouseY or my)) / math.max(0.1, stageScaleY)
+    local maxRow = math.max(1, listState.totalRows - VIS_ROWS)
+    local availTrack = math.max(1.0, BAR_H - (listState.thumbH or 24.0))
+    local dRows = math.floor(dyStage * maxRow / availTrack + 0.5)
+    local nxt = math.max(0, math.min(maxRow, (listState.thumbStartRow or 0) + dRows))
+    if nxt ~= listState.scrollRow then
+      listState.scrollRow = nxt
+      syncLeftScrollBar()
+    end
+  end
+
+  -- Build CategoryNode & ListEntryButton instances inside IntelList
+  local catNodes = {}
+
+  local function layoutCategories()
+    local rowCursor = 0
+    for _, cn in ipairs(catNodes) do
+      if cn.clip and cn.clip.alive then
+        cn.clip.y = rowCursor * LINE_H
+        local rowsUsed = 1 + (cn.isOpen and #cn.entries or 0)
+        rowCursor = rowCursor + rowsUsed
+      end
+    end
+    listState.totalRows = rowCursor
+    syncLeftScrollBar()
+  end
+
+  if intelList then
+    for cIdx, cat in ipairs(categories) do
+      local catClip = intelList:attach("inteldatabase:CategoryNode", "Category" .. tostring(cIdx - 1), 100 + cIdx)
+      if catClip then
+        local isOpen = (cIdx == 1)
+        local cn = {
+          cat = cat,
+          clip = catClip,
+          isOpen = isOpen,
+          entries = {},
+        }
+        catNodes[#catNodes + 1] = cn
+
+        local hdr = catClip:child("Header")
+        if hdr then
+          local facIcon = hdr:child("FactionIcon")
+          if facIcon then
+            local settled = (cat.faction == "NOD" and 19) or (cat.faction == "Alien" and 30) or 9
+            if not facIcon:gotoAndStop(settled) then
+              facIcon:gotoAndStop(cat.faction)
+            end
+          end
+          local ind = hdr:child("Ind")
+          local function syncInd()
+            if not ind then return end
+            if cn.isOpen then
+              if not ind:gotoAndStop(20) then ind:gotoAndStop("_open") end
+            else
+              if not ind:gotoAndStop(9) then ind:gotoAndStop("_close") end
+            end
+          end
+          syncInd()
+
+          local disTxt = hdr:child("DisabledText")
+          if disTxt then disTxt.visible = false end
+          local txtClip = hdr:child("Text")
+          if txtClip then
+            txtClip.visible = true
+            local tfs = collectTextFields(txtClip, {}, 2)
+            if tfs[1] then
+              tfs[1].text = cat.title
+            end
+            if tfs[2] then
+              tfs[2].text = string.format("%d / %d", cat.unlockedCount, #cat.entries)
+            end
+          end
+
+          local relTrans = hdr:child("ReleaseTrans")
+          local downSt = hdr:child("DownState")
+          local overSt = hdr:child("OverState")
+          local upSt = hdr:child("UpState")
+          if relTrans then relTrans.visible = false end
+          local hState = { over = false, down = false }
+          local function renderHeader()
+            if downSt then downSt.visible = hState.down end
+            if overSt then
+              overSt.visible = (not hState.down) and hState.over
+              if overSt.visible then overSt:gotoAndStop(1) end
+            end
+            if upSt then upSt.visible = (not hState.down) and (not hState.over) end
+          end
+          renderHeader()
+
+          local hBtn = hdr:child("Bttn") or hdr
+          hBtn:on("wheel", onLeftWheel)
+          hBtn:on("enter", function()
+            hState.over = true
+            widgets.playSound("Gui_ShellButtonHover", "GuiShellButtonHover")
+            renderHeader()
+          end)
+          hBtn:on("leave", function()
+            hState.over = false
+            hState.down = false
+            renderHeader()
+          end)
+          hBtn:on("press", function()
+            hState.down = true
+            renderHeader()
+          end)
+          hBtn:on("releaseOutside", function()
+            hState.down = false
+            hState.over = false
+            renderHeader()
+          end)
+          hBtn:on("click", function()
+            hState.down = false
+            widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick")
+            cn.isOpen = not cn.isOpen
+            syncInd()
+            for _, ec in ipairs(cn.entries) do
+              if ec.clip and ec.clip.alive then
+                ec.clip.visible = cn.isOpen
+                ec.clip.enabled = cn.isOpen
+              end
+            end
+            renderHeader()
+            layoutCategories()
+          end)
+        end
+
+        -- Attach ListEntryButton rows under this CategoryNode
+        for eIdx, entry in ipairs(cat.entries) do
+          local eClip = catClip:attach("inteldatabase:ListEntryButton", "Entry" .. tostring(eIdx), 200 + eIdx)
+          if eClip then
+            eClip.x = 0
+            eClip.y = eIdx * LINE_H
+            eClip.visible = isOpen
+            eClip.enabled = isOpen
+
+            local newInd = eClip:child("NewInd")
+            local relTrans = eClip:child("ReleaseTrans")
+            local selSt = eClip:child("TabSelectedUpState")
+            local downSt = eClip:child("DownState")
+            local overSt = eClip:child("OverState")
+            local upSt = eClip:child("UpState")
+            local notRead = eClip:child("NotReadInd")
+            local disTxt = eClip:child("DisabledText")
+            local txtClip = eClip:child("Text")
+
+            if newInd then newInd.visible = false end
+            if relTrans then relTrans.visible = false end
+            if disTxt then disTxt.visible = false end
+            if txtClip then
+              txtClip.visible = true
+              local tf = widgets.findText(txtClip, 2)
+              if tf then
+                tf.text = entry.title
+              end
+            end
+
+            local eState = { over = false, down = false }
+            local function renderEntry()
+              if not eClip.alive then return end
+              local isSel = (s and s.selectedIntel == entry)
+              if selSt then selSt.visible = isSel end
+              if downSt then downSt.visible = (not isSel) and eState.down end
+              if overSt then
+                overSt.visible = (not isSel) and (not eState.down) and eState.over
+                if overSt.visible then overSt:gotoAndStop(1) end
+              end
+              if upSt then upSt.visible = (not isSel) and (not eState.down) and (not eState.over) end
+              if notRead then notRead.visible = (not isSel) and (not entry.read) end
+            end
+
+            local eNode = { clip = eClip, entry = entry, render = renderEntry }
+            cn.entries[#cn.entries + 1] = eNode
+            entryNodes[#entryNodes + 1] = eNode
+
+            local eBtn = eClip:child("Bttn") or eClip
+            eBtn:on("wheel", onLeftWheel)
+            eBtn:on("enter", function()
+              eState.over = true
+              widgets.playSound("Gui_ShellButtonHover", "GuiShellButtonHover")
+              renderEntry()
+            end)
+            eBtn:on("leave", function()
+              eState.over = false
+              eState.down = false
+              renderEntry()
+            end)
+            eBtn:on("press", function()
+              eState.down = true
+              renderEntry()
+            end)
+            eBtn:on("releaseOutside", function()
+              eState.down = false
+              eState.over = false
+              renderEntry()
+            end)
+            eBtn:on("click", function()
+              eState.down = false
+              widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick")
+              selectCc3Entry(entry)
+            end)
+
+            renderEntry()
+          end
+        end
+      end
+    end
+  end
+
+  layoutCategories()
+
+  -- Auto-select the first entry of the expanded first category so the database opens populated and ready to read
+  if categories[1] and categories[1].entries[1] then
+    selectCc3Entry(categories[1].entries[1])
+  else
+    selectCc3Entry(nil)
+  end
+end
+
 local function selectIntelEntry(entry)
   if not s or not entry then
     return
@@ -289,6 +1098,9 @@ local function rebuildIntelEntryList(catFilterId, factionFilter)
 end
 
 local function setupIntelDatabase(screen)
+  if widgets.isCC3() then
+    return setupCc3IntelDatabase(screen)
+  end
   if (screen.frames or 1) >= 9 then
     screen:gotoAndStop(9)
   end
@@ -316,7 +1128,7 @@ local function setupIntelDatabase(screen)
   local backClip = findDescendant(idb, "Back", 3)
   if backClip then
     s.btnBack = widgets.button(backClip, "$Back", function()
-      shell.go("main")
+      shell.back((s and s.args and s.args.from) or "main", s and s.args and s.args.fromArgs)
     end)
   end
 
@@ -404,6 +1216,19 @@ local function setupIntelDatabase(screen)
   local ox = leftPane and 0 or 33.5
   local oy = leftPane and 0 or 75
 
+  local wantInitialFac = "ALL"
+  if s.args and s.args.faction then
+    local fl = string.lower(tostring(s.args.faction))
+    if fl == "gdi" and factionsSeen.GDI then
+      wantInitialFac = "GDI"
+    elseif fl == "nod" and factionsSeen.NOD then
+      wantInitialFac = "NOD"
+    elseif (fl == "alien" or fl == "scrin") and factionsSeen.Alien then
+      wantInitialFac = "Alien"
+    end
+  end
+  s.intelFactionFilter = wantInitialFac
+
   -- Optional Faction filter pills when catalog spans multiple factions (CC3 has GDI + NOD + Alien = 109 entries)
   local multiFaction = (factionsSeen.GDI and 1 or 0) + (factionsSeen.NOD and 1 or 0) + (factionsSeen.Alien and 1 or 0) > 1
   local topOffset = 4
@@ -454,7 +1279,7 @@ local function setupIntelDatabase(screen)
       end)
     end
     for _, pe in ipairs(s.factionPills) do
-      local active = (pe.id == "ALL")
+      local active = (pe.id == s.intelFactionFilter)
       pe.bg.image = string.format("color:%06x", active and th.bgSelected or th.bgAlt)
       pe.bg.imageFits = true
       pe.lbl.setColor(active and th.gold or th.text)
@@ -464,13 +1289,16 @@ local function setupIntelDatabase(screen)
   end
 
   -- Category ComboBox
-  local comboItems = { { label = string.format("All Categories (%d entries)", #(raw.entries or {})), value = "ALL" } }
+  local initLabelPrefix = (s.intelFactionFilter == "Alien" and "SCRIN ") or (s.intelFactionFilter ~= "ALL" and (s.intelFactionFilter .. " ") or "")
+  local comboItems = { { label = string.format("All %sCategories", initLabelPrefix), value = "ALL" } }
   for _, cat in ipairs(nonEmptyCats) do
-    comboItems[#comboItems + 1] = {
-      label = string.format("%s (%d)", cat.title, #cat.entries),
-      value = cat.id,
-      side = cat.faction,
-    }
+    if s.intelFactionFilter == "ALL" or cat.faction == s.intelFactionFilter then
+      comboItems[#comboItems + 1] = {
+        label = string.format("%s (%d)", cat.title, #cat.entries),
+        value = cat.id,
+        side = cat.faction,
+      }
+    end
   end
   s.intelCatCombo = widgets.combobox(nil, comboItems, 1, function(_, val)
     s.intelCatFilter = val or "ALL"
@@ -592,7 +1420,7 @@ local function setupIntelDatabase(screen)
     end
   end
 
-  rebuildIntelEntryList("ALL", "ALL")
+  rebuildIntelEntryList("ALL", s.intelFactionFilter)
 end
 
 -- ===================================================================================================
@@ -1040,7 +1868,7 @@ local function setupTransmissionLog(screen)
 
   if backClip then
     s.btnBack = widgets.button(backClip, "$Back", function()
-      shell.go("main")
+      shell.back((s and s.args and s.args.from) or "main", s and s.args and s.args.fromArgs)
     end)
   end
   if playClip then
@@ -1156,6 +1984,9 @@ function archives.onUpdate(screen)
   if not s or s.screen ~= screen then
     return
   end
+  if s.cc3UpdateScrollDrag then
+    s.cc3UpdateScrollDrag()
+  end
   if s.playingMovie then
     local mv = game.movie and game.movie() or nil
     if not mv or mv.ended then
@@ -1179,7 +2010,7 @@ function archives.onKey(screen, key, down, repeated, shift, caps)
       return true
     end
     local shell = require("cnc3.shell")
-    shell.go("main")
+    shell.back((s and s.args and s.args.from) or "main", s and s.args and s.args.fromArgs)
     return true
   elseif (key == "ENTER" or key == "RETURN") and s.mode == "movies" and not s.playingMovie and s.selectedMovie then
     playMovieItems({ s.selectedMovie })

@@ -261,6 +261,15 @@ RA3AudioManager::RA3AudioManager(Bool headless)
 	b.m_getSubmixVolume = [](const void *self, AudioVolumeSlider s) -> Real {
 		return static_cast<const RA3AudioManager *>(self)->getSubmixVolume(s);
 	};
+	b.m_getSubmixDuckMultiplier = [](const void *self, AudioVolumeSlider s) -> Real {
+		return static_cast<const RA3AudioManager *>(self)->getSubmixDuckMultiplier(s);
+	};
+	b.m_notifyMovieAudioStarted = [](void *self) {
+		static_cast<RA3AudioManager *>(self)->notifyMovieAudioStarted();
+	};
+	b.m_notifyMovieAudioStopped = [](void *self) {
+		static_cast<RA3AudioManager *>(self)->notifyMovieAudioStopped();
+	};
 	b.m_getDiagnostics = [](const void *self) -> RA3AudioDiagnostics {
 		return static_cast<const RA3AudioManager *>(self)->getDiagnostics();
 	};
@@ -525,8 +534,10 @@ void RA3AudioManager::openDevice()
 //-------------------------------------------------------------------------------------------------
 void RA3AudioManager::closeDevice()
 {
+	m_closingDevice = TRUE;
 	while (!m_activeVoices.empty())
 		stopAndReleaseVoice(m_activeVoices.size() - 1, FALSE);
+	m_closingDevice = FALSE;
 
 	for (size_t i = 0; i < m_freeSamples.size(); ++i)
 	{
@@ -1109,44 +1120,148 @@ Real RA3AudioManager::calcPerceptualVolume(DynamicAudioEventRTS *event, const Co
 }
 
 //-------------------------------------------------------------------------------------------------
-// 0x503980 + 0x4FE180 + 0x5B1140 submix slider, 2D/3D global multiplier, 3D zoom boost, and script fade.
+// 0x004FE2F0 Apt_Process_4FE2F0: per-slider ducking multiplier from active voices' VolumeSliderMultiplier
+// entries (0x00509880 on start, 0x00507A20 on stop, 0x005078B0 on stopAudio) and active movie soundtracks'
+// AudioSettings.VolumeSliderMultiplierForMovie entries (0x004FE840 / 0x004FE8B0 dword_CDAEC0 > 0).
+Real RA3AudioManager::getSubmixDuckMultiplier(AudioVolumeSlider slider) const
+{
+	if (!RA3AudioEngine::duckingOn() || slider < 0 || slider >= AVS_NONE)
+		return 1.0f;
+
+	Real duck = 1.0f;
+	const Int targetSlider = static_cast<Int>(slider);
+	for (size_t i = 0; i < m_activeVoices.size(); ++i)
+	{
+		const ActiveVoice &v = m_activeVoices[i];
+		if (v.m_event == nullptr)
+			continue;
+		const AudioEventInfo *vInfo = v.m_event->getAudioEventInfo();
+		if (vInfo == nullptr)
+			continue;
+		for (size_t mi = 0; mi < vInfo->m_volumeSliderMultipliers.size(); ++mi)
+		{
+			const AudioVolumeSliderMultiplierEntry &entry = vInfo->m_volumeSliderMultipliers[mi];
+			if (entry.m_slider == targetSlider)
+				duck *= entry.m_multiplier;
+		}
+	}
+
+	if (m_activeMovieCount > 0)
+	{
+		const std::vector<AudioVolumeSliderMultiplierEntry> &movieMults =
+			SageAudioSettings::get().m_volumeSliderMultipliersForMovie;
+		for (size_t mi = 0; mi < movieMults.size(); ++mi)
+		{
+			const AudioVolumeSliderMultiplierEntry &entry = movieMults[mi];
+			if (entry.m_slider == targetSlider)
+				duck *= entry.m_multiplier;
+		}
+	}
+
+	return clamp01(duck);
+}
+
+//-------------------------------------------------------------------------------------------------
+// 0x004FE840 Apt_Process_4FE840: increment active movie-with-audio count (dword_CDAEC0).
+void RA3AudioManager::notifyMovieAudioStarted()
+{
+	++m_activeMovieCount;
+	if (RA3AudioEngine::duckingOn() && m_activeMovieCount == 1)
+		refreshActiveVoiceSubmixGains();
+}
+
+//-------------------------------------------------------------------------------------------------
+// 0x004FE8B0 Apt_Process_4FE8B0: decrement active movie-with-audio count (dword_CDAEC0).
+void RA3AudioManager::notifyMovieAudioStopped()
+{
+	if (m_activeMovieCount > 0)
+	{
+		--m_activeMovieCount;
+		if (RA3AudioEngine::duckingOn() && m_activeMovieCount == 0)
+			refreshActiveVoiceSubmixGains();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// 0x503980 + 0x4FE180 + 0x5B1140 submix slider, 2D/3D global multiplier, 3D zoom boost, ducking/exemption, and script fade.
 Real RA3AudioManager::calcSubmixMultiplier(const AudioEventInfo *info, Bool isPositional, const AsciiString &eventName) const
 {
 	if (m_muteReasonBits != 0)
 		return 0.0f;
 
 	const SageAudioSettings &sas = SageAudioSettings::get();
+	if (!RA3AudioEngine::duckingOn())
+	{
+		Int slider = AVS_SOUNDFX;
+		if (info != nullptr)
+		{
+			if (info->m_submixSlider >= 0 && info->m_submixSlider < AVS_COUNT)
+				slider = info->m_submixSlider;
+			else if (info->m_soundType == AT_Music)
+				slider = AVS_MUSIC;
+			else if (info->m_isAmbientStream)
+				slider = AVS_AMBIENT;
+			else if (info->m_soundType == AT_Streaming || BitIsSet(info->m_type, ST_VOICE))
+				slider = AVS_VOICE;
+		}
+
+		Real mult = getSubmixVolume(static_cast<AudioVolumeSlider>(slider));
+		if (info != nullptr)
+		{
+			for (size_t i = 0; i < info->m_volumeSliderMultipliers.size(); ++i)
+			{
+				const AudioVolumeSliderMultiplierEntry &m = info->m_volumeSliderMultipliers[i];
+				if (m.m_slider >= 0 && m.m_slider < AVS_COUNT)
+				{
+					const Real sv = getSubmixVolume(static_cast<AudioVolumeSlider>(m.m_slider));
+					mult *= clamp01(sv * m.m_multiplier);
+				}
+			}
+		}
+
+		if (isPositional || (info != nullptr && info->m_isAmbientStream))
+			mult *= sas.m_volumeMultiplierFor3DSounds * m_zoomVolume;
+		else
+			mult *= sas.m_volumeMultiplierFor2DSounds;
+
+		if (TheAudioLevel != nullptr && !eventName.isEmpty())
+			mult *= clamp01(TheAudioLevel(eventName));
+
+		return clamp01(mult);
+	}
+
+	// 0x005B1140 Point_Accessor_5B1140: explicit SubmixSlider -> ST_VOICE (1) -> Music (2) / Dialog (1) / Ambient (3) / SoundFX (0).
 	Int slider = AVS_SOUNDFX;
 	if (info != nullptr)
 	{
 		if (info->m_submixSlider >= 0 && info->m_submixSlider < AVS_COUNT)
 			slider = info->m_submixSlider;
+		else if (BitIsSet(info->m_type, ST_VOICE))
+			slider = AVS_VOICE;
 		else if (info->m_soundType == AT_Music)
 			slider = AVS_MUSIC;
 		else if (info->m_isAmbientStream)
 			slider = AVS_AMBIENT;
-		else if (info->m_soundType == AT_Streaming || BitIsSet(info->m_type, ST_VOICE))
+		else if (info->m_soundType == AT_Streaming)
 			slider = AVS_VOICE;
 	}
 
-	Real mult = getSubmixVolume(static_cast<AudioVolumeSlider>(slider));
-	if (info != nullptr)
-	{
-		for (size_t i = 0; i < info->m_volumeSliderMultipliers.size(); ++i)
-		{
-			const AudioVolumeSliderMultiplierEntry &m = info->m_volumeSliderMultipliers[i];
-			if (m.m_slider >= 0 && m.m_slider < AVS_COUNT)
-			{
-				const Real sv = getSubmixVolume(static_cast<AudioVolumeSlider>(m.m_slider));
-				mult *= clamp01(sv * m.m_multiplier);
-			}
-		}
-	}
+	// 0x004FE180 audio_Math: slider == AVS_NONE (5) sets all 4 submix entries v8[0..3] = 1.0f,
+	// bypassing slider volume, 2D/3D global multiplier, zoom boost, ducking, and script fade.
+	if (slider == AVS_NONE)
+		return 1.0f;
 
+	Real mult = getSubmixVolume(static_cast<AudioVolumeSlider>(slider));
 	if (isPositional || (info != nullptr && info->m_isAmbientStream))
 		mult *= sas.m_volumeMultiplierFor3DSounds * m_zoomVolume;
 	else
 		mult *= sas.m_volumeMultiplierFor2DSounds;
+
+	// 0x00503980 AptRenderItem_Op_503980: if (v7[60] == v7[61]) v5 |= 2u.
+	// Only sounds with empty m_volumeSliderMultipliers receive duckMultiplier[slider];
+	// sounds with any VolumeSliderMultiplier entry (including Slider="NONE" Multiplier="1.0") are exempt.
+	if (info == nullptr || info->m_volumeSliderMultipliers.empty())
+		mult *= getSubmixDuckMultiplier(static_cast<AudioVolumeSlider>(slider));
 
 	if (TheAudioLevel != nullptr && !eventName.isEmpty())
 		mult *= clamp01(TheAudioLevel(eventName));
@@ -1756,6 +1871,8 @@ Bool RA3AudioManager::startVoiceForEvent(
 
 	applyVoiceMix(voice, 0.0f);
 	m_activeVoices.push_back(voice);
+	if (RA3AudioEngine::duckingOn() && !info->m_volumeSliderMultipliers.empty())
+		refreshActiveVoiceSubmixGains();
 	return TRUE;
 }
 
@@ -1843,6 +1960,31 @@ void RA3AudioManager::applyVoiceMix(ActiveVoice &voice, Real dtSec)
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3AudioManager::refreshActiveVoiceSubmixGains()
+{
+	const SageAudioSettings &sas = SageAudioSettings::get();
+	const Real exponent = sas.m_volumeToGainConversionFactor > 0.01f ? sas.m_volumeToGainConversionFactor : 1.0f;
+	for (size_t i = 0; i < m_activeVoices.size(); ++i)
+	{
+		ActiveVoice &v = m_activeVoices[i];
+		if (v.m_event == nullptr || v.m_paused)
+			continue;
+		const AudioEventInfo *vInfo = v.m_event->getAudioEventInfo();
+		const Real submixGain = calcSubmixMultiplier(vInfo, v.m_isPositional, v.m_event->getEventName());
+		const Real linearVol = clamp01(v.m_lastPerceptualVolume * submixGain * v.m_fadeFactor);
+		const Real finalGain = linearVol > 0.0f ? clamp01(powf(linearVol, exponent)) : 0.0f;
+		v.m_lastGain = finalGain;
+		if (!m_headless && m_deviceOpened)
+		{
+			if (v.m_sample != nullptr)
+				AIL_set_sample_volume_pan(v.m_sample, finalGain, v.m_lastPan);
+			if (v.m_stream != nullptr)
+				AIL_set_stream_volume_pan(v.m_stream, finalGain, v.m_lastPan);
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AudioManager::stopAndReleaseVoice(size_t index, Bool allowDecay)
 {
 	if (index >= m_activeVoices.size())
@@ -1861,6 +2003,9 @@ void RA3AudioManager::stopAndReleaseVoice(size_t index, Bool allowDecay)
 
 	const AudioHandle stoppedHandle = v.m_handle;
 	const Bool keepLoopDormant = v.m_stopLeavesDormantLoop;
+	const Bool wasDucker = !m_closingDevice && RA3AudioEngine::duckingOn()
+		&& v.m_event != nullptr && v.m_event->getAudioEventInfo() != nullptr
+		&& !v.m_event->getAudioEventInfo()->m_volumeSliderMultipliers.empty();
 
 	if (!m_headless && m_deviceOpened)
 	{
@@ -1898,6 +2043,9 @@ void RA3AudioManager::stopAndReleaseVoice(size_t index, Bool allowDecay)
 			}
 		}
 	}
+
+	if (wasDucker)
+		refreshActiveVoiceSubmixGains();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3099,6 +3247,9 @@ void RA3AudioManager::setSubmixVolume(AudioVolumeSlider slider, Real volume, Boo
 		if (systemSetting) m_systemSpeechVolume = v; else m_scriptSpeechVolume = v;
 		m_speechVolume = m_systemSpeechVolume * m_scriptSpeechVolume;
 	}
+
+	if (RA3AudioEngine::duckingOn())
+		refreshActiveVoiceSubmixGains();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3114,6 +3265,12 @@ Real RA3AudioManager::getEffectiveMovieVolume() const
 {
 	if (m_muteReasonBits != 0 || !isOn(AudioAffect_Speech))
 		return 0.0f;
+	if (RA3AudioEngine::duckingOn())
+	{
+		return clamp01(getSubmixVolume(AVS_MOVIE)
+			* SageAudioSettings::get().m_volumeMultiplierFor2DSounds
+			* getSubmixDuckMultiplier(AVS_MOVIE));
+	}
 	return getSubmixVolume(AVS_MOVIE);
 }
 
@@ -3266,6 +3423,9 @@ RA3AudioDiagnostics RA3AudioManager::getDiagnostics() const
 	d.m_loopSleepCount = m_loopSleepCount;
 	d.m_animSoundPlayedCount = m_animSoundPlayedCount;
 	d.m_animSoundCulledCount = m_animSoundCulledCount;
+	d.m_activeMovieCount = m_activeMovieCount;
+	for (Int i = 0; i < AVS_COUNT; ++i)
+		d.m_duckMultiplier[i] = getSubmixDuckMultiplier(static_cast<AudioVolumeSlider>(i));
 	return d;
 }
 
