@@ -18,16 +18,33 @@
 
 ---
 
-## 当前状态（2026-12-29）
+## 当前状态（2026-12-30）
 
 - **将军**：64 位、Vulkan，可以玩；test1、6v6、6v6m2、test1x、6v6x 回放 0 差。
 - **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎、战术摄像机引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
 - **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
 - **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面、`CC3View` 战术摄像机引擎、单位步态/16 轮旋转扬尘/履带滚动与转弯车辙动画、Manifest v5 全 15 类 `FXNugget` + `BuffNugget` / `DamageFX` / GPU 粒子系统、原版 8-bit 伽马空间 `2.0x` 过亮打光与 3D LUT + 双遍 Bloom 后处理、`CC3WeaponSet` / `CC3ActionManager` 原版友军/中立与同小队攻击拦截、`CC3BuildAssistant` 原版连续坐标自由摆放/360° 拖拽旋转/圆形 `DecalCloud` 建造范围圈，以及泰伯利亚绿矿/蓝矿 3D `Tiberium.fx` 晶体与阴影/水面反射渲染、生长/采掘 `MODE_MANUAL` 沉降动画和 `TIBERIUM_ROOT` 地面裂纹极坐标能量贴花均已接通；每一包没做的部分写在各自的条目里。
-- **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则（与 CC3 共用 `CC3View` 战术摄像机、`CC3BuildAssistant` 自由建造摆放与泰伯利亚 3D 晶体/`TIBERIUM_ROOT` 渲染），开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
+- **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则（与 CC3 共用 `CC3View` 战术摄像机、`CC3BuildAssistant` 自由建造摆放与泰伯利亚 3D 晶体/`TIBERIUM_ROOT` 渲染），**战役选关面板（`SelectMission` 13 关原生 APT / 3D 地球仪 / 洲际全息地图 / 铜银金奖章与双绶带）、赛后四步递进任务汇报（`MissionSummary` `_stats -> _primary -> _secondary -> _intel`）、原生手风琴情报数据库（`IntelDatabase`）与局内 `ADD_TO_INTELL_DATABASE` 脚本情报解锁已按 KW 1.2 原版全量接通**，开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
+
+## 2026-12-30：凯恩之怒战役选关面板（SelectMission）、赛后四步任务汇报（MissionSummary）、原生情报数据库与局内脚本情报解锁全流程复刻（分支 cc3数据导入）
+
+- **现象**：进入凯恩之怒战役任务章节选择界面（`SelectMission`）时，画面叠着早期临时的 Lua 自绘列表框、“Browse All”复选框、底部三枚难度药丸框与“Mission Debrief”杂项按钮，右侧露出 4 个黄色 `50x50` `Ref` 调试方块，未选中时看不到原版旋转 3D Nod 地球仪，选中关卡后也不显示已获铜/银/金奖章与次要目标/情报双绶带；战役结束后进入的汇报界面（`MissionSummary`）仍是红警 3 式的自绘四页签列表框而非原版四步递进式汇报面板（缺原版难度光框、立体奖章与绶带挂载、漏捡红叉计数及存档/续战流转），战败或中途退出也误进汇报页；情报数据库（`IntelDatabase`）在凯恩之怒下未切入原版手风琴折叠目录，局内地图脚本 `ADD_TO_INTELL_DATABASE` 尚未接通，且凯恩之怒切游戏后 `video.ini` 未重读、720p VP6 过场与 6 声道 `.snd` 音轨及主菜单 `ShellLowLOD` 配乐/按钮音效未启用。
+- **原因**：
+  1. 原版凯恩之怒 1.2 由 `Campaign.apt`（`CampaignClass`）与 `SelectMission.apt`（`CustomMap` + 13 个 `ListItem` `char 70`）驱动单阵营 3 幕 13 关 Nod 战役面板（`UIComponentCampaign` `0x0046C09B`、`LoadVarCampaign` `0x00455499`、`LoadVarMission_Campaign_%d` `0x0045D99D`、`IsMissionAvailable` `0x004B7B30`）：新档 `nodUnlocked = 1`（`CM_1_1` 为 `"Avail"`，其余为 `"Hidden"` 停在空白暗格 `DisabledUpState`），默认未选中时 `Map` 播放 3D 旋转地球仪且底栏停在 `_noMission`（`MainMenu` / `LoadCampaign` / `Continue_Campaign`，从战败返回 `FROM_LOSS_GAME` 时右钮切换为 `$APT:ReplayMissionBttn`，全通后禁用右钮）；点选关卡后 `Map` 切换九大洲际全息图（`LastMap`/`CurrentMap`/`BlurMap`，简体中文下 `0x004555BE` `InChinaTerritory = "1"` 将 `CM_2_7` 的 `Asia` 切换为 `Africa`）并在 `char 337` 挂载已获 `MedalNod1..3`、`RibbonNod1`、`RibbonNod2`，底栏切至 `_selectedMission`（`Cancel`、`$GUI:EasyCaps`/`$GUI:MediumCaps`/`$GUI:HardCaps` 难度旋钮、`PlayGame` 先播 `IntroMovie` 过场再进关），外框四路 `char 137` 需隐藏 `Ref` 占位块并滚动 `TextAnimeField` 红色遥测码。
+  2. 原版凯恩之怒战役结算在 `0x0046C09B` 中区分胜负：战败或中途退出直接回到 `SelectMission`，仅战役胜利先播放 `VictoryMovie`（第 13 关首次通关追加 `FinalMovie`）再进入 `MissionSummary.apt` 的四步递进帧（`_stats` -> `_primary` -> `_secondary` -> `_intel`）：第 1 步由 `0x0045DBC4` 填充 7 行 `StatLineContainer`（时长 `HH:MM:SS`、杀敌/阵亡比在零阵亡时取 `1.00`、杀敌单位、损失单位、摧毁建筑、损失建筑、采集资源），第 2–4 步由 `0x004684E7` / `0x01657580` / `0x0045DE28` 填充蓝勾/红叉 `CompletedLine`（含未发现隐藏奖励目标与漏捡情报红字提示 `$AptCampaign:OneIntelNotFound` / `$AptCampaign:IntelNotFound`），右侧同步点亮 `Difficulty.Boxframe`（`_1`/`_2`/`_3` 铜银金框）与 `Medal` 容器中的 `MedalNOD1..3`、`RibbonNOD1`（全部奖励目标完成 `SecondaryComplete = "1"`）、`RibbonNOD2`（零漏捡情报 `NewIntelComplete = "1"`），第 4 步底栏提供 `Back`、`Save`（跳存档界面）与 `Continue`（`WonLastAvailMission && !JustCompleted` 时直进下一关，否则回 `SelectMission`）。
+  3. 局内地图脚本通过单参数动作 `ADD_TO_INTELL_DATABASE`（`0x00531370` / `0x00A2CB64`）解锁情报条目，而 `RA3Game::reset()` 在退回前端前会清空 `RA3Tutorial` 目标表，导致赛后无法拿到局内主次目标完成状态与漏捡情报数；同时 `RA3Profile` 先前仅对 `TiberiumWars` 启用了奖章持久化、情报解锁同步、APT 单行文本框垂直居中以及 `FFmpegFile`/`FFmpegVideoPlayer` 的 720p VP6 寻址与 6 声道 `SCHl` 音轨下混。
+- **修改**（全部依据 KW 1.2 `kw_1.2_work.i64` IDA 反编译、原版 `selectmission.apt` / `campaign.apt` / `missionsummary.apt` / `inteldatabase.apt` 字节码与中英文 `cnc3ep1.csf` E1/E2 证据实现，零 `STAND-IN`，仅在 `Sage::Game::KanesWrath` 下生效，登记并置于开关 `GGC_CC3_KW_CAMPAIGN_UI_OLD` 后面，默认启用新做法，`=1` 完全恢复 HEAD；将军、红警 3、起义时刻、CC3 代码路径 0 变化）：
+  - **档案进度、双绶带持久化、情报同步与 `video.ini` 按游戏重载**（`RA3Profile.h/.cpp`、`RA3CampaignData5.h/.cpp`、`RA3Game.cpp`、`RA3Scripts.cpp`、`RA3ScriptOps.inl`、`RA3GameAPI.cpp`）：新增 `RA3Profile::kwCampaignUiActive()` / `tiberiumCampaignUiActive()` 与 `isChineseSimplifiedTerritory()`，在凯恩之怒启用新档 `nodUnlocked = 1` 及 `medal_`、`played_`、`ribbon1_`、`ribbon2_` 读写并按游戏切换重载 `data\ini\video.ini`，将凯恩之怒 `CnC3IntelDB` 四大分类按 `NOD` 战役关卡数同步解锁；在 `RA3Scripts.cpp` 开局扫描启用脚本中的 `ADD_TO_INTELL_DATABASE` 动作统计本关总情报条目，在 `RA3ScriptOps.inl` 执行实时解锁与当局收集记录，并在 `RA3Game::reset()` 清空前调用 `RA3CampaignData5::capturePreResetSummary()` 拍下主次目标状态、已获情报列表、漏捡情报数、前沿新关推进标志 `wonLastAvailMission`、全通标志 `justCompletedCampaign` 及胜负/中途退出区分标志 `lastDefeated`；`RA3GameAPI.cpp` 向 Lua 导出 `inChinaTerritory`、`completedRibbon1/2` 与完整赛后汇报快照。
+  - **APT 文本框度量、720p VP6 过场与 6 声道音轨及前端配乐音效**（`RA3Apt.cpp`、`RA3Movie.cpp`、`RA3Music.cpp`、`FFmpegFile.cpp`、`FFmpegVideoPlayer.cpp`、`cnc3/widgets.lua`、`cnc3/shell.lua`）：将原生 EditText 无内边距与单行垂直居中、VP6 自定义 `AVIOContext` 寻址、6 声道 EA `SCHl` 5.1 下混立体声、过场视频结尾判定及 `ShellLowLOD` / `Music_BaseBuilding_Unknown` 配乐事件校验与 `Gui_ShellMap*` 按钮音效同步扩展至凯恩之怒新模式，并修正 `widgets.button` 中 `opts.visible = false` 布尔三元判断缺陷。
+  - **原生 `SelectMission`、`MissionSummary` 四步汇报、主菜单续战与 `IntelDatabase` 手风琴面板**（`cnc3/campaign.lua`、`cnc3/mainmenu.lua`、`cnc3/main.lua`、`cnc3/archives.lua`）：在 `cnc3/campaign.lua` 完整接入原生 13 关 `SelectMission`（3D 地球仪、洲际全息过渡与 `chinese_s` 非洲替换、奖章双绶带挂载、33ms 节流遥测滚动、战败 `ReplayMissionBttn` 与过场播片进关）及原生四步 `MissionSummary`（7 项统计表、主/次目标与情报蓝勾红叉列表、铜银金光框与立体奖章双绶带定格挂载、`VictoryMovie` + `FinalMovie` 播片及 `Back`/`Next`/`Save`/`Continue` 流转）；`cnc3/mainmenu.lua` 新战役/继续战役按 `start_campaign` / `continue_campaign` 直连；`cnc3/main.lua` 按胜负分流至 `missionsummary` 或 `SelectMission`；`cnc3/archives.lua` 在凯恩之怒新模式下启用原生 `IntelDatabase` 手风琴目录与进度计数。
+- **提交**：本条所在的提交。
+- **验证**：
+  - 全量 64 位 `xmake -y -j 4` 编译链接 0 错误；`ggc_memory_test`、`wwmath_test`（57,955 项）与无头 Lua 自检 `-ra3luatest`（66 项）全部 0 失败；修改的 C/C++ 文件全部纯 ASCII（`NonASCII=0`），全部 20 个修改文件保持原有 `CRLF` 行尾（`BareLF=0`），`StateMachine.cpp` 未触碰。
+  - 将军绝命时刻 5 条必过回放（`zh_replays.sh`：`test1` 100/100、`6v6` 180/180、`6v6m2` 181/181、`test1x` 100/100、`6v6x` 180/180）全部 `ok`、**0 bad**。
+  - 实机窗口（`-win -xres 1280 -yres 720`）Vulkan 渲染与逐张截图核验：凯恩之怒英文新模式（17 项断言 0 失败，10 张截图）、凯恩之怒简体中文新模式（17 项断言 0 失败，10 张截图，含 `CM_2_7` 亚洲切非洲、`重玩任务`、四步汇报与 `情报数据库`）、`GGC_CC3_KW_CAMPAIGN_UI_OLD=1` 旧模式（4 项断言 0 失败，3 张截图 100% 恢复 HEAD）、CC3 GDI 战役与情报数据库回归（4 项断言 0 失败，2 张截图）及红警 3 12 人赛后结算 `tests/window/postgame` 回归全部通过。
 
 ## 2026-12-30：红警 3 与起义时刻遭遇战赛后结算统计页面、16 项计分与时间线图表复刻（分支 jing）
 

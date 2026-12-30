@@ -54,10 +54,17 @@ function shell.ensureMusic(forceShell)
     return
   end
   if game.music then
-    -- Retail CC3 MiscAudio:TheMiscAudio ShellMusic / ShellMapLoadMusic is MusicTrack:ShellLowLOD (SJ_CNC3_MM_v2_01-27-07)
-    local candidates = widgets.isKW()
-      and { "JC_CNC3EP1_ShellRemix", "Music_Shell", "TM_MainTheme", "ShellMap" }
-      or  { "ShellLowLOD", "Music_Shell", "TM_MainTheme", "Music_Frontend", "ShellMap" }
+    -- Retail CC3 & KW MiscAudio:TheMiscAudio LowLODShellMusic / HighLODShellMusic is MusicTrack:ShellLowLOD
+    local candidates
+    if widgets.isKW() then
+      if widgets.kwCampaignUiActive and widgets.kwCampaignUiActive() then
+        candidates = { "ShellLowLOD", "Music_BaseBuilding_Unknown", "JC_CNC3EP1_ShellRemix", "Music_Shell", "TM_MainTheme", "ShellMap" }
+      else
+        candidates = { "JC_CNC3EP1_ShellRemix", "Music_Shell", "TM_MainTheme", "ShellMap" }
+      end
+    else
+      candidates = { "ShellLowLOD", "Music_Shell", "TM_MainTheme", "Music_Frontend", "ShellMap" }
+    end
     for _, track in ipairs(candidates) do
       if game.music(track) then
         state.musicStarted = true

@@ -250,6 +250,8 @@ struct CampaignProgress
 	std::string lastLaunchedDifficulty;
 	std::map<std::string, int> completedMedals;
 	std::map<std::string, bool> playedMissions;
+	std::map<std::string, bool> completedRibbon1;
+	std::map<std::string, bool> completedRibbon2;
 };
 
 struct CampaignSave
@@ -265,6 +267,9 @@ struct CampaignSave
 };
 
 bool cc3CampaignUiActive();
+bool kwCampaignUiActive();
+bool tiberiumCampaignUiActive();
+bool isChineseSimplifiedTerritory();
 void syncCc3IntelUnlocks(bool testFile = false);
 bool persistCc3IntelUnlock(const char *entryId, bool testFile = false);
 std::vector<CampaignFaction> campaigns();
@@ -272,7 +277,7 @@ CampaignProgress campaignState(bool testFile = false);
 bool setCampaignState(const char *faction, int mission, const char *difficulty, int hasContinue, bool markLaunched,
                       bool testFile = false);
 bool recordMissionCompletion(const char *faction, int mission, const char *missionId, const char *difficulty,
-                             bool testFile = false);
+                             bool testFile = false, bool ribbon1 = false, bool ribbon2 = false);
 bool resetSideCampaignProgress(const char *faction = nullptr, bool testFile = false);
 std::vector<CampaignSave> campaignSaves(bool testFile = false);
 bool saveCampaignSlot(const char *name, const char *faction, int mission, const char *difficulty, bool testFile = false);

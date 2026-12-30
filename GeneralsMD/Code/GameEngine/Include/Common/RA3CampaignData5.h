@@ -85,11 +85,33 @@ struct SummaryStats
 	int activeHotSpotMarkers = 0;
 };
 
+struct MissionObjectiveSummary
+{
+	std::string id;
+	std::string title;
+	std::string description;
+	bool bonus = false;
+	int status = 0;
+};
+
+struct MissionIntelSummary
+{
+	std::string categoryId;
+	std::string entryId;
+};
+
 struct ActiveCampaignMission
 {
 	bool active = false;
 	bool wasCampaign = false;
 	bool lastWon = false;
+	bool lastDefeated = false;
+	bool wasFrontierMission = false;
+	bool wonLastAvailMission = false;
+	bool justCompletedCampaign = false;
+	bool lastSecondaryComplete = false;
+	bool lastNewIntelComplete = false;
+	int lastMissedIntelCount = 0;
 	std::string faction;
 	int mission = 0;
 	int missionCount = 0;
@@ -102,6 +124,9 @@ struct ActiveCampaignMission
 	std::string commanderPortrait;
 	std::string commanderPersonality;
 	std::string commanderOverridePersonality;
+	std::vector<std::string> victoryMovieFiles;
+	std::vector<MissionObjectiveSummary> lastObjectives;
+	std::vector<MissionIntelSummary> lastGatheredIntel;
 };
 
 Bool campaignData5On();
@@ -120,6 +145,9 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 bool restartMission(class AsciiString &why);
 Snapshot *missionSnapshot();		///< (saved games) which mission is being played
 void notifyMissionVictory();
+void capturePreResetSummary();
+void registerMissionScriptIntel(const char *rawEntry);
+void recordMissionIntelGathered(const char *rawEntry);
 void clearReturnToMenu();
 bool isMissionActive();
 const ActiveCampaignMission &activeMission();

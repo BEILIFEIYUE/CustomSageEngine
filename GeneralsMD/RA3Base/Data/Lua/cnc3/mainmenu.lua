@@ -223,11 +223,26 @@ local function canContinueKW()
   if (tonumber(st.nodUnlocked) or 1) > 1 then
     return true
   end
+  if type(st.completedMedals) == "table" and next(st.completedMedals) ~= nil then
+    return true
+  end
+  if type(st.playedMissions) == "table" and next(st.playedMissions) ~= nil then
+    return true
+  end
   return false
 end
 
 local function continueKWCampaign()
   local st = (game.campaignState and game.campaignState()) or {}
+  if st.uiActive == true then
+    -- Retail Campaign.apt FROM_CONTINUE_CAMPAIGN (0x36e0): selects next unfinished Nod mission and plays its IntroMovie before launching
+    shell.go("campaign", {
+      faction = "NOD",
+      startMode = "continue_campaign",
+      instant = true,
+    })
+    return
+  end
   local mission = tonumber(st.nodMission) or tonumber(st.mission) or 1
   if mission < 1 then
     mission = 1
@@ -291,6 +306,26 @@ end
 local function startNewKWCampaign(diff)
   controller.closeDifficulty()
   local chosen = diff or "medium"
+  local st = (game.campaignState and game.campaignState()) or {}
+  if st.uiActive == true then
+    -- Retail Campaign.apt FROM_START_CAMPAIGN (0x36e0): starts Campaign Mission 1 at chosen difficulty via IntroMovie ("1_1" -> 1_0 + 1_1)
+    if game.setCampaignState then
+      game.setCampaignState({
+        faction = "NOD",
+        mission = 1,
+        difficulty = chosen,
+        hasContinue = true,
+      })
+    end
+    shell.go("campaign", {
+      faction = "NOD",
+      mission = 1,
+      difficulty = chosen,
+      startMode = "start_campaign",
+      instant = true,
+    })
+    return
+  end
   if game.setCampaignState then
     game.setCampaignState({
       faction = "NOD",

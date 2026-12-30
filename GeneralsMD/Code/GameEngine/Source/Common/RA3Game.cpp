@@ -10178,6 +10178,7 @@ void RA3Game::reset()
 {
 	RA3AI::resetData();
 	RA3Plan::reset();	// (R11.3) the planning mode's plan, the unit profile's movie
+	RA3CampaignData5::capturePreResetSummary();
 	RA3Tutorial::onGameReset();
 	RA3Movie::stop();
 	endPostGame();

@@ -1098,7 +1098,7 @@ local function rebuildIntelEntryList(catFilterId, factionFilter)
 end
 
 local function setupIntelDatabase(screen)
-  if widgets.isCC3() then
+  if widgets.isCC3() or (widgets.kwCampaignUiActive and widgets.kwCampaignUiActive()) then
     return setupCc3IntelDatabase(screen)
   end
   if (screen.frames or 1) >= 9 then

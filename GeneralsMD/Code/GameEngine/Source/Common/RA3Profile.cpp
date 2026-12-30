@@ -22,6 +22,7 @@
 #include "Common/SageTextCase.h"
 #include "Common/RA3Profile.h"
 
+#include "Common/ArchiveFileSystem.h"
 #include "Common/EngineExtension.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
@@ -589,12 +590,19 @@ std::string lookupCc3VideoIniFilename(const std::string &videoName)
 {
 	if (videoName.empty() || !TheFileSystem)
 		return videoName;
+	const Sage::Game curGame = TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame();
 	static bool s_loaded = false;
+	static Sage::Game s_loadedGame = Sage::Game::RedAlert3;
 	static std::map<std::string, std::string> s_videoMap;
-	if (!s_loaded)
+	if (!s_loaded || s_loadedGame != curGame)
 	{
 		s_loaded = true;
-		if (File *f = TheFileSystem->openFile("data\\ini\\video.ini", File::READ | File::BINARY))
+		s_loadedGame = curGame;
+		s_videoMap.clear();
+		File *f = TheSageAssetManager ? TheSageAssetManager->openGameFile("data\\ini\\video.ini", File::READ | File::BINARY) : nullptr;
+		if (!f)
+			f = TheFileSystem->openFile("data\\ini\\video.ini", File::READ | File::BINARY);
+		if (f)
 		{
 			const Int sz = f->size();
 			std::vector<uint8_t> bytes(sz > 0 ? static_cast<size_t>(sz) : 1);
@@ -674,9 +682,9 @@ std::vector<std::string> resolveVideoFiles(const std::string &fileName)
 						else if (*vidAsset->instanceName())
 							files.push_back(vidAsset->instanceName());
 					}
-					else if (RA3Profile::cc3CampaignUiActive())
+					else if (RA3Profile::tiberiumCampaignUiActive())
 					{
-						// CC3 VideoEventList MovieEvent stores the Video.ini entry name in MovieName (XV_STRING at +12)
+						// CC3/KW VideoEventList MovieEvent stores the Video.ini entry name in MovieName (XV_STRING at +12)
 						const std::string mn = ev.string("MovieName");
 						if (!mn.empty())
 							files.push_back(lookupCc3VideoIniFilename(mn));
@@ -697,7 +705,7 @@ std::vector<std::string> resolveVideoFiles(const std::string &fileName)
 	}
 	if (files.empty() && !fileName.empty())
 	{
-		if (RA3Profile::cc3CampaignUiActive())
+		if (RA3Profile::tiberiumCampaignUiActive())
 			files.push_back(lookupCc3VideoIniFilename(fileName));
 		else
 			files.push_back(fileName);
@@ -1658,6 +1666,18 @@ bool cc3CampaignUiOld()
 	return v != nullptr && v[0] == '1';
 }
 
+bool isPureKwActive()
+{
+	return (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath) ||
+	       Sage::currentGame() == Sage::Game::KanesWrath;
+}
+
+bool kwCampaignUiOld()
+{
+	const char *v = getenv("GGC_CC3_KW_CAMPAIGN_UI_OLD");
+	return v != nullptr && v[0] == '1';
+}
+
 int difficultyToMedalIndex(const std::string &diff)
 {
 	if (diff == "easy")
@@ -1982,6 +2002,34 @@ bool cc3CampaignUiActive()
 	return isPureCc3Active() && !cc3CampaignUiOld();
 }
 
+bool kwCampaignUiActive()
+{
+	return isPureKwActive() && !kwCampaignUiOld();
+}
+
+bool tiberiumCampaignUiActive()
+{
+	return cc3CampaignUiActive() || kwCampaignUiActive();
+}
+
+bool isChineseSimplifiedTerritory()
+{
+	// KW 1.2 LoadVarCampaign (0x004555BE): InChinaTerritory = (_stricmp(language, "chinese_s") == 0)
+	if (TheGlobalData && TheGlobalData->m_ra3Language.isNotEmpty())
+		return _stricmp(TheGlobalData->m_ra3Language.str(), "chinese_s") == 0;
+	if (TheArchiveFileSystem)
+	{
+		const AsciiString arch = TheArchiveFileSystem->getArchivePathForFile(AsciiString("data\\cnc3.csf"));
+		if (arch.isNotEmpty())
+		{
+			const std::string low = Sage::lowerCase(arch.str());
+			if (low.find("chinese_s") != std::string::npos)
+				return true;
+		}
+	}
+	return false;
+}
+
 namespace
 {
 std::string inferCc3IntelFaction(const std::string &catId)
@@ -1997,7 +2045,7 @@ std::string inferCc3IntelFaction(const std::string &catId)
 
 bool persistCc3IntelUnlock(const char *entryId, bool testFile)
 {
-	if (!cc3CampaignUiActive() || !entryId || !*entryId)
+	if (!tiberiumCampaignUiActive() || !entryId || !*entryId)
 		return false;
 	const RA3CampaignData5::IntelDBEntrySpec *found = RA3CampaignData5::findIntelEntry(entryId);
 	if (!found)
@@ -2027,7 +2075,7 @@ bool persistCc3IntelUnlock(const char *entryId, bool testFile)
 
 void syncCc3IntelUnlocks(bool testFile)
 {
-	if (!cc3CampaignUiActive())
+	if (!tiberiumCampaignUiActive())
 		return;
 	const std::vector<RA3CampaignData5::IntelDBEntrySpec> &entries = RA3CampaignData5::intelEntries();
 	if (entries.empty())
@@ -2049,8 +2097,9 @@ void syncCc3IntelUnlocks(bool testFile)
 		}
 	}
 
-	// Unlock faction intel entries in step with campaign progression stored in CC3Profiles.ini
+	// Unlock faction intel entries in step with campaign progression stored in CC3Profiles.ini / KWProfiles.ini
 	const CampaignProgress st = campaignState(testFile);
+	const bool kwUi = kwCampaignUiActive();
 	const struct SideProg
 	{
 		const char *side;
@@ -2063,6 +2112,8 @@ void syncCc3IntelUnlocks(bool testFile)
 
 	for (const SideProg &sp : sides)
 	{
+		if (kwUi && _stricmp(sp.side, "NOD") != 0)
+			continue;
 		const int totalMissions = std::max(1, maxMissionsForSide(sp.side));
 		int doneCount = std::max(0, sp.unlocked - 1);
 		if (!st.completedMedals.empty())
@@ -2086,7 +2137,7 @@ void syncCc3IntelUnlocks(bool testFile)
 		std::vector<const RA3CampaignData5::IntelDBEntrySpec *> sideEntries;
 		for (const RA3CampaignData5::IntelDBEntrySpec &e : entries)
 		{
-			if (_stricmp(inferCc3IntelFaction(e.categoryId).c_str(), sp.side) == 0)
+			if (kwUi || _stricmp(inferCc3IntelFaction(e.categoryId).c_str(), sp.side) == 0)
 				sideEntries.push_back(&e);
 		}
 		if (sideEntries.empty())
@@ -2316,18 +2367,17 @@ CampaignProgress campaignState(bool testFile)
 	st.profile = currentProfile(testFile);
 	const std::string tag = profileTag(st.profile);
 	const bool isTib = Sage::tiberiumGame();
-	const bool isKw = (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath) ||
-	                  Sage::currentGame() == Sage::Game::KanesWrath;
-	const bool cc3Ui = cc3CampaignUiActive();
+	const bool isKw = isPureKwActive();
+	const bool tibUi = tiberiumCampaignUiActive();
 	const char *defSide = isTib ? (isKw ? "NOD" : "GDI") : "Soviet";
 	st.faction = defSide;
 	st.sovietUnlocked = maxMissionsForSide("Soviet");
 	st.alliesUnlocked = maxMissionsForSide("Allies");
 	st.japanUnlocked = maxMissionsForSide("Japan");
 	st.yurikoUnlocked = maxMissionsForSide("Yuriko");
-	st.gdiUnlocked = cc3Ui ? 1 : maxMissionsForSide("GDI");
-	st.nodUnlocked = cc3Ui ? 1 : maxMissionsForSide("NOD");
-	st.alienUnlocked = cc3Ui ? 1 : maxMissionsForSide("Alien");
+	st.gdiUnlocked = tibUi ? 1 : maxMissionsForSide("GDI");
+	st.nodUnlocked = tibUi ? 1 : maxMissionsForSide("NOD");
+	st.alienUnlocked = tibUi ? 1 : maxMissionsForSide("Alien");
 
 	AsciiString prefName;
 	UserPreferences prefs;
@@ -2369,10 +2419,12 @@ CampaignProgress campaignState(bool testFile)
 	st.lastLaunchedMission = std::max(0, prefs.getInt(campIniKey(tag, "last_launched_mission"), 0));
 	const AsciiString lastDiff = prefs.getAsciiString(campIniKey(tag, "last_launched_difficulty"), "");
 	st.lastLaunchedDifficulty = lastDiff.isEmpty() ? std::string() : normalizeDifficulty(lastDiff.str());
-	if (cc3Ui)
+	if (tibUi)
 	{
 		const std::string medalPrefix = tag + campIniPrefix() + "medal_";
 		const std::string playedPrefix = tag + campIniPrefix() + "played_";
+		const std::string rib1Prefix = tag + campIniPrefix() + "ribbon1_";
+		const std::string rib2Prefix = tag + campIniPrefix() + "ribbon2_";
 		for (auto it = prefs.begin(); it != prefs.end(); ++it)
 		{
 			const char *k = it->first.str();
@@ -2388,6 +2440,18 @@ CampaignProgress campaignState(bool testFile)
 				const std::string mid = trimAscii(k + playedPrefix.size());
 				if (!mid.empty() && prefs.getInt(it->first, 0) > 0)
 					st.playedMissions[mid] = true;
+			}
+			else if (strncmp(k, rib1Prefix.c_str(), rib1Prefix.size()) == 0)
+			{
+				const std::string mid = trimAscii(k + rib1Prefix.size());
+				if (!mid.empty() && prefs.getInt(it->first, 0) > 0)
+					st.completedRibbon1[mid] = true;
+			}
+			else if (strncmp(k, rib2Prefix.c_str(), rib2Prefix.size()) == 0)
+			{
+				const std::string mid = trimAscii(k + rib2Prefix.size());
+				if (!mid.empty() && prefs.getInt(it->first, 0) > 0)
+					st.completedRibbon2[mid] = true;
 			}
 		}
 	}
@@ -2448,21 +2512,21 @@ bool setCampaignState(const char *faction, int mission, const char *difficulty, 
 	{
 		prefs.setInt(campIniKey(tag, "gdi_mission"), curMission);
 		const int prevUnl = prefs.getInt(campIniKey(tag, "gdi_unlocked"), 1);
-		if (curMission > prevUnl || cc3CampaignUiActive())
+		if (curMission > prevUnl || tiberiumCampaignUiActive())
 			prefs.setInt(campIniKey(tag, "gdi_unlocked"), std::max(prevUnl, curMission));
 	}
 	else if (curSide == "NOD")
 	{
 		prefs.setInt(campIniKey(tag, "nod_mission"), curMission);
 		const int prevUnl = prefs.getInt(campIniKey(tag, "nod_unlocked"), 1);
-		if (curMission > prevUnl || cc3CampaignUiActive())
+		if (curMission > prevUnl || tiberiumCampaignUiActive())
 			prefs.setInt(campIniKey(tag, "nod_unlocked"), std::max(prevUnl, curMission));
 	}
 	else if (curSide == "Alien")
 	{
 		prefs.setInt(campIniKey(tag, "alien_mission"), curMission);
 		const int prevUnl = prefs.getInt(campIniKey(tag, "alien_unlocked"), 1);
-		if (curMission > prevUnl || cc3CampaignUiActive())
+		if (curMission > prevUnl || tiberiumCampaignUiActive())
 			prefs.setInt(campIniKey(tag, "alien_unlocked"), std::max(prevUnl, curMission));
 	}
 
@@ -2482,7 +2546,7 @@ bool setCampaignState(const char *faction, int mission, const char *difficulty, 
 		prefs[campIniKey(tag, "last_launched_faction")] = curSide.c_str();
 		prefs.setInt(campIniKey(tag, "last_launched_mission"), curMission);
 		prefs[campIniKey(tag, "last_launched_difficulty")] = curDiff.c_str();
-		if (cc3CampaignUiActive())
+		if (tiberiumCampaignUiActive())
 		{
 			const std::string mid = findMissionId(curSide, curMission);
 			if (!mid.empty())
@@ -2500,9 +2564,9 @@ bool setCampaignState(const char *faction, int mission, const char *difficulty, 
 }
 
 bool recordMissionCompletion(const char *faction, int mission, const char *missionId, const char *difficulty,
-                             bool testFile)
+                             bool testFile, bool ribbon1, bool ribbon2)
 {
-	if (!cc3CampaignUiActive())
+	if (!tiberiumCampaignUiActive())
 		return false;
 	AsciiString prefName;
 	if (!profilePrefFile(testFile, prefName))
@@ -2521,11 +2585,12 @@ bool recordMissionCompletion(const char *faction, int mission, const char *missi
 	writeProfilesToPrefs(prefs, list, current);
 	const std::string tag = profileTag(current);
 
+	const char *defSide = isPureKwActive() ? "NOD" : "GDI";
 	std::string side = normalizeSide(faction ? faction : "");
 	if (side.empty())
-		side = normalizeSide(prefs.getAsciiString(campIniKey(tag, "faction"), "GDI").str());
+		side = normalizeSide(prefs.getAsciiString(campIniKey(tag, "faction"), defSide).str());
 	if (side.empty())
-		side = "GDI";
+		side = defSide;
 
 	std::string mid = trimAscii(missionId);
 	if (mid.empty() && mission >= 1)
@@ -2539,6 +2604,10 @@ bool recordMissionCompletion(const char *faction, int mission, const char *missi
 	const int prevMedal = prefs.getInt(medalKey, 0);
 	prefs.setInt(medalKey, std::max(prevMedal, medalIdx));
 	prefs.setInt(campIniKey(tag, ("played_" + mid).c_str()), 1);
+	if (ribbon1)
+		prefs.setInt(campIniKey(tag, ("ribbon1_" + mid).c_str()), 1);
+	if (ribbon2)
+		prefs.setInt(campIniKey(tag, ("ribbon2_" + mid).c_str()), 1);
 	prefs.setInt(campIniKey(tag, "has_continue"), 1);
 
 	// Evaluate prerequisite graph across TOWs for this faction so linear unlocked counters stay accurate
@@ -2603,7 +2672,7 @@ bool recordMissionCompletion(const char *faction, int mission, const char *missi
 
 bool resetSideCampaignProgress(const char *faction, bool testFile)
 {
-	if (!cc3CampaignUiActive())
+	if (!tiberiumCampaignUiActive())
 		return false;
 	AsciiString prefName;
 	if (!profilePrefFile(testFile, prefName))
@@ -2640,6 +2709,8 @@ bool resetSideCampaignProgress(const char *faction, bool testFile)
 
 	const std::string medalPrefix = tag + campIniPrefix() + "medal_";
 	const std::string playedPrefix = tag + campIniPrefix() + "played_";
+	const std::string rib1Prefix = tag + campIniPrefix() + "ribbon1_";
+	const std::string rib2Prefix = tag + campIniPrefix() + "ribbon2_";
 	for (auto it = prefs.begin(); it != prefs.end();)
 	{
 		const char *k = it->first.str();
@@ -2648,6 +2719,10 @@ bool resetSideCampaignProgress(const char *faction, bool testFile)
 			mid = trimAscii(k + medalPrefix.size());
 		else if (strncmp(k, playedPrefix.c_str(), playedPrefix.size()) == 0)
 			mid = trimAscii(k + playedPrefix.size());
+		else if (strncmp(k, rib1Prefix.c_str(), rib1Prefix.size()) == 0)
+			mid = trimAscii(k + rib1Prefix.size());
+		else if (strncmp(k, rib2Prefix.c_str(), rib2Prefix.size()) == 0)
+			mid = trimAscii(k + rib2Prefix.size());
 		if (!mid.empty() && (resetAll || targetIds.count(mid) > 0))
 			it = prefs.erase(it);
 		else

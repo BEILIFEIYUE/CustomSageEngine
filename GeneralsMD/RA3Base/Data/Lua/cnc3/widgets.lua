@@ -73,6 +73,14 @@ function widgets.isCC3()
   return not widgets.isKW()
 end
 
+function widgets.kwCampaignUiActive()
+  if not widgets.isKW() then
+    return false
+  end
+  local st = game.campaignState and game.campaignState() or nil
+  return type(st) == "table" and st.uiActive == true
+end
+
 function widgets.theme()
   return widgets.isKW() and THEMES.kw or THEMES.cc3
 end
@@ -84,8 +92,8 @@ function widgets.playSound(primary, fallback)
   if fallback and ui.sound(fallback) then
     return true
   end
-  if widgets.isCC3() then
-    -- Retail CC3 0x0041ABC8 + MiscAudio:TheMiscAudio maps $OverButton/$OutButton/$ClickButton
+  if widgets.isCC3() or widgets.kwCampaignUiActive() then
+    -- Retail CC3 0x0041ABC8 / KW 1.2 0x0041C2E0 + MiscAudio:TheMiscAudio maps $OverButton/$OutButton/$ClickButton
     -- to Gui_ShellMapMouseOver / Gui_ShellMapMouseOut / Gui_ShellMapSelect.
     local tag = string.lower(tostring(primary or fallback or ""))
     if tag:find("hover", 1, true) or tag:find("over", 1, true) then
@@ -611,9 +619,18 @@ function widgets.button(clip, label, onClick, opts)
     resolvedLabel = widgets.str(resolvedLabel)
   end
 
+  local initEnabled = (startMode ~= "Disabled")
+  if opts.enabled ~= nil then
+    initEnabled = opts.enabled and true or false
+  end
+  local initVisible = (startMode ~= "Hidden")
+  if opts.visible ~= nil then
+    initVisible = opts.visible and true or false
+  end
+
   local state = {
-    enabled = opts.enabled ~= nil and (opts.enabled and true or false) or (startMode ~= "Disabled"),
-    visible = opts.visible ~= nil and (opts.visible and true or false) or (startMode ~= "Hidden"),
+    enabled = initEnabled,
+    visible = initVisible,
     selected = opts.selected and true or false,
     over = false,
     down = false,

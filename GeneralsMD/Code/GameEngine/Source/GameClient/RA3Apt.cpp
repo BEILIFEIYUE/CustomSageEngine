@@ -2531,9 +2531,9 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 				         static_cast<double>(x1), static_cast<double>(y1), ch.align);
 			}
 			// (R10.7) inside Flash's gutter: 2 units of the field's all round (the window's pixels: times its scale).
-			// CC3 1.9 W3DAptDisplayString (0x00793586 / 0x007812C8): native EditText uses raw ch.bounds without a 2px
+			// CC3 1.9 / KW 1.2 W3DAptDisplayString (0x00793586 / 0x007812C8): native EditText uses raw ch.bounds without a 2px
 			// gutter, wraps only when ch.wordWrap != 0, and vertically centers when (!ch.multiline || !ch.wordWrap).
-			const bool cc3NativeText = RA3Profile::cc3CampaignUiActive() && !(object && object->fontHeight > 0);
+			const bool cc3NativeText = RA3Profile::tiberiumCampaignUiActive() && !(object && object->fontHeight > 0);
 			float gutter = cc3NativeText ? 0.0f : (2.0f * scaleOf(m));
 			if (x1 - x0 <= 2 * gutter || y1 - y0 <= 2 * gutter)
 				gutter = 0;
@@ -2542,7 +2542,7 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			static const bool leadingOld = getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") && getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD")[0] == '1';
 			if ((c >> 24) != 0 && TheGlobalData && TheGlobalData->m_ra3Only && !leadingOld && (ch.wordWrap || ch.multiline))
 				canvas.textLeading(2.0f * scaleOf(m));
-			const bool wrapText = RA3Profile::cc3CampaignUiActive() ? ch.wordWrap : (ch.wordWrap || ch.multiline);
+			const bool wrapText = RA3Profile::tiberiumCampaignUiActive() ? ch.wordWrap : (ch.wordWrap || ch.multiline);
 			if ((c >> 24) != 0 && cc3NativeText && (!ch.multiline || !ch.wordWrap))
 				canvas.textVerticalCenter(true);
 			if ((c >> 24) != 0)

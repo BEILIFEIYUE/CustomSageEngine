@@ -84,6 +84,10 @@ CampaignDataCache g_cache;
 ActiveCampaignMission g_activeMission;
 bool g_pendingRestartMission = false;
 bool g_victoryRecorded = false;
+bool g_summaryCaptured = false;
+std::set<std::string> g_missionScriptIntelLower;
+std::set<std::string> g_missionGatheredIntelLower;
+std::vector<MissionIntelSummary> g_missionGatheredIntel;
 
 const std::vector<IntelDBEntrySpec> kEmptyIntelEntries;
 const std::vector<std::string> kEmptyIntelCategories;
@@ -339,10 +343,43 @@ const IntelDBEntrySpec *findIntelEntry(const char *entryId)
 	if (!campaignData5On() || !entryId || !*entryId)
 		return nullptr;
 	ensureLoaded();
-	std::map<std::string, size_t>::const_iterator it = g_cache.intelByEntryLower.find(Sage::lowerCase(entryId));
-	if (it == g_cache.intelByEntryLower.end() || it->second >= g_cache.intelEntries.size())
-		return nullptr;
-	return &g_cache.intelEntries[it->second];
+	const std::string rawLow = Sage::lowerCase(entryId);
+	std::map<std::string, size_t>::const_iterator it = g_cache.intelByEntryLower.find(rawLow);
+	if (it != g_cache.intelByEntryLower.end() && it->second < g_cache.intelEntries.size())
+		return &g_cache.intelEntries[it->second];
+	if (RA3Profile::tiberiumCampaignUiActive())
+	{
+		std::string norm = rawLow;
+		if (norm.compare(0, 4, "idb:") == 0)
+			norm.erase(0, 4);
+		const size_t sep = norm.find_last_of("/\\");
+		if (sep != std::string::npos && sep + 1 < norm.size())
+		{
+			const std::string catPart = norm.substr(0, sep);
+			const std::string entPart = norm.substr(sep + 1);
+			for (size_t i = 0; i < g_cache.intelEntries.size(); ++i)
+			{
+				const IntelDBEntrySpec &e = g_cache.intelEntries[i];
+				if (_stricmp(e.entryId.c_str(), entPart.c_str()) == 0 &&
+				    (catPart.empty() || _stricmp(e.categoryId.c_str(), catPart.c_str()) == 0))
+					return &e;
+			}
+			it = g_cache.intelByEntryLower.find(entPart);
+			if (it != g_cache.intelByEntryLower.end() && it->second < g_cache.intelEntries.size())
+				return &g_cache.intelEntries[it->second];
+		}
+		for (size_t i = 0; i < g_cache.intelEntries.size(); ++i)
+		{
+			const IntelDBEntrySpec &e = g_cache.intelEntries[i];
+			if (!e.categoryId.empty())
+			{
+				const std::string joined = Sage::lowerCase((e.categoryId + "_" + e.entryId).c_str());
+				if (joined == norm)
+					return &e;
+			}
+		}
+	}
+	return nullptr;
 }
 
 int countIntelEntriesInCategory(const char *categoryId)
@@ -623,6 +660,11 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 
 	RA3Tutorial::beginMission(0);
 
+	g_missionScriptIntelLower.clear();
+	g_missionGatheredIntelLower.clear();
+	g_missionGatheredIntel.clear();
+	g_summaryCaptured = false;
+
 	g_activeMission = ActiveCampaignMission();
 	g_activeMission.active = true;
 	g_activeMission.wasCampaign = false;
@@ -636,6 +678,13 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 	g_activeMission.displayName = cm.displayName;
 	g_activeMission.loadScreenImage = cm.loadScreenImage;
 	g_activeMission.loadScreenText = cm.loadScreenText;
+	if (RA3Profile::kwCampaignUiActive())
+	{
+		g_activeMission.victoryMovieFiles = cm.victoryMovieFiles;
+		const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
+		const RA3Profile::CampaignProgress preSt = RA3Profile::campaignState(inUiTest);
+		g_activeMission.wasFrontierMission = cm.id.empty() || (preSt.completedMedals.find(cm.id) == preSt.completedMedals.end());
+	}
 	if (!cm.commanders.empty())
 	{
 		size_t chosenIdx = 0;
@@ -782,13 +831,119 @@ bool restartMission(AsciiString &why)
 	return true;
 }
 
+void registerMissionScriptIntel(const char *rawEntry)
+{
+	if (!RA3Profile::kwCampaignUiActive() || !rawEntry || !*rawEntry)
+		return;
+	if (const IntelDBEntrySpec *found = findIntelEntry(rawEntry))
+		g_missionScriptIntelLower.insert(Sage::lowerCase(found->entryId.c_str()));
+	else
+		g_missionScriptIntelLower.insert(Sage::lowerCase(rawEntry));
+}
+
+void recordMissionIntelGathered(const char *rawEntry)
+{
+	if (!RA3Profile::kwCampaignUiActive() || !rawEntry || !*rawEntry)
+		return;
+	const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
+	if (const IntelDBEntrySpec *found = findIntelEntry(rawEntry))
+	{
+		RA3Profile::persistCc3IntelUnlock(found->entryId.c_str(), inUiTest);
+		const std::string low = Sage::lowerCase(found->entryId.c_str());
+		g_missionScriptIntelLower.insert(low);
+		if (g_missionGatheredIntelLower.insert(low).second)
+		{
+			MissionIntelSummary item;
+			item.categoryId = found->categoryId;
+			item.entryId = found->entryId;
+			g_missionGatheredIntel.push_back(item);
+		}
+	}
+	else
+	{
+		const std::string low = Sage::lowerCase(rawEntry);
+		g_missionScriptIntelLower.insert(low);
+		if (g_missionGatheredIntelLower.insert(low).second)
+		{
+			MissionIntelSummary item;
+			const char *sep = strrchr(rawEntry, '/');
+			if (!sep)
+				sep = strrchr(rawEntry, '\\');
+			if (sep && sep[1])
+			{
+				item.categoryId.assign(rawEntry, static_cast<size_t>(sep - rawEntry));
+				item.entryId = sep + 1;
+			}
+			else
+			{
+				item.entryId = rawEntry;
+			}
+			g_missionGatheredIntel.push_back(item);
+		}
+	}
+}
+
+void capturePreResetSummary()
+{
+	if (!RA3Profile::kwCampaignUiActive() || !g_activeMission.active || g_summaryCaptured)
+		return;
+	g_summaryCaptured = true;
+	g_activeMission.lastObjectives.clear();
+	bool secondaryOk = true;
+	for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+	{
+		MissionObjectiveSummary item;
+		item.id = ob.id;
+		item.title = ob.title;
+		item.description = ob.description;
+		item.bonus = ob.bonus;
+		item.status = static_cast<int>(ob.status);
+		g_activeMission.lastObjectives.push_back(item);
+		if (ob.bonus && ob.status != RA3Tutorial::OBJECTIVE_COMPLETED)
+			secondaryOk = false;
+	}
+	g_activeMission.lastSecondaryComplete = secondaryOk;
+	g_activeMission.lastGatheredIntel = g_missionGatheredIntel;
+	int missed = 0;
+	for (const std::string &scriptKey : g_missionScriptIntelLower)
+	{
+		if (g_missionGatheredIntelLower.count(scriptKey) == 0)
+			++missed;
+	}
+	g_activeMission.lastMissedIntelCount = missed;
+	g_activeMission.lastNewIntelComplete = (missed == 0);
+}
+
 void notifyMissionVictory()
 {
 	if (!g_activeMission.active || g_victoryRecorded)
 		return;
 	g_victoryRecorded = true;
 	g_activeMission.lastWon = true;
+	g_activeMission.lastDefeated = false;
 	const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
+	const bool kwUi = RA3Profile::kwCampaignUiActive();
+	bool prevAllDone = false;
+	if (kwUi)
+	{
+		capturePreResetSummary();
+		const RA3Profile::CampaignProgress preSt = RA3Profile::campaignState(inUiTest);
+		for (const RA3Profile::CampaignFaction &cf : RA3Profile::campaigns())
+		{
+			if (_stricmp(cf.faction.c_str(), g_activeMission.faction.c_str()) != 0 || cf.missions.empty())
+				continue;
+			prevAllDone = true;
+			for (const RA3Profile::CampaignMission &cm : cf.missions)
+			{
+				if (cm.id.empty() || preSt.completedMedals.find(cm.id) == preSt.completedMedals.end())
+				{
+					prevAllDone = false;
+					break;
+				}
+			}
+			break;
+		}
+	}
 	const int nextMission = (g_activeMission.mission < g_activeMission.missionCount)
 		? (g_activeMission.mission + 1)
 		: g_activeMission.mission;
@@ -799,14 +954,45 @@ void notifyMissionVictory()
 		1,
 		false,
 		inUiTest);
-	if (RA3Profile::cc3CampaignUiActive())
+	if (RA3Profile::tiberiumCampaignUiActive())
 	{
 		RA3Profile::recordMissionCompletion(
 			g_activeMission.faction.c_str(),
 			g_activeMission.mission,
 			nullptr,
 			g_activeMission.difficulty.c_str(),
-			inUiTest);
+			inUiTest,
+			kwUi && g_activeMission.lastSecondaryComplete,
+			kwUi && g_activeMission.lastNewIntelComplete);
+	}
+	if (kwUi)
+	{
+		bool afterAllDone = false;
+		const RA3Profile::CampaignProgress postSt = RA3Profile::campaignState(inUiTest);
+		for (const RA3Profile::CampaignFaction &cf : RA3Profile::campaigns())
+		{
+			if (_stricmp(cf.faction.c_str(), g_activeMission.faction.c_str()) != 0 || cf.missions.empty())
+				continue;
+			afterAllDone = true;
+			for (const RA3Profile::CampaignMission &cm : cf.missions)
+			{
+				if (cm.id.empty() || postSt.completedMedals.find(cm.id) == postSt.completedMedals.end())
+				{
+					afterAllDone = false;
+					break;
+				}
+			}
+			break;
+		}
+		if (!prevAllDone && afterAllDone)
+		{
+			g_activeMission.justCompletedCampaign = true;
+			g_activeMission.wonLastAvailMission = false;
+		}
+		else
+		{
+			g_activeMission.wonLastAvailMission = g_activeMission.wasFrontierMission;
+		}
 	}
 }
 
@@ -835,6 +1021,12 @@ void update()
 		{
 			notifyMissionVictory();
 		}
+		else if (RA3Profile::kwCampaignUiActive() && !g_activeMission.lastDefeated &&
+		         ((sres && strcmp(sres, "defeat") == 0) ||
+		          (TheVictoryConditions && (TheVictoryConditions->isLocalAlliedDefeat() || TheVictoryConditions->isLocalDefeat()))))
+		{
+			g_activeMission.lastDefeated = true;
+		}
 	}
 }
 
@@ -842,6 +1034,10 @@ void onGameReset()
 {
 	clearHotSpotMarkers(false);
 	g_cache.unlockedIntelLower.clear();
+	g_missionScriptIntelLower.clear();
+	g_missionGatheredIntelLower.clear();
+	g_missionGatheredIntel.clear();
+	g_summaryCaptured = false;
 	if (g_activeMission.active)
 	{
 		g_activeMission.active = false;
@@ -855,6 +1051,16 @@ void clearReturnToMenu()
 {
 	g_activeMission.wasCampaign = false;
 	g_activeMission.lastWon = false;
+	g_activeMission.lastDefeated = false;
+	g_activeMission.wasFrontierMission = false;
+	g_activeMission.wonLastAvailMission = false;
+	g_activeMission.justCompletedCampaign = false;
+	g_activeMission.lastSecondaryComplete = false;
+	g_activeMission.lastNewIntelComplete = false;
+	g_activeMission.lastMissedIntelCount = 0;
+	g_activeMission.victoryMovieFiles.clear();
+	g_activeMission.lastObjectives.clear();
+	g_activeMission.lastGatheredIntel.clear();
 }
 
 bool isMissionActive()

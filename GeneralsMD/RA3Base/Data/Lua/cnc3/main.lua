@@ -93,6 +93,36 @@ local function check()
         shell.start("main")
         return
       end
+      local widgets = require("cnc3.widgets")
+      if widgets.kwCampaignUiActive and widgets.kwCampaignUiActive() then
+        -- Retail KW 1.2 UIComponentCampaign (0x0046C09B) + Campaign.apt (0x3710..0x37f0):
+        -- FROM_WON_GAME (5) opens MissionSummary; FROM_LOSS_GAME (6) and FROM_QUIT_GAME (7) return directly to SelectMission.
+        if cm.lastWon == true and shell.has("missionsummary") and shell.start("missionsummary", {
+          faction = cm.faction,
+          mission = cm.mission,
+          difficulty = cm.difficulty,
+          won = true,
+          missionCount = cm.missionCount,
+          postgame = record,
+          fromLiveVictory = true,
+          wonLastAvailMission = (cm.wonLastAvailMission == true),
+          justCompletedCampaign = (cm.justCompletedCampaign == true),
+          secondaryComplete = (cm.lastSecondaryComplete == true),
+          newIntelComplete = (cm.lastNewIntelComplete == true),
+          missedIntelCount = tonumber(cm.lastMissedIntelCount) or 0,
+          victoryMovieFiles = cm.victoryMovieFiles,
+          objectives = cm.lastObjectives,
+          gatheredIntel = cm.lastGatheredIntel,
+        }) then
+          return
+        end
+        if shell.has("campaign") and shell.start("campaign", {
+          faction = cm.faction,
+          lostGame = (cm.lastDefeated == true),
+        }) then
+          return
+        end
+      end
       if shell.has("missionsummary") and shell.start("missionsummary", {
         faction = cm.faction,
         mission = cm.mission,
