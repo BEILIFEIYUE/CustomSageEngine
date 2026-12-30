@@ -87,6 +87,8 @@ struct Playback
 	ma_decoder decoder;           // streams
 	bool decoderInit = false;
 	std::vector<unsigned char> streamData;   // streams: the whole compressed file
+	float appliedGain = -1.0f;    // last target gain sent to this slot's fader
+	ma_uint64 fadeInEndFrame = 0; // engine frame at which initial anti-click fade-in completes
 };
 
 struct Voice
@@ -215,23 +217,66 @@ void unregisterVoice(Voice *v)
 // --- master output --------------------------------------------------------------
 // Runs on the audio thread after all voices are mixed.
 //
-// The game's mix runs hot: in the shell map battle, cannon fire and explosions
-// sum to 1.4x full scale. Clipping that (hard, or with a waveshaper) is the
-// "blown out" crackle on every shot. Instead the output gets a fixed headroom
-// (kMasterGain) and a stereo-linked peak limiter: gain drops within ~1 ms when
-// a peak would pass the ceiling and recovers over ~150 ms, so loud moments get
-// quieter instead of distorted. A final clamp only catches what the 1 ms attack
-// lets through.
+// The game's mix runs hot: in heavy combat, simultaneous cannon fire and multi-layer
+// explosions easily sum to 2x-4x full scale. A zero-lookahead limiter lets the first
+// 1-2 ms of every transient hit the hard clamp (audible crackle) and modulates low-
+// frequency explosion waveforms across zero crossings. Instead we use a fixed 0.70
+// headroom followed by a true 4 ms lookahead stereo/multichannel-linked peak limiter
+// with a 20 ms peak-hold window and 150 ms smooth release: gain glides down cleanly
+// over the 4 ms preceding any transient peak so zero samples ever clip, while the
+// 20 ms hold prevents audio-rate waveform riding on bass booms and concurrent loops.
 const float kMasterGain = 0.7f;
 const float kCeiling = 0.95f;
-float g_limiterGain = 1.0f;
+
+enum
+{
+	MAX_LIMITER_CHANNELS = 8,
+	MAX_LOOKAHEAD_FRAMES = 1024,   // >= 4 ms up to 192 kHz (192 frames at 48 kHz)
+};
+
+struct LookaheadLimiter
+{
+	float audioRing[MAX_LOOKAHEAD_FRAMES * MAX_LIMITER_CHANNELS] = {};
+	float targetRing[MAX_LOOKAHEAD_FRAMES] = {};
+	ma_uint32 lookaheadFrames = 0;
+	ma_uint32 holdFrames = 0;
+	ma_uint32 ringPos = 0;
+	ma_uint32 overCeilingCount = 0;
+	ma_uint32 holdRemaining = 0;
+	ma_uint32 configuredRate = 0;
+	ma_uint32 configuredChannels = 0;
+	float gain = 1.0f;
+
+	void reset(ma_uint32 rate, ma_uint32 channels)
+	{
+		configuredRate = rate;
+		configuredChannels = channels;
+		ma_uint32 la = rate > 0 ? (rate * 4u + 500u) / 1000u : 192u;
+		if (la < 16u) la = 16u;
+		if (la > MAX_LOOKAHEAD_FRAMES) la = MAX_LOOKAHEAD_FRAMES;
+		lookaheadFrames = la;
+		holdFrames = rate > 0 ? (rate * 20u + 500u) / 1000u : 960u;
+		ringPos = 0;
+		overCeilingCount = 0;
+		holdRemaining = 0;
+		gain = 1.0f;
+		std::memset(audioRing, 0, sizeof(audioRing));
+		for (ma_uint32 i = 0; i < MAX_LOOKAHEAD_FRAMES; ++i)
+			targetRing[i] = 1.0f;
+	}
+};
+
+LookaheadLimiter g_limiter;
 
 FILE *g_record = nullptr;   // MILES_EMU_RECORD=<file.raw>: final output, f32 interleaved
 bool g_mute = false;        // MILES_EMU_MUTE=1: everything plays, but the device gets silence (tests)
 
 // Mixer timing (MILES_EMU_TRACE): a callback that arrives much later than one
 // period after the previous one means the device ran dry (an audible dropout).
+// Sub-millisecond back-to-back split chunks from miniaudio's stack converter
+// are coalesced into one device wakeup period.
 LARGE_INTEGER g_lastCallback = {};
+ma_uint64 g_wakeupFrames = 0;
 unsigned g_lateCallbacks = 0, g_callbacks = 0, g_limitedFrames = 0;
 double g_worstGapMs = 0.0;
 
@@ -242,11 +287,22 @@ void noteCallbackTiming(ma_uint64 frameCount)
 	::QueryPerformanceFrequency(&freq);
 	if (g_lastCallback.QuadPart != 0) {
 		const double gapMs = double(now.QuadPart - g_lastCallback.QuadPart) * 1000.0 / double(freq.QuadPart);
-		const double periodMs = double(frameCount) * 1000.0 / double(ma_engine_get_sample_rate(&g_engine));
-		if (gapMs > g_worstGapMs) g_worstGapMs = gapMs;
-		if (gapMs > periodMs * 2.5) ++g_lateCallbacks;
+		if (gapMs < 2.0) {
+			g_wakeupFrames += frameCount;
+			g_lastCallback = now;
+		} else {
+			const double chunkMs = double(g_wakeupFrames > 0 ? g_wakeupFrames : frameCount)
+				* 1000.0 / double(ma_engine_get_sample_rate(&g_engine));
+			const double periodMs = chunkMs > 20.0 ? chunkMs : 20.0;
+			if (gapMs > g_worstGapMs) g_worstGapMs = gapMs;
+			if (gapMs > periodMs * 2.5) ++g_lateCallbacks;
+			g_wakeupFrames = frameCount;
+			g_lastCallback = now;
+		}
+	} else {
+		g_wakeupFrames = frameCount;
+		g_lastCallback = now;
 	}
-	g_lastCallback = now;
 	if (++g_callbacks % 500 == 0)
 		trace("mixer: %u callbacks, %u late, worst gap %.1f ms, %u frames limited",
 			g_callbacks, g_lateCallbacks, g_worstGapMs, g_limitedFrames);
@@ -257,27 +313,91 @@ void masterOutput(void *, float *frames, ma_uint64 frameCount)
 	if (traceOn())
 		noteCallbackTiming(frameCount);
 	const ma_uint32 channels = ma_engine_get_channels(&g_engine);
-	const float rate = float(ma_engine_get_sample_rate(&g_engine));
-	const float attack = 1.0f - std::exp(-1.0f / (0.001f * rate));
+	const ma_uint32 rateU32 = ma_engine_get_sample_rate(&g_engine);
+	if (channels == 0 || channels > MAX_LIMITER_CHANNELS || rateU32 == 0)
+		return;
+	if (g_limiter.configuredRate != rateU32 || g_limiter.configuredChannels != channels || g_limiter.lookaheadFrames == 0)
+		g_limiter.reset(rateU32, channels);
+
+	const float rate = float(rateU32);
 	const float release = 1.0f - std::exp(-1.0f / (0.150f * rate));
-	float g = g_limiterGain;
+	const ma_uint32 L = g_limiter.lookaheadFrames;
+	ma_uint32 pos = g_limiter.ringPos;
+	ma_uint32 overCount = g_limiter.overCeilingCount;
+	ma_uint32 holdRem = g_limiter.holdRemaining;
+	float g = g_limiter.gain;
+
 	for (ma_uint64 f = 0; f < frameCount; ++f) {
 		float *x = frames + f * channels;
+		float inSamples[MAX_LIMITER_CHANNELS];
 		float peak = 0.0f;
 		for (ma_uint32 c = 0; c < channels; ++c) {
-			x[c] *= kMasterGain;
-			const float a = x[c] < 0.0f ? -x[c] : x[c];
+			const float v = x[c] * kMasterGain;
+			inSamples[c] = v;
+			const float a = v < 0.0f ? -v : v;
 			if (a > peak) peak = a;
 		}
-		const float want = peak > kCeiling ? kCeiling / peak : 1.0f;
-		g += (want < g ? attack : release) * (want - g);
-		if (g < 0.999f) ++g_limitedFrames;
+		const float inTarget = peak > kCeiling ? (kCeiling / peak) : 1.0f;
+
+		float *slotAudio = g_limiter.audioRing + size_t(pos) * channels;
+		const float outTarget = g_limiter.targetRing[pos];
+		if (outTarget < 1.0f && overCount > 0)
+			--overCount;
+		if (g > outTarget)
+			g = outTarget;
+		if (g < 0.999f)
+			++g_limitedFrames;
 		for (ma_uint32 c = 0; c < channels; ++c) {
-			const float y = x[c] * g;
+			const float y = slotAudio[c] * g;
 			x[c] = y > 1.0f ? 1.0f : (y < -1.0f ? -1.0f : y);
+			slotAudio[c] = inSamples[c];
+		}
+		g_limiter.targetRing[pos] = inTarget;
+		if (inTarget < 1.0f)
+			++overCount;
+		if (++pos >= L)
+			pos = 0;
+
+		float minTarget = 1.0f;
+		float minSlope = 0.0f;
+		if (overCount > 0) {
+			ma_uint32 idx = pos;
+			for (ma_uint32 d = 1; d <= L; ++d) {
+				const float t = g_limiter.targetRing[idx];
+				if (t < minTarget)
+					minTarget = t;
+				if (t < g) {
+					const float s = (t - g) / float(d);
+					if (s < minSlope)
+						minSlope = s;
+				}
+				if (++idx >= L)
+					idx = 0;
+			}
+		}
+
+		if (minSlope < 0.0f) {
+			g += minSlope;
+			if (g < minTarget)
+				g = minTarget;
+			holdRem = g_limiter.holdFrames;
+		} else if (minTarget <= g + 1.0e-5f) {
+			g = minTarget;
+			holdRem = g_limiter.holdFrames;
+		} else if (holdRem > 0) {
+			--holdRem;
+		} else {
+			g += release * (minTarget - g);
+			if (g > minTarget)
+				g = minTarget;
 		}
 	}
-	g_limiterGain = g;
+
+	g_limiter.ringPos = pos;
+	g_limiter.overCeilingCount = overCount;
+	g_limiter.holdRemaining = holdRem;
+	g_limiter.gain = g;
+
 	if (g_record != nullptr)
 		std::fwrite(frames, sizeof(float), size_t(frameCount * channels), g_record);
 	if (g_mute)
@@ -301,6 +421,8 @@ void releasePlayback(Playback &p)
 		p.decoderInit = false;
 	}
 	std::vector<unsigned char>().swap(p.streamData);
+	p.appliedGain = -1.0f;
+	p.fadeInEndFrame = 0;
 }
 
 // Releases both playbacks of the voice (hard stop).
@@ -316,10 +438,23 @@ void releaseSound(Voice *v)
 }
 
 // Ends a sound with a 5 ms fade instead of cutting the waveform mid-cycle,
-// which clicks.
+// which clicks. Also fades any still-audible retired chain tail in the other slot.
 void stopWithFade(Voice *v)
 {
-	ma_sound_stop_with_fade_in_pcm_frames(&v->pb().sound, ma_engine_get_sample_rate(&g_engine) / 200);
+	const ma_uint64 fadeFrames = std::max<ma_uint32>(1u, ma_engine_get_sample_rate(&g_engine) / 200u);
+	const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&g_engine);
+	Playback &cur = v->pb();
+	if (cur.soundInit) {
+		if (ma_node_get_state_time(&cur.sound, ma_node_state_started) > now)
+			ma_sound_stop(&cur.sound);
+		else if (ma_sound_is_playing(&cur.sound))
+			ma_sound_stop_with_fade_in_pcm_frames(&cur.sound, fadeFrames);
+	}
+	Playback &other = v->slot[v->cur ^ 1];
+	if (other.soundInit && ma_sound_is_playing(&other.sound)) {
+		if (ma_node_get_state_time(&other.sound, ma_node_state_stopped) > now + fadeFrames)
+			ma_sound_stop_with_fade_in_pcm_frames(&other.sound, fadeFrames);
+	}
 }
 
 // The previous sound is still playing out its tail and a new one is about to be
@@ -368,18 +503,28 @@ bool initSound(Voice *v, ma_data_source *source)
 	// done here instead (applyMix), to keep the Miles min/max distance model.
 	const bool spatial = v->kind == VK_SAMPLE3D;
 	const ma_uint32 flags = spatial ? 0 : MA_SOUND_FLAG_NO_SPATIALIZATION;
-	if (ma_sound_init_from_data_source(&g_engine, source, flags, nullptr, &v->pb().sound) != MA_SUCCESS) {
+	Playback &p = v->pb();
+	if (ma_sound_init_from_data_source(&g_engine, source, flags, nullptr, &p.sound) != MA_SUCCESS) {
 		setError("ma_sound_init_from_data_source failed");
 		return false;
 	}
-	v->pb().soundInit = true;
-	ma_sound_set_pan_mode(&v->pb().sound, ma_pan_mode_pan);
+	p.soundInit = true;
+	// Initialize the node's fader to 0 while still stopped so a subsequent relative
+	// fade (-1 -> target) before the audio thread's first pass can never read
+	// ma_fader_init's default 1.0f and blast a 10 ms full-scale spike.
+	ma_fader_set_fade(&p.sound.engineNode.fader, 0.0f, 0.0f, 0);
+	p.appliedGain = -1.0f;
+	p.fadeInEndFrame = 0;
+	// Use balance mode (attenuate opposite channel, <= 1.0x gain), matching Miles'
+	// AIL_set_sample_volume_pan; ma_pan_mode_pan folds the opposite channel in on
+	// top of the panned channel, boosting panned mono/stereo sounds up to 2.0x (+6 dB).
+	ma_sound_set_pan_mode(&p.sound, ma_pan_mode_balance);
 	if (spatial) {
-		ma_sound_set_attenuation_model(&v->pb().sound, ma_attenuation_model_none);
-		ma_sound_set_doppler_factor(&v->pb().sound, 0.0f);
-		ma_sound_set_position(&v->pb().sound, v->position[0], v->position[1], v->position[2]);
+		ma_sound_set_attenuation_model(&p.sound, ma_attenuation_model_none);
+		ma_sound_set_doppler_factor(&p.sound, 0.0f);
+		ma_sound_set_position(&p.sound, v->position[0], v->position[1], v->position[2]);
 	}
-	ma_sound_set_end_callback(&v->pb().sound, onSoundEnd, v);
+	ma_sound_set_end_callback(&p.sound, onSoundEnd, v);
 	return true;
 }
 
@@ -404,30 +549,49 @@ float positionalGain(const Voice *v)
 	return 1.0f;
 }
 
+float computeVoiceGain(const Voice *v)
+{
+	float gain = v->volume;
+	if (v->kind == VK_SAMPLE3D)
+		gain *= positionalGain(v) * (1.0f - 0.5f * clamp01(v->occlusion));
+	return clamp01(gain);
+}
+
 void applyMix(Voice *v)
 {
-	if (!v->pb().soundInit)
+	Playback &p = v->pb();
+	if (!p.soundInit)
 		return;
-	float gain = v->volume;
-	if (v->kind == VK_SAMPLE3D) {
-		gain *= positionalGain(v) * (1.0f - 0.5f * clamp01(v->occlusion));
-		ma_sound_set_position(&v->pb().sound, v->position[0], v->position[1], v->position[2]);
-	}
-	// Gain goes through the sound's fader: a playing sound glides to the new gain
-	// over ~10 ms (3D sounds get a new gain every frame as units and the camera
-	// move; stepping it causes clicks), a sound that is not playing snaps to it.
-	const float target = clamp01(gain);
+	if (v->kind == VK_SAMPLE3D)
+		ma_sound_set_position(&p.sound, v->position[0], v->position[1], v->position[2]);
+	const float target = computeVoiceGain(v);
 	v->lastGain = target;
-	if (v->started && !v->paused && ma_sound_is_playing(&v->pb().sound)) {
-		const ma_uint32 rate = ma_engine_get_sample_rate(&g_engine);
-		ma_sound_set_fade_in_pcm_frames(&v->pb().sound, -1.0f, target, rate / 100);
+	if (v->started && !v->paused) {
+		const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&g_engine);
+		if ((ma_sound_is_playing(&p.sound) || now < p.fadeInEndFrame)
+			&& std::fabs(target - p.appliedGain) > 1.0e-4f) {
+			const ma_uint32 rate = ma_engine_get_sample_rate(&g_engine);
+			if (now < p.fadeInEndFrame) {
+				// Preserve the 0.0f start of an in-flight or scheduled anti-click fade-in.
+				const ma_uint64 startFrame = ma_node_get_state_time(&p.sound, ma_node_state_started);
+				const ma_uint64 baseFrame = startFrame > now ? startFrame : now;
+				const ma_uint64 rem = p.fadeInEndFrame > baseFrame ? (p.fadeInEndFrame - baseFrame) : 1;
+				ma_sound_set_fade_in_pcm_frames(&p.sound, 0.0f, target, rem);
+			} else {
+				ma_sound_set_fade_in_pcm_frames(&p.sound, -1.0f, target, std::max<ma_uint32>(1u, rate / 100u));
+			}
+			p.appliedGain = target;
+		}
+	} else if (v->started && v->paused) {
+		ma_sound_set_fade_in_pcm_frames(&p.sound, target, target, 0);
+		p.appliedGain = target;
 	} else {
-		ma_sound_set_fade_in_pcm_frames(&v->pb().sound, target, target, 0);
+		p.appliedGain = -1.0f;
 	}
 	if (v->kind != VK_SAMPLE3D)
-		ma_sound_set_pan(&v->pb().sound, v->pan * 2.0f - 1.0f);
+		ma_sound_set_pan(&p.sound, clamp01(v->pan) * 2.0f - 1.0f);
 	if (v->nativeRate > 0 && v->playbackRate > 0)
-		ma_sound_set_pitch(&v->pb().sound, static_cast<float>(v->playbackRate) / static_cast<float>(v->nativeRate));
+		ma_sound_set_pitch(&p.sound, static_cast<float>(v->playbackRate) / static_cast<float>(v->nativeRate));
 }
 
 // --- WAV images -------------------------------------------------------------------
@@ -696,28 +860,58 @@ bool attachImage(Voice *v, const void *image)
 
 void startVoice(Voice *v)
 {
-	if (!v->pb().soundInit)
+	Playback &p = v->pb();
+	if (!p.soundInit)
 		return;
 	v->ended = false;
 	v->started = false;
 	v->paused = false;
-	ma_sound_set_stop_time_in_pcm_frames(&v->pb().sound, ~ma_uint64(0));
-	applyMix(v);
+	ma_sound_set_stop_time_in_pcm_frames(&p.sound, ~ma_uint64(0));
+	if (v->kind == VK_SAMPLE3D)
+		ma_sound_set_position(&p.sound, v->position[0], v->position[1], v->position[2]);
+	if (v->kind != VK_SAMPLE3D)
+		ma_sound_set_pan(&p.sound, clamp01(v->pan) * 2.0f - 1.0f);
+	if (v->nativeRate > 0 && v->playbackRate > 0)
+		ma_sound_set_pitch(&p.sound, static_cast<float>(v->playbackRate) / static_cast<float>(v->nativeRate));
+
+	const float target = computeVoiceGain(v);
+	v->lastGain = target;
+	const ma_uint32 rate = ma_engine_get_sample_rate(&g_engine);
+	const ma_uint64 fadeFrames = std::max<ma_uint32>(1u, rate / 500u);   // 2 ms anti-click ramp
+	const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&g_engine);
+
 	if (v->chainPending) {
-		// Continues a chain: start on the exact frame the previous sound ends.
-		ma_sound_set_start_time_in_pcm_frames(&v->pb().sound, v->endTime);
 		v->chainPending = false;
+		Playback &old = v->slot[v->cur ^ 1];
+		if (v->endTime > now + fadeFrames && old.soundInit && ma_sound_is_playing(&old.sound)) {
+			// Seamless 2 ms constant-gain micro-crossfade across the splice point so
+			// multi-part and loop chains (e.g. tank treads) never click or drop out.
+			const ma_uint64 chainStart = v->endTime - fadeFrames;
+			ma_sound_set_stop_time_with_fade_in_pcm_frames(&old.sound, v->endTime, fadeFrames);
+			ma_sound_set_start_time_in_pcm_frames(&p.sound, chainStart);
+			ma_sound_set_fade_in_pcm_frames(&p.sound, 0.0f, target, fadeFrames);
+			p.fadeInEndFrame = v->endTime;
+		} else {
+			if (old.soundInit && ma_sound_is_playing(&old.sound))
+				ma_sound_stop_with_fade_in_pcm_frames(&old.sound, fadeFrames);
+			ma_sound_set_start_time_in_pcm_frames(&p.sound, 0);
+			ma_sound_set_fade_in_pcm_frames(&p.sound, 0.0f, target, fadeFrames);
+			p.fadeInEndFrame = now + fadeFrames;
+		}
 	} else {
 		// Fade in over 2 ms: samples rarely start at a zero crossing, and a hard
 		// start clicks.
-		ma_sound_set_fade_in_pcm_frames(&v->pb().sound, 0.0f, v->lastGain, ma_engine_get_sample_rate(&g_engine) / 500);
+		ma_sound_set_start_time_in_pcm_frames(&p.sound, 0);
+		ma_sound_set_fade_in_pcm_frames(&p.sound, 0.0f, target, fadeFrames);
+		p.fadeInEndFrame = now + fadeFrames;
 	}
+	p.appliedGain = target;
 	v->endNotified = false;
 	v->started = true;
 	// Miles loop count 0 = forever: let miniaudio loop without a gap.
-	ma_sound_set_looping(&v->pb().sound, v->loopCount == 0 ? MA_TRUE : MA_FALSE);
-	ma_sound_seek_to_pcm_frame(&v->pb().sound, 0);
-	ma_sound_start(&v->pb().sound);
+	ma_sound_set_looping(&p.sound, v->loopCount == 0 ? MA_TRUE : MA_FALSE);
+	ma_sound_seek_to_pcm_frame(&p.sound, 0);
+	ma_sound_start(&p.sound);
 }
 
 // --- service thread -----------------------------------------------------------------
@@ -851,6 +1045,21 @@ void AIL_shutdown(void)
 		ma_engine_uninit(&g_engine);
 		g_engineInit = false;
 	}
+	if (g_callbacks > 0) {
+		trace("mixer: %u callbacks, %u late, worst gap %.1f ms, %u frames limited (final)",
+			g_callbacks, g_lateCallbacks, g_worstGapMs, g_limitedFrames);
+	}
+	g_lastCallback = {};
+	g_wakeupFrames = 0;
+	g_lateCallbacks = 0;
+	g_callbacks = 0;
+	g_limitedFrames = 0;
+	g_worstGapMs = 0.0;
+	if (g_record != nullptr) {
+		std::fclose(g_record);
+		g_record = nullptr;
+	}
+	g_limiter.configuredRate = 0;
 	g_driverOpen = false;
 	if (g_wake != nullptr) {
 		::CloseHandle(g_wake);
@@ -1023,9 +1232,18 @@ void AIL_stop_sample(HSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sampleOf(sample)) {
-		if (v->pb().soundInit)
-			ma_sound_stop(&v->pb().sound);
-		v->paused = v->started;
+		if (v->eos == nullptr) {
+			// MilesAudioManager clears the EOS callback right before stopping a voice
+			// to release it: fade out over 5 ms instead of cutting mid-cycle.
+			if (v->pb().soundInit && !v->endNotified)
+				stopWithFade(v);
+			v->started = false;
+			v->paused = false;
+		} else {
+			if (v->pb().soundInit)
+				ma_sound_stop(&v->pb().sound);
+			v->paused = v->started;
+		}
 	}
 }
 
@@ -1036,6 +1254,7 @@ void AIL_resume_sample(HSAMPLE sample)
 		if (v->pb().soundInit && v->started) {
 			v->paused = false;
 			ma_sound_start(&v->pb().sound);
+			applyMix(v);
 		}
 	}
 }
@@ -1258,9 +1477,18 @@ void AIL_stop_3D_sample(H3DSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sample3DOf(sample)) {
-		if (v->pb().soundInit)
-			ma_sound_stop(&v->pb().sound);
-		v->paused = v->started;
+		if (v->eos3D == nullptr) {
+			// MilesAudioManager clears the 3D EOS callback right before stopping a voice
+			// to release it: fade out over 5 ms instead of cutting mid-cycle.
+			if (v->pb().soundInit && !v->endNotified)
+				stopWithFade(v);
+			v->started = false;
+			v->paused = false;
+		} else {
+			if (v->pb().soundInit)
+				ma_sound_stop(&v->pb().sound);
+			v->paused = v->started;
+		}
 	}
 }
 
@@ -1271,6 +1499,7 @@ void AIL_resume_3D_sample(H3DSAMPLE sample)
 		if (v->pb().soundInit && v->started) {
 			v->paused = false;
 			ma_sound_start(&v->pb().sound);
+			applyMix(v);
 		}
 	}
 }

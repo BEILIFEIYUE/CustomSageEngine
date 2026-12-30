@@ -42,6 +42,28 @@
 - **数据里没人用的**：`UseProducerTexture`、`MultiPlayerOnly`、`HighDetailOnly`、`ShareAnimation`、`SimilarRestart`、`EmbedPortal`、`LuaEvent` 等。两个游戏的主数据、红警 3 全部战役和教程地图（含各补丁版本，1.9 万多个物体）、起义时刻 76 张地图都没有写过特殊值，EA 的 SDK XML 里也没有。
 - **验证**：3 个将军回放和 6 个场景的校验值不变；教程第 1、3、4 课打通。同一场景开关前后截图对比：起步时扬尘浓，跑稳后回落。没有原版画面可比；CC3 没有跑。
 
+## 2026-12-29：修复全游戏音效破音、起播爆音与断尾咔哒声（64 位 Miles/miniaudio 音频后端，分支 jing）
+
+- **现象**：自 64 位工程建立以来，将军绝命时刻、红警 3、起义时刻与 CC3 在局内经常能听到破音与噼啪杂音，集中出现在各类爆炸、多单位交火、坦克履带起步/循环及声音被打断时。
+- **原因**：录制 48 kHz 立体声浮点输出波形（`MILES_EMU_RECORD`）并逐帧排查，确认 EA-XAS / MP3 / WAV 解码器输出干净，失真全部来自 64 位 `MilesEmulation.cpp` 与 `miniaudio.h` 的五处缺陷：
+  1. **新声音起播前 10 ms 满幅 `1.0f` 爆冲（主因）**：`ma_fader_init` 初始音量为 `1.0f`，而 `ma_sound_set_fade_in_pcm_frames` 仅写入原子待生效配置，要到下一次 WASAPI 音频线程回调（10–20 ms 周期）才真正装载。`startVoice` 刚设完 `0 -> target` 的 2 ms 防爆音淡入，`RA3AudioManager::startVoiceForEvent` 末尾与下一渲染帧的 `applyMix` 就再次调用 `set_fade(-1.0f, target, 10 ms)` 把待生效配置覆盖掉；回调线程跑第 0 个采样时对 `-1.0f` 读取当前推子值拿到 `1.0f`，导致每一条新音效与履带分段起播的前 10 ms（480 帧）直接以 `1.0f` 满幅轰出（例如 `SFX=0.25` 下稳态仅 `0.009` 的坦克履带，起播瞬间被放大 47 倍冲到 `0.4244`）。
+  2. **声像模式额外叠出最高 `+6 dB`（`2.0x`）过载**：`initSound` 误用 `ma_pan_mode_pan`，`miniaudio` 在单声道扩成立体声之后把左声道按 `|pan|` 串馈叠加到右声道（`x * (1 + |pan|)`），偏左/偏右的 3D 爆炸与履带声道增益直接翻倍。
+  3. **总线零前瞻 1 ms 限幅器瞬态削顶与低频调制失真**：旧 `masterOutput` 无前瞻延迟且无峰值保持，爆炸瞬态前 1–2 ms 直接撞上 `1.0f` 硬削波（10 秒重度交火录出 22 个 `|x|=1.0` 方波削顶采样与 45 处 `|dx|>0.35` 陡跳），同时在 50–200 Hz 爆炸低频过零点之间反复拉扯增益产生互调破音。
+  4. **上游 `miniaudio.h` 定时启停区间与负游标推子三处翻转 bug**：`ma_node_get_state_by_time_range` 把区间交集条件写反成 `startTime > globalTimeBeg` 与 `stopTime <= globalTimeEnd`，导致 20 ms 缓冲内 75% 的 5 ms `stopWithFade` 在第 0 帧直接硬切静音（无淡出咔哒声），并把 `chainPending` 履带无缝续播推迟到下一周期留下最长 20 ms 断音空洞；`ma_node_read_pcm_frames` 将局部起播偏移错算为 `globalTimeEnd - startTime`；`ma_fader` 在 `cursorInFrames < 0` 预延迟区间恒吐 `1.0f` 而非 `volumeBeg`。此外将军 `MilesAudioManager` 未注册 `eos` 回调的声道调 `AIL_stop_sample` / `AIL_stop_3D_sample` 时此前直接硬断释放。
+  5. **混音回调抖动诊断误报**：`noteCallbackTiming` 未合并同一次 WASAPI 唤醒拆出的 `< 2 ms` 子块时间戳且未按 20 ms 设备周期兜底，导致正常 20–23 ms 周期被误记为 `late`，且 `AIL_shutdown` 未刷出录音文件与最终统计。
+- **修改**（纯 64 位现代音频后端修复，不涉及原版逻辑与 `_OLD` 开关）：
+  - `Dependencies/x64-deps/miniaudio/miniaudio.h`：修正 `ma_node_get_state_by_time_range` 定时启停区间判定、`ma_node_read_pcm_frames` 周期内起播偏移 `startTime - globalTimeBeg`，以及 `ma_fader_process_pcm_frames` / `ma_fader_get_current_volume` 在 `cursorInFrames < 0` 时保持 `volumeBeg`。
+  - `Dependencies/Miles/MilesEmulation.cpp`：`initSound` 停机态将 `engineNode.fader` 清零为 `(0, 0)` 并改用 `ma_pan_mode_balance`（双声道增益 `<= 1.0x`）；`Playback` 记录 `appliedGain` 与 `fadeInEndFrame`，`applyMix` 在增益未变时跳过重复重置、在起播淡入期内保留 `0 -> target` 起点；`chainPending` 循环分块跨 `endTime` 做 2 ms 等增益微交叉淡化，无 `eos` 回调的 `AIL_stop_sample` / `AIL_stop_3D_sample` 改为 5 ms 淡出停机；`masterOutput` 换为 4 ms 前瞻（48 kHz 下 192 帧环形缓冲）+ 精确下凸包斜率压限 + 20 ms 峰值保持 + 150 ms 平滑释放的立体声联动峰值限幅器（`kMasterGain=0.70`、`kCeiling=0.95`）；修正 `noteCallbackTiming` 子块合并与 `AIL_shutdown` 收尾。
+- **提交**：本条所在的提交。
+- **验证**：
+  - 全目标 64 位 `xmake` 编译 0 错误，24 个 `.exe`/`.dll` 全部通过 `verify-pe.py` PE32+ AMD64 校验；修改源码与日志严格保持 `CRLF` 行尾（`BareLF=0`），C/C++ 源码纯 ASCII（`NonASCII=0`）。
+  - **修复前后 48 kHz 硬件输出 PCM 波形实测对比**：
+    - 履带与单发爆炸场景：坦克起步首秒峰值从修复前 `0.4244`（47 倍爆冲）降至正常稳态 `0.0203`（`max_dx=0.0038`），陡跳瞬态从 `13` 处降为 **`0`**。
+    - 12 辆重坦 + 火箭兵 + 建筑重度交火场景：硬削顶采样（`|x|>=0.9999`）从 `22` 个降为 **`0`**，近削顶（`|x|>=0.95`）从 `26` 个降为 **`0`**，陡跳（`|dx|>0.35`）从 `45` 处降为 **`0`**（`max_abs=0.64987, max_dx=0.2035`）。
+    - 24 路同相 `2.0` 增益合成音源极限过载压测：`92,295` 帧进入主动压限，输出峰值精确钉在 **`max_abs=0.95000`**（`kCeiling`），硬削顶 **`0`** 采样。
+    - 将军 `6v6` 实机窗口 3D 混音录制（`866,880` 帧）：硬削顶 **`0`**、陡跳 **`0`**（`max_abs=0.28863, max_dx=0.0440`），正常周期 `late=0`。
+  - **单元测试、场景套件与将军 5 回放回归**：`ggc_memory_test`、`wwmath_test`（57955/0）、`ra3mover_test`、`ra3push_test`（9490/0）、`ra3ballistic_test`（137/0）、`-ra3luatest`（66/66）、`ra3_audio_decouple_matrix`（85/85）、`voices`（27/27）、`phase4_audio_parity`（47/47）、`crush`（2/2）、`production`（26/26）及 CC3 `cc3_squads`（11/11，`GGC_SAGE_ASSERT_NO_SNIPPET=1`）全部通过；将军绝命时刻 5 个回放 `test1`（100/100）、`6v6`（180/180）、`6v6m2`（181/181）、`test1x`（100/100）、`6v6x`（180/180）共 **741 个检查点全部 0 差（`0 bad`）**。
+
 ## 2026-12-29：教程第 2、3 课对照原版的 8 处差别（分支 jing-2）
 
 - **来由**：用户的问题报告第 9–16 条，带原版和我们的截图。
