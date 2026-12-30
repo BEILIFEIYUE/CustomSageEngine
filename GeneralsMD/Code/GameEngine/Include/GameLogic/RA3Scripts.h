@@ -267,4 +267,13 @@ Bool terrainHidden();
 void makeAskedSave();						///< between two frames: the saved game a script asked for
 Int counterOf(const std::string &key);		///< the scripts' counter (a timer's: its frames left), by the key they keep it under
 
+// Guarded Kane's Wrath 1.02 Global Conquest strategic script helpers (GGC_KW_METAGAME_AI_SCRIPT_OLD)
+std::string startMetagameTurnTimer(const AsciiString &rawName, Int turns);
+void decrementTimerByKey(const std::string &key);
+void setScopedCounterValue(const AsciiString &rawName, Int value);
+Object *resolveScopedUnit(const AsciiString &rawName);
+Team *resolveScopedTeam(const AsciiString &rawTeamName);
+Bool isPointInScopedTriggerArea(const Coord3D &pos, const AsciiString &areaName);
+Bool objectMatchesScriptKindOf(const Object *obj, const AsciiString &kindOfName);
+
 } // namespace RA3Scripts

@@ -26,6 +26,8 @@ local function screenDefs()
     loadscreen         = { screen = "loadscreen",         module = "cnc3.loadscreen", mode = "mp" },
     loadscreenimage    = { screen = "loadscreenimage",    module = "cnc3.loadscreen", mode = "image" },
     loadscreencampaign = { screen = "loadscreencampaign", module = "cnc3.loadscreen", mode = "campaign" },
+    kw_metagame        = kw and { screen = "metagamelobby", module = "cnc3.kw_metagame_lobby" } or nil,
+    kw_strikeforce     = kw and { screen = "strikeforce",   module = "cnc3.kw_strikeforce" } or nil,
   }
 end
 

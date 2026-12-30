@@ -47,17 +47,31 @@ local function check()
     played = true
     replaying = game.replay() ~= nil
     shell.stop()
-    if not ui.screen("tacticalhud") then
-      local useCc3Hud = not game.ruleSwitch or game.ruleSwitch("GGC_CC3_TACTICAL_HUD_OLD")
-      local hudModule = useCc3Hud and "cnc3.tactical" or "hud.tactical"
-      local okHud, tactical = pcall(require, hudModule)
-      if okHud and tactical then
-        ui.show("tacticalhud", nil, tactical)
-      else
-        print("cnc3.main: failed to load " .. hudModule .. ": " .. tostring(tactical))
+    local isKwStrategic = game.kwMeta and game.kwMeta.isStrategic and game.kwMeta.isStrategic()
+    if isKwStrategic then
+      ui.hide("tacticalhud")
+      if not ui.screen("metagamehud") then
+        local okMg, mgHud = pcall(require, "cnc3.kw_metagame_hud")
+        if okMg and mgHud then
+          ui.show("metagamehud", nil, mgHud)
+        else
+          print("cnc3.main: failed to load cnc3.kw_metagame_hud: " .. tostring(mgHud))
+        end
+      end
+    else
+      ui.hide("metagamehud")
+      if not ui.screen("tacticalhud") then
+        local useCc3Hud = not game.ruleSwitch or game.ruleSwitch("GGC_CC3_TACTICAL_HUD_OLD")
+        local hudModule = useCc3Hud and "cnc3.tactical" or "hud.tactical"
+        local okHud, tactical = pcall(require, hudModule)
+        if okHud and tactical then
+          ui.show("tacticalhud", nil, tactical)
+        else
+          print("cnc3.main: failed to load " .. hudModule .. ": " .. tostring(tactical))
+        end
       end
     end
-    if not ui.screen("tacticalhud") and ui.screen("notificationpopup") == nil then
+    if not ui.screen("tacticalhud") and not ui.screen("metagamehud") and ui.screen("notificationpopup") == nil then
       -- Ensure ESC can always return to shell if tacticalhud manifest is absent
       ui.show("notificationpopup", nil, fallbackInGameController)
       local np = ui.screen("notificationpopup")
@@ -73,6 +87,7 @@ local function check()
         end
       end
       ui.hide("tacticalhud")
+      ui.hide("metagamehud")
     end
     local info = game.loadInfo and game.loadInfo() or {}
     local cm = game.campaignMission and game.campaignMission() or nil
@@ -90,6 +105,7 @@ local function check()
       end
     end
     ui.hide("tacticalhud")
+    ui.hide("metagamehud")
     if ui.screen("notificationpopup") then
       ui.hide("notificationpopup")
     end

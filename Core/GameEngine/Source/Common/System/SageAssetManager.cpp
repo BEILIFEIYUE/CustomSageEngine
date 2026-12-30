@@ -472,13 +472,18 @@ void SageAssetManager::loadAdditionalMaps()
 	}
 }
 
-Bool SageAssetManager::loadMapStreams(const AsciiString &mapFolder)
+Bool SageAssetManager::loadMapStreams(const AsciiString &mapFolder, const char *extraManifestPath)
 {
 	unloadMapStreams();
 	std::string path = mapFolder.str();
 	while (!path.empty() && (path.back() == '\\' || path.back() == '/'))
 		path.pop_back();
 	const size_t before = m_db.messages().size();
+	if (extraManifestPath != nullptr && extraManifestPath[0] != '\0')
+	{
+		if (m_db.loadStream(extraManifestPath) == nullptr)
+			say("extra stream %s: could not be loaded", extraManifestPath);
+	}
 	if (m_db.loadStream(path + "\\map.manifest") == nullptr)
 	{
 		say("map %s: no stream of its own", path.c_str());

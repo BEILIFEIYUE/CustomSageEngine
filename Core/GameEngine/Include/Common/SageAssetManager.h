@@ -109,7 +109,8 @@ public:
 	/// a map's own assets (objects, textures and models used only there): the stream
 	/// <mapFolder>\map.manifest (newest version), on top of the game's streams; replaces the
 	/// streams of the map loaded before. False when the map has no stream of its own.
-	Bool loadMapStreams(const AsciiString &mapFolder);
+	/// extraManifestPath: optional pre-map stream (KW 1.02 0x004F2A83 / 0x0051BBBA "data\\metagame.manifest").
+	Bool loadMapStreams(const AsciiString &mapFolder, const char *extraManifestPath = nullptr);
 	/// back to the game's streams only
 	void unloadMapStreams();
 

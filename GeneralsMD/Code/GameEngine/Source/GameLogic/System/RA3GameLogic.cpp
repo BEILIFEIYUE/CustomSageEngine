@@ -158,6 +158,7 @@
 #include "../../GameEngineDevice/Include/W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "GameLogic/GameLogic.h"
 #include "GameClient/RA3GameAPI.h"
+#include "GameLogic/KWMetaGameLogic.h"
 #include "GameLogic/RA3GameLogic.h"
 #include "GameClient/RA3DrawableExtension.h"
 
@@ -1078,6 +1079,8 @@ static Real groundOrWater( const Coord3D &at )
 	* waypointType, +96, is not Normal has no yard: the maps have none) */
 Bool RA3GameLogic::placeStart( Int slotNum, Int startPos, Player *player, const PlayerTemplate *pt )
 {
+	if (Sage::kwMetaGameCoreOn() && KWMetaGame::TheKWMetaGameLogic().placeStart(slotNum, startPos, player, pt))
+		return TRUE;
 	AsciiString name;
 	name.format("Player_%d_Start", startPos + 1);		// (the map's are counted from 1)
 	const Waypoint *start = TheTerrainLogic->getFirstWaypoint();
@@ -1316,6 +1319,8 @@ Bool RA3GameLogic::hasOneWaterLevel() const
 void RA3GameLogic::onStartPlaced()
 {
 	RA3GlobalSettings1C::applyMatchSettings();
+	if (Sage::kwMetaGameCoreOn())
+		KWMetaGame::TheKWMetaGameLogic().onStartPlaced();
 }
 
 // OpenCNC (diagnosis, round 25 C (a); prints only): GGC_RA3_UPDATE_ORDER_LOG=<first frame>,<last frame> with
@@ -2014,6 +2019,8 @@ void RA3GameLogic::onPaused()
 void RA3GameLogic::xferCRC( Xfer *xfer )
 {
 	RA3OrderChain::xferCRC(xfer);
+	if (Sage::kwMetaGameCoreOn())
+		KWMetaGame::TheKWMetaGameLogic().xferCRC(xfer);
 }
 
 // OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b E205-DDI; R50-36: Object::xfer 78F460 saves each object's delayed records, E2)
@@ -2076,6 +2083,8 @@ void RA3GameLogic::registerLogicSnapshots( GameState &state )
 	state.addSnapshotBlock( "CHUNK_RA3Scripts", RA3Scripts::stateSnapshot(), SNAPSHOT_SAVELOAD );
 	state.addSnapshotBlock( "CHUNK_RA3GroupOrders", RA3GroupOrders::stateSnapshot(), SNAPSHOT_SAVELOAD );
 	state.addSnapshotBlock( "CHUNK_RA3Pathfinder", RA3Pathfinder::requestsSnapshot(), SNAPSHOT_SAVELOAD );
+	if (Sage::kwMetaGameCoreOn())
+		state.addSnapshotBlock( "CHUNK_KWMetaGame", &KWMetaGame::TheKWMetaGameLogic(), SNAPSHOT_SAVELOAD );
 }
 
 Bool RA3GameLogic::usesExactTriggerEdges() const
@@ -2091,6 +2100,51 @@ Bool RA3GameLogic::logsWaterAreas() const
 
 void RA3GameLogic::normalizeMapSideDict( Dict &d ) const
 {
+	if (Sage::kwMetaGameCoreOn() && TheGlobalData && KWMetaGame::isStrategicMapName(TheGlobalData->m_mapName.str()))
+	{
+		const AsciiString pName = d.getAsciiString( TheKey_playerName );
+		const int act = KWMetaGame::TheKWMetaGameLogic().actMode();
+		const KWMetaGame::LobbySetupConfig &lobby = KWMetaGame::TheKWMetaGameLogic().lobbyConfig();
+		if (act == 0)
+		{
+			int slotIdx = -1;
+			if (pName.compareNoCase("Player_1") == 0) slotIdx = 0;
+			else if (pName.compareNoCase("Player_2") == 0) slotIdx = 1;
+			else if (pName.compareNoCase("Player_3") == 0) slotIdx = 2;
+			if (slotIdx >= 0)
+			{
+				if (lobby.pendingLaunch && !lobby.slots[slotIdx].occupied)
+				{
+					d.setAsciiString( TheKey_playerFaction, "FactionObserver" );
+					d.setBool( TheKey_playerIsHuman, false );
+					return;
+				}
+				const int defSub[3] = { KWMetaGame::SUBFACTION_GDI, KWMetaGame::SUBFACTION_NOD, KWMetaGame::SUBFACTION_ALIEN };
+				const int sub = lobby.slots[slotIdx].occupied ? lobby.slots[slotIdx].subfaction : defSub[slotIdx];
+				const bool hum = lobby.slots[slotIdx].occupied ? lobby.slots[slotIdx].isHuman : (slotIdx == 0);
+				d.setAsciiString( TheKey_playerFaction, AsciiString(KWMetaGame::subfactionPlayerTemplateName(sub)) );
+				d.setBool( TheKey_playerIsHuman, hum );
+				static const char *const kSlotNames[3] = { "Player_1", "Player_2", "Player_3" };
+				AsciiString enemies;
+				for (int o = 0; o < 3; ++o)
+				{
+					if (o == slotIdx)
+						continue;
+					if (lobby.pendingLaunch && !lobby.slots[o].occupied)
+						continue;
+					if (enemies.isNotEmpty())
+						enemies.concat(" ");
+					enemies.concat(kSlotNames[o]);
+				}
+				d.setAsciiString( TheKey_playerEnemies, enemies );
+				return;
+			}
+		}
+		else if (act == 1 && pName.compareNoCase("PlyrGDI") != 0)
+		{
+			d.setBool( TheKey_playerIsHuman, false );
+		}
+	}
 	AsciiString faction = d.getAsciiString( TheKey_playerFaction );
 	const char *prefix = "PlayerTemplate:";
 	if (!faction.startsWithNoCase( prefix ))

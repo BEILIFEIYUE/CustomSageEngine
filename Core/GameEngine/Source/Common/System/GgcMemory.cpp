@@ -108,7 +108,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 1239, "named pool table changed size");	// 1239: 1235 + 4 CC3 model/tank/truck draw pools
+static_assert(kPoolSizeCount == 1249, "named pool table changed size");	// 1249: 1239 + 10 KW MetaGame module pools
 
 static const DmaRow kDmaRows[] =
 {

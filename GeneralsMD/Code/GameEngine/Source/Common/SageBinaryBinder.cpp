@@ -21,6 +21,7 @@
 #include "PreRTS.h"
 
 #include "Common/SageBinaryBinder.h"
+#include "GameLogic/Module/KWMetaGameModules.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/GameAudio.h"
@@ -1669,13 +1670,15 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 		if (src.hasCanPathThroughUnits)
 			st->m_canPathThroughUnitsWhileHarvesting = src.canPathThroughUnitsWhileHarvesting ? TRUE : FALSE;
 	}
-	else if (src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_TRANSPORT_HELI)
+		else if (src.aiKind == Sage::BinaryAIUpdateSpec::AI_RA3_TRANSPORT_HELI)
 	{
 		RA3TransportHelicopterAIUpdateModuleData *th = static_cast<RA3TransportHelicopterAIUpdateModuleData *>(md);
 		th->m_flyOffMapOnUnload = src.flyOffMapOnUnload ? TRUE : FALSE;
 		th->m_flyOffMap = src.flyOffMap;
 		th->m_delay = SageBinaryBinder::iniQuantizeNum(src.transportHeliDelaySec);
 	}
+	if (src.kwEngageRadius > 0.0f)
+		static_cast<KWMetaGameAIUpdateModuleData *>(md)->m_engageRadius = SageBinaryBinder::iniQuantizeNum(src.kwEngageRadius);
 }
 
 void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, const std::string &className, ModuleData *md)
@@ -5053,6 +5056,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 								sb->m_takeDamageFX = TheSageFXListStore->findFXList(ms.body.shieldTakeDamageFX.c_str());
 						}
 					}
+					if (ms.body.kwMeta)
+						KWMetaGameModules::bindMetaBodyModuleData(ms, md);
 				}
 				break;
 			}
@@ -6411,6 +6416,23 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					if (!src.cloneTargetFX.empty() && TheSageFXListStore)
 						cd->m_targetFX = TheSageFXListStore->findFXList(src.cloneTargetFX.c_str());
 				}
+				else if (ms.className == "KWMetaSpecialAbilityUpdate")
+				{
+					KWMetaSpecialAbilityUpdateModuleData *kd = static_cast<KWMetaSpecialAbilityUpdateModuleData *>(sa);
+					assignAsciiVec(src.kwTargetKindOf, kd->m_targetKindOf);
+					kd->m_metaGameOpToUse = src.kwMetaGameOpToUse;
+					assignAsciiVec(src.kwUpgradeToWatchFor, kd->m_upgradeToWatchFor);
+					kd->m_radiusOfDropZone = src.kwRadiusOfDropZone;
+					for (const std::string &fs : src.kwObjectFilters)
+					{
+						RA3ObjectFilter of;
+						if (!fs.empty())
+							of.parseString(fs.c_str());
+						kd->m_objectFilters.push_back(std::move(of));
+					}
+					kd->m_targetSelf = src.kwTargetSelf ? TRUE : FALSE;
+					kd->m_specialMove = src.kwSpecialMove ? TRUE : FALSE;
+				}
 				else if (ms.className == "RA3RadarScanMapSpecialAbilityUpdate" ||
 				         ms.className == "CC3RadarScanMapSpecialAbilityUpdate")
 				{
@@ -6758,6 +6780,14 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					break;
 				}
 				}
+				break;
+			}
+			case Sage::BinaryModuleSpec::MOD_KW_METAGAME:
+			{
+				md = TheModuleFactory->newModuleDataFromINI(nullptr, cls, MODULETYPE_BEHAVIOR, tag);
+				if (!md || !ms.ext)
+					throw INI_INVALID_DATA;
+				KWMetaGameModules::bindMetaBehaviorModuleData(ms, md);
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_INI_SNIPPET:

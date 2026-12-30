@@ -90,6 +90,7 @@
 #include "GameClient/RA3AudioSettings4.h"
 #include "Common/SageSettings/SageAudioSettings.h"
 #include "Common/RA3CampaignData5.h"
+#include "GameLogic/KWMetaGameLogic.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameClient/View.h"
 #include "GameClient/RA3PlayerTechStoreTemplate.h"
@@ -8501,7 +8502,10 @@ void RA3Game::loadMapAssets(const AsciiString &loadedMap)
 		mapMgr = TheRauAssetManager;
 	SageAssetManager::setMapManager(mapMgr);
 	Sage::ScopedGame sg(mapMgr->game());
-	mapMgr->loadMapStreams(folder);
+	const bool isKWStrategic = Sage::kwMetaGameCoreOn() && KWMetaGame::isStrategicMapName(folder.str());
+	mapMgr->loadMapStreams(folder, isKWStrategic ? "data\\metagame.manifest" : nullptr);
+	if (Sage::kwMetaGameCoreOn())
+		KWMetaGame::TheKWMetaGameLogic().onBeforeMapLoad(mapName);
 	// OpenCNC (T1 / AssetTypeAudio.xsd): register map-local audio/dialog/music events AND apply map-level
 	// AudioEventOverridable / MultisoundOverridable overrides (restoring any prior map's overrides first).
 	if (TheAudio)
@@ -8818,6 +8822,20 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	{
 		RA3CampaignData5::loadMapMissionObjectives(mapMgr);
 	}
+	if (Sage::kwMetaGameCoreOn() && KWMetaGame::isStrategicMapName(mapName.str()))
+	{
+		KWMetaGame::loadMapStrategicMetadata(mapMgr);
+		std::vector<std::string> stratRawNames;
+		KWMetaGame::collectStrategicObjectNamesToImport(mapMgr, stratRawNames);
+		Sage::ScopedGame sg(mapMgr->game());
+		for (const std::string &raw : stratRawNames)
+		{
+			if (!TheThingFactory->findTemplate(Sage::objectName(raw).c_str(), FALSE))
+				importOne(raw, opt, done, false, mapMgr);
+		}
+	}
+	if (Sage::kwMetaGameCoreOn())
+		KWMetaGame::TheKWMetaGameLogic().onAfterMapLoad(mapName);
 	// OpenCNC (T1): in single-player/tutorial games (where multiplayer CRC template-ID numbering does not apply),
 	// import any extra GameObjects and UpgradeTemplates referenced by map or library scripts.
 	if (TheGameLogic && TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER && RA3Scripts::hasRA3Scripts())
@@ -10023,6 +10041,8 @@ void RA3Game::update()
 		RA3CampaignData5::update();
 		RAUChallenge::update();
 		RA3Commander::update();
+		if (Sage::kwMetaGameCoreOn())
+			KWMetaGame::TheKWMetaGameLogic().update();
 	}
 	// (R5.12) the weapons' firing loops that should stop
 	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame())
@@ -10207,6 +10227,8 @@ void RA3Game::reset()
 	RA3CampaignData5::onGameReset();
 	RAUChallenge::onGameReset();
 	RA3Commander::reset();
+	if (Sage::kwMetaGameCoreOn())
+		KWMetaGame::TheKWMetaGameLogic().reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)

@@ -27,6 +27,7 @@
 #include "Common/RA3Team.h"
 
 #include "GameLogic/RA3ScriptData.h"
+#include "GameLogic/KWMetaGameLogic.h"
 #include "GameLogic/RA3Scripts.h"
 #include "RA3ScriptsMore.h"
 
@@ -790,8 +791,12 @@ void startTimer(const AsciiString &raw, Int frames, Bool seconds)
 void countTimersDown()
 {
 	for (auto &kv : state().counters)
+	{
+		if (Sage::kwMetaGameAIScriptOn() && KWMetaGame::TheKWMetaGameLogic().isStrategicTurnTimerKey(kv.first))
+			continue;
 		if (kv.second.running && kv.second.value >= 0)
 			--kv.second.value;
+	}
 }
 
 /// Runs a script's conditions and actions as a player's: the scope of the names, for as long as it lives (0x571180).
@@ -2155,6 +2160,8 @@ void evaluateAndRunScriptList(RA3Script *head)
 	for (RA3Script *s = head; s; s = s->getNext())
 	{
 		if (s->isSubroutine() || (events && s->getEvent() != -1))
+			continue;
+		if (Sage::kwMetaGameAIScriptOn() && !KWMetaGame::TheKWMetaGameLogic().shouldEvaluateScriptNow(s->m_kwShellScript != FALSE, s->m_kwShellPhase))
 			continue;
 		if (!firstEvalOn() && s->m_nextEvalFrame == 0 && s->getDelayEvalSeconds() > 0 && s->isActive() && scriptMatchesDifficulty(s))
 			s->m_nextEvalFrame = TheGameLogic->getFrame() + static_cast<UnsignedInt>(s->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);
@@ -5761,6 +5768,52 @@ Snapshot *stateSnapshot()
 {
 	static ScriptStateSnapshot s_snapshot;
 	return &s_snapshot;
+}
+
+std::string startMetagameTurnTimer(const AsciiString &rawName, Int turns)
+{
+	const std::string key = timerKey(rawName);
+	ScriptCounter &c = state().counters[key];
+	c.value = turns;
+	c.duration = turns;
+	c.seconds = FALSE;
+	c.running = TRUE;
+	return key;
+}
+
+void decrementTimerByKey(const std::string &key)
+{
+	auto it = state().counters.find(key);
+	if (it != state().counters.end() && it->second.running && it->second.value >= 0)
+		--it->second.value;
+}
+
+void setScopedCounterValue(const AsciiString &rawName, Int value)
+{
+	ScriptCounter &c = state().counters[variableKey(rawName)];
+	c.value = value;
+	c.seconds = FALSE;
+}
+
+Object *resolveScopedUnit(const AsciiString &rawName)
+{
+	return resolveUnit(rawName);
+}
+
+Team *resolveScopedTeam(const AsciiString &rawTeamName)
+{
+	return teamOf(rawTeamName);
+}
+
+Bool isPointInScopedTriggerArea(const Coord3D &pos, const AsciiString &areaName)
+{
+	PolygonTrigger *trig = resolveTriggerArea(areaName);
+	return trig ? isPointInsideTrigger(pos, trig) : FALSE;
+}
+
+Bool objectMatchesScriptKindOf(const Object *obj, const AsciiString &kindOfName)
+{
+	return objectMatchesKindOfName(obj, kindOfName);
 }
 
 } // namespace RA3Scripts

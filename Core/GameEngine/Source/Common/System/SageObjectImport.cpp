@@ -1146,6 +1146,10 @@ private:
 	void collectWeaponSlotsAndSetsFromLines(const std::string &nativeSlotLines, const std::string &weaponSets,
 		const std::string &slotMap, BinaryObjectItem &bin);
 	void collectBodyModule(const TokenObject &t, bool spellBook, BinaryObjectItem &bin);
+	const char *kwMetaBodyClassName(const TokenObject &b) const;
+	void kwCollectMetaBodySpec(const TokenObject &b, BinaryModuleSpec &bm);
+	void kwEmitMetaSpecialAbilityLines(std::string &behaviors, const TokenObject &m);
+	void collectKWMetaBehaviorModules(const TokenObject &t, BinaryObjectItem &bin);
 	void appendModulesFromBlockText(BinaryObjectItem &bin, const std::string &blockText, int moduleType);
 	void collectSoundClientUpdates(const TokenObject &t, BinaryObjectItem &bin);
 	void collectEvaClientUpdates(const TokenObject &t, BinaryObjectItem &bin);
@@ -2967,6 +2971,15 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			e.damageSubType = iwFlags.empty() ? 0 : (int)iwFlags[0];
 			e.radius = n.getFloat("RadarJamRadius", 0.0f);
 			e.suppressionDurationSec = n.getFloat("RadarJamDuration", 0.0f);
+			binEffects.push_back(std::move(e));
+		}
+		else if ((n.isType("MetaGameOperationNugget") || n.type() == 0x04055958u) && kwMetaGameWorldOn())
+		{
+			BinaryWeaponEffectSpec e;
+			e.damageSubType = n.getInt("OperationToFire", -1);
+			if (const uint32_t sp = refId(n, "SpecialPowerTemplate", "SpecialPowerTemplate"))
+				e.targetName = specialPower(sp);
+			e.filter = filter;
 			binEffects.push_back(std::move(e));
 		}
 		else
@@ -15452,7 +15465,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("SpecialAbilityUpdate") || !ra3MindChain(t, m).empty() ||
+		else if (m.isType("SpecialAbilityUpdate") || (m.isType("MetaSpecialAbilityUpdate") && kwMetaGameWorldOn()) || !ra3MindChain(t, m).empty() ||
 		         (m.isType("SwitchLocomotorsSpecialAbilityUpdate") &&
 		          (switchLocoAbilityModulesOn() ||
 		           (structuredGame(currentGame()) && (m.getBool("TriggersFlight") || m.getBool("TriggersLanding"))))))
@@ -15470,9 +15483,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			else
 			{
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
-				const char *saCls = (m.isType("SwitchLocomotorsSpecialAbilityUpdate") && switchLocoAbilityModulesOn())
-					? "RA3SwitchLocomotorsSpecialAbilityUpdate"
-					: "RA3SpecialAbilityUpdate";
+				const char *saCls = (m.isType("MetaSpecialAbilityUpdate") && kwMetaGameWorldOn())
+					? "KWMetaSpecialAbilityUpdate"
+					: ((m.isType("SwitchLocomotorsSpecialAbilityUpdate") && switchLocoAbilityModulesOn())
+						? "RA3SwitchLocomotorsSpecialAbilityUpdate"
+						: "RA3SpecialAbilityUpdate");
 				behaviors += std::string("  Behavior = ") + saCls + " ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += ra3AbilityMoreLines(m);
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
@@ -15535,6 +15550,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 							behaviors += "    TriggersLanding = Yes\n";
 					}
 				}
+				if (m.isType("MetaSpecialAbilityUpdate") && kwMetaGameWorldOn())
+					kwEmitMetaSpecialAbilityLines(behaviors, m);
 				behaviors += "  End\n";
 			}
 		}
@@ -16326,6 +16343,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			;
 		else if (emitTemporarilyDefectModule(behaviors, m, specialPowers))
 			;
+		else if (kwMetaGameWorldOn() && (m.isType("MetaGameLifetimeUpdate") || m.isType("MetaGameStratButtonInfo") ||
+		         m.isType("MetaUpgradeAura") || m.isType("MetaUpgradeAuraBehavior")))
+			;
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
@@ -16880,6 +16900,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			engineBody = "RA3ManagedActiveBody";
 		else if (opt.ra3Bridges && b.isType("ManagedImmortalBody"))
 			engineBody = "RA3ManagedImmortalBody";
+		else if (const char *kwBody = kwMetaBodyClassName(b))
+			engineBody = kwBody;
 		if (!engineBody)
 		{
 			res.skipped.push_back("Body/" + moduleName(b.type()));
@@ -16945,6 +16967,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			aiModule = a;
 		else if (a.isType("DeployStyleAIUpdate") && deployStyleOn())
 			aiModule = a;
+		else if (a.isType("MetaGameAIUpdate") && kwMetaGameWorldOn())
+			aiModule = a;
 		else if (!a.isType("AIUpdate"))
 		{
 			res.skipped.push_back("AI/" + moduleName(a.type()));
@@ -16993,14 +17017,18 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		const bool isCC3Harvester = structuredGame(currentGame()) && aiModule.valid()  && aiModule.isType("SupplyTruckAIUpdate")  &&
 			aiModule.getBool("HarvestTiberium")  && cc3HarvestOn();
 		const bool isRA3Horde = (isRedAlert3Family() || hordeFormOn()) && aiModule.valid() && aiModule.isType("HordeAIUpdate");
+		const bool isKWMetaAI = kwMetaGameWorldOn() && aiModule.valid() && aiModule.isType("MetaGameAIUpdate");
 		s += isRA3Horde ? "  Behavior = RA3HordeAIUpdate ModuleTag_RA3AI\n"
 		   : isCC3Harvester ? "  Behavior = RA3SupplyTruckAIUpdate ModuleTag_RA3AI\n"
 		   : aiModule.valid() && aiModule.isType("DeployStyleAIUpdate") ? "  Behavior = RA3DeployStyleAIUpdate ModuleTag_RA3AI\n"
+		   : isKWMetaAI ? "  Behavior = KWMetaGameAIUpdate ModuleTag_RA3AI\n"
 		   : ("  Behavior = RA3AIUpdateInterface ModuleTag_RA3AI\n");
 		if (isCC3Harvester)
 			cc3HarvesterLines(s, aiModule);
 		else if (aiModule.valid() && aiModule.isType("DeployStyleAIUpdate"))
 			kwEmitDeployStyleLines(s, aiModule);
+		else if (isKWMetaAI && aiModule.getFloat("EngageRadius", 0.0f) > 0.0f)
+			s += "    KWEngageRadius = " + num(aiModule.getFloat("EngageRadius", 0.0f)) + "\n";
 		s += turret;
 		if (aiModule.valid() && combineOn() && aiModule.getInt("MaxCombineChildren", 1) != 1)
 			s += "    RA3MaxCombineChildren = " + std::to_string(aiModule.getInt("MaxCombineChildren", 1)) + "\n";
@@ -17057,6 +17085,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	if (binOut)
 	{
 		appendModulesFromBlockText(*binOut, behaviors, 0);
+		if (kwMetaGameWorldOn())
+			collectKWMetaBehaviorModules(t, *binOut);
 		importFiredRecently(t, *binOut);
 		if ((vehicle || infantry) && !structuredGame(currentGame()))
 		{
@@ -18643,6 +18673,8 @@ void Importer::collectBodyModule(const TokenObject &t, bool spellBook, BinaryObj
 			engineBody = "RA3ManagedActiveBody";
 		else if (opt.ra3Bridges && b.isType("ManagedImmortalBody"))
 			engineBody = "RA3ManagedImmortalBody";
+		else if (const char *kwBody = kwMetaBodyClassName(b))
+			engineBody = kwBody;
 		if (!engineBody)
 		{
 			res.skipped.push_back("Body/" + moduleName(b.type()));
@@ -18708,6 +18740,8 @@ void Importer::collectBodyModule(const TokenObject &t, bool spellBook, BinaryObj
 			if (const Asset *fx = ref(b, "BurningDeathFX", "FXList"))
 				bm.body.burningDeathFX = fxList(*fx);
 			kwCollectActiveBodyExtra(b, bm.body);
+			if (kwMetaBodyClassName(b) != nullptr)
+				kwCollectMetaBodySpec(b, bm);
 		}
 		if (!strcmp(engineBody, "RA3ShieldBody") || !strcmp(engineBody, "CC3ShieldBody"))
 		{
@@ -18967,7 +19001,7 @@ __declspec(noinline)
 static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inner)
 {
 	BinaryAIUpdateSpec::AIKind aiKind = BinaryAIUpdateSpec::AI_RA3_PLAIN;
-	if (ms.className == "RA3AIUpdateInterface" || ms.className == "CC3AIUpdateInterface")
+	if (ms.className == "RA3AIUpdateInterface" || ms.className == "CC3AIUpdateInterface" || ms.className == "KWMetaGameAIUpdate")
 		aiKind = BinaryAIUpdateSpec::AI_RA3_PLAIN;
 	else if (ms.className == "RA3JetAIUpdate" || ms.className == "CC3JetAIUpdate")
 		aiKind = BinaryAIUpdateSpec::AI_RA3_JET;
@@ -19153,6 +19187,7 @@ static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inne
 		else if (k == "RA3CanOnlyAttackTargetsInFront") { ai->ra3CanOnlyAttackTargetsInFront = parseYesNoBool(toks[2]); }
 		else if (k == "RA3ComboLocoAttackDistance") { ai->hasRA3ComboLocoAttackDistance = true; ai->ra3ComboLocoAttackDistance = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3StopChaseDistance") { ai->hasRA3StopChaseDistance = true; ai->ra3StopChaseDistance = (float)atof(toks[2].c_str()); }
+		else if (k == "KWEngageRadius") { ai->kwEngageRadius = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3TargetingCompare") { ai->ra3CompareList = stripOuterQuotes(toks[2]); }
 		else if (k == "RA3ObjectVisionRule") { ai->ra3VisionRules.push_back(std::make_pair((float)atof(toks[2].c_str()), joinRestTokens(toks, 3))); }
 		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_JET && k == "OutOfAmmoDamagePerSecond") { ai->hasOutOfAmmoDamage = true; ai->outOfAmmoDamagePct = parseFloatStripPct(toks[2]); }
@@ -20075,7 +20110,8 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 	    ms.className == "RA3CloneStoredObjectsSpecialPower" ||
 	    ms.className == "CC3CloneStoredObjectsSpecialPower" ||
 	    ms.className == "RA3RadarScanMapSpecialAbilityUpdate" ||
-	    ms.className == "CC3RadarScanMapSpecialAbilityUpdate")
+	    ms.className == "CC3RadarScanMapSpecialAbilityUpdate" ||
+	    ms.className == "KWMetaSpecialAbilityUpdate")
 	{
 		auto sa = std::make_shared<BinarySpecialAbilityUpdateSpec>();
 		auto appendVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
@@ -20195,6 +20231,13 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "TriggerAttributeModifier") sa->triggerAttributeModifier = toks[2];
 			else if (k == "AttributeModifierDuration") { sa->hasAttributeModifierDuration = true; sa->attributeModifierDurationMs = parseU32Ms(toks[2]); }
 			else if (k == "FleeRangeAfterCompletion") sa->fleeRangeAfterCompletion = (float)atof(toks[2].c_str());
+			else if (k == "KWTargetKindOf") appendVec(toks, sa->kwTargetKindOf);
+			else if (k == "KWMetaGameOp") { for (size_t i = 2; i < toks.size(); ++i) sa->kwMetaGameOpToUse.push_back(atoi(toks[i].c_str())); }
+			else if (k == "KWUpgradeToWatch") appendVec(toks, sa->kwUpgradeToWatchFor);
+			else if (k == "KWRadiusOfDropZone") { for (size_t i = 2; i < toks.size(); ++i) sa->kwRadiusOfDropZone.push_back((float)atof(toks[i].c_str())); }
+			else if (k == "KWObjectFilter") sa->kwObjectFilters.push_back(joinRestTokens(toks, 2));
+			else if (k == "KWTargetSelf") sa->kwTargetSelf = parseYesNoBool(toks[2]);
+			else if (k == "KWSpecialMove") sa->kwSpecialMove = parseYesNoBool(toks[2]);
 			else if (k == "ScanFilter")
 			{
 				BinarySpecialAbilityUpdateSpec::ScanFilterSpec sf;
@@ -22926,6 +22969,206 @@ void Importer::collectEvaEvents(const TokenObject &t, BinaryObjectItem &bin)
 			if (ev)
 				bin.ra3Eva.push_back(std::make_pair(std::string(type == 29 ? "defectingAway" : "defectingTowards"), std::string(ev->instanceName())));
 		}
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+const char *Importer::kwMetaBodyClassName(const TokenObject &b) const
+{
+	if (!kwMetaGameWorldOn())
+		return nullptr;
+	if (b.isType("MetaBaseBody")) return "KWMetaBaseBody";
+	if (b.isType("MetaCityBody")) return "KWMetaCityBody";
+	if (b.isType("MetaSFBody")) return "KWMetaSFBody";
+	if (b.isType("MetaTiberiumBody")) return "KWMetaTiberiumBody";
+	if (b.isType("MetaICMUMOBody")) return "KWMetaICMUMOBody";
+	return nullptr;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::kwCollectMetaBodySpec(const TokenObject &b, BinaryModuleSpec &bm)
+{
+	auto kw = std::make_shared<BinaryKWMetaBodySpec>();
+	kw->influenceRadius = b.getFloat("InfluenceRadius", 0.0f);
+	kw->tiberiumInfluence = b.getFloat("TiberiumInfluence", 0.0f);
+	kw->populationInfluence = b.getFloat("PopulationInfluence", 0.0f);
+	kw->unrestInfluence = b.getFloat("UnrestInfluence", 0.0f);
+	kw->influenceDecayWithRange = b.getFloat("InfluenceDecayWithRange", 0.0f);
+	kw->dollarsPerTiberiumDamage = b.getFloat("DollarsPerTiberiumDamage", 0.0f);
+	kw->dollarsPerPopulationDamage = b.getFloat("DollarsPerPopulationDamage", 0.0f);
+
+	if (b.isType("MetaBaseBody"))
+	{
+		kw->kind = BinaryKWMetaBodySpec::KW_BODY_BASE;
+		kw->tier1TiberiumProduction = b.getU32("Tier1TiberiumProduction", 0u);
+		kw->tier2TiberiumProduction = b.getU32("Tier2TiberiumProduction", 0u);
+		kw->tier2TiberiumInfluence = b.getFloat("Tier2TiberiumInfluence", kw->tiberiumInfluence);
+		kw->tier2PopulationInfluence = b.getFloat("Tier2PopulationInfluence", kw->populationInfluence);
+		kw->tier2UnrestInfluence = b.getFloat("Tier2UnrestInfluence", kw->unrestInfluence);
+		kw->tier3TiberiumProduction = b.getU32("Tier3TiberiumProduction", 0u);
+		kw->tier3TiberiumInfluence = b.getFloat("Tier3TiberiumInfluence", kw->tier2TiberiumInfluence);
+		kw->tier3PopulationInfluence = b.getFloat("Tier3PopulationInfluence", kw->tier2PopulationInfluence);
+		kw->tier3UnrestInfluence = b.getFloat("Tier3UnrestInfluence", kw->tier2UnrestInfluence);
+		kw->startingTier = b.getInt("StartingTier", 1);
+		kw->startWithStratBuilding = b.getInt("StartWithStratBuilding", 0);
+		kw->influenceRadiusTier2 = b.getFloat("InfluenceRadiusTier2", kw->influenceRadius);
+		kw->influenceRadiusTier3 = b.getFloat("InfluenceRadiusTier3", kw->influenceRadiusTier2);
+		kw->startWithDefenses = b.getBool("StartWithDefenses", false);
+		kw->startWithPowerPlants = b.getBool("StartWithPowerPlants", false);
+		kw->startDamaged = b.getBool("StartDamaged", false);
+		kw->specialTiberiumInfluence = b.getBool("SpecialTiberiumInfluence", false);
+	}
+	else if (b.isType("MetaCityBody"))
+	{
+		kw->kind = BinaryKWMetaBodySpec::KW_BODY_CITY;
+		kw->slightlyLowPopulationPct = b.getFloat("SlightlyLowPopulationPercentage", 0.75f);
+		kw->lowPopulationPct = b.getFloat("LowPopulationPercentage", 0.50f);
+		kw->reallyLowPopulationPct = b.getFloat("ReallyLowPopulationPercentage", 0.25f);
+		kw->maxUnrest = b.getFloat("MaxUnrest", 100.0f);
+		kw->slightlyLowUnrestPct = b.getFloat("SlightlyLowUnrestPercentage", 0.75f);
+		kw->lowUnrestPct = b.getFloat("LowUnrestPercentage", 0.50f);
+		kw->reallyLowUnrestPct = b.getFloat("ReallyLowUnrestPercentage", 0.25f);
+		kw->initialUnrest = b.getFloat("InitialUnrest", 0.0f);
+		kw->minHumanCityTiberiumBonus = b.getInt("MinHumanCityTiberiumBonus", 0);
+		kw->maxHumanCityTiberiumBonus = b.getInt("MaxHumanCityTiberiumBonus", 0);
+		kw->alienCityTiberiumBonusPop = b.getInt("ALIENCityTiberiumBonusPop", 0);
+		kw->alienCityTiberiumBonusPopThreshold = b.getFloat("ALIENCityTiberiumBonusPopTHRESHOLD", 0.0f);
+	}
+	else if (b.isType("MetaTiberiumBody"))
+	{
+		kw->kind = BinaryKWMetaBodySpec::KW_BODY_TIBERIUM;
+		kw->slightlyLowTiberiumPct = b.getFloat("SlightlyLowTiberiumPercentage", 0.75f);
+		kw->lowTiberiumPct = b.getFloat("LowTiberiumPercentage", 0.50f);
+		kw->reallyLowTiberiumPct = b.getFloat("ReallyLowTiberiumPercentage", 0.25f);
+	}
+	else if (b.isType("MetaICMUMOBody"))
+	{
+		kw->kind = BinaryKWMetaBodySpec::KW_BODY_ICMUMO;
+	}
+	else
+	{
+		kw->kind = BinaryKWMetaBodySpec::KW_BODY_SF;
+	}
+	bm.body.kwMeta = std::move(kw);
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::kwEmitMetaSpecialAbilityLines(std::string &behaviors, const TokenObject &m)
+{
+	const std::string tk = flagNames(m.getFlags("TargetKindOf", KindOfWords), KindOfNames);
+	if (!tk.empty())
+		behaviors += "    KWTargetKindOf = " + tk + "\n";
+	std::string ops;
+	for (uint32_t off : m.valueList("MetaGameOPtoUse"))
+		ops += (ops.empty() ? "" : " ") + std::to_string((int)m.u32At(off));
+	if (!ops.empty())
+		behaviors += "    KWMetaGameOp = " + ops + "\n";
+	std::string upgs;
+	for (uint32_t uid : m.ids("UpgradeToWatchFor"))
+	{
+		const std::string un = upgrade(uid);
+		if (!un.empty())
+			upgs += (upgs.empty() ? "" : " ") + un;
+	}
+	if (!upgs.empty())
+		behaviors += "    KWUpgradeToWatch = " + upgs + "\n";
+	std::string rads;
+	for (uint32_t off : m.valueList("RadiusOfDropZone"))
+		rads += (rads.empty() ? "" : " ") + num(m.floatAt(off));
+	if (!rads.empty())
+		behaviors += "    KWRadiusOfDropZone = " + rads + "\n";
+	for (const TokenObject &of : m.list("ObjectFilter"))
+	{
+		const std::string fs = objectFilter(of);
+		if (!fs.empty())
+			behaviors += "    KWObjectFilter = " + fs + "\n";
+	}
+	if (m.getBool("TargetSelf"))
+		behaviors += "    KWTargetSelf = Yes\n";
+	if (m.getBool("SpecialMove"))
+		behaviors += "    KWSpecialMove = Yes\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::collectKWMetaBehaviorModules(const TokenObject &t, BinaryObjectItem &bin)
+{
+	int idx = 0;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (m.isType("MetaGameLifetimeUpdate"))
+		{
+			auto ext = std::make_shared<BinaryKWMetaModuleSpec>();
+			ext->subKind = BinaryKWMetaModuleSpec::KW_MOD_LIFETIME_TURNS;
+			ext->lifeTimeTurns = m.getInt("LifeTimeTurns", 1);
+			BinaryModuleSpec ms;
+			ms.kind = BinaryModuleSpec::MOD_KW_METAGAME;
+			ms.moduleType = 0;
+			ms.className = "KWMetaGameLifetimeUpdate";
+			ms.moduleTag = "ModuleTag_KWMetaLifetime" + std::to_string(++idx);
+			ms.ext = std::move(ext);
+			bin.modules.push_back(std::move(ms));
+		}
+		else if (m.isType("MetaGameStratButtonInfo"))
+		{
+			auto ext = std::make_shared<BinaryKWMetaModuleSpec>();
+			ext->subKind = BinaryKWMetaModuleSpec::KW_MOD_STRAT_BUTTON_INFO;
+			ext->metaGameDescription = m.getString("MetaGameDescription");
+			ext->metaGameTypeDescription = m.getString("MetaGameTypeDescription");
+			for (const TokenObject &pw : m.list("Powers"))
+			{
+				BinaryKWMetaModuleSpec::PowerSpec ps;
+				ps.image = pw.getString("Image");
+				ps.title = pw.getString("Title");
+				ps.description = pw.getString("Description");
+				ps.typeDescription = pw.getString("TypeDescription");
+				ps.metaGameOp = pw.getInt("MetaGameOp", -1);
+				ext->powers.push_back(std::move(ps));
+			}
+			BinaryModuleSpec ms;
+			ms.kind = BinaryModuleSpec::MOD_KW_METAGAME;
+			ms.moduleType = 0;
+			ms.className = "KWMetaGameStratButtonInfo";
+			ms.moduleTag = "ModuleTag_KWMetaStratBtn" + std::to_string(++idx);
+			ms.ext = std::move(ext);
+			bin.modules.push_back(std::move(ms));
+		}
+		else if (m.isType("MetaUpgradeAura") || m.isType("MetaUpgradeAuraBehavior"))
+		{
+			auto ext = std::make_shared<BinaryKWMetaModuleSpec>();
+			ext->subKind = BinaryKWMetaModuleSpec::KW_MOD_UPGRADE_AURA;
+			for (const TokenObject &ao : m.list("AuraObject"))
+			{
+				BinaryKWMetaModuleSpec::AuraSpec as;
+				as.radius = ao.getFloat("Radius", 0.0f);
+				splitSpaceTokens(flagNames(ao.getFlags("StatusToSet", ObjectStatusWords), ObjectStatusNames), as.statusToSet);
+				splitSpaceTokens(flagNames(ao.getFlags("StatusToClear", ObjectStatusWords), ObjectStatusNames), as.statusToClear);
+				const TokenObject f = ao.object("Filter");
+				if (f.valid())
+					as.filter = objectFilter(f);
+				for (uint32_t uid : ao.ids("Upgrade"))
+				{
+					const std::string un = upgrade(uid);
+					if (!un.empty())
+						as.upgrades.push_back(un);
+				}
+				ext->auras.push_back(std::move(as));
+			}
+			BinaryModuleSpec ms;
+			ms.kind = BinaryModuleSpec::MOD_KW_METAGAME;
+			ms.moduleType = 0;
+			ms.className = "KWMetaUpgradeAuraBehavior";
+			ms.moduleTag = "ModuleTag_KWMetaAura" + std::to_string(++idx);
+			ms.ext = std::move(ext);
+			bin.modules.push_back(std::move(ms));
+		}
+	}
 }
 
 } // namespace

@@ -137,6 +137,36 @@ inline bool tiberiumCampaignMissionsOn()
 {
 	return cc3CampaignMissionsOn() || kwCampaignMissionsOn();
 }
+inline bool kwMetaGameCoreOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_CORE_OLD");
+	return currentGame() == Game::KanesWrath && cc3Sage2() && !(old != nullptr && old[0] == '1');
+}
+inline bool kwMetaGameWorldOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_WORLD_OLD");
+	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
+}
+inline bool kwMetaGameOpsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_OPS_OLD");
+	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
+}
+inline bool kwMetaGameBattleOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_BATTLE_OLD");
+	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
+}
+inline bool kwMetaGameAIScriptOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_AI_SCRIPT_OLD");
+	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
+}
+inline bool kwMetaGameUIOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_UI_OLD");
+	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
+}
 // Every game read here is a SAGE 2.0 game: Red Alert 3's rules, stores and modules, 15 logic frames a second.
 //   Red Alert 3, Uprising: CAF9D0, read by the static initializer BB3090.
 //   Command & Conquer 3 1.9: B7E748, read by A1CA14; its locomotors have the same fields at the same offsets and turn 2 pi /

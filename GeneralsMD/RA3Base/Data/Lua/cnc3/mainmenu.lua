@@ -675,7 +675,57 @@ local function buildMenuSchema()
         aliases = { "metagame", "metagamenav", "globalconquest" },
         label = { "APT:MetaGame", "APT:GlobalConquest", "APT:Metagame" },
         fallback = "Global Conquest",
-        disabled = true, -- Scope exclusion: visibly greyed out & non-expandable
+        disabled = not (game.kwMeta and game.kwMeta.isAvailable and game.kwMeta.isAvailable()),
+        items = {
+          {
+            slot = "Sub0", -- y = 11.5 (New Global Conquest -> 0x00464AAA first-time tutorial warning)
+            label = { "APT:NewMetaGame", "APT:GlobalConquest", "APT:MetaGame" },
+            fallback = "New Conquest",
+            onClick = function()
+              if game.kwMeta and game.kwMeta.tutorialSeen and not game.kwMeta.tutorialSeen() then
+                game.kwMeta.setTutorialSeen(true)
+                dialogs.confirm(
+                  resolveStr({ "APT:MetagameTutorialWarningTitle" }, "Global Conquest Tutorial"),
+                  resolveStr({ "APT:MetagameTutorialWarning" }, "Would you like to play the Global Conquest Tutorial first?"),
+                  function()
+                    game.kwMeta.startActMap(1)
+                  end,
+                  function()
+                    shell.go("kw_metagame", { actMode = 0 })
+                  end
+                )
+              else
+                shell.go("kw_metagame", { actMode = 0 })
+              end
+            end,
+          },
+          {
+            slot = "Sub1", -- y = 63.8 (Load Global Conquest)
+            label = { "APT:LoadMetaGame", "APT:LoadGame", "GUI:LoadGame" },
+            fallback = "Load Conquest",
+            onClick = function()
+              shell.go("kw_metagame", { openLoad = true })
+            end,
+          },
+          {
+            slot = "Sub3", -- y = 110.6 (Custom Strike Force Editor)
+            label = { "APT:StrikeForce", "APT:StrikeForceScreenTitle" },
+            fallback = "Strike Forces",
+            onClick = function()
+              shell.go("kw_strikeforce")
+            end,
+          },
+          {
+            slot = "Sub2", -- y = 157.2 (Global Conquest Tutorial / Act 1)
+            label = { "APT:MetaGameTutorial", "APT:Tutorial" },
+            fallback = "Tutorial",
+            onClick = function()
+              if game.kwMeta and game.kwMeta.startActMap then
+                game.kwMeta.startActMap(1)
+              end
+            end,
+          },
+        },
       },
       {
         name = "MultiplayerNav",

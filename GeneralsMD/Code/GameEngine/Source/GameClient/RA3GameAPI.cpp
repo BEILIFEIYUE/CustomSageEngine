@@ -23,6 +23,7 @@
 #include "GameClient/RA3PickAndPlayInfo.h"
 #include "GameClient/RA3MouseCursors.h"
 #include "GameClient/RA3GameAPI.h"
+#include "GameClient/KWMetaGameAPI.h"
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3UI.h"
 #include "GameClient/RA3UIData.h"
@@ -10396,12 +10397,15 @@ void RA3GameAPI::open(lua_State *L)
 	lua_newtable(L);
 	luaL_setfuncs(L, LAN_FUNCTIONS, 0);
 	lua_setfield(L, -2, "lan");
+	KWMetaGameAPI::registerSubtable(L);
 	lua_setglobal(L, "game");
 }
 
 /// between two frames: the interface that asked for it is not running then
 void RA3SavedGames::loadAsked()
 {
+	if (Sage::kwMetaGameUIOn())
+		KWMetaGameAPI::processDeferredTransitions();
 	if (s_savedGameToLoad.isEmpty() || !TheGameState)
 		return;
 	TheWritableGlobalData->m_loadSaveGame = s_savedGameToLoad;

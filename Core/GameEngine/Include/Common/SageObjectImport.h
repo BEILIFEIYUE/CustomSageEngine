@@ -747,6 +747,65 @@ struct BinaryBodyModuleSpec
 	std::string secondChanceUpgrade;
 	uint32_t secondChanceHeal = 0;
 	std::vector<KWDamageTriggerSpec> kwDamageTriggers;
+	std::shared_ptr<struct BinaryKWMetaBodySpec> kwMeta;
+};
+
+struct BinaryKWMetaBodySpec
+{
+	enum Kind
+	{
+		KW_BODY_BASE = 0,
+		KW_BODY_CITY = 1,
+		KW_BODY_SF = 2,
+		KW_BODY_TIBERIUM = 3,
+		KW_BODY_ICMUMO = 4
+	};
+	Kind kind = KW_BODY_SF;
+	float influenceRadius = 0.0f;
+	float tiberiumInfluence = 0.0f;
+	float populationInfluence = 0.0f;
+	float unrestInfluence = 0.0f;
+	float influenceDecayWithRange = 0.0f;
+	float dollarsPerTiberiumDamage = 0.0f;
+	float dollarsPerPopulationDamage = 0.0f;
+
+	// MetaBaseBody
+	uint32_t tier1TiberiumProduction = 0;
+	uint32_t tier2TiberiumProduction = 0;
+	float tier2TiberiumInfluence = 0.0f;
+	float tier2PopulationInfluence = 0.0f;
+	float tier2UnrestInfluence = 0.0f;
+	uint32_t tier3TiberiumProduction = 0;
+	float tier3TiberiumInfluence = 0.0f;
+	float tier3PopulationInfluence = 0.0f;
+	float tier3UnrestInfluence = 0.0f;
+	int startingTier = 1;
+	int startWithStratBuilding = 0;
+	float influenceRadiusTier2 = 0.0f;
+	float influenceRadiusTier3 = 0.0f;
+	bool startWithDefenses = false;
+	bool startWithPowerPlants = false;
+	bool startDamaged = false;
+	bool specialTiberiumInfluence = false;
+
+	// MetaCityBody
+	float slightlyLowPopulationPct = 0.75f;
+	float lowPopulationPct = 0.50f;
+	float reallyLowPopulationPct = 0.25f;
+	float maxUnrest = 100.0f;
+	float slightlyLowUnrestPct = 0.75f;
+	float lowUnrestPct = 0.50f;
+	float reallyLowUnrestPct = 0.25f;
+	float initialUnrest = 0.0f;
+	int minHumanCityTiberiumBonus = 0;
+	int maxHumanCityTiberiumBonus = 0;
+	int alienCityTiberiumBonusPop = 0;
+	float alienCityTiberiumBonusPopThreshold = 0.0f;
+
+	// MetaTiberiumBody
+	float slightlyLowTiberiumPct = 0.75f;
+	float lowTiberiumPct = 0.50f;
+	float reallyLowTiberiumPct = 0.25f;
 };
 
 struct BinaryDumbProjectileSpec
@@ -1327,6 +1386,9 @@ struct BinaryAIUpdateSpec
 	bool flyOffMapOnUnload = false;
 	int flyOffMap = 1;
 	float transportHeliDelaySec = 0.0f;
+
+	// KWMetaGameAIUpdate fields (0xF715F3A3)
+	float kwEngageRadius = 0.0f;
 };
 
 struct BinaryConstructionQueueSpec
@@ -2012,6 +2074,15 @@ struct BinarySpecialAbilityUpdateSpec
 	bool hasAttributeModifierDuration = false;
 	uint32_t attributeModifierDurationMs = 0;
 	float fleeRangeAfterCompletion = 0.0f;
+
+	// KWMetaSpecialAbilityUpdate fields (0x0ED97172)
+	std::vector<std::string> kwTargetKindOf;
+	std::vector<int> kwMetaGameOpToUse;
+	std::vector<std::string> kwUpgradeToWatchFor;
+	std::vector<float> kwRadiusOfDropZone;
+	std::vector<std::string> kwObjectFilters;
+	bool kwTargetSelf = false;
+	bool kwSpecialMove = false;
 };
 
 struct BinarySpecialPowerModuleSpec
@@ -3708,6 +3779,40 @@ struct BinaryStageD1AndMiscSpec
 	bool hasU0 = false;
 };
 
+struct BinaryKWMetaModuleSpec
+{
+	enum SubKind
+	{
+		KW_MOD_LIFETIME_TURNS = 0,
+		KW_MOD_STRAT_BUTTON_INFO = 1,
+		KW_MOD_UPGRADE_AURA = 2
+	};
+	SubKind subKind = KW_MOD_LIFETIME_TURNS;
+	int lifeTimeTurns = 1;
+
+	struct PowerSpec
+	{
+		std::string image;
+		std::string title;
+		std::string description;
+		std::string typeDescription;
+		int metaGameOp = -1;
+	};
+	std::string metaGameDescription;
+	std::string metaGameTypeDescription;
+	std::vector<PowerSpec> powers;
+
+	struct AuraSpec
+	{
+		float radius = 0.0f;
+		std::vector<std::string> statusToSet;
+		std::vector<std::string> statusToClear;
+		std::string filter;
+		std::vector<std::string> upgrades;
+	};
+	std::vector<AuraSpec> auras;
+};
+
 struct BinaryModuleSpec
 {
 	enum Kind
@@ -3761,6 +3866,7 @@ struct BinaryModuleSpec
 		MOD_RA3_COMBAT_ABILITY_FAMILY,
 		MOD_CC3_FAMILY,
 		MOD_STAGE_D1_AND_MISC,
+		MOD_KW_METAGAME,
 		MOD_INI_SNIPPET
 	};
 	Kind kind = MOD_EMPTY;

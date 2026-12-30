@@ -60,6 +60,8 @@
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3PlayerTemplate.h"
 #include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/KWMetaGameData.h"
+#include "GameLogic/KWMetaGameLogic.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/TerrainLogic.h"
@@ -199,6 +201,13 @@ Bool condFaction(const RA3ScriptCondition *c)
 			if (plays != nullptr && plays->getRawName().compareNoCase(wanted) == 0)
 				return TRUE;
 			if (p->getPlayerTemplate() != nullptr && p->getPlayerTemplate()->getName().compareNoCase(wanted) == 0)
+				return TRUE;
+		}
+		if (Sage::kwMetaGameCoreOn() && KWMetaGame::TheKWMetaGameLogic().isStrategicActive())
+		{
+			const int wantedSub = KWMetaGame::subfactionFromString(wanted);
+			const KWMetaGame::MetaGamePlayerState *mgp = KWMetaGame::TheKWMetaGameLogic().playerByEnginePlayer(p);
+			if (mgp && wantedSub >= 0 && (mgp->subfaction == wantedSub || (wantedSub < 3 && mgp->parentFaction == KWMetaGame::parentFactionOf(wantedSub))))
 				return TRUE;
 		}
 	}
