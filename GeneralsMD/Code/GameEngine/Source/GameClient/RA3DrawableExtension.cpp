@@ -71,6 +71,7 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3SupplyTruckAIUpdate.h"
+#include "GameLogic/RA3ExperienceLevelTemplate.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/CC3Stealth.h"
 #include "GameLogic/RA3Invisibility.h"
@@ -2181,6 +2182,34 @@ static Bool barAsOriginal(const char *old)
 	return !(old != nullptr && old[0] == '1') && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
+/** (527B40, 51F070, E1) its rank, from the second on, left of its health bar and level with it: its own side's picture for that rank (51F150), when that
+	rank has to be earned or another comes after it. GGC_RA3_RANK_ICON_OLD=1: none, as before */
+static void drawRank(const Object *obj, const IRegion2D *bar)
+{
+	static const Bool s_on = RA3ObjectExtension::isNew(getenv("GGC_RA3_RANK_ICON_OLD"));
+	const RA3ExperienceTracker *experience = RA3ObjectExtension::experienceTracker(obj);
+	const Int rank = experience != nullptr ? experience->getCurrentRank() : 0;
+	if (!s_on || rank <= 1 || Sage::tiberiumGame() || !RA3UIData::overlayDrawer)
+		return;
+	const RA3ExperienceLevelTemplate *level = experience->levelOfRank(rank);
+	if (level == nullptr || (level->getRequiredExperience() <= 1 && experience->levelOfRank(rank + 1) == nullptr))
+		return;
+	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
+	const char *side = obj->getTemplate()->getDefaultOwningSide().str();
+	for (const RA3UIData::OverlayIcons::RankIcon &icon : icons.rankIcons)
+	{
+		const Sage::Asset *texture = nullptr;
+		float at[4];
+		if (icon.rank != rank || _stricmp(icon.faction.c_str(), side) != 0 || !RA3UIData::packedImage(icon.image, texture, at))
+			continue;
+		const Real scale = RA3UIData::interfaceScale() * icons.rankIconScale / std::max(0.01f, TheTacticalView->getZoom());
+		const float uv[4] = {at[0], at[1], at[0] + at[2], at[1] + at[3]};
+		const float box[4] = {bar->lo.x - at[2] * scale, (float)bar->lo.y, (float)bar->lo.x, bar->lo.y + at[3] * scale};
+		RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
+		return;
+	}
+}
+
 /// the health bar and the rows under it (the health bar's own test before: seen, selected or under the mouse)
 void ra3DrawBars(const Object *obj, const IRegion2D *region)
 {
@@ -2205,6 +2234,7 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	y += RA3_BAR_HEIGHT + 1;
 	if (obj->isEffectivelyDead())
 		return;
+	drawRank(obj, region);
 	// 0x005389D0 -> 0x00538890 (Object_scanFlag400000) -> 0x0052CE00 (CDBA44..CDBA4F cyan gradient), before ShieldSphereUpdate (0x00528070)
 	Real pddRatio = 0.0f;
 	if (RA3AttachUpdate::activeAbsorbDroneRatioOf(obj, pddRatio))

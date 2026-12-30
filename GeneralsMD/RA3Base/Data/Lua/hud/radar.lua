@@ -31,6 +31,12 @@ local OPENED, SHUT = 25, 48		-- the cover's frames where its opening and its shu
 local EMPTY = { "objectsSurface", "shroudSurface", "viewBoxSurface", "telestratorSurface", "bridgeLayerMC",
                 "hotSpotLayer", "buildQueueStage", "objectiveStage", "coOpAITargetLayer", "beaconStage", "pingSurface" }
 
+-- (AE76D0, C849D4, E1) the movie's own signs for the radar's events, on its pingSurface: each is played to its label "_loop", over and
+-- over from there while the event lasts, then from "_fadeOut" to its end
+local PINGS = {	-- the frame its loop ends at (its script goes back to "_loop")
+  Generic = 69, Attack = 21, Information = 21, Upgrade = 21, Player = 21, Beacon = 45,
+}
+
 -- OpenCNC (E262 12-14: the tester's report 4; the movie's data, E2: the cover's picture is the radar's one clip with the factions'
 -- frames, "imageMC" while it is shut, new instances "bottomImageMC" / "topImageMC" while it opens or shuts, each new one at its
 -- first frame, the Allies'; its own script goes to the faction's, E1) the cover's pictures there now: to the faction's frame
@@ -221,7 +227,82 @@ function radar.attach(stage, skin, faction)
 end
 
 function radar.detach()
+  if s then
+    for _, ping in pairs(s.pings or {}) do
+      if ping.clip.alive then
+        ping.clip:remove()
+      end
+    end
+  end
   s = nil
+end
+
+local function ownPings()
+  return game.radarEvents ~= nil and game.ownSwitch("GGC_RA3_RADAR_PINGS_OLD")
+end
+
+-- a point of the window in a stage's own units
+local function into(stage, wx, wy)
+  local x0, y0, x1, y1 = stage:bounds()
+  local lx0, ly0, lx1, ly1 = stage:localBounds()
+  if not x0 or not lx0 or x1 - x0 < 1e-3 or y1 - y0 < 1e-3 then
+    return nil
+  end
+  return lx0 + (wx - x0) * (lx1 - lx0) / (x1 - x0), ly0 + (wy - y0) * (ly1 - ly0) / (y1 - y0)
+end
+
+local function pings()
+  local stage, surface = child("panel.pingSurface"), child("panel.terrainSurface")
+  if not stage or not surface or not ownPings() then
+    return
+  end
+  s.pings = s.pings or {}
+  stage.visible = not s.movieMode
+  local seen = {}
+  for _, e in ipairs(game.radarEvents()) do
+    local ping = s.pings[e.index]
+    if ping and ping.created ~= e.created then
+      if ping.clip.alive then
+        ping.clip:remove()
+      end
+      ping = nil
+    end
+    if not ping then
+      local clip = stage:attach("tacticalhudradar:Ping" .. e.type, "ping" .. e.index, 100 + e.index)
+      if clip then
+        ping = { clip = clip, created = e.created, last = PINGS[e.type], x = e.x, y = e.y }
+        s.pings[e.index] = ping
+      end
+    end
+    seen[e.index] = ping ~= nil and not e.fading
+  end
+  for index, ping in pairs(s.pings) do
+    local clip = ping.clip
+    if not clip.alive then
+      s.pings[index] = nil
+    else
+      local wx, wy = game.worldToRadar(ping.x, ping.y, surface:bounds())
+      local x, y
+      if wx then
+        x, y = into(stage, wx, wy)
+      end
+      clip.visible = x ~= nil
+      if x then
+        clip.x, clip.y = x, y
+      end
+      if ping.fading then
+        if clip.frame >= clip.frames then
+          clip:remove()
+          s.pings[index] = nil
+        end
+      elseif not seen[index] then
+        ping.fading = true
+        clip:gotoAndPlay("_fadeOut")
+      elseif clip.frame >= ping.last then
+        clip:gotoAndPlay("_loop")
+      end
+    end
+  end
 end
 
 -- (12-24; AE5FE0, A7A120, AEF1C0) the radar jammed: "Back Online In: 0:10" by the game's own text, minutes and seconds
@@ -246,7 +327,14 @@ function radar.update(ms)
   end
   local p = game.player()
   -- (Uprising) Yuriko has no radar: the movie's code does not open its cover for her; only films are shown there
-  cover(s.movieMode == true or (p ~= nil and p.radar == true and s.faction ~= "Yuriko"))
+  -- the part of the map that is played in has changed: the cover shuts over what the radar showed, then opens on what it shows now
+  local waits = game.radarWaits ~= nil and game.radarWaits()
+  cover(s.movieMode == true or (not waits and p ~= nil and p.radar == true and s.faction ~= "Yuriko"))
+  local panel = child("panel")
+  if waits and (s.movieMode or not panel or not panel.visible) then
+    game.radarShut()
+  end
+  pings()
   jammedFor(not s.movieMode and p and p.radarJam or 0)
   if s.dragging then
     if s.open then

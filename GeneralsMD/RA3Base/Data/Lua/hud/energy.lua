@@ -8,6 +8,9 @@
 -- the pips up to the larger of the two are seen, green up to what is made (one fewer when the two fall on the same pip
 -- and the base is short), red above; the marker stands at what is used.
 --
+-- Until the player has made or used any power the movie is as it begins: all the pips seen and green (its Initialize; AEE9E0
+-- calls SetValues only when one of the two is not 0). GGC_RA3_ENERGY_FIRST_OLD=1: one pip, as before.
+--
 -- energy.attach(stage) when the meter is loaded; energy.update() each frame; energy.show(production, consumption).
 
 local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the meter's tooltip
@@ -30,6 +33,7 @@ function energy.attach(stage)
     if pip then
       pip.x = i * PIP_WIDTH
       pip.y = 0
+      pip:gotoAndPlay("_green")
     end
     s.pips[i] = pip
   end
@@ -107,6 +111,9 @@ function energy.update()
     return
   end
   local p = game.player()
+  if p and s.production == nil and p.powerProduced == 0 and p.powerConsumed == 0 and game.ownSwitch("GGC_RA3_ENERGY_FIRST_OLD") then
+    return   -- (AEE9E0) told nothing while there is neither: as the movie begins, every pip green
+  end
   if p and (p.powerProduced ~= s.production or p.powerConsumed ~= s.consumption) then
     energy.show(p.powerProduced, p.powerConsumed)
   end

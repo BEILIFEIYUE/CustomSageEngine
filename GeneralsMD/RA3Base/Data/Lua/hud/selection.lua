@@ -329,7 +329,7 @@ local function upgradeAbility(o)
   for _, a in ipairs(game.abilities(o.id)) do
     if (a.kind == "ObjectUpgrade" or a.kind == "PlayerUpgrade") and a.upgrade and a.buttons and #a.buttons > 0 then
       for _, c in ipairs(cmds) do
-        if c.kind == "upgrade" and c.name == a.upgrade then
+        if c.kind == "upgrade" and c.name == a.upgrade and not c.locked then
           local u = { type = "UPGRADE", command = a.command, upgrade = c.name, buttons = a.buttons, cmd = c }
           for i, e in ipairs(game.queue(o.id)) do
             if e.kind == "upgrade" and e.name == c.name and not u.queued then
@@ -928,7 +928,7 @@ function selection.update(ms)
       if not ability and a.type == "UNIT_BUILD" and a.object and (a.kind == "BuildUnit" or first.refinery) then
         -- (its button: the unit's own picture, BuildUnit; ready when the building can make one now)
         for _, c in ipairs(game.commands(first.id)) do
-          if not ability and c.kind == "unit" and c.name == a.object and c.image then
+          if not ability and c.kind == "unit" and c.name == a.object and c.image and not c.locked then
             ability = { type = "UNIT_BUILD", command = a.command, object = a.object, buttons = { { image = c.image } },
                         ready = c.available and 1 or 0 }
             -- (R10.11) the one being made (the build bar has no page for a refinery: commandbar.lua)

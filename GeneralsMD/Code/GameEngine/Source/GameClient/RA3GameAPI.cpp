@@ -1220,6 +1220,9 @@ int gCommands(lua_State *L)
 	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(o->getTemplate()->getName().str()));
 	Player *owner = o->getControllingPlayer();
 	lua_Integer n = 0;
+	// (AB7070, AD4740, 83EA70, E1) what a map's scripts do not allow stays in its place, a lock on its button (UICommandButton's LockedImage of its
+	// owner's faction), and cannot be pressed. GGC_RA3_LOCKED_BUTTONS_OLD=1: it is not there, as before
+	const Bool showsLocked = RA3ObjectExtension::isNew( getenv("GGC_RA3_LOCKED_BUTTONS_OLD") );
 	for (Int i = 0; i < set->getCommandCount(); ++i)
 	{
 		const RA3LogicCommand *cmd = set->getCommand(i);
@@ -1230,11 +1233,13 @@ int gCommands(lua_State *L)
 		const RA3UpgradeTemplate *u = cmd->isUpgradeResearch() ? cmd->getUpgradeTemplate() : nullptr;
 		const char *kind = nullptr;
 		const char *why = nullptr;
+		Bool locked = FALSE;
 		Int cost = 0;
 		std::string name;
 		if ((type == RA3_LOGIC_COMMAND_CONSTRUCTION_YARD_CONSTRUCT || type == RA3_LOGIC_COMMAND_DOZER_CONSTRUCT) && t)
 		{
-			if (owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isBuildingAllowedForPlayer(owner, t))
+			locked = owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isBuildingAllowedForPlayer(owner, t);
+			if (locked && !showsLocked)
 				continue;
 			// a construction yard's building: as RA3ConstructionQueue::start would take it now
 			kind = "building";
@@ -1259,7 +1264,8 @@ int gCommands(lua_State *L)
 		}
 		else if (type == RA3_LOGIC_COMMAND_UNIT_BUILD && t)
 		{
-			if (owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isBuildingAllowedForPlayer(owner, t))
+			locked = owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isBuildingAllowedForPlayer(owner, t);
+			if (locked && !showsLocked)
 				continue;
 			kind = "unit";
 			name = t->getName().str();
@@ -1295,7 +1301,8 @@ int gCommands(lua_State *L)
 		}
 		else if (cmd->isUpgradeResearch() && u)
 		{
-			if (owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isUpgradeAllowedForPlayer(owner, u))
+			locked = owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isUpgradeAllowedForPlayer(owner, u);
+			if (locked && !showsLocked)
 				continue;
 			kind = "upgrade";
 			name = u->getUpgradeName().str();
@@ -1340,6 +1347,8 @@ int gCommands(lua_State *L)
 		}
 		if (!kind)
 			continue;
+		if (locked)
+			why = "locked";
 		lua_createtable(L, 0, 7);
 		setString(L, "kind", kind);
 		setString(L, "name", name.c_str());
@@ -1463,6 +1472,13 @@ int gCommands(lua_State *L)
 		setBool(L, "available", why == nullptr);
 		if (why)
 			setString(L, "why", why);
+		if (locked)
+		{
+			setBool(L, "locked", true);
+			const std::string image = RA3TacticalUIData::lockedImageOf(Sage::baseSideName(owner->getSide().str()));
+			if (!image.empty())
+				setString(L, "image", image.c_str());
+		}
 		lua_rawseti(L, -2, ++n);
 	}
 	return 1;
@@ -8639,6 +8655,42 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"allySignals", gAllySignals},
 	{"allySignalMarks", gAllySignalMarks},
 	{"worldToRadar", gWorldToRadar},
+	/// game.radarEvents() -> what the radar tells of where the game is played: { index, type, x, y, created, fading }
+	{"radarEvents", [](lua_State *L) -> int {
+		lua_newtable(L);
+		if (!TheRadar || !TheTerrainLogic || !TheGameLogic)
+			return 1;
+		Region3D map;
+		TheTerrainLogic->getExtent(&map);
+		Radar::ShownEvent e;
+		lua_Integer n = 0;
+		for (Int i = 0; i < Radar::SHOWN_EVENTS; ++i)
+		{
+			if (!TheRadar->getShownEvent(i, e) || e.where.x < map.lo.x || e.where.x > map.hi.x || e.where.y < map.lo.y || e.where.y > map.hi.y)
+				continue;
+			// (AE76D0, C849D4, E1: one without a sign of its own has the general one)
+			const char *type = e.type == RADAR_EVENT_UNDER_ATTACK ? "Attack" : e.type == RADAR_EVENT_UPGRADE ? "Upgrade"
+				: e.type == RADAR_EVENT_INFORMATION ? "Information" : e.type == RADAR_EVENT_BEACON_PULSE ? "Beacon" : "Generic";
+			lua_createtable(L, 0, 6);
+			setInteger(L, "index", i);
+			setString(L, "type", type);
+			setNumber(L, "x", e.where.x);
+			setNumber(L, "y", e.where.y);
+			setInteger(L, "created", e.created);
+			setBool(L, "fading", TheGameLogic->getFrame() > e.fades);
+			lua_rawseti(L, -2, ++n);
+		}
+		return 1;
+	}},
+	/// game.radarWaits() -> the map's border has changed and the radar still shows what it was; game.radarShut(): it is shut, it may change
+	{"radarWaits", [](lua_State *L) -> int {
+		lua_pushboolean(L, RA3Scripts::radarWaits());
+		return 1;
+	}},
+	{"radarShut", [](lua_State *) -> int {
+		RA3Scripts::remakeRadar();
+		return 0;
+	}},
 	{"signalTakes", gSignalTakes},
 	{"lookAt", gLookAt},
 	{"camera", gCamera},

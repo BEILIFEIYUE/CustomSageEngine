@@ -187,13 +187,18 @@ Object *fights( const Object *obj )
 }
 
 /// (7FE750 -> 6DE920) its player is an enemy of the player (839170 with 4: by the teams he was given), not only its team made one by a script. (Of the
-/// player's own and his allies' too who have a dissident, +4700: nothing makes one.) GGC_RA3_PICK_PLAYER_OLD=1: not asked
+/// player's own and his allies' too who have a dissident, +4700: nothing makes one.) GGC_RA3_PICK_PLAYER_OLD=1: not asked.
+/// (CE89C8, which 84A940 fills, E1: once a script has set how the player stands to any team, any of the other's teams that is an enemy makes him one: the
+/// tutorial's Migs.) GGC_RA3_PICK_TEAMS_OLD=1: always the one team
 Bool isAnEnemyPlayers( const Player *player, const Object *other )
 {
 	if (isOld( GGC_LOGIC_ENV("GGC_RA3_PICK_PLAYER_OLD") ))
 		return TRUE;
-	const Player *theirs = other->getControllingPlayer();
-	return theirs != nullptr && player->getRelationship( RA3Player::givenTeam( theirs ) ) == ENEMIES;
+	Player *theirs = other->getControllingPlayer();
+	if (theirs == nullptr)
+		return FALSE;
+	const RA3Player *own = Sage::isRedAlert3Family() && !isOld( GGC_LOGIC_ENV("GGC_RA3_PICK_TEAMS_OLD") ) ? RA3Player::of( player ) : nullptr;
+	return own != nullptr ? own->standsTo( theirs, ENEMIES ) : player->getRelationship( RA3Player::givenTeam( theirs ) ) == ENEMIES;
 }
 
 /// the comparers of a TargetingCompareList: 1: a is first, 2: b, 0: alike

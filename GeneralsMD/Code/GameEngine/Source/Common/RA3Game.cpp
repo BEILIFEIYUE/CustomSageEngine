@@ -1364,7 +1364,9 @@ Object *unitByName(const std::string &name)
 		return g != g_scn.groups.end() && n >= 1 && n <= g->second.size() ? TheGameLogic->findObjectByID(g->second[n - 1]) : nullptr;
 	}
 	std::map<std::string, ObjectID>::const_iterator it = g_scn.units.find(name);
-	return it == g_scn.units.end() ? nullptr : TheGameLogic->findObjectByID(it->second);
+	if (it != g_scn.units.end())
+		return TheGameLogic->findObjectByID(it->second);
+	return TheScriptEngine != nullptr ? TheScriptEngine->getUnitNamed(AsciiString(name.c_str())) : nullptr;	// (a map's own, by its name in the scripts)
 }
 
 /// (1.1) the middle of a scenario group's objects that are still there (false: none)

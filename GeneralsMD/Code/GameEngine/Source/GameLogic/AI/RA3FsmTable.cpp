@@ -1291,6 +1291,12 @@ static Bool circles( const Object *obj )
 	const RA3Locomotor *loco = ai != nullptr ? ai->getRA3CurLocomotor() : nullptr;
 	return loco != nullptr && loco->getLocomotorTemplate()->getRA3CirclingRadius() > 0.0f;
 }
+/// (6114D0: AI vt+648 == 1, 690AD0, E1) a script sends it to where there are no cells: off the map
+static Bool isSentOffMap( const AIUpdateInterface *ai, const Coord3D &place )
+{
+	return ai->getLastCommandSource() == CMD_FROM_SCRIPT &&
+		( place.x < 0.0f || place.y < 0.0f || RA3Pathfinder::get()->ra3Cell( (Int)( place.x * 0.05f ), (Int)( place.y * 0.05f ) ) == nullptr );
+}
 /// (6114D0, 6FBFD0, 690AD0, E1) the place it can stand at next to where it is told to go (*place): 693A00's, and when that finds none 6ACF10's. Not for one that
 /// circles, if its machine may not pick, if the thing it goes to is the one it ignores, or for a script that sends it off the map: FALSE, *place as it is
 static Bool pickPlace( State *state, const Object *goalObj, Coord3D *place )
@@ -1304,8 +1310,7 @@ static Bool pickPlace( State *state, const Object *goalObj, Coord3D *place )
 		ra3DisabledHarvesterDockOf( goalObj ) != nullptr ) ) ) )
 		return FALSE;
 	RA3Pathfinder *grid = RA3Pathfinder::get();
-	if ( ai->getLastCommandSource() == CMD_FROM_SCRIPT &&
-		( place->x < 0.0f || place->y < 0.0f || grid->ra3Cell( (Int)( place->x * 0.05f ), (Int)( place->y * 0.05f ) ) == nullptr ) )
+	if ( isSentOffMap( ai, *place ) )
 		return FALSE;
 	if ( !RA3Push::goalAdjust23Nearest() || !grid->adjustGoalNearestRA3( obj, ai->getPathfindLocoProps(), place, TRUE ) )
 		grid->adjustGoalRA3v23( obj, place );
@@ -1786,6 +1791,9 @@ static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 	return TRUE;
 }
 
+/// (6114D0, E1) what flies goes off the map when a script tells it to, as anything else does. GGC_RA3_AIR_OFFMAP_OLD=1: to the map's edge, as before
+static Bool airLeavesMap() { return stateOf112( GGC_LOGIC_ENV("GGC_RA3_AIR_OFFMAP_OLD") ); }
+
 /// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -12, r52_result_TA 4; RA3Pathfinder::ra3AirGoalSpread
 /// has the rule) 85's goal of a HOVER flier: snapped as before (ra3AirGoal20); when the move may pick (mayPick: the destination may be
 /// adjusted and the machine's +124 is on, 6FBFD0: not 8 / 93, not the guard's way home) the asked point goes through the aircraft's
@@ -1948,7 +1956,7 @@ public:
 		// claimed when this move may pick (ra3AirGoalPick; as the block below: adjust, not RIDER8, the +124 on)
 		Bool airClaim = FALSE;
 		if ( getDef().param == 0
-			&& ra3AirGoalPick( obj, ai, &goal, adjust && !pickOff && !obj->testStatus( OBJECT_STATUS_RIDER8 ), &airClaim ) )
+			&& ra3AirGoalPick( obj, ai, &goal, adjust && !pickOff && !obj->testStatus( OBJECT_STATUS_RIDER8 ) && !( airLeavesMap() && isSentOffMap( ai, goal ) ), &airClaim ) )
 			adjust = FALSE;
 		if ( adjust && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
 		{

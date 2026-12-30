@@ -719,6 +719,7 @@ void RA3InGameUI::onClientUpdate()
 	}
 	RA3Lan::update();
 	RA3OrderFeedback::update();
+	RA3Scripts::updateRadarWaits();
 	RA3Scripts::makeAskedSave();
 	RA3SavedGames::loadAsked();
 }

@@ -114,6 +114,11 @@ void pause(SystemId id, bool paused)
 	RA3FXParticleSystemManager::instance().pauseSystem(id, paused);
 }
 
+void scale(SystemId id, const float velocity[3], float count)
+{
+	RA3FXParticleSystemManager::instance().scaleSystem(id, velocity, count);
+}
+
 bool alive(SystemId id)
 {
 	return RA3FXParticleSystemManager::instance().isAlive(id);

@@ -161,6 +161,20 @@ public:
 	Radar();
 	virtual ~Radar() override;
 
+	/// the i-th event that is shown now (FALSE: none there); for an interface with its own signs for them
+	struct ShownEvent { RadarEventType type; Coord3D where; UnsignedInt created, fades; };
+	enum { SHOWN_EVENTS = 64 };
+	Bool getShownEvent( Int i, ShownEvent &out ) const
+	{
+		if( i < 0 || i >= SHOWN_EVENTS || !m_event[ i ].active || m_event[ i ].type == RADAR_EVENT_FAKE )
+			return FALSE;
+		out.type = m_event[ i ].type;
+		out.where = m_event[ i ].worldLoc;
+		out.created = m_event[ i ].createFrame;
+		out.fades = m_event[ i ].fadeFrame;
+		return TRUE;
+	}
+
 	virtual void init() override { }														///< subsystem initialization
 	virtual void reset() override;															///< subsystem reset
 	virtual void update() override;														///< subsystem per frame update
@@ -283,7 +297,7 @@ protected:
 	Real m_xSample;
 	Real m_ySample;
 
-	enum { MAX_RADAR_EVENTS = 64 };
+	enum { MAX_RADAR_EVENTS = SHOWN_EVENTS };
 	struct RadarEvent
 	{
 		RadarEventType type;								///< type of this radar event
