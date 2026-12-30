@@ -58,6 +58,7 @@
 #include "Common/Money.h"
 #include "Common/PerfStats.h"
 #include "Common/Player.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/CC3BuildAssistant.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/RA3Player.h"
@@ -3799,15 +3800,17 @@ int gPostGame(lua_State *L)
 	// title), length (seconds), every (seconds between the samples), times (when each was taken), players = { { slot, name, faction, side, template,
 	// image (its faction's picture), color, team (0: none), local, human, won, defeated, defeatedAt (seconds),
 	// stats = { unitsBuilt, unitsLost, unitsKilled, structuresBuilt, structuresLost, structuresKilled,
-	// structuresCaptured, moneyEarned, moneySpent }, units, structures, money (the samples) }, ... } }
+	// structuresCaptured, moneyEarned, moneySpent, ... }, units, structures, money (the samples) }, ... } }
 	const RA3Game::PostGame &pg = RA3Game::postGame();
 	if (!pg.recorded)
 	{
 		lua_pushnil(L);
 		return 1;
 	}
+	const Bool ra3Stats = ScoreKeeper::ra3PostGameStatsOn();
+	const RA3Profile::PostGameUIConfig uiCfg = ra3Stats ? RA3Profile::postGameUIConfig() : RA3Profile::PostGameUIConfig();
 	const lua_Number second = static_cast<lua_Number>(LOGICFRAMES_PER_SECOND);
-	lua_createtable(L, 0, 5);
+	lua_createtable(L, 0, ra3Stats ? 8 : 5);
 	setBool(L, "over", pg.over);
 	const AsciiString mapFile(pg.map.c_str());
 	const MapMetaData *md = TheMapCache && !pg.map.empty() ? TheMapCache->findMap(mapFile) : nullptr;
@@ -3817,6 +3820,33 @@ int gPostGame(lua_State *L)
 		setString(L, "map", mapShortName(mapFile).c_str());
 	setNumber(L, "length", pg.frames / second);
 	setNumber(L, "every", pg.every / second);
+	if (ra3Stats)
+	{
+		setBool(L, "isUprising", Sage::isUprisingData() != FALSE);
+		std::string sep = ":";
+		if (TheGameText)
+		{
+			Bool exists = FALSE;
+			const UnicodeString u = TheGameText->fetch("GUI:ElapsedTimeSeparator", &exists);
+			if (exists && !u.isEmpty())
+			{
+				AsciiString utf8;
+				utf8.translate(u);
+				if (!utf8.isEmpty())
+					sep = utf8.str();
+			}
+		}
+		setString(L, "elapsedTimeSeparator", sep.c_str());
+		lua_createtable(L, static_cast<int>(uiCfg.stats.size()), 0);
+		for (size_t i = 0; i < uiCfg.stats.size(); ++i)
+		{
+			lua_createtable(L, 0, 2);
+			setString(L, "type", uiCfg.stats[i].type.c_str());
+			setString(L, "label", uiCfg.stats[i].label.c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		lua_setfield(L, -2, "statDefs");
+	}
 	lua_createtable(L, static_cast<int>(pg.sampleFrames.size()), 0);
 	for (size_t i = 0; i < pg.sampleFrames.size(); ++i)
 	{
@@ -3828,7 +3858,7 @@ int gPostGame(lua_State *L)
 	for (size_t i = 0; i < pg.players.size(); ++i)
 	{
 		const RA3Game::PostGamePlayer &r = pg.players[i];
-		lua_createtable(L, 0, 20);
+		lua_createtable(L, 0, ra3Stats ? 24 : 20);
 		setInteger(L, "slot", r.slot + 1);
 		setString(L, "name", r.name.c_str());
 		if (Sage::isDualRauSide(r.side.c_str()))
@@ -3846,7 +3876,30 @@ int gPostGame(lua_State *L)
 		setString(L, "side", r.side.c_str());
 		setString(L, "template", r.templateName.c_str());
 		const std::string &t = r.templateName;
-		const std::string image = factionImage(t.compare(0, 7, "Faction") == 0 ? t.c_str() + 7 : t.c_str());
+		std::string image;
+		if (ra3Stats)
+		{
+			// (RA3 1.12 0x00A97250 & Uprising 1.0 0x00AA8550, E1) faction icon from UIComponentPostGame
+			const char *baseSide = Sage::baseSideName(r.side.c_str());
+			if (_stricmp(baseSide, "Allies") == 0)
+				image = uiCfg.alliesImage;
+			else if (_stricmp(baseSide, "Soviet") == 0)
+				image = uiCfg.sovietImage;
+			else if (_stricmp(baseSide, "Japan") == 0)
+				image = uiCfg.japanImage;
+			else if (_stricmp(baseSide, "Yuriko") == 0 && (Sage::isUprisingData() || Sage::isDualRauSide(r.side.c_str())))
+				image = uiCfg.yurikoImage;
+			else
+				image = factionImage(t.compare(0, 7, "Faction") == 0 ? t.c_str() + 7 : t.c_str());
+			if (image.empty())
+				image = uiCfg.defaultImage;
+			if (!image.empty() && image.compare(0, 8, "rauflag:") != 0 && Sage::isDualRauSide(r.side.c_str()))
+				image = "rauflag:" + image;
+		}
+		else
+		{
+			image = factionImage(t.compare(0, 7, "Faction") == 0 ? t.c_str() + 7 : t.c_str());
+		}
 		if (!image.empty())
 			setString(L, "image", image.c_str());
 		setInteger(L, "color", r.color);
@@ -3857,7 +3910,20 @@ int gPostGame(lua_State *L)
 		setBool(L, "defeated", r.defeated);
 		if (r.defeated)
 			setNumber(L, "defeatedAt", r.defeatedAt / second);
-		lua_createtable(L, 0, 9);
+		if (ra3Stats)
+		{
+			setInteger(L, "length", static_cast<lua_Integer>(r.sessionFrames / LOGICFRAMES_PER_SECOND));
+			setInteger(L, "outcome", r.outcome);
+			const unsigned stepFrames = pg.every > 0 ? pg.every : 45u;
+			lua_createtable(L, static_cast<int>(r.superweaponFrames.size()), 0);
+			for (size_t k = 0; k < r.superweaponFrames.size(); ++k)
+			{
+				lua_pushinteger(L, static_cast<lua_Integer>(r.superweaponFrames[k] / stepFrames));
+				lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+			}
+			lua_setfield(L, -2, "superweaponSamples");
+		}
+		lua_createtable(L, 0, ra3Stats ? 17 : 9);
 		setInteger(L, "unitsBuilt", r.unitsBuilt);
 		setInteger(L, "unitsLost", r.unitsLost);
 		setInteger(L, "unitsKilled", r.unitsKilled);
@@ -3867,6 +3933,17 @@ int gPostGame(lua_State *L)
 		setInteger(L, "structuresCaptured", r.structuresCaptured);
 		setInteger(L, "moneyEarned", r.moneyEarned);
 		setInteger(L, "moneySpent", r.moneySpent);
+		if (ra3Stats)
+		{
+			setInteger(L, "structuresSold", r.structuresSold);
+			setInteger(L, "structuresCapturedByEnemy", r.structuresCapturedByEnemy);
+			setInteger(L, "enemyStructuresInfiltrated", r.enemyStructuresInfiltrated);
+			setInteger(L, "unitAbilitiesUsed", r.unitAbilitiesUsed);
+			setInteger(L, "commanderPowersUsed", r.commanderPowersUsed);
+			setInteger(L, "valueOfUnitsKilled", r.valueOfUnitsKilled);
+			setInteger(L, "valueOfUnitsLost", r.valueOfUnitsLost);
+			setInteger(L, "superWeaponsBuilt", r.superWeaponsBuilt);
+		}
 		lua_setfield(L, -2, "stats");
 		setSeries(L, "units", r.units);
 		setSeries(L, "structures", r.structures);
@@ -8720,6 +8797,14 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"mainMenuPersonalities", gMainMenuPersonalities},
 	{"engagingContent", gEngagingContent},
 	{"postgame", gPostGame},
+	{"postgameStatsOn", [](lua_State *L) -> int {
+		const char *v = getenv("GGC_RA3_POSTGAME_STATS_OLD");
+		const bool on = !RA3Game::postGame().recorded
+			? (TheGlobalData && TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && !(v && v[0] == '1'))
+			: (ScoreKeeper::ra3PostGameStatsOn() != FALSE);
+		lua_pushboolean(L, on ? 1 : 0);
+		return 1;
+	}},
 	{"options", gOptions},
 	{"setOption", gSetOption},
 	{"saveOptions", gSaveOptions},

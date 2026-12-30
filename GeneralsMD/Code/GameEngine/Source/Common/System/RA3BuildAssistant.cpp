@@ -24,6 +24,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/CC3BuildAssistant.h"
 #include "Common/RA3BuildAssistant.h"
 #include "Common/SageAssetManager.h"
@@ -761,6 +762,8 @@ void RA3BuildAssistant::sellObject( Object *obj )
 	// (off the selections before it is UNSELECTABLE: ours would not take it off after)
 	TheGameLogic->deselectObject( obj, PLAYERMASK_ALL, TRUE );
 	obj->setStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_SOLD, OBJECT_STATUS_UNSELECTABLE ) );
+	if( ScoreKeeper::ra3PostGameStatsOn() && obj->getControllingPlayer() != nullptr )
+		obj->getControllingPlayer()->getScoreKeeper()->addStructureSold( obj );	// (0x54E400 -> 0x84E1B0, E1)
 	if( AIUpdateInterface *ai = obj->getAI() )
 		{
 			const RA3Orders::AsCommand asCommand;	// (54E400 -> 787500)

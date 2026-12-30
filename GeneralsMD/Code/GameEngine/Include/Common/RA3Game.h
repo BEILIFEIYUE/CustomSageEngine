@@ -173,10 +173,17 @@ struct PostGamePlayer
 	bool won = false;						///< it (its alliance) won
 	bool defeated = false;					///< it was out ...
 	unsigned defeatedAt = 0;				///< ... at this logic frame
+	unsigned sessionFrames = 0;				///< active frames for this player (defeatedAt when defeated, else match frames; 0x839A20)
+	int outcome = 3;						///< 0: Victory, 1: Defeat, 2: Disconnected, 3: None (0x601B60)
 	// what it did (its ScoreKeeper)
 	int unitsBuilt = 0, unitsLost = 0, unitsKilled = 0;
 	int structuresBuilt = 0, structuresLost = 0, structuresKilled = 0, structuresCaptured = 0;
+	int structuresCapturedByEnemy = 0, structuresSold = 0, enemyStructuresInfiltrated = 0;
+	int unitAbilitiesUsed = 0, commanderPowersUsed = 0;
+	int valueOfUnitsKilled = 0, valueOfUnitsLost = 0;
+	int superWeaponsBuilt = 0;
 	int moneyEarned = 0, moneySpent = 0;
+	std::vector<unsigned> superweaponFrames;	///< logic frames when SUPER_WEAPON structures finished (0x8513A0 +1368)
 	/// over time (a sample every PostGame::every logic frames, the last when the game ended): its units and structures
 	/// alive (those counted for the score), the money it had earned
 	std::vector<int> units, structures, money;

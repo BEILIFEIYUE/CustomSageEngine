@@ -3910,4 +3910,62 @@ std::vector<MovieSubtitle> movieSubtitles(const char *movieName)
 	return out;
 }
 
+PostGameUIConfig postGameUIConfig()
+{
+	// RA3 1.12 0x00A97250 / 0x00AA6A10 & Uprising 1.0 0x00AA8550 / 0x00AB95F0 (UIComponentPostGame 0xE9D43F6C, E1 + E2)
+	PostGameUIConfig cfg;
+	const Sage::XmlView comp = findUIComponent("UIComponentPostGame");
+	if (comp.valid())
+	{
+		if (const Sage::Asset *a = comp.ref("AlliesFactionImage"))
+			cfg.alliesImage = a->instanceName();
+		if (const Sage::Asset *a = comp.ref("SovietFactionImage"))
+			cfg.sovietImage = a->instanceName();
+		if (const Sage::Asset *a = comp.ref("JapanFactionImage"))
+			cfg.japanImage = a->instanceName();
+		if (const Sage::Asset *a = comp.ref("YurikoFactionImage"))
+			cfg.yurikoImage = a->instanceName();
+		if (const Sage::Asset *a = comp.ref("DefaultImage"))
+			cfg.defaultImage = a->instanceName();
+		for (const Sage::XmlView &item : comp.list("PostGameStat"))
+		{
+			PostGameStatDef d;
+			const char *en = item.enumName("StatType");
+			d.type = en ? en : "";
+			d.label = item.string("StatLabel");
+			if (!d.type.empty() && !d.label.empty())
+				cfg.stats.push_back(std::move(d));
+		}
+	}
+	if (cfg.stats.empty())
+	{
+		static const struct { const char *type; const char *label; } RETAIL_POSTGAME_STATS[16] = {
+			{"SessionLength", "APT:PostGameSessionLength"},
+			{"StructuresCreated", "APT:PostGameStructuresCreated"},
+			{"StructuresLost", "APT:PostGameStructuresLost"},
+			{"StructuresDestroyed", "APT:PostGameStructuresDestroyed"},
+			{"StructuresCaptured", "APT:PostGameStructuresCaptured"},
+			{"StructuresSold", "APT:PostGameStructuresSold"},
+			{"UnitsCreated", "APT:PostGameUnitsCreated"},
+			{"UnitsLost", "APT:PostGameUnitsLost"},
+			{"UnitsKilled", "APT:PostGameUnitsKilled"},
+			{"UnitKillDeathRatio", "APT:PostGameUnitKillDeathRatio"},
+			{"AvgIncomePerMinute", "APT:PostGameAvgIncomePerMinute"},
+			{"ResourcesGathered", "APT:PostGameResourcesGathered"},
+			{"EfficiencyRatio", "APT:PostGameEfficiencyRatio"},
+			{"EnemyStructuresInfiltrated", "APT:PostGameEnemyStructuresInfiltrated"},
+			{"UnitAbilitiesUsed", "APT:PostGameUnitAbilitiesUsed"},
+			{"CommanderPowersUsed", "APT:PostGameCommanderPowersUsed"},
+		};
+		for (const auto &s : RETAIL_POSTGAME_STATS)
+		{
+			PostGameStatDef d;
+			d.type = s.type;
+			d.label = s.label;
+			cfg.stats.push_back(std::move(d));
+		}
+	}
+	return cfg;
+}
+
 } // namespace RA3Profile

@@ -9574,7 +9574,8 @@ namespace
 RA3Game::PostGame g_postGame;
 bool g_postGameLive = false;			// a game is being recorded (until RA3Game::reset)
 int g_postGameOf[MAX_PLAYER_COUNT];		// a player's (getPlayerIndex) record in g_postGame.players; -1: none
-const size_t POSTGAME_SAMPLES = 512;	// at most so many samples: then every other one goes, the interval doubles
+const size_t POSTGAME_SAMPLES = 512;	// legacy cap: then every other one goes, the interval doubles
+const size_t POSTGAME_SAMPLES_RA3 = 2501;	// RA3 1.12 0x00853DF0 ring buffer capacity (0x9C5 @ 45-frame cadence)
 
 /// the record of a game starting: its players (the playable, not observers), as in its slots
 void startPostGame()
@@ -9582,6 +9583,8 @@ void startPostGame()
 	RA3Game::PostGame &pg = g_postGame;
 	pg = RA3Game::PostGame();
 	pg.recorded = true;
+	if (ScoreKeeper::ra3PostGameStatsOn())
+		pg.every = 45;	// (RA3 1.12 0x00842780: 45 logic frames = 3.0s at 15 FPS, E1)
 	if (TheGameInfo)
 		pg.map = TheGameInfo->getMap().str();
 	for (int &k : g_postGameOf)
@@ -9629,30 +9632,54 @@ void startPostGame()
 void samplePostGame()
 {
 	RA3Game::PostGame &pg = g_postGame;
+	const Bool ra3Stats = ScoreKeeper::ra3PostGameStatsOn();
 	std::vector<int> units(pg.players.size(), 0), structures(pg.players.size(), 0);
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
-		if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_SCORE))
+		if (o->isEffectivelyDead())
 			continue;
-		const Player *p = o->getControllingPlayer();
-		const int k = p && p->getPlayerIndex() >= 0 && p->getPlayerIndex() < MAX_PLAYER_COUNT ? g_postGameOf[p->getPlayerIndex()] : -1;
-		if (k < 0)
-			continue;
-		if (o->isKindOf(KINDOF_STRUCTURE))
-			++structures[k];
-		else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE) || o->isKindOf(KINDOF_AIRCRAFT) ||
-		         RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "SHIP"))
-			++units[k];
+		if (ra3Stats)
+		{
+			// (RA3 1.12 0x008513A0 / 0x0084DF90, E1) live structures (+304) and live units (+300)
+			if (o->isKindOf(KINDOF_IGNORED_IN_GUI) || RA3WeaponStatuses::isOn(o, "DO_NOT_SCORE") || RA3WeaponStatuses::isOn(o, "CLONED"))
+				continue;
+			const Player *p = o->getControllingPlayer();
+			const int k = p && p->getPlayerIndex() >= 0 && p->getPlayerIndex() < MAX_PLAYER_COUNT ? g_postGameOf[p->getPlayerIndex()] : -1;
+			if (k < 0)
+				continue;
+			if (ScoreKeeper::isRA3ScoringStructure(o->getTemplate()))
+				++structures[k];
+			else if (ScoreKeeper::isRA3ScoringUnit(o->getTemplate()))
+				++units[k];
+		}
+		else
+		{
+			if (!o->isKindOf(KINDOF_SCORE))
+				continue;
+			const Player *p = o->getControllingPlayer();
+			const int k = p && p->getPlayerIndex() >= 0 && p->getPlayerIndex() < MAX_PLAYER_COUNT ? g_postGameOf[p->getPlayerIndex()] : -1;
+			if (k < 0)
+				continue;
+			if (o->isKindOf(KINDOF_STRUCTURE))
+				++structures[k];
+			else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE) || o->isKindOf(KINDOF_AIRCRAFT) ||
+			         RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "SHIP"))
+				++units[k];
+		}
 	}
 	for (size_t k = 0; k < pg.players.size(); ++k)
 	{
 		RA3Game::PostGamePlayer &r = pg.players[k];
+		// (RA3 1.12 0x00842780 -> 0x00838E70 Player_bothClear, E1) once a player is defeated, their graph series stops growing
+		if (ra3Stats && r.defeated && !r.units.empty())
+			continue;
 		r.units.push_back(units[k]);
 		r.structures.push_back(structures[k]);
 		r.money.push_back(r.moneyEarned);
 	}
 	pg.sampleFrames.push_back(TheGameLogic->getFrame());
-	if (pg.sampleFrames.size() >= POSTGAME_SAMPLES)
+	const size_t maxSamples = ra3Stats ? POSTGAME_SAMPLES_RA3 : POSTGAME_SAMPLES;
+	if (pg.sampleFrames.size() >= maxSamples)
 	{
 		// every other one (the first kept)
 		for (RA3Game::PostGamePlayer &r : pg.players)
@@ -9685,6 +9712,7 @@ void recordPostGame()
 	}
 	RA3Game::PostGame &pg = g_postGame;
 	const UnsignedInt frame = TheGameLogic->getFrame();
+	const Bool ra3Stats = ScoreKeeper::ra3PostGameStatsOn();
 	pg.frames = frame;
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 	{
@@ -9710,13 +9738,36 @@ void recordPostGame()
 		r.structuresCaptured = s->getTotalTechBuildingsCaptured() + s->getTotalFactionBuildingsCaptured();
 		r.moneyEarned = s->getTotalMoneyEarned();
 		r.moneySpent = s->getTotalMoneySpent();
+		if (ra3Stats)
+		{
+			r.structuresCapturedByEnemy = s->getTotalBuildingsCapturedByEnemy();
+			r.structuresSold = s->getTotalStructuresSold();
+			r.enemyStructuresInfiltrated = s->getTotalEnemyStructuresInfiltrated();
+			r.unitAbilitiesUsed = s->getTotalUnitAbilitiesUsed();
+			r.commanderPowersUsed = s->getTotalCommanderPowersUsed();
+			r.valueOfUnitsKilled = s->getValueOfUnitsKilled();
+			r.valueOfUnitsLost = s->getValueOfUnitsLost();
+			r.superWeaponsBuilt = s->getTotalSuperWeaponsBuilt();
+			r.superweaponFrames = s->getSuperWeaponFrames();
+		}
 		if (!r.defeated && p->isPlayerDead())
 		{
 			r.defeated = true;
 			r.defeatedAt = frame;
 		}
+		r.sessionFrames = (ra3Stats && r.defeated) ? r.defeatedAt : frame;
 		if (!r.won && TheVictoryConditions && TheVictoryConditions->hasAchievedVictory(p))
 			r.won = true;
+	}
+	if (ra3Stats)
+	{
+		// (RA3 1.12 0x00601B60, E1) keep live outcome updated once players are defeated or victory is achieved
+		bool anyWon = false;
+		for (const RA3Game::PostGamePlayer &r : pg.players)
+			if (r.won)
+				anyWon = true;
+		for (RA3Game::PostGamePlayer &r : pg.players)
+			r.outcome = r.defeated ? 1 : (anyWon ? 0 : 3);
 	}
 	if (frame % pg.every == 0)
 		samplePostGame();
@@ -9729,7 +9780,21 @@ void endPostGame()
 		return;
 	g_postGameLive = false;
 	RA3Game::PostGame &pg = g_postGame;
+	const Bool ra3Stats = ScoreKeeper::ra3PostGameStatsOn();
 	pg.over = true;
+	if (ra3Stats)
+	{
+		// (RA3 1.12 0x00601B60, E1) outcome: 0 = Victory, 1 = Defeat, 2 = Disconnected, 3 = None
+		bool anyWon = false;
+		for (const RA3Game::PostGamePlayer &r : pg.players)
+			if (r.won)
+				anyWon = true;
+		for (RA3Game::PostGamePlayer &r : pg.players)
+		{
+			r.sessionFrames = r.defeated ? r.defeatedAt : pg.frames;
+			r.outcome = (r.defeated || !anyWon) ? 1 : 0;
+		}
+	}
 	if (pg.frames > 0 && TheGlobalData && !TheGlobalData->m_headless && TheGlobalData->m_ra3Scenario.isEmpty()
 	    && (!RA3Tutorial::isActive() || RA3CampaignData5::isMissionActive()) && !(TheRecorder && TheRecorder->isPlaybackMode()))
 	{
@@ -9749,11 +9814,22 @@ void endPostGame()
 				}
 				rec.side = r.side;
 				rec.won = r.won;
-				rec.seconds = static_cast<int>(pg.frames / LOGICFRAMES_PER_SECOND);
+				rec.seconds = static_cast<int>((ra3Stats ? r.sessionFrames : pg.frames) / LOGICFRAMES_PER_SECOND);
 				rec.structuresBuilt = r.structuresBuilt;
 				rec.structuresLost = r.structuresLost;
 				rec.structuresDestroyed = r.structuresKilled;
 				rec.structuresCaptured = r.structuresCaptured;
+				if (ra3Stats)
+				{
+					rec.structuresCapturedByEnemy = r.structuresCapturedByEnemy;
+					rec.superWeaponsBuilt = r.superWeaponsBuilt;
+					rec.structuresSold = r.structuresSold;
+					rec.valueOfUnitsLost = r.valueOfUnitsLost;
+					rec.valueOfUnitsKilled = r.valueOfUnitsKilled;
+					rec.activatedUnitAbilities = r.unitAbilitiesUsed;
+					rec.activatedCommanderPowers = r.commanderPowersUsed;
+					rec.structuresInfiltrated = r.enemyStructuresInfiltrated;
+				}
 				rec.unitsBuilt = r.unitsBuilt;
 				rec.unitsLost = r.unitsLost;
 				rec.unitsKilled = r.unitsKilled;
@@ -9763,6 +9839,13 @@ void endPostGame()
 				break;
 			}
 		}
+	}
+	if (ra3Stats)
+	{
+		// (RA3 1.12 0x00842780 & 0x00625130, E1) samples remain strictly on 45-frame ticks (unless none was taken yet)
+		if (pg.sampleFrames.empty())
+			samplePostGame();
+		return;
 	}
 	if (pg.sampleFrames.empty() || pg.sampleFrames.back() >= pg.frames)
 		return;

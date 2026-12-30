@@ -29,6 +29,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/SageGame.h"
 #include "Common/Player.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -179,7 +180,13 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedI
 	}
 	if (obj == nullptr)
 		return;
+	Player *owner = getObject() != nullptr ? getObject()->getControllingPlayer() : nullptr;
+	const Int powersBefore = (ScoreKeeper::ra3PostGameStatsOn() && owner != nullptr)
+		? owner->getScoreKeeper()->getTotalCommanderPowersUsed() : 0;
 	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
+	if (ScoreKeeper::ra3PostGameStatsOn() && owner != nullptr &&
+	    owner->getScoreKeeper()->getTotalCommanderPowersUsed() > powersBefore)
+		owner->getScoreKeeper()->addCommanderPowerUsed(-1);	// (0x7B6080 -> 0x839970(-1), E1)
 	beginStore(*obj->getPosition());
 	ra3Store(obj);
 	showBeacon();
@@ -225,7 +232,13 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, 
 	if (loc == nullptr)
 		return;
 	const Coord3D at = *loc;
+	Player *owner = getObject() != nullptr ? getObject()->getControllingPlayer() : nullptr;
+	const Int powersBefore = (ScoreKeeper::ra3PostGameStatsOn() && owner != nullptr)
+		? owner->getScoreKeeper()->getTotalCommanderPowersUsed() : 0;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(&at, angle, commandOptions);
+	if (ScoreKeeper::ra3PostGameStatsOn() && owner != nullptr &&
+	    owner->getScoreKeeper()->getTotalCommanderPowersUsed() > powersBefore)
+		owner->getScoreKeeper()->addCommanderPowerUsed(-1);	// (0x7B6110 / 0x7B61A0 -> 0x839970(-1), E1)
 	beginStore(at);
 	for (Object *o : takenRound(getObject(), getSpecialPowerTemplate(), at, data()->m_radius))
 		ra3Store(o);

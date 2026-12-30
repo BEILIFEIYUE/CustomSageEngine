@@ -97,6 +97,25 @@ struct MatchRecord
 std::vector<StatRow> careerStats(const char *viewMode, bool testFile = false);
 bool recordMatch(const MatchRecord &rec, bool testFile = false);
 
+// --- Post-Game Statistics Configuration (UIComponentPostGame, 0xE9D43F6C) ---
+struct PostGameStatDef
+{
+	std::string type;			///< PostGameStatType enum name ("SessionLength", ...)
+	std::string label;			///< CSF key ("APT:PostGameSessionLength", ...)
+};
+
+struct PostGameUIConfig
+{
+	std::string alliesImage = "FactionIconAllies";
+	std::string sovietImage = "FactionIconSoviet";
+	std::string japanImage = "FactionIconJapan";
+	std::string yurikoImage = "FactionIconYuriko";
+	std::string defaultImage = "FactionIconRandom";
+	std::vector<PostGameStatDef> stats;
+};
+
+PostGameUIConfig postGameUIConfig();
+
 // --- Video Archive ---
 struct ArchiveMovie
 {

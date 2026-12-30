@@ -315,6 +315,7 @@ void RA3AptObject::take(RA3AptObject &o)
 	hoverDisabled = o.hoverDisabled;
 	clickDisabled = o.clickDisabled;	// (E227 12-11)
 	lines = std::move(o.lines);
+	pictures = std::move(o.pictures);
 	o.id = 0;
 	if (id && player)
 		player->movedObject(*this);
@@ -533,6 +534,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.fontHeight = keep->fontHeight;
 			o.imageFits = keep->imageFits;
 			o.lines = keep->lines;
+			o.pictures = keep->pictures;
 			if (keep->scripted)
 			{
 				o.matrix = keep->matrix;
@@ -1024,6 +1026,7 @@ RA3AptObject *RA3AptPlayer::duplicate(RA3AptObject &o, const char *instanceName,
 	made->yrotation = o.yrotation;
 	made->z = o.z;
 	made->lines = o.lines;
+	made->pictures = o.pictures;
 	made->scripted = true;
 	return made;
 }
@@ -2396,6 +2399,8 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 		drawCharacter(canvas, o.screen, o.character, o.clip.get(), &o, m, color);
 	if (!o.lines.empty())
 		drawLines(canvas, o, m, color);
+	if (!o.pictures.empty())
+		drawPictures(canvas, o, m, color);
 	m_rgbOverride = prevRgbOverride;
 	m_rgbOverrideColor = prevRgbColor;
 }
@@ -2425,6 +2430,23 @@ void RA3AptPlayer::drawLines(RA3AptCanvas &canvas, const RA3AptObject &o, const 
 			         static_cast<double>(v.back().y), c);
 		if ((c >> 24) != 0)
 			canvas.lines(v.data(), v.size(), line.width * scaleOf(m));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AptPlayer::drawPictures(RA3AptCanvas &canvas, const RA3AptObject &o, const Matrix &m, uint32_t color)
+{
+	for (const RA3AptObject::Picture &pic : o.pictures)
+	{
+		if (pic.image.empty() || pic.scale <= 0.0f)
+			continue;
+		const GameImage *g = gameImage(pic.image);
+		if (!g)
+			continue;
+		const float hw = g->width * pic.scale * 0.5f;
+		const float hh = g->height * pic.scale * 0.5f;
+		const float box[4] = {pic.x - hw, pic.y - hh, pic.x + hw, pic.y + hh};
+		drawGameImage(canvas, pic.image, box, m, multiply(pic.color, color));
 	}
 }
 

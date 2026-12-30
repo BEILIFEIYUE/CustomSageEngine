@@ -48,6 +48,7 @@
 //-----------------------------------------------------------------------------
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+#include <vector>
 
 //-----------------------------------------------------------------------------
 // USER INCLUDES //////////////////////////////////////////////////////////////
@@ -71,6 +72,12 @@ public:
 	void reset( Int playerIdx );			///< Zero out the variables
 	Int calculateScore();				///< Performs the equation to calculate the score
 
+	/// SAGE 2.0 RA3 1.12 / Uprising 1.0 postgame statistics contract (gated by GGC_RA3_POSTGAME_STATS_OLD)
+	static Bool ra3PostGameStatsOn();
+	static Bool isRA3ScoringStructure( const ThingTemplate *tt );
+	static Bool isRA3ScoringUnit( const ThingTemplate *tt );
+	static Bool isRA3SuperWeaponStructure( const ThingTemplate *tt );
+
 	void addMoneySpent( Int money );								///< Adds money to the amount spent
 	void addMoneyEarned( Int money );								///< Adds money to the earned amount
 
@@ -78,6 +85,11 @@ public:
 	void addObjectDestroyed( const Object *o );
 	void addObjectLost( const Object *o );
 	void addObjectCaptured( const Object *o );
+	void addObjectCapturedByEnemy( const Object *o );
+	void addStructureSold( const Object *o );
+	void addEnemyStructureInfiltrated( Int delta );
+	void addCommanderPowerUsed( Int delta );
+	void addUnitAbilityUsed( Int delta );
 
 	void removeObjectBuilt( const Object *o );
 
@@ -91,6 +103,15 @@ public:
 	Int getTotalBuildingsLost() { return m_totalBuildingsLost; }
 	Int getTotalTechBuildingsCaptured() { return m_totalTechBuildingsCaptured; }
 	Int getTotalFactionBuildingsCaptured() { return m_totalFactionBuildingsCaptured; }
+	Int getTotalBuildingsCapturedByEnemy() const { return m_totalBuildingsCapturedByEnemy; }
+	Int getTotalStructuresSold() const { return m_totalStructuresSold; }
+	Int getTotalEnemyStructuresInfiltrated() const { return m_enemyStructuresInfiltrated; }
+	Int getTotalSuperWeaponsBuilt() const { return m_superWeaponsBuilt < 0 ? 0 : m_superWeaponsBuilt; }
+	Int getTotalCommanderPowersUsed() const { return m_commanderPowersUsed; }
+	Int getTotalUnitAbilitiesUsed() const { return m_unitAbilitiesUsed; }
+	Int getValueOfUnitsKilled() const { return m_valueOfUnitsKilled; }
+	Int getValueOfUnitsLost() const { return m_valueOfUnitsLost; }
+	const std::vector<UnsignedInt> &getSuperWeaponFrames() const { return m_superweaponFrames; }
 	Int getTotalObjectsBuilt( const ThingTemplate *pTemplate ); // get a count of objects built matching a specific thing template
 
 	// for battle honor calculation.  done once at the end of each online game
@@ -115,6 +136,15 @@ private:
 	Int m_totalBuildingsLost;					///< The total number of our buildings lost
 	Int m_totalTechBuildingsCaptured;	///< The total number of tech buildings captured
 	Int m_totalFactionBuildingsCaptured;	///< The total number of faction buildings captured
+	Int m_totalBuildingsCapturedByEnemy;	///< RA3 1.12 0x0084DF60 / 0x0083F9A0
+	Int m_totalStructuresSold;				///< RA3 1.12 0x0084E1B0 / 0x0083F9D0
+	Int m_enemyStructuresInfiltrated;		///< RA3 1.12 +220 (0x008399D0)
+	Int m_superWeaponsBuilt;				///< RA3 1.12 +228 (0x008513A0)
+	Int m_commanderPowersUsed;				///< RA3 1.12 +236 (0x00839970)
+	Int m_unitAbilitiesUsed;				///< RA3 1.12 +240 (0x00839990)
+	Int m_valueOfUnitsKilled;				///< RA3 1.12 +312 (0x00857890)
+	Int m_valueOfUnitsLost;					///< RA3 1.12 +316 (0x0084DF90)
+	std::vector<UnsignedInt> m_superweaponFrames;	///< RA3 1.12 +1368 (0x008513A0 -> 0x00AA7150)
 	Int m_currentScore;								///< Based off the stats, this is the current score
 
 	Int m_myPlayerIdx;								///< We need to not score kills on ourselves... so we need to know who we are

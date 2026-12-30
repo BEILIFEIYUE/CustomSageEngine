@@ -24,6 +24,8 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/Xfer.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -151,7 +153,13 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtLocation( const Coord
 	if (loc == nullptr)
 		return;
 	const Coord3D to = *loc;
+	Player *owner = getObject() != nullptr ? getObject()->getControllingPlayer() : nullptr;
+	const Int powersBefore = (ScoreKeeper::ra3PostGameStatsOn() && owner != nullptr)
+		? owner->getScoreKeeper()->getTotalCommanderPowersUsed() : 0;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(&to, angle, commandOptions);
+	if (ScoreKeeper::ra3PostGameStatsOn() && owner != nullptr &&
+	    owner->getScoreKeeper()->getTotalCommanderPowersUsed() > powersBefore)
+		owner->getScoreKeeper()->addCommanderPowerUsed(1);	// (0x7B6260 / 0x7B62A0 -> 0x76BD10 -> 0x839970(+1), E1)
 	const RA3StoreObjectsSpecialPower *store = linkedStore();
 	RA3TeleportStoredObjectsUpdate *sends = linkedUpdate();
 	if (store == nullptr || sends == nullptr)

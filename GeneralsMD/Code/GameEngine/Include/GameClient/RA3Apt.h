@@ -230,6 +230,15 @@ struct RA3AptObject
 		float width = 1;						///< in the object's units
 	};
 	std::vector<Line> lines;					///< drawn over it, in their order
+	/// a game image (PackedTextureImage / OnDemandTextureImage) drawn over what an object shows, centered at (x, y)
+	struct Picture
+	{
+		std::string image;
+		float x = 0, y = 0;
+		float scale = 1;
+		uint32_t color = 0xffffffff;
+	};
+	std::vector<Picture> pictures;				///< drawn over it after lines, in their order
 
 	RA3AptObject() = default;
 	RA3AptObject(RA3AptObject &&o) noexcept;
@@ -408,6 +417,7 @@ public:
 	/// "Japan"; "": none) whose frame a clip with the factions' frames goes to when it is made (RA3AptClip's constructor)
 	void setSkin(const std::string &faction) { m_skin = faction; }
 	const std::string &skin() const { return m_skin; }
+	bool hasGameImage(const std::string &name) { return gameImage(name) != nullptr; }
 
 private:
 	struct Shown
@@ -463,8 +473,9 @@ private:
 
 	void drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const Sage::Apt::Matrix &m, uint32_t color);
 	void drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);
-	/// (R7.7) the lines a script drew over an object
+	/// (R7.7) the lines and images a script drew over an object
 	void drawLines(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);
+	void drawPictures(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);
 	void drawCharacter(RA3AptCanvas &canvas, const Sage::Apt::Screen *screen, uint32_t character,
 	                   const RA3AptClip *clip, const RA3AptObject *object, const Sage::Apt::Matrix &m, uint32_t color);
 	/// a shape's parts (canvas null: only its triangles into maskOut)

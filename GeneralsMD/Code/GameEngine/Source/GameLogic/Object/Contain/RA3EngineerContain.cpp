@@ -264,10 +264,14 @@ void RA3EngineerContain::addToContain( Object *engineer )
 		const Player *was = us->getControllingPlayer();
 		Team *his = RA3Player::givenTeam(engineer->getControllingPlayer());		// (7C5A53)
 		us->defect(his, 0);		// (7B38F0, 7AEDB0)
-		// (84DF30; 84DF60 notes it for its old owner too, in a table that is only saved: not here)
+		// (84DF30; 84DF60 notes it for its old owner too)
 		if (RA3ObjectExtension::engineersCaptureCounts() && us->getControllingPlayer() == engineer->getControllingPlayer()
 			&& !RA3WeaponStatuses::isOn(us, "DO_NOT_SCORE"))
+		{
 			engineer->getControllingPlayer()->getScoreKeeper()->addObjectCaptured(us);
+			if (ScoreKeeper::ra3PostGameStatsOn() && was != nullptr)
+				const_cast<Player *>(was)->getScoreKeeper()->addObjectCapturedByEnemy(us);
+		}
 		for (ContainModuleInterface *contain : us->getContains())
 			if (RA3GarrisonContain *garrison = dynamic_cast<RA3GarrisonContain *>(contain))
 				garrison->setOriginalTeam(his);

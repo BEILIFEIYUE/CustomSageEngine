@@ -61,6 +61,16 @@ local NAME_FONT_BIG = 18		-- the players' names in the two grids (scaled down)
 local GRAPH_LINE = 2
 local TIME_STEPS = { 5, 10, 15, 30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 3600, 7200, 10800 }
 
+local function retailStatsOn()
+  if game and game.postgameStatsOn then
+    return game.postgameStatsOn()
+  end
+  if game and game.ruleSwitch then
+    return game.ruleSwitch("GGC_RA3_POSTGAME_STATS_OLD")
+  end
+  return true
+end
+
 local function clock(seconds)
   seconds = math.floor((seconds or 0) + 0.5)
   local h, m, sec = seconds // 3600, (seconds // 60) % 60, seconds % 60
@@ -78,8 +88,8 @@ local function compact(v)
   return tostring(math.floor(v))
 end
 
--- the rows: a string key, a player's value (its record, the game's length in seconds)
-local STATS = {
+-- Legacy 11-row table (GGC_RA3_POSTGAME_STATS_OLD=1)
+local LEGACY_STATS = {
   { "APT:POSTGAMEUNITSCREATED", function(p) return p.stats.unitsBuilt end },
   { "APT:POSTGAMEUNITSLOST", function(p) return p.stats.unitsLost end },
   { "APT:POSTGAMEUNITSKILLED", function(p) return p.stats.unitsKilled end },
@@ -95,6 +105,139 @@ local STATS = {
       return length > 0 and math.floor(p.stats.moneyEarned * 60 / length + 0.5) or 0
     end },
   { "APT:POSTGAMESESSIONLENGTH", function(_, length) return clock(length) end },
+}
+
+-- Retail UIComponentPostGame default 16-row list (RA3 1.12 & Uprising 1.0, 0xE9D43F6C)
+local RETAIL_STAT_DEFS = {
+  { type = "SessionLength",              label = "APT:PostGameSessionLength" },
+  { type = "StructuresCreated",          label = "APT:PostGameStructuresCreated" },
+  { type = "StructuresLost",             label = "APT:PostGameStructuresLost" },
+  { type = "StructuresDestroyed",        label = "APT:PostGameStructuresDestroyed" },
+  { type = "StructuresCaptured",         label = "APT:PostGameStructuresCaptured" },
+  { type = "StructuresSold",             label = "APT:PostGameStructuresSold" },
+  { type = "UnitsCreated",               label = "APT:PostGameUnitsCreated" },
+  { type = "UnitsLost",                  label = "APT:PostGameUnitsLost" },
+  { type = "UnitsKilled",                label = "APT:PostGameUnitsKilled" },
+  { type = "UnitKillDeathRatio",         label = "APT:PostGameUnitKillDeathRatio" },
+  { type = "AvgIncomePerMinute",         label = "APT:PostGameAvgIncomePerMinute" },
+  { type = "ResourcesGathered",          label = "APT:PostGameResourcesGathered" },
+  { type = "EfficiencyRatio",            label = "APT:PostGameEfficiencyRatio" },
+  { type = "EnemyStructuresInfiltrated", label = "APT:PostGameEnemyStructuresInfiltrated" },
+  { type = "UnitAbilitiesUsed",          label = "APT:PostGameUnitAbilitiesUsed" },
+  { type = "CommanderPowersUsed",        label = "APT:PostGameCommanderPowersUsed" },
+}
+
+-- Retail ratio formatter (RA3 1.12 0x00918090 / Uprising 1.0 0x0092B390, E1): "-" when numerator == 0, else "%1.2f"
+local function formatRetailRatio(num, den)
+  num = tonumber(num) or 0
+  den = tonumber(den) or 1
+  if math.abs(num) < 0.0001 then
+    return "-"
+  end
+  if math.abs(den) < 0.0001 then
+    den = 1.0
+  end
+  return string.format("%.2f", num / den)
+end
+
+local function playerSessionSec(p, data)
+  if p and p.length ~= nil then
+    return math.max(0, math.floor(tonumber(p.length) or 0))
+  end
+  local raw = (p and p.defeated and p.defeatedAt) or (data and data.length) or 0
+  return math.max(0, math.floor(tonumber(raw) or 0))
+end
+
+local function isUprisingMode(data)
+  if data and data.isUprising ~= nil then
+    return data.isUprising == true
+  end
+  return game and game.uprisingMode and game.uprisingMode() == "pure" or false
+end
+
+-- Retail 17-case PostGameStatType switch (RA3 1.12 0x00AA6A10 / Uprising 1.0 0x00AB95F0, E1 + E2)
+local function formatRetailStat(statType, p, data)
+  local st = (p and p.stats) or {}
+  local sec = playerSessionSec(p, data)
+  if statType == "SessionLength" then
+    if isUprisingMode(data) then
+      -- Uprising 1.0 0x00AB96FD -> 0x0092C7D0(..., 1, 2) -> 0x0092B620
+      local sep = (data and data.elapsedTimeSeparator) or ui.string("GUI:ElapsedTimeSeparator") or ":"
+      return string.format("%02d%s%02d%s%02d", sec // 3600, sep, (sec % 3600) // 60, sep, sec % 60)
+    end
+    -- RA3 1.12 0x00AA6B17..0x00AA6BAA
+    local days = sec // 86400
+    local hours = (sec % 86400) // 3600
+    local mins = (sec % 3600) // 60
+    local secs = sec % 60
+    if days > 0 then
+      return string.format("%02d:%02d:%02d:%02d", days, hours, mins, secs)
+    end
+    return string.format("%02d:%02d:%02d", hours, mins, secs)
+  elseif statType == "StructuresCreated" then
+    return string.format("%d", math.floor(st.structuresBuilt or 0))
+  elseif statType == "StructuresLost" then
+    return string.format("%d", math.floor(st.structuresLost or 0))
+  elseif statType == "StructuresDestroyed" then
+    return string.format("%d", math.floor(st.structuresKilled or 0))
+  elseif statType == "StructuresCaptured" then
+    return string.format("%d", math.floor(st.structuresCaptured or 0))
+  elseif statType == "StructuresSold" then
+    return string.format("%d", math.floor(st.structuresSold or 0))
+  elseif statType == "UnitsCreated" then
+    return string.format("%d", math.floor(st.unitsBuilt or 0))
+  elseif statType == "UnitsLost" then
+    return string.format("%d", math.floor(st.unitsLost or 0))
+  elseif statType == "UnitsKilled" then
+    return string.format("%d", math.floor(st.unitsKilled or 0))
+  elseif statType == "UnitKillDeathRatio" then
+    return formatRetailRatio(st.unitsKilled or 0, math.max(1, st.unitsLost or 0))
+  elseif statType == "AvgIncomePerMinute" then
+    local res = math.floor(st.moneyEarned or 0)
+    local mins = sec // 60
+    return string.format("%d", mins ~= 0 and (res // mins) or res)
+  elseif statType == "AvgIncomePerSecond" then
+    local res = math.floor(st.moneyEarned or 0)
+    return string.format("%d", res // math.max(1, sec))
+  elseif statType == "ResourcesGathered" then
+    return string.format("%d", math.floor(st.moneyEarned or 0))
+  elseif statType == "EfficiencyRatio" then
+    return formatRetailRatio(st.valueOfUnitsKilled or 0, math.max(1, st.valueOfUnitsLost or 0))
+  elseif statType == "EnemyStructuresInfiltrated" then
+    return string.format("%d", math.floor(st.enemyStructuresInfiltrated or 0))
+  elseif statType == "UnitAbilitiesUsed" then
+    return string.format("%d", math.floor(st.unitAbilitiesUsed or 0))
+  elseif statType == "CommanderPowersUsed" then
+    return string.format("%d", math.floor(st.commanderPowersUsed or 0))
+  end
+  return "0"
+end
+
+-- Retail X-axis localized time label (RA3 1.12 0x00AA7150 / Uprising 1.0 0x00AB9CF0, E1)
+local function formatRetailAxisTime(sec, maxSec)
+  sec = math.max(0, math.floor(sec or 0))
+  maxSec = math.max(0, math.floor(maxSec or 0))
+  local tmpl
+  if maxSec >= 86400 then
+    tmpl = ui.string("APT:TimeDaysHoursMinute") or "d:h:m"
+  elseif maxSec >= 3600 then
+    tmpl = ui.string("APT:TimeHoursMinute") or "h:m"
+  else
+    tmpl = ui.string("APT:TimeMinuteSecond") or "m:s"
+  end
+  local map = {
+    s = string.format("%02d", sec % 60),
+    m = string.format("%02d", (sec // 60) % 60),
+    h = string.format("%02d", (sec // 3600) % 24),
+    d = string.format("%d", sec // 86400),
+  }
+  return (tmpl:gsub("[smhd]", map))
+end
+
+local OUTCOME_ICONS = {
+  [0] = "AptTimelineVictorious",
+  [1] = "AptTimelineDefeated",
+  [2] = "AptTimelineDisconnected",
 }
 
 local s = nil
@@ -261,24 +404,47 @@ local function initTable()
   end
   local labels = {}
   s.shown.rows = {}
-  for r, row in ipairs(STATS) do
-    labels[r] = ui.string(row[1]) or row[1]
-    s.shown.rows[r] = { label = labels[r], values = {} }
-  end
-  s.table:setColumn(1, labels)
-  for k = 1, #players do
-    local values = {}
-    local player = s.players[k]
-    for r, row in ipairs(STATS) do
-      if player then
-        local v = tostring(row[2](player, s.data.length or 0))
-        values[r] = { v, player.color }
-        s.shown.rows[r].values[k] = v
-      else
-        values[r] = ""
-      end
+  if retailStatsOn() then
+    local defs = (s.data.statDefs and #s.data.statDefs > 0) and s.data.statDefs or RETAIL_STAT_DEFS
+    for r, def in ipairs(defs) do
+      labels[r] = ui.string(def.label) or def.label
+      s.shown.rows[r] = { label = labels[r], type = def.type, values = {} }
     end
-    s.table:setColumn(k + 1, values)
+    s.table:setColumn(1, labels)
+    for k = 1, #players do
+      local values = {}
+      local player = s.players[k]
+      for r, def in ipairs(defs) do
+        if player then
+          local v = tostring(formatRetailStat(def.type, player, s.data))
+          values[r] = { v, player.color }
+          s.shown.rows[r].values[k] = v
+        else
+          values[r] = ""
+        end
+      end
+      s.table:setColumn(k + 1, values)
+    end
+  else
+    for r, row in ipairs(LEGACY_STATS) do
+      labels[r] = ui.string(row[1]) or row[1]
+      s.shown.rows[r] = { label = labels[r], values = {} }
+    end
+    s.table:setColumn(1, labels)
+    for k = 1, #players do
+      local values = {}
+      local player = s.players[k]
+      for r, row in ipairs(LEGACY_STATS) do
+        if player then
+          local v = tostring(row[2](player, s.data.length or 0))
+          values[r] = { v, player.color }
+          s.shown.rows[r].values[k] = v
+        else
+          values[r] = ""
+        end
+      end
+      s.table:setColumn(k + 1, values)
+    end
   end
   s.table:refresh()
   s.shown.columns = #players
@@ -387,13 +553,184 @@ local function findGraphArea(graph)
   return nil
 end
 
+local function drawRetailGraph(series, ax0, ay0, ax1, ay1)
+  local graph = s.graph
+  local data = s.data
+  local uprising = isUprisingMode(data)
+  local left, top = ax0, ay0
+  local width, height = ax1 - ax0, ay1 - ay0
+  if width <= 0 or height <= 0 then
+    return
+  end
+
+  local maxSamples = 0
+  local maxSec = 0
+  local vmax = 0
+  for _, p in ipairs(s.players) do
+    local values = p[series] or {}
+    if #values > maxSamples then
+      maxSamples = #values
+    end
+    if #values > 0 then
+      local pSec = playerSessionSec(p, data)
+      if pSec > maxSec then
+        maxSec = pSec
+      end
+      for _, v in ipairs(values) do
+        if v > vmax then
+          vmax = v
+        end
+      end
+    end
+  end
+
+  -- Y-axis step and ceiling (RA3 1.12 0x00AA7150 vs Uprising 1.0 0x00AB9CF0, E1)
+  local iv = math.max(0, math.floor(vmax))
+  local ystep, yMax
+  if uprising then
+    ystep = (iv // 8) + 1
+    yMax = 8 * ystep
+  else
+    local digits = #tostring(iv)
+    local exp = math.max(1, digits - 2)
+    local unit = math.floor(10 ^ exp + 0.5)
+    ystep = (unit * ((iv // unit) + 1)) // 10
+    if ystep < 1 then
+      ystep = 1
+    end
+    yMax = 10 * ystep
+  end
+
+  local yTickCount = uprising and 9 or 8
+  for k = 0, yTickCount - 1 do
+    local fy = graph:child("tf_Y" .. k)
+    local label = string.format("%d", k * ystep)
+    if k < 8 or fy then
+      s.shown.yticks[k + 1] = label
+    end
+    text(fy, label)
+  end
+
+  -- X-axis labels (0x00AA7150 / 0x00AB9CF0: v41 = 4*k for k = 0..7, sec = maxSec * v41 // 31, E1)
+  for k = 0, 7 do
+    local fx = graph:child("tf_X" .. k)
+    local sec = (maxSec * (4 * k)) // 31
+    local label = formatRetailAxisTime(sec, maxSec)
+    s.shown.xticks[k + 1] = label
+    text(fx, label)
+  end
+  local fx8 = graph:child("tf_X8")
+  if fx8 then
+    text(fx8, formatRetailAxisTime(maxSec, maxSec))
+  end
+
+  if maxSamples <= 0 then
+    return
+  end
+
+  -- Player polylines (RA3 1.12 0x00AA6730 dual-stroke 3.0@0x7F + 1.0@0xFF; Uprising 1.0 0x00AB9330 single-stroke 1.0@0xFF, E1)
+  for _, p in ipairs(s.players) do
+    local values = p[series] or {}
+    local nSamples = #values
+    if nSamples >= 1 then
+      local points = {}
+      local step = 0
+      while true do
+        local px = left + step
+        local idx = math.floor((maxSamples / width) * (px - left))
+        if idx < 0 then
+          idx = 0
+        end
+        local done = false
+        if idx >= nSamples then
+          done = true
+          idx = nSamples - 1
+        end
+        local py = (top + height) - values[idx + 1] * (height / yMax)
+        local n = #points
+        if n >= 4 and points[n - 1] == py and points[n - 3] == py then
+          points[n - 2] = px
+        else
+          points[n + 1] = px
+          points[n + 2] = py
+        end
+        if done or (left + width) <= px then
+          break
+        end
+        step = step + 1
+      end
+      if #points == 2 then
+        points[3] = math.min(left + width, points[1] + 1)
+        points[4] = points[2]
+      end
+      local rgb = (p.color or 0xFFFFFF) & 0xFFFFFF
+      local drawn = false
+      if not uprising then
+        graph:drawLine(points, 0x7F000000 | rgb, 3.0)
+        drawn = graph:drawLine(points, 0xFF000000 | rgb, 1.0)
+      else
+        drawn = graph:drawLine(points, 0xFF000000 | rgb, 1.0)
+      end
+      if drawn then
+        s.shown.lines = s.shown.lines + 1
+      end
+    end
+  end
+
+  -- Outcome & superweapon markers (RA3 1.12 0x00AA6910 @ 1.0x; Uprising 1.0 0x00AB9510 @ 0.6x, E1)
+  local iconScale = uprising and 0.6 or 1.0
+  local function plotIcon(pIdx, values, sampleIdx0, imgName)
+    if not imgName or #values < 1 or not graph.drawImage then
+      return
+    end
+    local clamped = math.max(0, math.min(#values - 1, math.floor(sampleIdx0)))
+    local cx = left + ((sampleIdx0 + 1) / maxSamples) * width
+    if cx > left + width then
+      cx = left + width
+    elseif cx < left then
+      cx = left
+    end
+    local cy = (top + height) - values[clamped + 1] * (height / yMax)
+    local ok = graph:drawImage(imgName, cx, cy, iconScale)
+    s.shown.icons[#s.shown.icons + 1] = {
+      player = pIdx,
+      image = imgName,
+      x = cx,
+      y = cy,
+      sample = sampleIdx0,
+      scale = iconScale,
+      valid = ok,
+    }
+  end
+
+  for pIdx, p in ipairs(s.players) do
+    local values = p[series] or {}
+    if #values >= 1 then
+      local outcome = p.outcome
+      if outcome == nil then
+        outcome = p.won and 0 or (p.defeated and 1 or 3)
+      end
+      if outcome ~= 3 and OUTCOME_ICONS[outcome] then
+        plotIcon(pIdx, values, #values - 1, OUTCOME_ICONS[outcome])
+      end
+      for _, swSample in ipairs(p.superweaponSamples or {}) do
+        plotIcon(pIdx, values, swSample, "AptTimelineSuperWeapon")
+      end
+    end
+  end
+end
+
 local function drawGraph(series)
   local graph = s.graph
   if not graph then
     return
   end
   graph:clearLines()
+  if graph.clearImages then
+    graph:clearImages()
+  end
   s.shown.lines = 0
+  s.shown.icons = {}
   s.shown.xticks, s.shown.yticks = {}, {}
   local ax0, ay0, ax1, ay1
   if s.area then
@@ -402,6 +739,10 @@ local function drawGraph(series)
   local x0f, x7f = graph:child("tf_X0"), graph:child("tf_X7")
   local y0f, y7f = graph:child("tf_Y0"), graph:child("tf_Y7")
   if not (ax0 and x0f and x7f and y0f and y7f) then
+    return
+  end
+  if retailStatsOn() then
+    drawRetailGraph(series, ax0, ay0, ax1, ay1)
     return
   end
   -- the ticks' places: the grid's lines (the time's under each label's middle, the values' under each label)

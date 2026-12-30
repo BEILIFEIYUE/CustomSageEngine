@@ -28,6 +28,7 @@
 #include "Common/INI.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAssetStream.h"
@@ -636,6 +637,17 @@ void RA3SpecialPowerModule::begin( Object *target, const Coord3D *at, UnsignedIn
 	const RA3SpecialPowerModuleData *d = getRA3SpecialPowerModuleData();
 	const RA3SpecialPowerTemplate *sp = d->m_specialPowerTemplate;
 	Object *obj = getObject();
+	if( ScoreKeeper::ra3PostGameStatsOn() && sp != nullptr && !BitIsSet( options, COMMAND_FIRED_BY_SCRIPT ) )
+	{
+		// (0x7176C0 -> 0x839970 / 0x839990, E1) IS_PLAYER_POWER (+28 & 0x4000) increments commander powers used, else unit abilities used
+		if( Player *owner = obj != nullptr ? obj->getControllingPlayer() : nullptr )
+		{
+			if( sp->ra3IsPlayerPower() )
+				owner->getScoreKeeper()->addCommanderPowerUsed( 1 );
+			else
+				owner->getScoreKeeper()->addUnitAbilityUsed( 1 );
+		}
+	}
 	AIUpdateInterface *ai = obj->getAI();
 	RA3SpecialPowerUpdateInterface *update = nullptr;
 	for( BehaviorModule **m = obj->getBehaviorModules(); update == nullptr && *m; ++m )

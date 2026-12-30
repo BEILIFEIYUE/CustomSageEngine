@@ -26,6 +26,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
+#include "Common/ScoreKeeper.h"
 #include "Common/GameAudio.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
@@ -190,7 +191,7 @@ Bool RA3InfiltratorContain::isValidContainerFor( const Object *obj, Bool checkCa
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (750580, E1) whom his order sends in here, when he may. (The statistics' count of them, 8399D0: not kept) */
+/** (750580, E1) whom his order sends in here, when he may; each module taking him adds +1 to 8399D0 */
 void RA3InfiltratorContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal )
 {
 	if (!atOnceOn())
@@ -201,9 +202,12 @@ void RA3InfiltratorContain::onCollide( Object *other, const Coord3D *loc, const 
 	AIUpdateInterface *ai = other != nullptr ? other->getAIUpdateInterface() : nullptr;
 	if (ai == nullptr || ai->getEnterTarget() != getObject() || !isValidContainerFor(other, TRUE) || other->getContainedBy() == getObject())
 		return;
+	Player *spyOwner = other->getControllingPlayer();
 	if (!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SPY_EACH_MODULE_OLD") ))
 	{
 		addToContain(other);
+		if (ScoreKeeper::ra3PostGameStatsOn() && spyOwner != nullptr)
+			spyOwner->getScoreKeeper()->addEnemyStructureInfiltrated(1);
 		return;
 	}
 	// (each module is told of the touch by itself there; ours has no order of his left once the first has destroyed him)
@@ -213,7 +217,11 @@ void RA3InfiltratorContain::onCollide( Object *other, const Coord3D *loc, const 
 			if (way == this || way->isValidContainerFor(other, TRUE))
 				takers.push_back(way);
 	for (RA3InfiltratorContain *way : takers)
+	{
 		way->addToContain(other);
+		if (ScoreKeeper::ra3PostGameStatsOn() && spyOwner != nullptr)
+			spyOwner->getScoreKeeper()->addEnemyStructureInfiltrated(1);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -270,7 +278,9 @@ void RA3InfiltratorContain::take( Object *spy )
 	const UnsignedInt now = TheGameLogic->getFrame();
 	switch (d->m_effect)
 	{
-		case RA3InfiltratorContainModuleData::RADAR_FREEZE:		// (750600) no radar for Duration
+		case RA3InfiltratorContainModuleData::RADAR_FREEZE:		// (750600; 7C5E20 case 0 -> 8399D0(-1), E1) no radar for Duration
+			if (ScoreKeeper::ra3PostGameStatsOn() && thief != nullptr)
+				thief->getScoreKeeper()->addEnemyStructureInfiltrated(-1);
 			RA3Player::of(victim)->takeRadarJam(now + d->m_duration);
 			shows(us, "INFILTRATED_RADAR_FREEZE", d->m_duration);
 			break;

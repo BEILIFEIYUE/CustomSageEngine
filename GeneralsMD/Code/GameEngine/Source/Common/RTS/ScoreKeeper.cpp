@@ -56,8 +56,11 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GameState.h"
+#include "Common/GlobalData.h"
 #include "Common/KindOf.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/SageGame.h"
 #include "Common/ScoreKeeper.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -65,10 +68,104 @@
 
 #include "GameLogic/Object.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+
+namespace
+{
+// RA3 1.12 0x008538F0 (unk_CE8D84 / unk_CE8DC8, E1 + E2):
+// Structure scoring mask = any of these 13 KindOf bits AND NOT UNPACKS_INTO_BUILDING (bit 158, +208 & 0x40000000).
+// Unit scoring check (0x008513A0 / 0x0084DF90 / 0x00857890) = !isStructure AND SCORE (bit 40, +196 & 0x100).
+struct RA3ScoreKindBits
+{
+	Int structureBits[13];
+	Int unpacksIntoBuildingBit;
+	Int scoreBit;
+	Int superWeaponBit;
+	Bool ready;
+};
+
+const RA3ScoreKindBits &ra3ScoreKindBits()
+{
+	static RA3ScoreKindBits s_bits = {};
+	if (!s_bits.ready && (Sage::isRedAlert3Family() || Sage::inDualGame()))
+	{
+		static const char *const STRUCTURE_KINDS[13] = {
+			"FS_POWER",
+			"FS_FACTORY",
+			"FS_BASE_DEFENSE",
+			"FS_TECHNOLOGY",
+			"FS_CASH_PRODUCER",
+			"FS_MONEY_STORAGE",
+			"FS_WAR_FACTORY",
+			"FS_BARRACKS",
+			"FS_RADAR",
+			"FS_AIR_FIELD",
+			"FS_TECH_CENTER",
+			"SUPER_WEAPON",
+			"OUTPOST",
+		};
+		for (int i = 0; i < 13; ++i)
+			s_bits.structureBits[i] = RA3GameObjectTemplate::kindOfBit(STRUCTURE_KINDS[i]);
+		s_bits.unpacksIntoBuildingBit = RA3GameObjectTemplate::kindOfBit("UNPACKS_INTO_BUILDING");
+		s_bits.scoreBit = RA3GameObjectTemplate::kindOfBit("SCORE");
+		s_bits.superWeaponBit = RA3GameObjectTemplate::kindOfBit("SUPER_WEAPON");
+		s_bits.ready = TRUE;
+	}
+	return s_bits;
+}
+
+Bool ra3DoNotScore(const Object *o)
+{
+	// RA3 1.12 0x008513A0 / 0x0084DF90 / 0x00857890 / 0x0084E1B0: Object+136 & 0x8000 (DO_NOT_SCORE)
+	return o == nullptr || RA3WeaponStatuses::isOn(o, "DO_NOT_SCORE");
+}
+} // namespace
+
+Bool ScoreKeeper::ra3PostGameStatsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_POSTGAME_STATS_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
+		&& !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
+}
+
+Bool ScoreKeeper::isRA3ScoringStructure( const ThingTemplate *tt )
+{
+	if (tt == nullptr)
+		return FALSE;
+	const RA3GameObjectTemplate &ext = RA3GameObjectTemplate::of(tt);
+	if (!ext.hasKindOf())
+		return tt->isKindOf(KINDOF_STRUCTURE) && tt->isKindOf(KINDOF_SCORE);
+	const RA3ScoreKindBits &bits = ra3ScoreKindBits();
+	if (ext.hasKindOfBit(bits.unpacksIntoBuildingBit))
+		return FALSE;
+	for (int i = 0; i < 13; ++i)
+		if (ext.hasKindOfBit(bits.structureBits[i]))
+			return TRUE;
+	return FALSE;
+}
+
+Bool ScoreKeeper::isRA3ScoringUnit( const ThingTemplate *tt )
+{
+	if (tt == nullptr || isRA3ScoringStructure(tt))
+		return FALSE;
+	const RA3GameObjectTemplate &ext = RA3GameObjectTemplate::of(tt);
+	if (!ext.hasKindOf())
+		return tt->isKindOf(KINDOF_SCORE);
+	return ext.hasKindOfBit(ra3ScoreKindBits().scoreBit);
+}
+
+Bool ScoreKeeper::isRA3SuperWeaponStructure( const ThingTemplate *tt )
+{
+	if (!isRA3ScoringStructure(tt))
+		return FALSE;
+	return RA3GameObjectTemplate::of(tt).hasKindOfBit(ra3ScoreKindBits().superWeaponBit);
+}
 
 //-----------------------------------------------------------------------------
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
@@ -103,6 +200,15 @@ void ScoreKeeper::reset( Int playerIdx )
 	m_totalUnitsLost = m_totalUnitsBuilt = 0;
 	m_totalBuildingsLost = m_totalBuildingsBuilt = 0;
 	m_totalFactionBuildingsCaptured = m_totalTechBuildingsCaptured = 0;
+	m_totalBuildingsCapturedByEnemy = 0;
+	m_totalStructuresSold = 0;
+	m_enemyStructuresInfiltrated = 0;
+	m_superWeaponsBuilt = 0;
+	m_commanderPowersUsed = 0;
+	m_unitAbilitiesUsed = 0;
+	m_valueOfUnitsKilled = 0;
+	m_valueOfUnitsLost = 0;
+	m_superweaponFrames.clear();
 	m_currentScore = 0;
 	m_objectsBuilt.clear();
 	m_objectsCaptured.clear();
@@ -123,7 +229,30 @@ void ScoreKeeper::addObjectBuilt( const Object *o)
 		return;
 	}
 
-	if(o->getTemplate()->isKindOfMulti(scoringBuildingMask, KINDOFMASK_NONE))
+	if (ra3PostGameStatsOn())
+	{
+		// RA3 1.12 0x008513A0 (E1): 13-KindOf && !UNPACKS_INTO_BUILDING structure mask, else SCORE unit check
+		if (ra3DoNotScore(o))
+			return;
+		const ThingTemplate *tt = o->getTemplate();
+		if (isRA3ScoringStructure(tt))
+		{
+			++m_totalBuildingsBuilt;
+			addToCount = TRUE;
+			if (isRA3SuperWeaponStructure(tt))
+			{
+				++m_superWeaponsBuilt;
+				if (m_superWeaponsBuilt > 0)
+					m_superweaponFrames.push_back(TheGameLogic->getFrame());
+			}
+		}
+		else if (isRA3ScoringUnit(tt))
+		{
+			++m_totalUnitsBuilt;
+			addToCount = TRUE;
+		}
+	}
+	else if(o->getTemplate()->isKindOfMulti(scoringBuildingMask, KINDOFMASK_NONE))
 	{
 		++m_totalBuildingsBuilt;
 		addToCount = TRUE;
@@ -185,7 +314,27 @@ void ScoreKeeper::removeObjectBuilt( const Object *o)
 	}
 
 	Bool removeFromCount = FALSE;
-	if (o->getTemplate()->isKindOfMulti(scoringBuildingMask, KINDOFMASK_NONE))
+	if (ra3PostGameStatsOn())
+	{
+		// RA3 1.12 0x008513A0 (delta = -1, E1)
+		if (ra3DoNotScore(o))
+			return;
+		const ThingTemplate *tt = o->getTemplate();
+		if (isRA3ScoringStructure(tt))
+		{
+			if (--m_totalBuildingsBuilt < 0)
+				m_totalBuildingsBuilt = 0;
+			removeFromCount = TRUE;
+			if (isRA3SuperWeaponStructure(tt) && --m_superWeaponsBuilt < 0)
+				m_superWeaponsBuilt = 0;
+		}
+		else if (isRA3ScoringUnit(tt))
+		{
+			--m_totalUnitsBuilt;
+			removeFromCount = TRUE;
+		}
+	}
+	else if (o->getTemplate()->isKindOfMulti(scoringBuildingMask, KINDOFMASK_NONE))
 	{
 		--m_totalBuildingsBuilt;
 		removeFromCount = TRUE;
@@ -210,7 +359,8 @@ void ScoreKeeper::removeObjectBuilt( const Object *o)
 		ObjectCountMapIt it = m_objectsBuilt.find(o->getTemplate());
 		if (it != m_objectsBuilt.end())
 			existingCount = it->second;
-		m_objectsBuilt[o->getTemplate()] = existingCount - 1;
+		const Int nextCount = existingCount - 1;
+		m_objectsBuilt[o->getTemplate()] = (ra3PostGameStatsOn() && nextCount < 0) ? 0 : nextCount;
 	}
 }
 
@@ -244,6 +394,47 @@ void ScoreKeeper::addObjectCaptured( const Object *o )
 	}
 }
 
+void ScoreKeeper::addObjectCapturedByEnemy( const Object *o )
+{
+	// RA3 1.12 0x0084DF60 / 0x0083F9A0 (E1)
+	if (!ra3PostGameStatsOn() || TheGameLogic->isScoringEnabled() == FALSE || ra3DoNotScore(o))
+		return;
+	if (o->getTemplate() && o->getTemplate()->isKindOf(KINDOF_STRUCTURE))
+		++m_totalBuildingsCapturedByEnemy;
+}
+
+void ScoreKeeper::addStructureSold( const Object *o )
+{
+	// RA3 1.12 0x0054E400 -> 0x0084E1B0 / 0x0083F9D0 (E1)
+	if (!ra3PostGameStatsOn() || TheGameLogic->isScoringEnabled() == FALSE || ra3DoNotScore(o))
+		return;
+	++m_totalStructuresSold;
+}
+
+void ScoreKeeper::addEnemyStructureInfiltrated( Int delta )
+{
+	// RA3 1.12 0x008399D0 (+220, E1)
+	if (!ra3PostGameStatsOn() || TheGameLogic->isScoringEnabled() == FALSE)
+		return;
+	m_enemyStructuresInfiltrated += delta;
+}
+
+void ScoreKeeper::addCommanderPowerUsed( Int delta )
+{
+	// RA3 1.12 0x00839970 (+236, E1)
+	if (!ra3PostGameStatsOn() || TheGameLogic->isScoringEnabled() == FALSE)
+		return;
+	m_commanderPowersUsed += delta;
+}
+
+void ScoreKeeper::addUnitAbilityUsed( Int delta )
+{
+	// RA3 1.12 0x00839990 (+240, E1)
+	if (!ra3PostGameStatsOn() || TheGameLogic->isScoringEnabled() == FALSE)
+		return;
+	m_unitAbilitiesUsed += delta;
+}
+
 
 
 void ScoreKeeper::addObjectDestroyed( const Object *o)
@@ -256,7 +447,31 @@ void ScoreKeeper::addObjectDestroyed( const Object *o)
 	Int playerIdx = o->getControllingPlayer()->getPlayerIndex();
 
 	Bool addToCount = FALSE;
-	if(o->getTemplate()->isKindOfMulti(scoringBuildingMask, KINDOFMASK_NONE))
+	if (ra3PostGameStatsOn())
+	{
+		// RA3 1.12 0x00857890 (E1): unit kills also accumulate template BuildCost (+772) into m_valueOfUnitsKilled (+312)
+		if (ra3DoNotScore(o))
+			return;
+		const ThingTemplate *tt = o->getTemplate();
+		if (isRA3ScoringStructure(tt))
+		{
+			if (!(o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION)))
+			{
+				++m_totalBuildingsDestroyed[playerIdx];
+				addToCount = TRUE;
+			}
+		}
+		else if (isRA3ScoringUnit(tt))
+		{
+			if (!(o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION)))
+			{
+				++m_totalUnitsDestroyed[playerIdx];
+				m_valueOfUnitsKilled += RA3ObjectResourceInfo::of(tt).getBuildCost();
+				addToCount = TRUE;
+			}
+		}
+	}
+	else if(o->getTemplate()->isKindOfMulti(scoringBuildingMask, KINDOFMASK_NONE))
 	{
 		if (!(o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))) {
 			++m_totalBuildingsDestroyed[playerIdx];
@@ -298,7 +513,31 @@ void ScoreKeeper::addObjectLost( const Object *o )
 	}
 
 	Bool addToCount = FALSE;
-	if(o->getTemplate()->isKindOfMulti(scoringBuildingMask, KINDOFMASK_NONE))
+	if (ra3PostGameStatsOn())
+	{
+		// RA3 1.12 0x0084DF90 (E1): unit losses also accumulate template BuildCost (+772) into m_valueOfUnitsLost (+316)
+		if (ra3DoNotScore(o))
+			return;
+		const ThingTemplate *tt = o->getTemplate();
+		if (isRA3ScoringStructure(tt))
+		{
+			if (!(o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION)))
+			{
+				++m_totalBuildingsLost;
+				addToCount = TRUE;
+			}
+		}
+		else if (isRA3ScoringUnit(tt))
+		{
+			if (!(o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION)))
+			{
+				++m_totalUnitsLost;
+				m_valueOfUnitsLost += RA3ObjectResourceInfo::of(tt).getBuildCost();
+				addToCount = TRUE;
+			}
+		}
+	}
+	else if(o->getTemplate()->isKindOfMulti(scoringBuildingMask, KINDOFMASK_NONE))
 	{
 		if (!(o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))) {
 			++m_totalBuildingsLost;
@@ -486,8 +725,8 @@ void ScoreKeeper::xferObjectCountMap( Xfer *xfer, ObjectCountMap *map )
 void ScoreKeeper::xfer( Xfer *xfer )
 {
 
-	// version
-	XferVersion currentVersion = 1;
+	// version (Zero Hour saves remain v1 untouched; RA3 mode reads v1/v2 and writes v2)
+	XferVersion currentVersion = (TheGlobalData && TheGlobalData->m_ra3Only) ? 2 : 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -546,6 +785,24 @@ void ScoreKeeper::xfer( Xfer *xfer )
 
 	// objects captured
 	xferObjectCountMap( xfer, &m_objectsCaptured );
+
+	if( version >= 2 )
+	{
+		xfer->xferInt( &m_totalBuildingsCapturedByEnemy );
+		xfer->xferInt( &m_totalStructuresSold );
+		xfer->xferInt( &m_enemyStructuresInfiltrated );
+		xfer->xferInt( &m_superWeaponsBuilt );
+		xfer->xferInt( &m_commanderPowersUsed );
+		xfer->xferInt( &m_unitAbilitiesUsed );
+		xfer->xferInt( &m_valueOfUnitsKilled );
+		xfer->xferInt( &m_valueOfUnitsLost );
+		UnsignedShort swCount = static_cast<UnsignedShort>( m_superweaponFrames.size() );
+		xfer->xferUnsignedShort( &swCount );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_superweaponFrames.resize( swCount );
+		for( UnsignedShort i = 0; i < swCount; ++i )
+			xfer->xferUnsignedInt( &m_superweaponFrames[ i ] );
+	}
 
 }
 

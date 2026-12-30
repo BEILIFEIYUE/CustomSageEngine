@@ -725,6 +725,34 @@ int mClearLines(lua_State *L)
 	return 0;
 }
 
+int mDrawImage(lua_State *L)
+{
+	// obj:drawImage(name, x, y [, scale [, color]]): draws PackedTextureImage / OnDemandTextureImage centered at (x, y)
+	RA3AptObject *o = objectAt(L, 1);
+	const char *name = luaL_checkstring(L, 2);
+	RA3AptObject::Picture pic;
+	pic.image = name ? name : "";
+	pic.x = static_cast<float>(luaL_checknumber(L, 3));
+	pic.y = static_cast<float>(luaL_checknumber(L, 4));
+	pic.scale = static_cast<float>(luaL_optnumber(L, 5, 1.0));
+	if (!lua_isnoneornil(L, 6))
+	{
+		const uint32_t c = static_cast<uint32_t>(luaL_checkinteger(L, 6));
+		pic.color = c > 0x00ffffffu ? c : (0xff000000u | c);
+	}
+	const bool valid = !pic.image.empty() && pic.scale > 0.0f && playerOf(L).hasGameImage(pic.image);
+	if (!pic.image.empty() && pic.scale > 0.0f)
+		o->pictures.push_back(std::move(pic));
+	lua_pushboolean(L, valid);
+	return 1;
+}
+
+int mClearImages(lua_State *L)
+{
+	objectAt(L, 1)->pictures.clear();
+	return 0;
+}
+
 int mLoadMovie(lua_State *L)
 {
 	RA3AptObject *o = objectAt(L, 1);
@@ -858,6 +886,8 @@ const luaL_Reg OBJECT_METHODS[] = {
 	{"duplicate", mDuplicate},
 	{"drawLine", mDrawLine},
 	{"clearLines", mClearLines},
+	{"drawImage", mDrawImage},
+	{"clearImages", mClearImages},
 	{"remove", mRemove},
 	{"loadMovie", mLoadMovie},
 	{"hitTest", mHitTest},

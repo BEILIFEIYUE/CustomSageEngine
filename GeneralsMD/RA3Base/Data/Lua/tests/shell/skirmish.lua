@@ -257,7 +257,7 @@ local steps = {
   { "the menu's music stopped when the game started", 3000, function()
       return game.musicState().event == ""
     end },
-  { "the game left: its statistics, the three players (Player first, his faction's flag), the table's eleven rows",
+  { "the game left: its statistics, the three players (Player first, his faction's flag), the table's rows",
     20000, function()
       if game.mode() == "game" then
         game.exitGame()
@@ -267,7 +267,8 @@ local steps = {
       if not (game.mode() == "shell" and shell.current() == "postgame" and not shell.busy() and st) then
         return false
       end
-      local ok = #st.players == 3 and st.players[1].name == "Player" and st.players[1].flag ~= nil and #st.rows == 11
+      local wantRows = (game.postgameStatsOn and not game.postgameStatsOn()) and 11 or 16
+      local ok = #st.players == 3 and st.players[1].name == "Player" and st.players[1].flag ~= nil and #st.rows == wantRows
                  and st.columns == 6 and #st.rows[1].values == 3
       if ok then
         local t = {}
