@@ -67,6 +67,7 @@
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
@@ -262,6 +263,7 @@ struct ModelState
 	int decalType = 0;
 	bool noShadow = false;
 	const Sage::Asset *decalTexture = nullptr;
+	const Sage::Asset *decalAdditionalTexture = nullptr;
 	float decalSizeX = 0, decalSizeY = 0, decalOffsetX = 0, decalOffsetY = 0, decalOpacity = 1;
 	float decalOpacityStart = 0, decalFadeIn = 0, decalFadeOut = 0, decalOpacityEnd = 0;
 	bool decalHouseColor = false, decalLocalOnly = false, decalTurns = true;
@@ -1004,6 +1006,12 @@ bool isPublicBone(const ModelState &m, const char *name)
 	return k > 2 && isdigit((unsigned char)n[k - 1]) && isdigit((unsigned char)n[k - 2]) && m.publicNames.count(n.substr(0, k - 2)) > 0;
 }
 
+static bool cc3TiberiumRenderOn()
+{
+	const char *v = getenv("GGC_CC3_TIBERIUM_RENDER_OLD");
+	return Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
+}
+
 static void applyShadowInfo(const Sage::TokenObject &si, ModelState &m)
 {
 	if (!si.valid())
@@ -1014,10 +1022,12 @@ static void applyShadowInfo(const Sage::TokenObject &si, ModelState &m)
 		m.noShadow = true;
 		return;
 	}
-	if (type >= 2 && type <= 6)
+	const bool isTiberiumRoot = cc3TiberiumRenderOn() && (type == 9 || type == 10);
+	if ((type >= 2 && type <= 6) || isTiberiumRoot)
 	{
-		m.decalType = type;
+		m.decalType = isTiberiumRoot ? 9 : type;
 		m.decalTexture = reference(si, "Texture", "Texture");
+		m.decalAdditionalTexture = isTiberiumRoot ? reference(si, "AdditionalTexture", "Texture") : nullptr;
 		m.decalSizeX = si.getFloat("SizeX");
 		m.decalSizeY = si.getFloat("SizeY");
 		m.decalOffsetX = si.getFloat("OffsetX");
@@ -1029,7 +1039,7 @@ static void applyShadowInfo(const Sage::TokenObject &si, ModelState &m)
 		m.decalOpacityEnd = si.getFloat("OpacityEnd", 0.0f);
 		m.decalHouseColor = si.getBool("UseHouseColor");
 		m.decalLocalOnly = si.getBool("LocalPlayerOnly");
-		m.decalTurns = si.has("IsRotatingWithObject") ? si.getBool("IsRotatingWithObject") : true;
+		m.decalTurns = isTiberiumRoot ? true : (si.has("IsRotatingWithObject") ? si.getBool("IsRotatingWithObject") : true);
 	}
 }
 
@@ -2764,6 +2774,18 @@ float animationFrame(const Runtime &r, const Object *obj, bool &done, float subF
 	{
 	case MODE_MANUAL:
 	{
+		// CC3 1.9 IDA 0x005F8336 + 0x005E3E84 -> 0x00471037 -> 0x007856E6: TiberiumCrystalBehavior drives manual
+		// animation frame continuously during stage growth (v11: last -> 0) and harvesting (v12: 0 -> last).
+		if (cc3TiberiumRenderOn() && obj)
+		{
+			if (const RA3TiberiumCrystalBehavior *crystal = RA3TiberiumCrystalBehavior::of(obj))
+			{
+				const float effAlpha = r.animPaused ? 0.0f : subFrameAlpha;
+				const float full = crystal->visualFullnessFraction(effAlpha);
+				const float clamped = full < 0.0f ? 0.0f : (full > 1.0f ? 1.0f : full);
+				return (1.0f - clamped) * last;
+			}
+		}
 		// (multi-game 1.4.1) a Tiberium crystal (one of the engine's supply warehouses: CC3Tiberium.h): the frame shows
 		// how much of a full one it holds (its cells sink into the ground one by one: the first frame full, the last
 		// empty)
@@ -5491,12 +5513,12 @@ void RA3ModelDraw::poseNow()
 		startAnimation(r, false);
 		r.particlesDirty = true;
 		as = currentAnimState(r);
-		frame = animationFrame(r, obj, done);
+		frame = animationFrame(r, obj, done, cc3TiberiumRenderOn() ? subFrameAlpha : 0.0f);
 	}
 	if (done && as && r.pendingState < 0 && (as->flags >> FLAG_RESTART_WHEN_COMPLETE & 1))
 	{
 		startAnimation(r, false);
-		frame = animationFrame(r, obj, done);
+		frame = animationFrame(r, obj, done, cc3TiberiumRenderOn() ? subFrameAlpha : 0.0f);
 	}
 	// Check weapon shots for per-barrel recoil & WeaponMuzzleFlash (0x0090B7C0)
 	const bool modelRecoilFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
@@ -6428,10 +6450,21 @@ static void viewOf(CameraClass *camera, RA3Render::View &view)
 	camera->Get_View_Matrix(&v);
 	Matrix4x4 p;
 	camera->Get_Gfx_Projection_Matrix(&p);
-	const Matrix4x4 vp = p * Matrix4x4(v);     // column vectors: clip = P * V * world
+	const Matrix4x4 v4(v);
+	const Matrix4x4 vp = p * v4;     // column vectors: clip = P * V * world
+	const bool wantCamMatrices = cc3TiberiumRenderOn();
 	for (int i = 0; i < 4; ++i)
 		for (int j = 0; j < 4; ++j)
+		{
 			view.viewProj.m[i][j] = vp[j][i];
+			if (wantCamMatrices)
+			{
+				view.viewMat.m[i][j] = v4[j][i];
+				view.proj.m[i][j] = p[j][i];
+			}
+		}
+	if (wantCamMatrices)
+		view.hasCameraMatrices = true;
 	const Vector3 eye = camera->Get_Position();
 	view.eye[0] = eye.X;
 	view.eye[1] = eye.Y;
@@ -6881,6 +6914,12 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			if (!ms || ms->decalType == 0 || ms->decalSizeX <= 0 || ms->decalSizeY <= 0)
 				continue;
 			const Object *obj = draw->getObject();
+			const bool isTiberiumRoot = (ms->decalType == 9);
+			if (isTiberiumRoot)
+			{
+				if (!cc3TiberiumRenderOn() || !posed->model || !ms->decalAdditionalTexture || (obj && obj->isEffectivelyDead()))
+					continue;
+			}
 			if (ms->decalLocalOnly && (!obj || !local || obj->getControllingPlayer() != local))
 				continue;
 			float rgb[3] = {1.0f, 1.0f, 1.0f};
@@ -6893,10 +6932,24 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				rgb[2] = (house & 0xFF) / 255.0f;
 			}
 			float curDecalOpacity = ms->decalOpacity;
+			if (isTiberiumRoot)
+			{
+				// CC3 1.9 IDA 0x005F8336 + 0x005E3E84 -> 0x0047158F -> 0x0077C123: shadow/decal opacity tracks crystal fullness.
+				if (obj)
+				{
+					if (const RA3TiberiumCrystalBehavior *crystal = RA3TiberiumCrystalBehavior::of(obj))
+					{
+						const float subAlpha = unpackSmoothAnimOn() ? clientSubFrameAlphaNow() : 0.0f;
+						curDecalOpacity *= crystal->visualFullnessFraction(posed->animPaused ? 0.0f : subAlpha);
+					}
+				}
+				if (curDecalOpacity <= 0.001f)
+					continue;
+			}
 			// Play ShadowInfo OpacityStart -> OpacityPeak -> OpacityEnd envelope on decalType 1..5 whenever FadeIn/FadeOut is configured
 			// under GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD (unset); =1: decalType 4/5 only, as before (0 CRC).
-			const bool playFadeEnvelope = (ms->decalType == 4 || ms->decalType == 5)
-				|| (drawSmoothDecalR3On() && (ms->decalFadeIn > 0.0f || ms->decalFadeOut > 0.0f));
+			const bool playFadeEnvelope = !isTiberiumRoot && ((ms->decalType == 4 || ms->decalType == 5)
+				|| (drawSmoothDecalR3On() && (ms->decalFadeIn > 0.0f || ms->decalFadeOut > 0.0f)));
 			if (playFadeEnvelope)
 			{
 				static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
@@ -6925,6 +6978,8 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			const float turn = ms->decalTurns ? draw->getOrientation() : 0.0f;
 			const float dc = cosf(turn), ds = sinf(turn);
 			const float hx = ms->decalSizeX / 2, hy = ms->decalSizeY / 2;
+			const RA3Render::Lights &objLights = RA3Render::environment().objects;
+			const float *noCloud = W3DWorldExtension::get().getTerrainNoCloudMultiplier();
 			decalVertices.clear();
 			decalIndices.clear();
 			for (int j = 0; j <= DECAL_STEPS; ++j)
@@ -6942,11 +6997,46 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 					v.position[2] = z + 0.6f;
 					v.uv[0] = u;
 					v.uv[1] = 1 - w;
-					const float addOpacity = (ms->decalType == 3 || ms->decalType == 5) ? std::max(0.0f, curDecalOpacity) : 1.0f;
-					const W3DWorldExtension &world = W3DWorldExtension::get();
-					for (int k = 0; k < 3; ++k)
-						v.color[k] = world.decalChannelToScene(rgb[k]) * addOpacity;
-					v.color[3] = curDecalOpacity;
+					if (isTiberiumRoot)
+					{
+						// Decal.fx TiberiumVS: directional + specular (Shininess 25, ColorSpecular (0.45, 1.0, 0.70) * 0.75) on worldNormal (0,0,1)
+						float lit[3] = {objLights.count ? objLights.ambient[0] : 0.3f,
+						                objLights.count ? objLights.ambient[1] : 0.3f,
+						                objLights.count ? objLights.ambient[2] : 0.3f};
+						float ex = decalView.eye[0] - v.position[0];
+						float ey = decalView.eye[1] - v.position[1];
+						float ez = decalView.eye[2] - v.position[2];
+						const float elen = sqrtf(ex * ex + ey * ey + ez * ez);
+						if (elen > 1e-5f) { ex /= elen; ey /= elen; ez /= elen; }
+						static const float kSpecCol[3] = {0.45f * 0.75f, 1.0f * 0.75f, 0.70f * 0.75f};
+						for (unsigned li = 0; li < objLights.count && li < 3; ++li)
+						{
+							const float *ld = objLights.direction[li];
+							const float ndotl = ld[2];
+							if (ndotl <= 0.0f)
+								continue;
+							const float hxDir = ld[0] + ex, hyDir = ld[1] + ey, hzDir = ld[2] + ez;
+							const float hlen = sqrtf(hxDir * hxDir + hyDir * hyDir + hzDir * hzDir);
+							const float ndoth = hlen > 1e-5f ? (hzDir / hlen) : 0.0f;
+							const float spec = ndoth > 0.0f ? powf(ndoth, 25.0f) : 0.0f;
+							for (int k = 0; k < 3; ++k)
+							{
+								const float lc = objLights.color[li][k] * ((li == 0 && noCloud) ? noCloud[k] : 1.0f);
+								lit[k] += lc * ndotl + lc * spec * kSpecCol[k];
+							}
+						}
+						for (int k = 0; k < 3; ++k)
+							v.color[k] = lit[k] * rgb[k];
+						v.color[3] = curDecalOpacity;
+					}
+					else
+					{
+						const float addOpacity = (ms->decalType == 3 || ms->decalType == 5) ? std::max(0.0f, curDecalOpacity) : 1.0f;
+						const W3DWorldExtension &world = W3DWorldExtension::get();
+						for (int k = 0; k < 3; ++k)
+							v.color[k] = world.decalChannelToScene(rgb[k]) * addOpacity;
+						v.color[3] = curDecalOpacity;
+					}
 					decalVertices.push_back(v);
 				}
 			for (int j = 0; j < DECAL_STEPS; ++j)
@@ -6958,12 +7048,28 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 					decalIndices.insert(decalIndices.end(), quad, quad + 6);
 				}
 			RA3Render::EffectDraw fx;
-			if (!fx.begin("Decal", (ms->decalType == 3 || ms->decalType == 5) ? "Add" : "Alpha", decalView))
-				continue;
-			fx.setMatrix("World", RA3Render::Mat::identity(), 3);
-			fx.setMatrix("WorldViewProjection", decalView.viewProj, 4);
-			const unsigned long long tex = ms->decalTexture ? RA3Render::assetTexture(ms->decalTexture) : 0;
-			fx.texture("BaseSampler", tex ? tex : RA3Render::solidTexture(0xFFFFFFFF));
+			if (isTiberiumRoot)
+			{
+				if (!fx.begin("CC3TiberiumRoot", "TiberiumRoot", decalView))
+					continue;
+				fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+				fx.setMatrix("WorldViewProjection", decalView.viewProj, 4);
+				const unsigned long long glowTex = ms->decalTexture ? RA3Render::assetTexture(ms->decalTexture) : 0;
+				const unsigned long long maskTex = ms->decalAdditionalTexture ? RA3Render::assetTexture(ms->decalAdditionalTexture) : 0;
+				if (!maskTex)
+					continue;
+				fx.texture("GlowSampler", glowTex ? glowTex : RA3Render::solidTexture(0xFF000000u));
+				fx.texture("MaskSampler", maskTex);
+			}
+			else
+			{
+				if (!fx.begin("Decal", (ms->decalType == 3 || ms->decalType == 5) ? "Add" : "Alpha", decalView))
+					continue;
+				fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+				fx.setMatrix("WorldViewProjection", decalView.viewProj, 4);
+				const unsigned long long tex = ms->decalTexture ? RA3Render::assetTexture(ms->decalTexture) : 0;
+				fx.texture("BaseSampler", tex ? tex : RA3Render::solidTexture(0xFFFFFFFF));
+			}
 			fx.drawClient(DECAL_ATTRIBUTES, 3, sizeof(GridVertex), decalVertices.data(), (unsigned)decalVertices.size(),
 						  decalIndices.data(), (unsigned)decalIndices.size(), 2);
 		}

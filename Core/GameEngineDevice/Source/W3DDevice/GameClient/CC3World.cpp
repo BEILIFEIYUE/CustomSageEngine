@@ -778,7 +778,7 @@ Bool CC3World::overridesPassGammaOutput(const void *effect, Bool gammaOut, Bool 
 		const RA3FX::Effect *e = static_cast<const RA3FX::Effect *>(effect);
 		if (e->name)
 		{
-			for (const char *n : {"Decal", "GPUParticleNormalMap", "GpuParticlePerpendicularBottom",
+			for (const char *n : {"Decal", "CC3TiberiumRoot", "GPUParticleNormalMap", "GpuParticlePerpendicularBottom",
 			                      "GpuParticlePerpendicularCenter", "Trail", "SwarmParticle"})
 			{
 				if (_stricmp(e->name, n) == 0)

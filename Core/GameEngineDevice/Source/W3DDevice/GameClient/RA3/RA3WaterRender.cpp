@@ -558,6 +558,13 @@ bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3R
 		oblique.m[i][1] = -oblique.m[i][1];     // upside down
 	out = main;
 	out.viewProj = reflectedView * oblique;
+	const char *tibRenderOld = getenv("GGC_CC3_TIBERIUM_RENDER_OLD");
+	if (Sage::tiberiumGame() && !(tibRenderOld != nullptr && tibRenderOld[0] == '1'))
+	{
+		out.viewMat = reflectedView;
+		out.proj = oblique;
+		out.hasCameraMatrices = true;
+	}
 	if (viewOut)
 		*viewOut = reflectedView;
 	if (projOut)

@@ -24,10 +24,28 @@
 - **红警 3 和将军分离**：计划内完成（阶段 9–14、遭遇战 AI、底层音效引擎、战术摄像机引擎），15 个规则模块全部完成双人逐函数对 1.12 核对（含遭遇战 AI 与引擎 AI 脱钩），剩下的见 `RA3-NEXT-STEPS.md`。
 - **红警 3**：遭遇战、27 关战役可以进入，**6 课教程全部打通**（第 3 课天狗越界已修好）；存档能读回来。官方地图用到的脚本只剩 `OPTIONS_SET_OCCLUSION_MODE` 和手柄界面的没有做。战役只批量测过开局，没有整关打通的记录。
 - **起义时刻**：13 关战役、50 关挑战能载入，百合子有自己的界面。挑战能从菜单打到结算，六课教程能打通，见 `RAU-MAP-SCRIPTS.md`。
-- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面、`CC3View` 战术摄像机引擎、单位步态/16 轮旋转扬尘/履带滚动与转弯车辙动画、Manifest v5 全 15 类 `FXNugget` + `BuffNugget` / `DamageFX` / GPU 粒子系统、原版 8-bit 伽马空间 `2.0x` 过亮打光与 3D LUT + 双遍 Bloom 后处理、`CC3WeaponSet` / `CC3ActionManager` 原版友军/中立与同小队攻击拦截，以及 `CC3BuildAssistant` 原版连续坐标自由摆放、360° 任意角度拖拽旋转与圆形 `DecalCloud` 建造范围圈均已接通；每一包没做的部分写在各自的条目里。
-- **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则（与 CC3 共用 `CC3View` 战术摄像机与 `CC3BuildAssistant` 自由建造摆放），开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
+- **CC3**：小队、采矿车、基地车、运输机、支援技能等已做，局内 TacticalHUD、暂停菜单、选中合并贴花/双框血条、小地图五层绘制、WaterShader 水面、`CC3View` 战术摄像机引擎、单位步态/16 轮旋转扬尘/履带滚动与转弯车辙动画、Manifest v5 全 15 类 `FXNugget` + `BuffNugget` / `DamageFX` / GPU 粒子系统、原版 8-bit 伽马空间 `2.0x` 过亮打光与 3D LUT + 双遍 Bloom 后处理、`CC3WeaponSet` / `CC3ActionManager` 原版友军/中立与同小队攻击拦截、`CC3BuildAssistant` 原版连续坐标自由摆放/360° 拖拽旋转/圆形 `DecalCloud` 建造范围圈，以及泰伯利亚绿矿/蓝矿 3D `Tiberium.fx` 晶体与阴影/水面反射渲染、生长/采掘 `MODE_MANUAL` 沉降动画和 `TIBERIUM_ROOT` 地面裂纹极坐标能量贴花均已接通；每一包没做的部分写在各自的条目里。
+- **凯恩之怒、CC4**：凯恩之怒走 SAGE 2.0 规则（与 CC3 共用 `CC3View` 战术摄像机、`CC3BuildAssistant` 自由建造摆放与泰伯利亚 3D 晶体/`TIBERIUM_ROOT` 渲染），开局崩溃已修好；CC4 的单位能和红警 3 同时载入（`-cc4game`）。
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
+
+## 2026-12-29：CC3 与凯恩之怒泰伯利亚矿物 3D 晶体渲染、生长/采掘沉降动画与地面裂纹能量贴花（分支 skirmishai-split）
+
+- **现象**：CC3（泰伯利亚之战）和凯恩之怒局内小地图上能看到绿色/蓝色泰伯利亚矿物标记，矿脉中心的土坑和烟雾/闪电粒子也能看见，但地面上的 3D 泰伯利亚绿矿/蓝矿晶体模型和晶体底部的发光地面裂纹贴花完全不可见（连同使用 `DefaultW3D.fx` 的采矿车履带、建筑自发光灯带等子网格也一并缺失）。
+- **原因**：
+  1. CC3 / 凯恩之怒原版 `Tiberium.fx`（`VS_U` 与 `_CreateShadowMap` 的 `CreateShadowMapVS`）及 `DefaultW3D.fx` 顶点着色器使用 `mul(float4(worldPosition, 1), mul(View, Projection))` 变换顶点，同时引用 `ViewI : ViewInverse`、`WorldIT : WorldInverseTranspose` 与编译期固定 1 盏 `Sas.PointLight[0]`（不含 `Sas.NumPointLights`）；而此前 `RA3ModelDraw.cpp:viewOf` 未填充 `view.viewMat` / `view.proj`（`hasCameraMatrices == false`），`RA3Shadows.cpp` 与 `RA3WaterRender.cpp` 拷贝主相机 `View` 后也只改了 `viewProj` 未同步 `viewMat` / `proj`，导致 `View` 与 `Projection` 常量寄存器全为 0，所有泰伯利亚晶体顶点全部退化到裁剪空间 `(0,0,0,0)`。
+  2. 原版 `TiberiumCrystal.xml` / `TiberiumCrystalBlue.xml` 的生长与被采掘下沉动画采用 `AnimationMode="MANUAL"`，由 `TiberiumCrystalBehavior`（CC3 1.9 IDA `0x005F8336` + `0x005E3E84` → `0x00471037` → `0x007856E6`）按阶段生长进度或剩余矿箱比例实时驱动动画帧百分比，此前 `RA3ModelDraw.cpp:animationFrame` 对 `MODE_MANUAL` 仅静态停在第 0 帧。
+  3. 原版晶体底部 `ShadowInfo Type="TIBERIUM_ROOT"`（CC3 枚举值 `9`，凯恩之怒新增 `TIBERIUM_ROOT_METAGAME = 10`）在 `0x00795067` / `0x0078E2DF` / `0x00787516` 中走 `Decal.fx` 的 `TiberiumRoot` 技术（`Texture` 绑 `Decal.BaseTexture` / `GlowSampler` Wrap，`AdditionalTexture` 绑 `Decal.MaskTexture` / `MaskSampler` Clamp，随晶体朝向旋转，透明度由 `0x0047158F` → `0x0077C123` 跟随晶体满度同步增减），而此前 `applyShadowInfo` 只接收 `Type 2..6`，直接丢弃了 `Type 9/10`，且 `RA3EffectData.cpp` 内置的红警 3 `Decal.fx` 已删掉 CC3 专有的 `TiberiumRoot` 技术。
+- **修改**（全部依据 CC3 1.9 IDA `cnc3_1.9.analysis.exe.i64` E1/E2 证据及 CC3/凯恩之怒原版 `Tiberium.fx`、`Decal.fx`、`TiberiumCrystal*.xml` 实现，零 `STAND-IN`，注册并置于开关 `GGC_CC3_TIBERIUM_RENDER_OLD` 后面，默认启用新做法，`=1` 完全恢复 HEAD；将军、红警 3、起义时刻代码路径 0 变化）：
+  - **主相机、太阳阴影贴图与水面反射三通道相机矩阵及 `WorldIT` / `ViewI` / `PointLight` 常量上传**（`RA3ModelDraw.cpp`、`RA3Render.cpp`、`RA3Shadows.cpp`、`RA3WaterRender.cpp`）：在 `viewOf`、`RA3Shadows::render`（含 texel snap 偏移）与 `RA3WaterRender::reflectionView` 中同步填充 `viewMat`、`proj` 与 `hasCameraMatrices = true`，保证三遍渲染均满足 `viewMat * proj == viewProj`；在 `RA3Render.cpp:uploadRegisters` 中补齐 3×3 `WorldInverseTranspose`（`WorldIT`）求逆转置、CC3/凯恩之怒下的完整 `ViewInverse`（`ViewI`）矩阵求逆，以及无 `Sas.NumPointLights` 参数时的固定数组 `PointLight` 上传。
+  - **晶体生长与采掘沉降 `MODE_MANUAL` 动画满度计算**（`RA3TiberiumCrystalBehavior.h/.cpp`、`RA3ModelDraw.cpp`）：按 CC3 1.9 `0x005F8336` 与 `0x005E3E84` 实现 `RA3TiberiumCrystalBehavior::visualFullnessFraction`，在阶段生长期间按 `(m_stage + elapsed / growFrames) / GrowthStages` 平滑推进 `animFrac = 1.0 - v11`（晶体从地下逐阶破土长出），在满熟或被采矿车采掘期间按 `(m_stage / GrowthStages) * (m_boxes / m_maxBoxes)` 驱动 `animFrac = 1.0 - full`（随矿箱减少平滑沉入地下，兼容未调用 `start()` 的独立摆放晶体），并在 `RA3ModelDraw.cpp:animationFrame` 的 `MODE_MANUAL` 分支接入。
+  - **`TIBERIUM_ROOT` 地面裂纹与极坐标滚动能量贴花**（`RA3Render.cpp`、`RA3ModelDraw.cpp`、`CC3World.cpp`）：在 `RA3Render.cpp` 按原版 `Decal.fx` `TiberiumVS` / `TiberiumPS` 构建独立 `CC3TiberiumRoot` SPIR-V 1.0 管线（`MaskSampler` Clamp 采样 `TiberiumCracks01` / `TiberiumCracksBlue01` 并将 alpha 乘 2 限幅，`GlowSampler` Wrap 以极坐标 `(atan2 + π)/(2π)` 与径向 `-Time * 0.06` 滚动采样 `TiberiumCrystal02Energy`，`SrcAlpha / InvSrcAlpha` 混合使能量流光严格限制在裂纹内部），在 `CC3World::overridesPassGammaOutput` 纳入原生伽马白名单；`applyShadowInfo` 解析 `Type == 9 / 10` 与 `AdditionalTexture` 并开启随物体旋转，绘制时逐顶点计算原版 `TiberiumVS` 方向光 + 高光（`Shininess=25`，`ColorSpecular=(0.45, 1.0, 0.70)*0.75`）且贴花透明度同步乘以 `visualFullnessFraction`。
+- **提交**：本条所在的提交。
+- **验证**：
+  - 全量 64 位 `xmake -y -j 4` 编译链接 0 错误，`ggc_memory_test`、`wwmath_test`（57955 项）全过，7 个 C++ 文件全部 `NonASCII=0` 且保持原有换行符，`StateMachine.cpp` 未触碰。
+  - 将军绝命时刻 5 个必过回放（`zh_replays.sh`：`test1`、`6v6`、`6v6m2`、`test1x`、`6v6x`）**0 bad**。
+  - 无头回归：CC3（`cc3_harvester` `d1`/`d2`/`o` 11/11 全过、`cc3_harvester_rear` `d`/`o` 2/2 全过、`cc3_build_placement_matrix` 34/34 全过）、凯恩之怒（`kw_harvester` `d`/`o` 11/11 全过）、红警 3（`construction` 26/26、`build_cell20` 5/5）与起义时刻（`rau_p0_foundation` 3/3）全部 0 失败，`GGC_CC3_TIBERIUM_RENDER_OLD` 开启前后逻辑结果 100% 一致。
+  - 实机 `-win`（1280×720 Vulkan 窗口）在 CC3（默认新模式与 `GGC_CC3_TIBERIUM_RENDER_OLD=1` 旧模式对照）和凯恩之怒两套原版数据下实拍绿矿脉、蓝矿脉、独立绿/蓝晶体、生长中小矿脉以及 GDI 采矿车实时采掘全过程并逐图核验：旧模式只有小地图标记而地面晶体全空；新模式下绿矿/蓝矿 3D 晶体切面反光、太阳投影、底部旋转裂纹与裂纹内极坐标流光、以及采矿车采掘时晶体同步下沉与裂纹渐隐均与原版一致（同时修复了 `DefaultW3D.fx` 采矿车履带与建筑自发光灯带显示）。
 
 ## 2026-12-29：CC3 与凯恩之怒建筑自由摆放、360° 连续拖拽旋转与圆形建造范围圈（分支 skirmishai-split）
 
