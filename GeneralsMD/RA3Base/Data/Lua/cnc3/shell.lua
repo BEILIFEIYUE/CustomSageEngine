@@ -36,26 +36,32 @@ local state = {
   history = {},
   transition = nil,
   musicStarted = false,
+  shellTrack = nil,
 }
 
-function shell.ensureMusic()
-  if state.musicStarted then
-    return
-  end
+function shell.ensureMusic(forceShell)
   if game.musicState then
     local ms = game.musicState()
-    if ms and ms.playing then
-      state.musicStarted = true
-      return
+    local curEvent = ms and tostring(ms.event or "") or ""
+    local active = ms and (ms.playing == true or (ms.output == true and curEvent ~= ""))
+    if active then
+      if not forceShell or (state.shellTrack and curEvent == state.shellTrack) then
+        state.musicStarted = true
+        return
+      end
     end
+  elseif state.musicStarted and not forceShell then
+    return
   end
   if game.music then
+    -- Retail CC3 MiscAudio:TheMiscAudio ShellMusic / ShellMapLoadMusic is MusicTrack:ShellLowLOD (SJ_CNC3_MM_v2_01-27-07)
     local candidates = widgets.isKW()
       and { "JC_CNC3EP1_ShellRemix", "Music_Shell", "TM_MainTheme", "ShellMap" }
-      or  { "Music_Shell", "TM_MainTheme", "Music_Frontend", "ShellMap" }
+      or  { "ShellLowLOD", "Music_Shell", "TM_MainTheme", "Music_Frontend", "ShellMap" }
     for _, track in ipairs(candidates) do
       if game.music(track) then
         state.musicStarted = true
+        state.shellTrack = track
         return
       end
     end
@@ -68,26 +74,41 @@ function shell.has(name)
   return def ~= nil and apt.hasScript((def.module:gsub("%.", "/")))
 end
 
--- Set the screen's ShellContent_ShellBackground header title (placed at root depth=1, named or unnamed)
+local function findTitleHolder(clip, depth)
+  if not clip or not clip.alive or (depth or 0) > 3 then
+    return nil, nil
+  end
+  for _, o in ipairs(clip:children()) do
+    if o.kind == "movieclip" then
+      local ts = o:child("TextStr")
+      if ts and ts.kind == "text" then
+        return o, ts
+      end
+      local subHolder, subTs = findTitleHolder(o, (depth or 0) + 1)
+      if subTs then
+        return subHolder, subTs
+      end
+    end
+  end
+  return nil, nil
+end
+
+-- Set the screen's ShellContent_ShellBackground header title (placed at root or nested inside a wrapper sprite)
 function shell.title(screen, overrideKey)
   if not screen or not screen.alive then
     return
   end
-  for _, o in ipairs(screen:children()) do
-    if o.kind == "movieclip" then
-      local ts = o:child("TextStr")
-      if ts and ts.kind == "text" then
-        local key = overrideKey
-        if key == nil then
-          local p = o:params() or {}
-          key = p.vTitle
-        end
-        if key == "" then
-          ts.text = ""
-        elseif key then
-          ts.text = widgets.str(key)
-        end
-      end
+  local holder, ts = findTitleHolder(screen, 0)
+  if holder and ts then
+    local key = overrideKey
+    if key == nil then
+      local p = holder:params() or {}
+      key = p.vTitle
+    end
+    if key == "" then
+      ts.text = ""
+    elseif key then
+      ts.text = widgets.str(key)
     end
   end
 end
@@ -151,7 +172,7 @@ local function showImmediate(name, args, recordHistory)
   state.currentScreen = def.screen
   state.args = args
   if name ~= "loadscreen" and name ~= "loadscreenimage" and name ~= "loadscreencampaign" then
-    shell.ensureMusic()
+    shell.ensureMusic(name == "main")
   end
   return screen
 end
@@ -162,6 +183,10 @@ end
 
 function shell.currentAptScreen()
   return state.currentScreen
+end
+
+function shell.setArgs(newArgs)
+  state.args = newArgs
 end
 
 function shell.busy()

@@ -7933,6 +7933,18 @@ int gCampaignState(lua_State *L)
 	setString(L, "lastLaunchedFaction", st.lastLaunchedFaction.c_str());
 	setInteger(L, "lastLaunchedMission", st.lastLaunchedMission);
 	setString(L, "lastLaunchedDifficulty", st.lastLaunchedDifficulty.c_str());
+	if (RA3Profile::cc3CampaignUiActive())
+	{
+		lua_createtable(L, 0, static_cast<int>(st.completedMedals.size()));
+		for (const auto &kv : st.completedMedals)
+			setInteger(L, kv.first.c_str(), kv.second);
+		lua_setfield(L, -2, "completedMedals");
+
+		lua_createtable(L, 0, static_cast<int>(st.playedMissions.size()));
+		for (const auto &kv : st.playedMissions)
+			setBool(L, kv.first.c_str(), kv.second);
+		lua_setfield(L, -2, "playedMissions");
+	}
 	return 1;
 }
 
@@ -7961,6 +7973,20 @@ int gSetCampaignState(lua_State *L)
 	const bool launched = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
 
+	lua_getfield(L, 1, "resetProgress");
+	const bool resetProg = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
+	if (resetProg && RA3Profile::cc3CampaignUiActive())
+	{
+		const bool resetAll = (fac.empty() || _stricmp(fac.c_str(), "ALL") == 0);
+		const bool resetOk = RA3Profile::resetSideCampaignProgress(fac.empty() ? nullptr : fac.c_str(), test);
+		if (resetAll && mis <= 0 && diff.empty() && hasCont < 0 && !launched)
+		{
+			lua_pushboolean(L, resetOk ? 1 : 0);
+			return 1;
+		}
+	}
+
 	const bool ok = RA3Profile::setCampaignState(
 		fac.empty() ? nullptr : fac.c_str(),
 		mis,
@@ -7968,6 +7994,27 @@ int gSetCampaignState(lua_State *L)
 		hasCont,
 		launched,
 		test);
+
+	lua_getfield(L, 1, "completedMission");
+	if (!lua_isnil(L, -1) && RA3Profile::cc3CampaignUiActive())
+	{
+		const int compIdx = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
+		const std::string compId = (lua_type(L, -1) == LUA_TSTRING) ? lua_tostring(L, -1) : std::string();
+		lua_pop(L, 1);
+		lua_getfield(L, 1, "completedDifficulty");
+		const std::string compDiff = lua_isstring(L, -1) ? lua_tostring(L, -1) : diff;
+		lua_pop(L, 1);
+		RA3Profile::recordMissionCompletion(
+			fac.empty() ? nullptr : fac.c_str(),
+			compIdx,
+			compId.empty() ? nullptr : compId.c_str(),
+			compDiff.empty() ? nullptr : compDiff.c_str(),
+			test);
+	}
+	else
+	{
+		lua_pop(L, 1);
+	}
 	lua_pushboolean(L, ok ? 1 : 0);
 	return 1;
 }
@@ -8363,6 +8410,8 @@ int gResetScenarioState(lua_State *L)
 
 int gIntelCatalog(lua_State *L)
 {
+	if (RA3Profile::cc3CampaignUiActive())
+		RA3Profile::syncCc3IntelUnlocks(false);
 	auto fetchIdb = [](const std::string &key) -> std::string
 	{
 		if (key.empty() || !TheGameText)
@@ -8423,6 +8472,11 @@ int gIntelCatalog(lua_State *L)
 int gUnlockIntel(lua_State *L)
 {
 	const char *entryId = luaL_checkstring(L, 1);
+	if (RA3Profile::cc3CampaignUiActive())
+	{
+		lua_pushboolean(L, RA3Profile::persistCc3IntelUnlock(entryId, false) ? 1 : 0);
+		return 1;
+	}
 	lua_pushboolean(L, RA3CampaignData5::unlockIntelEntry(entryId) ? 1 : 0);
 	return 1;
 }
@@ -8905,7 +8959,12 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		{
 			const char *entryId = lua_tostring(L, 1);
 			if (lua_isboolean(L, 2) && lua_toboolean(L, 2))
-				RA3CampaignData5::unlockIntelEntry(entryId);
+			{
+				if (RA3Profile::cc3CampaignUiActive())
+					RA3Profile::persistCc3IntelUnlock(entryId, false);
+				else
+					RA3CampaignData5::unlockIntelEntry(entryId);
+			}
 			const RA3CampaignData5::IntelDBEntrySpec *e = RA3CampaignData5::findIntelEntry(entryId);
 			if (!e)
 			{

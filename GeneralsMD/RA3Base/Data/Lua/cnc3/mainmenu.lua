@@ -170,6 +170,10 @@ end
 -- --- Campaign Helpers ------------------------------------------------------------------------------
 
 local function campaignDisplayLabel(side, keys, fallback)
+  local explicit = resolveStr(keys, nil)
+  if explicit and explicit ~= "" then
+    return explicit
+  end
   if game.campaigns then
     local ok, list = pcall(game.campaigns)
     if ok and type(list) == "table" then
@@ -188,7 +192,7 @@ local function campaignDisplayLabel(side, keys, fallback)
       end
     end
   end
-  return resolveStr(keys, fallback)
+  return fallback or side
 end
 
 local function kwNewCampaignLabel()

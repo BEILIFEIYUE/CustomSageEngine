@@ -592,6 +592,12 @@ public:
 		m_textLeading = pixels;
 	}
 
+	// CC3 1.9 W3DAptDisplayString (0x00793586 / 0x007812C8): vertically center the next text() in [y0..y1]
+	virtual void textVerticalCenter(bool on) override
+	{
+		m_textVerticalCenter = on;
+	}
+
 	// OpenCNC (E182 12-07, the interface package: R47D-11, the overhead ammo pips: RA3UIData::overlayDrawer) a part of a texture over
 	// the scene, outside the interface's frame: in the window's pixels (its size given), no mask, no layer, its colours
 	void overlay(const Sage::Asset *texture, const float uv[4], const float box[4], uint32_t argb, unsigned width, unsigned height)
@@ -786,6 +792,8 @@ public:
 		// OpenCNC (Playtest-6 #6) the leading given for this text (RA3AptPlayer: its field's 2 units), used once
 		const int leading = m_textLeading > 0 ? static_cast<int>(floorf(m_textLeading + 0.5f)) : 0;
 		m_textLeading = 0;
+		const bool vcenter = m_textVerticalCenter;
+		m_textVerticalCenter = false;
 		if (!TheDisplayStringManager || !TheFontLibrary || height < 1)
 			return;
 		// (R10.7) the language's fonts for the interface's (the locale stream's FontSubstitution: the Chinese data's
@@ -932,7 +940,7 @@ public:
 				tx *= size;
 				ty *= size;
 			}
-			float lineY = y0;
+			float lineY = vcenter ? (y0 + ((y1 - y0) - m_lastTextHeight) * 0.5f) : y0;
 			for (size_t l = 0; l < lines.size(); ++l)
 			{
 				Int lw = 0, lh = 0;
@@ -991,7 +999,7 @@ public:
 		}
 		s->setClipRegion(&clip);
 		float drawX = x;
-		float drawY = y0;
+		float drawY = vcenter ? (y0 + ((y1 - y0) - m_lastTextHeight) * 0.5f) : y0;
 		if (RA3TacticalUIData::tacticalUIDataOn())
 		{
 			float tx = 0.0f, ty = 0.0f;
@@ -1183,6 +1191,7 @@ private:
 	bool m_gray = false;		///< (R10.12) the textured triangles in shades of grey (grayscale)
 	bool m_lastTextKnown = false;	///< (E182 12-07) lastTextSize: what text() drew last
 	float m_textLeading = 0;	///< OpenCNC (Playtest-6 #6) textLeading: the next text()'s
+	bool m_textVerticalCenter = false;	///< CC3 1.9 W3DAptDisplayString (0x007812C8): center next text() in [y0..y1]
 	float m_lastTextWidth = 0, m_lastTextHeight = 0;
 	unsigned m_savedLevel = 0;
 	bool m_savedStencilCleared = false;

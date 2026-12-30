@@ -496,6 +496,7 @@ function profilestats.onShow(screen, args)
 
   s = {
     screen = screen,
+    args = args,
     psClip = psClip,
     statsFrame = statsFrame,
     profile = profileName,
@@ -534,7 +535,7 @@ function profilestats.onShow(screen, args)
   local backClip = mainBtns and mainBtns:child("Back")
   if backClip and backClip.alive then
     s.btnBack = widgets.button(backClip, "$Back", function()
-      shell.back(args.from or "main")
+      shell.back(args.from or "main", args.fromArgs)
     end)
   end
 
@@ -561,7 +562,7 @@ function profilestats.onKey(screen, key, down, repeated, shift, caps)
   end
   if down and not repeated and (key == "ESC" or key == "ESCAPE") then
     widgets.playSound("Gui_ShellButtonClick", "GuiShellButtonClick")
-    shell.back("main")
+    shell.back((s and s.args and s.args.from) or "main", s and s.args and s.args.fromArgs)
     return true
   end
   return false

@@ -29,6 +29,7 @@
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/RA3Profile.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
 #include "Common/SagePathMusic.h"
@@ -644,8 +645,18 @@ bool playDirectTrack(const char *event, bool forceRestart)
 		stopDirectTrack();
 		return true;
 	}
+	const bool validateCc3 = RA3Profile::cc3CampaignUiActive();
 	if (!forceRestart && g_directTrack.event == event && g_directTrack.playing)
-		return true;
+	{
+		if (!validateCc3 || !TheAudio || TheAudio->isCurrentlyPlaying(g_directTrack.handle))
+			return true;
+	}
+	if (validateCc3 && TheAudio)
+	{
+		AudioEventRTS probe{AsciiString(event)};
+		if (!TheAudio->isValidAudioEvent(&probe))
+			return false;
+	}
 	stopDirectTrack();
 	g_directTrack.event = event;
 	g_directTrack.startMs = timeGetTime();

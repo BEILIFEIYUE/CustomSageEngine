@@ -2508,8 +2508,11 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 				         a.str(), font.str(), static_cast<double>(height), c, static_cast<double>(x0), static_cast<double>(y0),
 				         static_cast<double>(x1), static_cast<double>(y1), ch.align);
 			}
-			// (R10.7) inside Flash's gutter: 2 units of the field's all round (the window's pixels: times its scale)
-			float gutter = 2.0f * scaleOf(m);
+			// (R10.7) inside Flash's gutter: 2 units of the field's all round (the window's pixels: times its scale).
+			// CC3 1.9 W3DAptDisplayString (0x00793586 / 0x007812C8): native EditText uses raw ch.bounds without a 2px
+			// gutter, wraps only when ch.wordWrap != 0, and vertically centers when (!ch.multiline || !ch.wordWrap).
+			const bool cc3NativeText = RA3Profile::cc3CampaignUiActive() && !(object && object->fontHeight > 0);
+			float gutter = cc3NativeText ? 0.0f : (2.0f * scaleOf(m));
 			if (x1 - x0 <= 2 * gutter || y1 - y0 <= 2 * gutter)
 				gutter = 0;
 			// OpenCNC (Playtest-6 #6: the help box's Chinese lines touched, Flash's EditText lines 2 units apart) a wrapped
@@ -2517,9 +2520,12 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			static const bool leadingOld = getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") && getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD")[0] == '1';
 			if ((c >> 24) != 0 && TheGlobalData && TheGlobalData->m_ra3Only && !leadingOld && (ch.wordWrap || ch.multiline))
 				canvas.textLeading(2.0f * scaleOf(m));
+			const bool wrapText = RA3Profile::cc3CampaignUiActive() ? ch.wordWrap : (ch.wordWrap || ch.multiline);
+			if ((c >> 24) != 0 && cc3NativeText && (!ch.multiline || !ch.wordWrap))
+				canvas.textVerticalCenter(true);
 			if ((c >> 24) != 0)
 				canvas.text(text, font, height, c, x0 + gutter, y0 + gutter, x1 - gutter, y1 - gutter, ch.align,
-				            ch.wordWrap || ch.multiline, style);
+				            wrapText, style);
 			// OpenCNC (E182 12-07, the interface package: the tooltip's blocks) how tall its text came out, in its own units
 			float drawnWidth = 0, drawnHeight = 0;
 			if (object && (c >> 24) != 0 && canvas.lastTextSize(drawnWidth, drawnHeight) && scaleOf(m) > 0)

@@ -28,6 +28,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -83,6 +84,8 @@ private:
 	};
 
 	static Int readPacket(void *opaque, UnsignedByte *buf, Int buf_size);
+	Bool openEaSchlAudio(File *file);
+	Bool decodeEaSchlPacket();
 	const FFmpegStream *findMatch(int type) const;
 
 	FFmpegFrameCallback 		m_frameCallback = nullptr; ///< Callback for frame processing
@@ -92,4 +95,5 @@ private:
 	std::vector<FFmpegStream> 	m_streams; ///< List of streams in the file
 	File 						*m_file = nullptr;	///< File handle for the file
 	void 						*m_userData = nullptr; ///< User data for the callback
+	bool 						m_eaSchlMode = false; ///< Direct EA SCHl/SCDl chunk reader for >2ch audio
 };

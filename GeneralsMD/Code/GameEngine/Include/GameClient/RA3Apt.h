@@ -119,6 +119,8 @@ public:
 	/// OpenCNC (Playtest-6 #6) the space (window pixels) between the lines of the next call of text()'s wrapped text (Flash's
 	/// EditText leading); 0: none
 	virtual void textLeading(float pixels) {}
+	/// CC3 1.9 W3DAptDisplayString (0x00793586 / 0x007812C8): vertically center the next call of text() inside [y0..y1]
+	virtual void textVerticalCenter(bool on) {}
 	/// (R7.7) what is drawn until endLayer goes into a picture of the window's size instead (a clip placed in 3D: drawn
 	/// flat, then put in the window in perspective); false if the device cannot (it is then drawn as it is)
 	virtual bool beginLayer() { return false; }
