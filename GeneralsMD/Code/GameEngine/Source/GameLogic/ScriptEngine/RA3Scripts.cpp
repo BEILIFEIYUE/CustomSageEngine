@@ -3703,6 +3703,28 @@ Bool mapBorderWorldRegion(Int index, Region3D &out)
 	return TRUE;
 }
 
+Bool mapBordersSpan(Region3D &out)
+{
+	const std::vector<IRegion2D> &all = state().borders;
+	if (all.empty())
+		return FALSE;
+	IRegion2D span = all[0];
+	for (const IRegion2D &b : all)
+	{
+		span.lo.x = std::min(span.lo.x, b.lo.x);
+		span.lo.y = std::min(span.lo.y, b.lo.y);
+		span.hi.x = std::max(span.hi.x, b.hi.x);
+		span.hi.y = std::max(span.hi.y, b.hi.y);
+	}
+	out.lo.x = static_cast<Real>(span.lo.x * MAP_XY_FACTOR);
+	out.lo.y = static_cast<Real>(span.lo.y * MAP_XY_FACTOR);
+	out.lo.z = 0.0f;
+	out.hi.x = static_cast<Real>(span.hi.x * MAP_XY_FACTOR);
+	out.hi.y = static_cast<Real>(span.hi.y * MAP_XY_FACTOR);
+	out.hi.z = 0.0f;
+	return TRUE;
+}
+
 const NamedCamera *findNamedCamera(const AsciiString &name)
 {
 	if (name.isEmpty())

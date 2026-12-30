@@ -33,6 +33,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
 #include "Common/SagePathMusic.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "Common/file.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/AIPathfind.h"
@@ -539,7 +540,15 @@ void Music::update()
 
 	float volume = 0.0f;
 	if (TheAudio && TheAudio->isOn(AudioAffect_Music))
+	{
 		volume = TheAudio->getVolume(AudioAffect_Music) * RA3Scripts::soundLevel(AsciiString::TheEmptyString);
+		if (RA3AudioEngine::isActive() && RA3AudioEngine::duckingOn())
+		{
+			// 0x00504840 AudioPath_gain multiplies PathMusic by dword_CDB0CC (submix[AVS_MUSIC][2D][duck|fade]).
+			volume *= SageAudioSettings::get().m_volumeMultiplierFor2DSounds
+				* RA3AudioEngine::getSubmixDuckMultiplier(AVS_MUSIC);
+		}
+	}
 	if (volume != m_volume || m_levelChanged)
 	{
 		m_volume = volume;

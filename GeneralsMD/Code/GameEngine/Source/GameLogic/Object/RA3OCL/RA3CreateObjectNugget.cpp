@@ -46,6 +46,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/ParticleSys.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -556,8 +557,8 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		obj->goInvulnerable(m_invulnerableTime);
 
 	const Real ra3Intensity = m_ra3DispositionIntensity;
-	// (7BF320 -> 777400 -> 771420) the parts of its velocity, distance a frame, added up and given to it once, at the end. Not
-	// to what has no physics (the pieces drawn as rigid bodies: DynamicsDraw) or is moved by a projectile module
+	// (7BF320 -> 777400 -> 771420) the parts of its velocity, distance a frame, added up and given to it once, at the end. What
+	// is drawn as rigid pieces (DynamicsDraw; it has no physics) hands it on to them (908110); what is moved by a projectile module gets none
 	Bool ra3Throws = RA3PhysicsBehavior::of(obj) != nullptr;
 	for (BehaviorModule **m = obj->getBehaviorModules(); ra3Throws && *m; ++m)
 		if ((*m)->getProjectileUpdateInterface() != nullptr)
@@ -566,7 +567,6 @@ void RA3CreateObjectNugget::configureCreatedObject(
 	ra3Vel.zero();
 	if (BitIsSet(m_disposition, RA3_DISP_INHERIT_VELOCITY) && sourceObj)
 	{
-		if (ra3Throws)
 		{
 			// (7BF320) along its front, VelocityScale times its locomotor's speed (0.1 when that is nothing)
 			Real scale = m_velocityScale * RA3PhysicsBehavior::ra3CarrierSpeed(sourceObj);
@@ -722,8 +722,13 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		}
 	}
 
-	if (ra3Throws && !obj->isDestroyed() && ra3Vel.x * ra3Vel.x + ra3Vel.y * ra3Vel.y + ra3Vel.z * ra3Vel.z > 0.0f)
-		RA3PhysicsBehavior::ra3Throw(obj, ra3Vel);
+	if (!obj->isDestroyed() && ra3Vel.x * ra3Vel.x + ra3Vel.y * ra3Vel.y + ra3Vel.z * ra3Vel.z > 0.0f)
+	{
+		if (RA3DrawableExtension::s_dynamicsFling != nullptr && obj->getDrawable() != nullptr)
+			RA3DrawableExtension::s_dynamicsFling(obj->getDrawable(), ra3Vel);
+		if (ra3Throws)
+			RA3PhysicsBehavior::ra3Throw(obj, ra3Vel);
+	}
 
 	if (m_diesOnBadLand && obj)
 	{

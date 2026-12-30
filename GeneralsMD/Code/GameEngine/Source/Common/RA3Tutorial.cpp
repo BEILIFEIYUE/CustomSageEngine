@@ -522,11 +522,29 @@ static void updateCaption()
 	}
 }
 
+/// 7 of its updates, 30 a second (52A9F0: 37 of 255 each): the box comes and goes in so much
+static const unsigned SUBTITLE_FADE_MS = 233;
+static const unsigned SUBTITLE_FADE_FRAMES = 4;
+
+/// GGC_RA3_SUBTITLE_BOX_OLD=1: the subtitles' box as before
+static bool subtitlesAsOriginal()
+{
+	static const char *old = getenv("GGC_RA3_SUBTITLE_BOX_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 void update()
 {
 	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	updateMovieSubtitles();
-	for (size_t i = 0; i < g_state.subtitleLines.size(); )
+	// (52A9F0, 534300, E1) the box keeps all its lines till the last has been there for its time, and goes with them
+	if (subtitlesAsOriginal())
+	{
+		if (!g_state.subtitleLines.empty() && g_state.subtitleLines.back().expireFrame > 0 &&
+			frame >= g_state.subtitleLines.back().expireFrame + SUBTITLE_FADE_FRAMES)
+			g_state.subtitleLines.clear();
+	}
+	else for (size_t i = 0; i < g_state.subtitleLines.size(); )
 	{
 		if (g_state.subtitleLines[i].expireFrame > 0 && frame >= g_state.subtitleLines[i].expireFrame)
 			g_state.subtitleLines.erase(g_state.subtitleLines.begin() + static_cast<ptrdiff_t>(i));
@@ -868,12 +886,59 @@ bool hasVisibleSubtitles()
 	return false;
 }
 
+/** (5343A0, 51BC70, 536880, E1) the box is 7 lines of h high. Its texts keep h / 2 from its edges, are cut off there, and stand h / 2 apart, the last
+	* at the bottom. A new one comes up from below by h / 7 at each of 30 updates a second, one after the other: the next waits for it */
+static void drawSubtitleLines(RA3AptCanvas &canvas, const std::vector<std::pair<UnicodeString, unsigned>> &texts, const AsciiString &font, float fontPx,
+	float x0, float y0, float x1, float y1, uint32_t color)
+{
+	const float h = (y1 - y0) / 7.0f, half = h * 0.5f;
+	const float left = x0 + half, right = x1 - half;
+	if (h < 4.0f || right <= left + 4.0f)
+		return;
+	float width = 0.0f, one = 0.0f;
+	canvas.text(UnicodeString(L"A"), font, fontPx, 0u, left, y0, right, y1, 0u, true, 0u);
+	if (!canvas.lastTextSize(width, one) || one < 1.0f)
+		one = fontPx * 1.15f;
+	const float leading = std::max(0.0f, floorf(h - one + 0.5f));
+
+	std::vector<float> heights(texts.size(), h);
+	double free = 0.0;		// (ms) when the one before has come up
+	float below = 0.0f;		// what is still to come up of the last that has begun
+	size_t shown = 0;
+	const double now = timeGetTime();
+	for (size_t i = 0; i < texts.size(); ++i)
+	{
+		float tall = 0.0f;
+		canvas.textLeading(leading);
+		canvas.text(texts[i].first, font, fontPx, 0u, left, y0, right, y1, 0u, true, 0u);
+		if (canvas.lastTextSize(width, tall))
+			heights[i] = h * std::max(1.0f, floorf((tall + leading) / (one + leading) + 0.5f));
+		const double begins = std::max(free, static_cast<double>(texts[i].second));
+		if (begins > now)
+			break;
+		const float perMs = h / 7.0f * 30.0f / 1000.0f;
+		free = begins + heights[i] / perMs;
+		below = std::max(0.0f, static_cast<float>(free - now) * perMs);
+		shown = i + 1;
+	}
+
+	canvas.textClip(true, x0, y0 + half, x1, y1 - half);
+	float bottom = y1 - half + below;
+	for (size_t i = shown; i-- > 0 && bottom > y0 + half;)
+	{
+		const float top = bottom - heights[i];
+		canvas.textLeading(leading);
+		canvas.text(texts[i].first, font, fontPx, color, left, top, right, bottom + h, 0u, true, 0u);
+		bottom = top - half;
+	}
+}
+
 void drawSubtitles(RA3AptCanvas &canvas, float x0, float y0, float x1, float y1, unsigned int color)
 {
 	if (x1 <= x0 + 2.0f || y1 <= y0 + 2.0f || (color >> 24) == 0 || !RA3Options::showSubtitles())
 		return;
 	const float fadeAlpha = currentFadeAlpha();
-	if (fadeAlpha >= 0.98f)
+	if (fadeAlpha >= 0.98f && !subtitlesAsOriginal())
 		return;
 
 	std::vector<std::pair<UnicodeString, unsigned>> resolved;
@@ -887,7 +952,16 @@ void drawSubtitles(RA3AptCanvas &canvas, float x0, float y0, float x1, float y1,
 	if (resolved.empty())
 		return;
 
-	const float visFactor = 1.0f - (fadeAlpha > 0.0f ? fadeAlpha : 0.0f);
+	float visFactor = 1.0f - (fadeAlpha > 0.0f ? fadeAlpha : 0.0f);
+	if (subtitlesAsOriginal())
+	{
+		// (the black of FADE_OUT_TO_BLACK is a clip of the interface's own, above it or below)
+		const float come = static_cast<float>(timeGetTime() - resolved.front().second) / SUBTITLE_FADE_MS;
+		const SubtitleLine &last = g_state.subtitleLines.back();
+		const unsigned now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+		const float gone = last.expireFrame > 0 && now > last.expireFrame ? static_cast<float>(now - last.expireFrame) / SUBTITLE_FADE_FRAMES : 0.0f;
+		visFactor = std::max(0.0f, std::min(1.0f, come) - gone);
+	}
 	const unsigned clipA = (color >> 24) & 0xFFu;
 	const unsigned fadeA = static_cast<unsigned>(255.0f * visFactor + 0.5f);
 	const unsigned maxA = std::min(clipA, fadeA);
@@ -944,6 +1018,11 @@ void drawSubtitles(RA3AptCanvas &canvas, float x0, float y0, float x1, float y1,
 		return;
 
 	const AsciiString fontName("Lucida Sans");
+	if (subtitlesAsOriginal())
+	{
+		drawSubtitleLines(canvas, resolved, fontName, fontPx, x0, y0, x1, y1, (maxA << 24) | 0x00FFCC00u);
+		return;
+	}
 	std::vector<float> heights(resolved.size(), fontPx * 1.15f);
 	for (size_t i = 0; i < resolved.size(); ++i)
 	{

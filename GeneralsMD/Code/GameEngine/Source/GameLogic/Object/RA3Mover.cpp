@@ -657,7 +657,7 @@ RA3DisturbanceQueue *RA3Mover::see( Object *obj, RA3StepObject &o )
 	return queue;
 }
 
-/// 777DC0's model conditions, those that changed
+/// 777DC0's model conditions, those that changed, and 79CFA0's
 void RA3Mover::showGait( Object *obj, Bool wasWalking, Bool wasAccelerating, Bool wasDecelerating ) const
 {
 	const auto show = [obj]( ModelConditionFlagType what, Bool was, Bool is )
@@ -670,6 +670,12 @@ void RA3Mover::showGait( Object *obj, Bool wasWalking, Bool wasAccelerating, Boo
 	show( MODELCONDITION_WALKING, wasWalking, m_loco.walking );
 	show( MODELCONDITION_ACCELERATE, wasAccelerating, m_loco.accelerate );
 	show( MODELCONDITION_DECELERATE, wasDecelerating, m_loco.decelerate );
+	// (79CFA0, 79C930, E1) each step puts BACKING_UP (157) on the object itself, or takes it off, with the locomotor's flag 0x80: the scripts see
+	// it there. The fifth lesson's RM4c and RM4c2 stop a tank in every frame it has it not. GGC_RA3_BACKING_UP_OLD=1: only in what is drawn
+	const Drawable *shown = obj->getDrawable();
+	if (shown != nullptr && !Sage::tiberiumGame() && moverAsOriginal( GGC_LOGIC_ENV("GGC_RA3_BACKING_UP_OLD") ))
+		show( MODELCONDITION_BACKING_UP, shown->getModelConditionFlags().test( MODELCONDITION_BACKING_UP ),
+			(m_loco.flags & RA3_LOCO_BACKWARDS) != 0 );
 }
 
 //-------------------------------------------------------------------------------------------------

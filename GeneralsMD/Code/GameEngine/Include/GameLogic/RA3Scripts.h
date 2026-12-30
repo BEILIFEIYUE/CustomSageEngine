@@ -96,6 +96,8 @@ Bool mapBordersOn();
 Bool placeMapArea(Region3D &extent, Bool all);
 /// a border by its number; FALSE: there is none
 Bool mapBorderWorldRegion(Int index, Region3D &out);
+/// (0x5C61A0) all of them together, empty ones too; FALSE: the map has none
+Bool mapBordersSpan(Region3D &out);
 
 /// Named cameras (NamedCameras v2)
 const NamedCamera *findNamedCamera(const AsciiString &name);

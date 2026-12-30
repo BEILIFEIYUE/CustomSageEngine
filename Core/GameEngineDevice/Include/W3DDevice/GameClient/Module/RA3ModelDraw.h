@@ -201,6 +201,7 @@ public:
 	Int partShown(const char *name) const;
 	/// (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) sets or queries bone visibility override
 	void setDestructionBone(const char *boneName, Bool show);
+	Bool flingPieces(const Coord3D &velocity);	///< a wreck's (DynamicsDraw) pieces thrown, units a second; FALSE: it is none
 	Int destructionBoneShown(const char *boneName) const;
 	Bool hasSubObject(const char *name) const;
 	void onConstructionComplete();

@@ -64,6 +64,7 @@ class FFmpegVideoStream : public VideoStream
 		UnsignedInt64	m_startTime = 0;		///< Time the stream started
 		UnsignedByte *	m_audioBuffer = nullptr;///< Audio buffer for the stream
 		void *			m_audioSink = nullptr;	///< x64: soundtrack output (MilesEmu::VideoAudio)
+		Bool			m_notifiedMovieDucking = false;	///< 0x004FE840 / 0x004FE8B0 active movie audio ducking paired state
 		FFmpegFile		*m_soundtrack = nullptr;	///< external soundtrack file
 		Bool			m_soundtrackGood = false;
 		double			m_audioSeconds = 0;		///< sound decoded so far

@@ -101,6 +101,15 @@ void SageAudioSettings::load(SageAssetManager *mgr)
 	readMicSettings(root.object("LivingWorldMicSettings"), m_mic[MIC_LIVING_WORLD]);
 	readMicSettings(root.object("ShellMicSettings"), m_mic[MIC_SHELL]);
 
+	for (const Sage::TokenObject &vm : root.list("VolumeSliderMultiplierForMovie"))
+	{
+		AudioVolumeSliderMultiplierEntry m;
+		m.m_slider = (Int)vm.getU32("Slider");
+		m.m_multiplier = vm.getFloat("Multiplier");
+		if (m.m_slider >= 0 && m.m_slider < AVS_COUNT)
+			m_volumeSliderMultipliersForMovie.push_back(m);
+	}
+
 	// Load highest-level AudioLOD ("High" = Level 1: MaxVoices=36, MaximumAmbientStreams=2, OutputBitRate=44100).
 	Sage::AssetDatabase &db = mgr->database();
 	Int bestLevel = -1;
@@ -192,6 +201,14 @@ Bool shouldUseDecoupledEngine()
 	return upcomingVer >= RULES_OPENCNC_4;
 }
 
+Bool duckingOn()
+{
+	if (!shouldUseDecoupledEngine())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUDIO_DUCKING_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 Bool isActive()
 {
 	return s_bridge.m_instance != nullptr && TheAudio == s_bridge.m_instance;
@@ -220,6 +237,25 @@ Real getSubmixVolume(AudioVolumeSlider slider)
 	if (isActive() && s_bridge.m_getSubmixVolume != nullptr)
 		return s_bridge.m_getSubmixVolume(s_bridge.m_instance, slider);
 	return 1.0f;
+}
+
+Real getSubmixDuckMultiplier(AudioVolumeSlider slider)
+{
+	if (isActive() && s_bridge.m_getSubmixDuckMultiplier != nullptr)
+		return s_bridge.m_getSubmixDuckMultiplier(s_bridge.m_instance, slider);
+	return 1.0f;
+}
+
+void notifyMovieAudioStarted()
+{
+	if (isActive() && s_bridge.m_notifyMovieAudioStarted != nullptr)
+		s_bridge.m_notifyMovieAudioStarted(s_bridge.m_instance);
+}
+
+void notifyMovieAudioStopped()
+{
+	if (isActive() && s_bridge.m_notifyMovieAudioStopped != nullptr)
+		s_bridge.m_notifyMovieAudioStopped(s_bridge.m_instance);
 }
 
 RA3AudioDiagnostics getDiagnostics()

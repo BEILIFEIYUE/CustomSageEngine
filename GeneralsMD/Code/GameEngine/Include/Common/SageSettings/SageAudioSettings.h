@@ -13,6 +13,8 @@
 #include "Common/GameAudio.h"
 #include "Common/GameType.h"
 
+#include <vector>
+
 class SageAssetManager;
 struct AudioSettings;
 
@@ -87,6 +89,7 @@ public:
 	Bool m_allowReverb = TRUE;							///< AudioLOD.AllowReverb (High: true, Low: false)
 
 	SageMicrophoneSettings m_mic[MIC_MODE_COUNT];
+	std::vector<AudioVolumeSliderMultiplierEntry> m_volumeSliderMultipliersForMovie;	///< +208/+212: VolumeSliderMultiplierForMovie (0x4FE2F0)
 
 private:
 	Bool m_loaded = FALSE;
@@ -133,6 +136,8 @@ struct RA3AudioDiagnostics
 	UnsignedInt m_loopSleepCount = 0;
 	UnsignedInt m_animSoundPlayedCount = 0;
 	UnsignedInt m_animSoundCulledCount = 0;
+	Int m_activeMovieCount = 0;
+	Real m_duckMultiplier[AVS_COUNT] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 };
 
 namespace RA3AudioEngine
@@ -143,6 +148,9 @@ struct Bridge
 	void *m_instance = nullptr;
 	void (*m_setSubmixVolume)(void *self, AudioVolumeSlider slider, Real volume, Bool systemSetting) = nullptr;
 	Real (*m_getSubmixVolume)(const void *self, AudioVolumeSlider slider) = nullptr;
+	Real (*m_getSubmixDuckMultiplier)(const void *self, AudioVolumeSlider slider) = nullptr;
+	void (*m_notifyMovieAudioStarted)(void *self) = nullptr;
+	void (*m_notifyMovieAudioStopped)(void *self) = nullptr;
 	RA3AudioDiagnostics (*m_getDiagnostics)(const void *self) = nullptr;
 	Bool (*m_getVoiceByHandle)(const void *self, AudioHandle handle, RA3AudioVoiceSnapshot &out) = nullptr;
 	Bool (*m_getVoiceByName)(const void *self, const AsciiString &name, RA3AudioVoiceSnapshot &out) = nullptr;
@@ -155,6 +163,9 @@ struct Bridge
 /// Returns TRUE when SAGE 2.0 Red Alert 3 / Uprising should instantiate RA3AudioManager (GGC_RA3_AUDIO_ENGINE_OLD != 1).
 Bool shouldUseDecoupledEngine();
 
+/// Returns TRUE when retail 1.12 submix ducking & exemption is active (shouldUseDecoupledEngine() && GGC_RA3_AUDIO_DUCKING_OLD != 1).
+Bool duckingOn();
+
 /// Returns TRUE when TheAudio is currently an active RA3AudioManager / RA3AudioManagerDummy instance.
 Bool isActive();
 
@@ -163,6 +174,9 @@ void unregisterBridge(const void *instance);
 
 void setSubmixVolume(AudioVolumeSlider slider, Real volume, Bool systemSetting);
 Real getSubmixVolume(AudioVolumeSlider slider);
+Real getSubmixDuckMultiplier(AudioVolumeSlider slider);
+void notifyMovieAudioStarted();
+void notifyMovieAudioStopped();
 RA3AudioDiagnostics getDiagnostics();
 Bool getVoiceSnapshotByHandle(AudioHandle handle, RA3AudioVoiceSnapshot &out);
 Bool getVoiceSnapshotByName(const AsciiString &eventName, RA3AudioVoiceSnapshot &out);

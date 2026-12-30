@@ -25,6 +25,7 @@
 #include "Common/GameAudio.h"
 #include "Common/SageAudioEventImport.h"
 #include "Common/SageAssetDatabase.h"
+#include "Common/SageSettings/SageAudioSettings.h"
 #include "Common/SageTokenized.h"
 
 namespace
@@ -208,7 +209,10 @@ Bool fill( const Asset &a, AudioEventInfo &e )
 		e.m_control = control;
 	if (loop)
 		e.m_loopCount = 0;
-	uint32_t submix = isMusic ? AVS_MUSIC : isDialog ? AVS_VOICE : isAmbient ? AVS_AMBIENT : AVS_SOUNDFX;
+	// 0x005B1140 Point_Accessor_5B1140: explicit SubmixSlider wins; otherwise ST_VOICE (bit 3 = 0x8)
+	// defaults to AVS_VOICE (1) before falling back to asset kind (Music=2, Dialog=1, Ambient=3, AudioEvent=0).
+	uint32_t submix = (RA3AudioEngine::duckingOn() && BitIsSet( e.m_type, ST_VOICE )) ? AVS_VOICE
+		: (isMusic ? AVS_MUSIC : isDialog ? AVS_VOICE : isAmbient ? AVS_AMBIENT : AVS_SOUNDFX);
 	if (t.has( "SubmixSlider" ))
 		submix = t.getU32( "SubmixSlider" );
 	if (submix < AVS_COUNT)

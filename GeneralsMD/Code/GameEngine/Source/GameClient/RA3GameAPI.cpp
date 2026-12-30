@@ -9125,7 +9125,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	}},
 	{"orderFeedbackState", [](lua_State *L) -> int {
 		const RA3OrderFeedback::DestinationMarkerState &mk = RA3OrderFeedback::destinationMarker();
-		lua_createtable(L, 0, 10);
+		lua_createtable(L, 0, 12);
 		setBool(L, "enabled", RA3OrderFeedback::orderFeedbackOn() != FALSE);
 		setBool(L, "markerActive", mk.active != FALSE);
 		setInteger(L, "markerType", mk.type);
@@ -9138,7 +9138,15 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		lua_setfield(L, -2, "markerPos");
 		setInteger(L, "activeLineCount", static_cast<lua_Integer>(RA3OrderFeedback::activeLines().size()));
 		setInteger(L, "fadingLineCount", static_cast<lua_Integer>(RA3OrderFeedback::fadingLines().size() + RA3OrderFeedback::pendingNewLines().size()));
+		Real maxAlpha = !RA3OrderFeedback::pendingNewLines().empty() ? 1.0f : 0.0f;
+		for (const RA3OrderFeedback::OrderLineSegment &seg : RA3OrderFeedback::fadingLines())
+		{
+			if (seg.alpha > maxAlpha)
+				maxAlpha = seg.alpha;
+		}
+		setNumber(L, "fadingMaxAlpha", maxAlpha);
 		setInteger(L, "activeDecalCount", static_cast<lua_Integer>(RA3OrderFeedback::activeNodeDecals().size()));
+		setInteger(L, "fadingDecalCount", static_cast<lua_Integer>(RA3OrderFeedback::fadingNodeDecals().size()));
 		setInteger(L, "totalLinesSpawned", static_cast<lua_Integer>(RA3OrderFeedback::totalLinesSpawned()));
 		setInteger(L, "lastLineType", RA3OrderFeedback::lastLineType());
 		return 1;

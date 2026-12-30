@@ -45,7 +45,7 @@ public:
 	{
 		AsciiString bonePrefix;
 		AsciiString object;
-		Real fling = 1.0f;	///< FlingVelocity (the debris' DynamicsDraw: client only, not used yet)
+		Real fling = 1.0f;	///< FlingVelocity (the debris' DynamicsDraw: client only)
 	};
 	std::vector<Debris> m_debris;
 	Real m_debrisPerSecond = 2.0f;

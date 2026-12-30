@@ -104,6 +104,7 @@ RA3DrawableExtension::SubObjectShower RA3DrawableExtension::s_subObjectShower = 
 RA3DrawableExtension::SubObjectQuery RA3DrawableExtension::s_subObjectQuery = nullptr;
 RA3DrawableExtension::DestructionVisual RA3DrawableExtension::s_destructionVisual = nullptr;
 RA3DrawableExtension::DestructionBoneQuery RA3DrawableExtension::s_destructionBoneQuery = nullptr;
+RA3DrawableExtension::DynamicsFling RA3DrawableExtension::s_dynamicsFling = nullptr;
 RA3DrawableExtension::ConstructionCompleteHook RA3DrawableExtension::s_constructionComplete = nullptr;
 RA3DrawableExtension::DynamicsQuery RA3DrawableExtension::s_dynamicsQuery = nullptr;
 

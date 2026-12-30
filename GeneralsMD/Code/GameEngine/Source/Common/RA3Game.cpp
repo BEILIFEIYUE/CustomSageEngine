@@ -4290,12 +4290,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				if (w[3].find("world") != std::string::npos) tmask |= ST_WORLD;
 				if (w[3].find("shrouded") != std::string::npos) tmask |= ST_SHROUDED;
 				if (w[3].find("ui") != std::string::npos) tmask |= ST_UI;
+				if (w[3].find("voice") != std::string::npos) tmask |= ST_VOICE;
+				if (w[3].find("player") != std::string::npos) tmask = (tmask & ~ST_EVERYONE) | ST_PLAYER;
 				info->m_type = tmask;
 				const Bool loops = atoi(w[4].c_str()) != 0;
 				info->m_control = loops ? AC_LOOP : 0;
 				info->m_loopCount = loops ? 0 : 1;
 				info->m_isAmbientStream = atoi(w[5].c_str()) != 0 ? TRUE : FALSE;
-				info->m_submixSlider = info->m_isAmbientStream ? AVS_AMBIENT : AVS_SOUNDFX;
+				info->m_submixSlider = (RA3AudioEngine::duckingOn() && BitIsSet(info->m_type, ST_VOICE))
+					? AVS_VOICE
+					: (info->m_isAmbientStream ? AVS_AMBIENT : AVS_SOUNDFX);
 				info->m_minDistance = (Real)atof(w[6].c_str());
 				info->m_maxDistance = (Real)atof(w[7].c_str());
 				info->m_volume = (Real)atof(w[8].c_str());
@@ -4325,7 +4329,65 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					if (uo->getDrawable())
 						ev.setDrawableID(uo->getDrawable()->getID());
 			}
+			else if (w[4] == "player")
+			{
+				ev.setIsLogicalAudio(TRUE);
+				if (ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr)
+					ev.setPlayerIndex(ThePlayerList->getLocalPlayer()->getPlayerIndex());
+			}
 			s_scnAudioSlots[w[2]] = TheAudio->addAudioEvent(&ev);
+		}
+		else if (w[1] == "synthslider" && w.size() >= 4 && TheAudio)
+		{
+			if (AudioEventInfo *info = TheAudio->findAudioEventInfo(w[2].c_str()))
+			{
+				Int s = AVS_SOUNDFX;
+				if (w[3] == "default") s = AVS_DEFAULT;
+				else if (w[3] == "voice") s = AVS_VOICE;
+				else if (w[3] == "music") s = AVS_MUSIC;
+				else if (w[3] == "ambient") s = AVS_AMBIENT;
+				else if (w[3] == "movie") s = AVS_MOVIE;
+				else if (w[3] == "none") s = AVS_NONE;
+				info->m_submixSlider = s;
+				if (TheAudio)
+					TheAudio->update();
+			}
+		}
+		else if (w[1] == "synthduck" && w.size() >= 4 && TheAudio)
+		{
+			if (AudioEventInfo *info = TheAudio->findAudioEventInfo(w[2].c_str()))
+			{
+				if (w[3] == "clear")
+				{
+					info->m_volumeSliderMultipliers.clear();
+				}
+				else if (w.size() >= 5)
+				{
+					AudioVolumeSliderMultiplierEntry m;
+					m.m_slider = AVS_SOUNDFX;
+					if (w[3] == "voice") m.m_slider = AVS_VOICE;
+					else if (w[3] == "music") m.m_slider = AVS_MUSIC;
+					else if (w[3] == "ambient") m.m_slider = AVS_AMBIENT;
+					else if (w[3] == "movie") m.m_slider = AVS_MOVIE;
+					else if (w[3] == "none") m.m_slider = AVS_NONE;
+					m.m_multiplier = (Real)atof(w[4].c_str());
+					info->m_volumeSliderMultipliers.push_back(m);
+				}
+				if (TheAudio)
+					TheAudio->update();
+			}
+		}
+		else if (w[1] == "moviestart")
+		{
+			RA3AudioEngine::notifyMovieAudioStarted();
+			if (TheAudio)
+				TheAudio->update();
+		}
+		else if (w[1] == "moviestop")
+		{
+			RA3AudioEngine::notifyMovieAudioStopped();
+			if (TheAudio)
+				TheAudio->update();
 		}
 		else if (w[1] == "stop" && w.size() >= 3 && TheAudio)
 		{
@@ -4423,6 +4485,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		else if (w[2] == "loop_sleeps") val = (Real)d.m_loopSleepCount;
 		else if (w[2] == "anim_played") val = (Real)d.m_animSoundPlayedCount;
 		else if (w[2] == "anim_culled") val = (Real)d.m_animSoundCulledCount;
+		else if (w[2] == "active_movies") val = (Real)d.m_activeMovieCount;
+		else if (w[2] == "movie_duck_count") val = (Real)sas.m_volumeSliderMultipliersForMovie.size();
+		else if (w[2] == "duck_soundfx") val = d.m_duckMultiplier[AVS_SOUNDFX];
+		else if (w[2] == "duck_voice") val = d.m_duckMultiplier[AVS_VOICE];
+		else if (w[2] == "duck_music") val = d.m_duckMultiplier[AVS_MUSIC];
+		else if (w[2] == "duck_ambient") val = d.m_duckMultiplier[AVS_AMBIENT];
+		else if (w[2] == "duck_movie") val = d.m_duckMultiplier[AVS_MOVIE];
+		else if (w[2] == "duck_none") val = d.m_duckMultiplier[AVS_NONE];
 		char text[160];
 		snprintf(text, sizeof(text), "ra3audio %s %.4f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
 		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);

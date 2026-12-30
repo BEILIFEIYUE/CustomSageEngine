@@ -394,7 +394,8 @@ void RA3BuildingDestruction::onDamage( DamageInfo *damageInfo )
 	* bone (the object's transform times the bone's), for no team (R39-02 (c), E1 + E3: the descriptor's team 0, which
 	* 7C1C90 makes the neutral player's: ours by his default team), its ObjectID kept in the piece, and the next debris not before now +
 	* trunc(1 / MaxDebrisCloudsPerSecond * 15) (fldcw 0xC00: 7 for 2). The Item's FX at the bone first, whatever the rate; a
-	* WALL_PIECE's only with its debris. The fling (the debris' DynamicsDraw) not yet (M-81) */
+	* WALL_PIECE's only with its debris. The debris' own pieces (DynamicsDraw) thrown along the bone's x axis, FlingVelocity
+	* fast (0: 0.01, so that they still fly apart) */
 void RA3BuildingDestruction::playPieceFx( const Piece &piece, const Matrix3D &at ) const
 {
 	const RA3BuildingDestructionModuleData *d = getRA3BuildingDestructionModuleData();
@@ -457,6 +458,18 @@ void RA3BuildingDestruction::breakPiece( Int index )
 		return;
 	debris->setTransformMatrix(&at);
 	p.debris = debris->getID();
+	if (RA3DrawableExtension::s_dynamicsFling && debris->getDrawable())
+	{
+		Vector3 along = at.Get_X_Vector();
+		const Real length = along.Length();
+		const Real fling = d->m_debris[p.item].fling == 0.0f ? 0.01f : d->m_debris[p.item].fling;
+		along *= length > 0.0f ? fling / length : 0.0f;
+		Coord3D velocity;
+		velocity.x = along.X;
+		velocity.y = along.Y;
+		velocity.z = along.Z;
+		RA3DrawableExtension::s_dynamicsFling(debris->getDrawable(), velocity);
+	}
 	if (logDestruction())
 	{
 		fprintf(stderr, "[ra3destruction] f=%u %s id=%u piece %d -> debris %s %u at %.2f %.2f %.2f (next %u)\n", now,
