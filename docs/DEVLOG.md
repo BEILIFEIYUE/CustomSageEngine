@@ -29,6 +29,26 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-29：按 1.12 修复教程坦克与任务对白无声问题（子混音压低、豁免与视频/音乐联动，分支 jing）
+
+- **现象**：进入红警 3 教程后，教程教官坦克与全部战役/起义时刻任务对白（`MissionDialogue.xml` 中继承自 `BaseMissionDialogue` 的 2,149 条红警 3 与 1,108 条起义时刻语音，如 `MT01_Hammer01`、`MT01_Guardian01`）几乎完全听不见（硬件增益掉到约 `0.0012`，`-58.7 dB`）。
+- **原因**：`BaseMissionDialogue` 定义了 4 条 `<VolumeSliderMultiplier>`（`VOICE=0.4`、`SOUNDFX=0.7`、`MUSIC=0.7`、`AMBIENT=0.7`），原版语义是在该对白播放期间**压低其他声音**的对应子混音；`RA3AudioManager::calcSubmixMultiplier`（`8468b2e62`）把语义写反，拿这 4 项连乘压低了这条声音自己的子混音（`0.70 * (0.70*0.4) * (0.75*0.7) * (0.50*0.7) * (0.60*0.7) = 0.0151 -> pow(..., 1.6667) = 0.0012`）。对照红警 3 `1.12` IDA（E1）顺带核清同机制族其余 4 处缺口：
+  1. **在播声道子混音压低与豁免（`0x004FE2F0`、`0x00503980`、`0x00509880`、`0x00507A20`、`0x005078B0`、`0x0050FC50`、`0x0050CFD0`，E1）**：每个子混音 `slider`（`0..4`）维护 `duckMultiplier[slider]`，等于当前在播声道（不含排队延迟与休眠循环）中匹配 `slider` 的 `VolumeSliderMultiplier` 乘积并夹到 `[0, 1]`；`0x00503980`（`if (v7[60] == v7[61]) v5 |= 2u`）仅对**自身 `m_volumeSliderMultipliers` 为空**的声音乘 `duckMultiplier[slider]`，凡自身带任意 `VolumeSliderMultiplier` 条目的声音（含任务对白及带 `Slider="NONE" Multiplier="1.0"` 豁免标记的 `VolumeSampleVoice` / `VolumeSampleMovie`）一律**豁免被压低**。
+  2. **影片音轨全局压低（`0x004FE840`、`0x004FE8B0`、`0x004FE2F0`，E1）**：带音轨的视频流打开时递增 `dword_CDAEC0`、关闭时递减（无音轨静默视频不计），当计数 `> 0` 时按二进制 `TheAudioSettings` `+208/+212` 的 `VolumeSliderMultiplierForMovie`（`VOICE=0.35`、`SOUNDFX=0.60`、`MUSIC=0.60`、`AMBIENT=0.70`）叠加一次压低。
+  3. **动态音乐 `PathMusic` 同步受 `MUSIC` 压低（`0x00504840`，E1）**：`AudioPath_gain` 读取 `dword_CDB0CC`（含 `duckMultiplier[AVS_MUSIC]` 与 `VolumeMultiplierFor2DSounds`），此前 `RA3Music::update()` 只读了未压低的滑条值。
+  4. **`AVS_NONE` 全旁路与 `ST_VOICE` 缺省子混音路由（`0x004FE180`、`0x005B1140`，E1）**：`slider == AVS_NONE (5)` 时原版直接置子混音表 4 项全为 `1.0`（旁路滑条、2D/3D 全局乘子、镜头拉近增益、压低与脚本淡出）；未显式写 `SubmixSlider` 的资产在 `0x005B1140` 中优先看 `ST_VOICE`（`this[29] & 8`）归入 `AVS_VOICE (1)`，此前 `SageAudioEventImport.cpp` 将未写 `SubmixSlider` 的 `AudioEvent` 一律写死为 `AVS_SOUNDFX (0)`。
+- **修改**（开关 `GGC_RA3_AUDIO_DUCKING_OLD` 已先登记 `proposed.txt`；默认走 1.12 行为，`=1` 与改动前 `HEAD` 完全一致，将军与 CC3 代码路径不变）：
+  - `SageAudioSettings.h/.cpp`：从二进制 `TheAudioSettings` 读取 `VolumeSliderMultiplierForMovie`；新增 `RA3AudioEngine::duckingOn()` 及压低倍率查询、视频音轨启停桥接接口。
+  - `SageAudioEventImport.cpp`：在 `duckingOn()` 下对未显式指定 `SubmixSlider` 且带 `ST_VOICE` 的资产按 `0x005B1140` 归入 `AVS_VOICE`。
+  - `RA3AudioManager.h/.cpp`：按 `0x004FE2F0` 实时汇总在播声道与在播有声视频的 `getSubmixDuckMultiplier(slider)`；`calcSubmixMultiplier` 按 `0x004FE180` + `0x00503980` + `0x005B1140` 实现 `AVS_NONE` 全旁路与 `!m_volumeSliderMultipliers.empty()` 压低豁免，并在压低源声道起播/释放、视频音轨启停及滑条变动时即时刷新在播声道硬件增益。
+  - `FFmpegVideoPlayer.h/.cpp`、`RA3Music.cpp`、`RA3Game.cpp`：`FFmpegVideoStream` 在实际打开/关闭音轨输出时配对通知 `notifyMovieAudioStarted` / `Stopped`；`RA3Music::update()` 乘入 `AVS_MUSIC` 压低系数；扩展 `ra3audio` 场景验证指令与压低诊断指标。
+- **提交**：本条所在的提交。
+- **验证**：
+  - 全目标 64 位 `xmake` 编译 0 错误，28 个 `.exe`/`.dll` 全部通过 `verify-pe.py` PE32+ x64 校验；全部修改源码与日志保留 `CRLF` 行尾（`BareLF=0`），C++ 源码纯 ASCII（`NonASCII=0`），`StateMachine.cpp` 与内存池表未动。
+  - **教程第 1 课实机窗口硬件 PCM 波形对比**（`TUTORIAL_Controls_Smith.map`，仅开 `VOICE=0.70`，`MILES_EMU_RECORD` 录制 `620,160` 采样）：`d` 档教官坦克开场语音清晰响亮（`peak=0.44959, rms=0.02930`），`o` 档（`GGC_RA3_AUDIO_DUCKING_OLD=1`）重现旧版近乎无声（`rms=0.00096`）。
+  - **子混音压低正反过程矩阵与套件回归**：独立过程矩阵场景 `ra3_audio_ducking_matrix` 在 `d1`（91/91）、`d2` 复跑（91/91）与 `o` 档（42/42）全部 `0 failed` 且逻辑 CRC `D898E894` 完全一致；`ra3_audio_decouple_matrix`（`d`/`o` 均 85/85）、`voices`（`d`/`o` 均 27/27）、`phase4_audio_parity`（`d`/`o` 均 47/47）、`death_eva`（10/10）、`eva_detected`（4/4）、`evaobj`（12/12）、`evaplayer`（22/22）、`-ra3luatest`（66/66）、13 个快速场景、起义时刻 `rau_futuretank`（19/19）及 CC3 `cc3_squads`（11/11，`snip=0`）全部 `exit 0`、`0 failed`。
+  - **将军绝命时刻 5 个回放**：`test1`（100/100）、`6v6`（180/180）、`6v6m2`（181/181）、`test1x`（100/100，带 `-ra3game`）、`6v6x`（180/180，带 `-ra3game`）共 **741 个检查点全部 0 差（`0 bad`）**。
+
 ## 2026-12-29：教程第 1 课对照原版：小地图、渐黑、目标标记（分支 jing-2）
 
 - **现象**（用户对照原版通关第 1 课，8 条）：开局、拉近、结束的镜头不对；目标说明文字不对；小地图不对；攻击移动时步兵被堵；结尾海啸坦克停在半路；切结束画面时先摆好步兵才切镜头。

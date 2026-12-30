@@ -377,6 +377,10 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file, FFmpegFile* soundtrack)
 FFmpegVideoStream::~FFmpegVideoStream()
 {
 #ifdef GGC_MILES_EMULATION
+	if (m_notifiedMovieDucking) {
+		RA3AudioEngine::notifyMovieAudioStopped();
+		m_notifiedMovieDucking = false;
+	}
 	MilesEmu::videoAudioClose(static_cast<MilesEmu::VideoAudio *>(m_audioSink));
 	m_audioSink = nullptr;
 #endif
@@ -432,6 +436,10 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 			videoStream->m_audioSink = MilesEmu::videoAudioOpen(channels, frame->sample_rate);
 			if (videoStream->m_audioSink == nullptr)
 				return;
+			if (!videoStream->m_notifiedMovieDucking && RA3AudioEngine::duckingOn()) {
+				RA3AudioEngine::notifyMovieAudioStarted();
+				videoStream->m_notifiedMovieDucking = true;
+			}
 			MilesEmu::videoAudioSetVolume(static_cast<MilesEmu::VideoAudio *>(videoStream->m_audioSink),
 				currentMovieAudioVolume());
 		}
