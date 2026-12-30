@@ -252,6 +252,12 @@ public:
 	Int getRA3HandicapPercent() const { return m_ra3HandicapPercent; }
 	void setRA3HandicapPercent(Int pct) { m_ra3HandicapPercent = pct; }
 	Bool mayBuildBy( const Player *owner ) const;				///< 4E4120: whether that player's build areas are his to build in
+	static Bool pausePersonalityOn();									///< GGC_RA3_PAUSE_PERSONALITY_OLD
+	Bool hasRA3ScoutedPlayer( Int playerIndex ) const;					///< 0x838F40 (+0x1348)
+	void setRA3ScoutedPlayer( Int playerIndex );						///< 0x838F50 (+0x1348)
+	static UnicodeString ra3PersonalityUIName( const Player *player );	///< 0x880C40 Rec_orHero
+	static UnicodeString ra3SlotDisplayName( const Player *player );	///< 0x645900 / Uprising 0x64E5D0 Rec_orSpace
+	static UnicodeString ra3DefeatedDisplayName( const Player *player );///< 0xA92520
 	/// (4736, 4732) the marks he has set for his allies, the newest first; saved, version 22
 	struct AllySignal { Int number; ObjectID marker; UnicodeString text; };		///< (the text: version 23)
 	std::vector<AllySignal> m_allySignals;
@@ -365,6 +371,7 @@ private:
 	void ra3RadarEdge(Bool had);					///< (7D31AE) the radar's sound, if it has come or gone
 	std::vector<RadarJam> m_ra3RadarJams;			///< (SAVE, version 16) jamRA3Radar
 	AircraftBook m_aircraftBook;					///< (SAVE, version 24)
+	Bool m_ra3ScoutedPlayers[MAX_PLAYER_COUNT];		///< (SAVE, version 25) 0x838F40 / 0x838F50 (+0x1348)
 	UnsignedInt m_ra3NoSpotsSince = 0;				///< (1223, 845ED0) the frame it had more planes than places for them; 0: it has not
 	UnsignedInt m_ra3ScanTime = 0;					///< (SAVE, version 17) setRA3ScanTime
 	UnsignedInt m_ra3RadarHacked = 0;				///< (SAVE, version 16) hackRA3Radar: the last frame of it; 0: none

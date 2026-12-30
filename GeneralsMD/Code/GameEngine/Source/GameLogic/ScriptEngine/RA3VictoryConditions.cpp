@@ -26,10 +26,12 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3CampaignData5.h"
 #include "Common/RA3Player.h"
 #include "Common/RA3Game.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Tutorial.h"
+#include "Common/RAUChallenge.h"
 #include "Common/SageGame.h"
 #include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
@@ -532,6 +534,15 @@ Bool RA3VictoryConditions::takeOut(Int slot)
 
 	ThePartitionManager->revealMapForPlayerPermanently(gone->getPlayerIndex());
 	TheGameClient->updateFakeDrawables();
+	if (RA3Player::pausePersonalityOn() && TheInGameUI != nullptr &&
+	    !RA3CampaignData5::isMissionActive() && !RA3Tutorial::isActive())
+	{
+		// (0x570B30 -> 0x870DB0 -> 0xA92520, E1) UIMessageDisplay player-defeated line with Rec_orHero (0x880C40)
+		if ((TheGameLogic->isInSinglePlayerGame() || RAUChallenge::active()) && gone->isLocalPlayer())
+			TheInGameUI->message("GUI:YouHaveBeenDefeated");
+		else if (!TheGameLogic->isInSinglePlayerGame() && !RAUChallenge::active())
+			TheInGameUI->message("GUI:PlayerHasBeenDefeated", RA3Player::ra3DefeatedDisplayName(gone).str());
+	}
 	const EndLine line = endLineOf(gone);
 	switch (line)
 	{

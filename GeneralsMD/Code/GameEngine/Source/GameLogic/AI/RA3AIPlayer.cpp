@@ -935,7 +935,16 @@ void RA3AIPlayer::choosePersonality()
 			}
 		}
 		if (asset)
+		{
 			m_personalityName = asset->instanceName();
+			// (0x844850 -> 0x8417F0, E1 + E2) write randomly chosen personality back to the AI's GameSlot so Rec_orSpace (0x645900) displays it
+			if (RA3Player::pausePersonalityOn() && !m_campaignMode && TheGameInfo != nullptr && slot >= 0 && slot < MAX_SLOTS)
+			{
+				GameSlot *mutableSlot = TheGameInfo->getSlot(slot);
+				if (mutableSlot != nullptr && mutableSlot->isAI() && mutableSlot->getAIPersonality().isEmpty() && !m_personalityName.isEmpty())
+					mutableSlot->setAIProfile(mutableSlot->getAILevel(), m_personalityName);
+			}
+		}
 	}
 	else
 		asset = RA3AI::find("AIPersonalityDefinition", stripPersonalityPrefix(m_personalityName.str())).asset();

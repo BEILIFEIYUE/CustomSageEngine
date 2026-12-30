@@ -437,7 +437,7 @@ static Bool xferPresent( Xfer *xfer, const Part *part )
 	* has written empty (xferGeneralsNone) */
 void RA3Player::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 24;
+	const XferVersion currentVersion = 25;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

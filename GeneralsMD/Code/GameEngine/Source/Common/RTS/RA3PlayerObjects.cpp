@@ -22,6 +22,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/RA3RedAlertManager.h"
+#include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/PlayerList.h"
@@ -450,6 +451,15 @@ void RA3Player::onStructureCreated( Object *builder, Object *structure )
 	* the object's constructor, 79DCC0 -> 8513A0) */
 void RA3Player::onUnitCreated( Object *factory, Object *unit )
 {
+	if (pausePersonalityOn() && factory != nullptr && unit != nullptr && TheGlobalData != nullptr && TheGlobalData->m_shroudOn)
+	{
+		// (0x7BA770 ProductionUpdate / 0x77CC40 SpawnBehavior, E1 + E2) a unit created from a shrouded/fogged producer starts
+		// obscured (+318 bit 0x20 = TRUE) so emerging into clear vision triggers setFullyObscuredByShroud(FALSE) -> 0x538540
+		const Player *viewer = rts::getObservedOrLocalPlayer();
+		Drawable *draw = unit->getDrawable();
+		if (viewer != nullptr && draw != nullptr && factory->getShroudedStatus( viewer->getPlayerIndex() ) >= OBJECTSHROUD_FOGGED)
+			draw->setFullyObscuredByShroud( TRUE );
+	}
 	TheScriptEngine->notifyOfObjectCreationOrDestruction();
 	m_scoreKeeper.addObjectBuilt( unit );
 	onObjectBuilt( unit, factory != nullptr );

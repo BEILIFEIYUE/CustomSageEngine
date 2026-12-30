@@ -36,6 +36,7 @@
 #include "Common/KindOf.h"
 #include "Common/PlayerList.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/Recorder.h"
@@ -173,7 +174,11 @@ void VictoryConditions::update()
 				ThePartitionManager->revealMapForPlayerPermanently( p->getPlayerIndex() );
 				TheGameClient->updateFakeDrawables();
 
-				TheInGameUI->message("GUI:PlayerHasBeenDefeated", p->getPlayerDisplayName().str() );
+				// (0xA92520 -> 0x880C40, E1) append localized AI personality to defeated player announcement
+				const UnicodeString defeatedName = RA3Player::pausePersonalityOn()
+					? RA3Player::ra3DefeatedDisplayName(p)
+					: p->getPlayerDisplayName();
+				TheInGameUI->message("GUI:PlayerHasBeenDefeated", defeatedName.str() );
 				// People are boneheads. Also play a sound
 				static AudioEventRTS leftGameSound("GUIMessageReceived");
 				TheAudio->addAudioEvent(&leftGameSound);

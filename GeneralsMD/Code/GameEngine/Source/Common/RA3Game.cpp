@@ -9595,7 +9595,7 @@ void startPostGame()
 		const Int slot = ThePlayerList->getSlotIndex(p->getPlayerIndex());
 		r.slot = slot;
 		AsciiString text;
-		text.translate(p->getPlayerDisplayName());
+		text.translate(RA3Player::pausePersonalityOn() ? RA3Player::ra3SlotDisplayName(p) : p->getPlayerDisplayName());
 		r.name = text.str();
 		r.side = p->getSide().str();
 		if (const PlayerTemplate *pt = p->getPlayerTemplate())
@@ -9691,6 +9691,13 @@ void recordPostGame()
 		if (k < 0)
 			continue;
 		RA3Game::PostGamePlayer &r = pg.players[k];
+		if (RA3Player::pausePersonalityOn())
+		{
+			// (0x625130 -> 0x645900, E1) refresh slot display name once random AI personality is chosen at frame 1
+			AsciiString text;
+			text.translate(RA3Player::ra3SlotDisplayName(p));
+			r.name = text.str();
+		}
 		ScoreKeeper *s = p->getScoreKeeper();
 		r.unitsBuilt = s->getTotalUnitsBuilt();
 		r.unitsLost = s->getTotalUnitsLost();

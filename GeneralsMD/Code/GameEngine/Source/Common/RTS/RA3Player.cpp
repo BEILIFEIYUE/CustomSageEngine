@@ -60,6 +60,9 @@
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
+#include "Common/RA3CampaignData5.h"
+#include "Common/RAUChallenge.h"
+#include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
 #include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, GD-1)
@@ -146,6 +149,10 @@ void RA3Player::resetExtension()
 	m_ra3Fraction = 0.0f;
 	m_ra3ClosedAreas = 0;
 	m_ra3CostBuilt = m_ra3CostDestroyed = 0;
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+		m_ra3ScoutedPlayers[i] = FALSE;
+	if (m_playerIndex >= 0 && m_playerIndex < MAX_PLAYER_COUNT)
+		m_ra3ScoutedPlayers[m_playerIndex] = TRUE;
 
 	if (!m_ra3PlayerTechManager)
 		m_ra3PlayerTechManager = NEW RA3PlayerTechManager(this);
@@ -168,6 +175,122 @@ Bool RA3Player::mayBuildBy( const Player *owner ) const
 void RA3Player::openBuildAreas( UnsignedInt owners, Bool open )
 {
 	m_ra3ClosedAreas = open ? m_ra3ClosedAreas & ~owners : m_ra3ClosedAreas | owners;
+}
+
+//=============================================================================
+Bool RA3Player::pausePersonalityOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PAUSE_PERSONALITY_OLD" );
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
+		Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+//=============================================================================
+/// (0x838F40, +0x1348, E1 + E2) whether this player has scouted playerIndex after frame 5 (self is always TRUE: 0x8557A0)
+Bool RA3Player::hasRA3ScoutedPlayer( Int playerIndex ) const
+{
+	return playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT ? m_ra3ScoutedPlayers[playerIndex] : FALSE;
+}
+
+//=============================================================================
+/// (0x838F50, +0x1348, E1 + E2) marks playerIndex as scouted by this player (0x538540)
+void RA3Player::setRA3ScoutedPlayer( Int playerIndex )
+{
+	if (playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT)
+		m_ra3ScoutedPlayers[playerIndex] = TRUE;
+}
+
+//=============================================================================
+/// (0x880C40 Rec_orHero, E1 + E2) localized AIPersonalityDefinition.PersonalityUIName (fallback "APT:HeaderHero"); empty if no AI personality
+UnicodeString RA3Player::ra3PersonalityUIName( const Player *player )
+{
+	if (player == nullptr || TheGameText == nullptr)
+		return UnicodeString::TheEmptyString;
+	if (const RA3AIPlayer *ai = RA3AIPlayer::of( player ))
+	{
+		if (const RA3AI::Personality *pers = ai->getPersonality())
+		{
+			const std::string key = pers->view.valid() ? pers->view.string( "PersonalityUIName" ) : std::string();
+			return TheGameText->fetch( key.empty() ? "APT:HeaderHero" : key.c_str() );
+		}
+	}
+	const Int slot = slotOf( player );
+	const GameSlot *gs = (TheGameInfo != nullptr && slot >= 0 && slot < MAX_SLOTS) ? TheGameInfo->getConstSlot( slot ) : nullptr;
+	if (gs == nullptr || !gs->isAI() || gs->getAILevel() < 0 || gs->getAIPersonality().isEmpty())
+		return UnicodeString::TheEmptyString;
+	const char *raw = gs->getAIPersonality().str();
+	static const char PREFIX[] = "AIPersonalityDefinition:";
+	if (_strnicmp( raw, PREFIX, sizeof( PREFIX ) - 1 ) == 0)
+		raw += sizeof( PREFIX ) - 1;
+	if (*raw == '\0')
+		return UnicodeString::TheEmptyString;
+	auto lookupInGame = [&]( Sage::Game g, std::string &outKey ) -> bool
+	{
+		Sage::ScopedGame sg( g );
+		const Sage::Asset *asset = RA3AI::find( "AIPersonalityDefinition", raw ).asset();
+		if (asset != nullptr)
+			asset = RA3AI::personalityForSide( asset, player->getSide().str() );
+		if (asset == nullptr)
+			return false;
+		const Sage::XmlView v = Sage::XmlView::of( asset, RA3AI::layout() );
+		outKey = v.valid() ? v.string( "PersonalityUIName" ) : std::string();
+		return true;
+	};
+	std::string key;
+	const bool isDualRau = Sage::isDualRauSide( player->getSide().str() );
+	const Sage::Game primary = isDualRau
+		? Sage::Game::Uprising
+		: (TheSageAssetManager != nullptr ? TheSageAssetManager->game() : Sage::currentGame());
+	bool found = lookupInGame( primary, key );
+	if (!found && isDualRau && TheSageAssetManager != nullptr)
+		found = lookupInGame( TheSageAssetManager->game(), key );
+	if (!found)
+		return UnicodeString::TheEmptyString;
+	return TheGameText->fetch( key.empty() ? "APT:HeaderHero" : key.c_str() );
+}
+
+//=============================================================================
+/// (0x645900 / Uprising 0x64E5D0 Rec_orSpace, E1 + E2) slot display name with localized AI personality
+UnicodeString RA3Player::ra3SlotDisplayName( const Player *player )
+{
+	if (player == nullptr)
+		return UnicodeString::TheEmptyString;
+	UnicodeString out = const_cast<Player *>( player )->getPlayerDisplayName();
+	const Int slot = slotOf( player );
+	const GameSlot *gs = (TheGameInfo != nullptr && slot >= 0 && slot < MAX_SLOTS) ? TheGameInfo->getConstSlot( slot ) : nullptr;
+	if (gs != nullptr && !gs->isAI())
+		return out;
+	const UnicodeString hero = ra3PersonalityUIName( player );
+	if (hero.isEmpty())
+		return out;
+	if (RA3CampaignData5::isMissionActive() || RAUChallenge::active())
+		return hero;
+	if (!out.isEmpty())
+		out.concat( L" " );
+	out.concat( hero );
+	return out;
+}
+
+//=============================================================================
+/// (0xA92520, E1) GUI:PlayerHasBeenDefeated display name: appends " " + Rec_orHero when the player has a SkirmishAI personality
+UnicodeString RA3Player::ra3DefeatedDisplayName( const Player *player )
+{
+	if (player == nullptr)
+		return UnicodeString::TheEmptyString;
+	UnicodeString out = const_cast<Player *>( player )->getPlayerDisplayName();
+	const RA3AIPlayer *ai = RA3AIPlayer::of( player );
+	if (ai != nullptr && ai->getPersonality() != nullptr)
+	{
+		const UnicodeString hero = ra3PersonalityUIName( player );
+		if (!hero.isEmpty())
+		{
+			if (!out.isEmpty())
+				out.concat( L" " );
+			out.concat( hero );
+		}
+	}
+	return out;
 }
 
 //=============================================================================
@@ -1229,7 +1352,7 @@ void RA3Player::crc( Xfer *xfer )
 /** Versions: 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11, R6.9 (4): the red alert; 12: OpenCNC
 	* (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the store; 13: the shared resources and the handicap; 14: the managers;
 	* 15: the money's fraction and the energy disablers (Money's version 3 and Energy's 4 before); 19: the lasting paralysis; 20: the incomes of late;
-	* 24: the aircraft and the places for them */
+	* 24: the aircraft and the places for them; 25: the players he has scouted (0x859354..0x859426) */
 // ------------------------------------------------------------------------------------------------
 void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 {
@@ -1237,6 +1360,16 @@ void RA3Player::xferExtension( Xfer *xfer, XferVersion version )
 	{
 		m_allySignals.clear();
 		m_nextSignal = 0;
+	}
+	if (version >= 25)
+	{
+		for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+			xfer->xferBool(&m_ra3ScoutedPlayers[i]);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+			m_ra3ScoutedPlayers[i] = (i == m_playerIndex) ? TRUE : FALSE;
 	}
 	if (version >= 24)
 	{

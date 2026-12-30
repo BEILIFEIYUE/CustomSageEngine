@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"
 
+#include "Common/GameUtility.h"
 #include "Common/INI.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
@@ -123,6 +124,12 @@ void RA3RadarScanMapSpecialAbilityUpdate::onTriggered( Object *, const Coord3D &
 		mark( o, TRUE );
 		if (GhostObject *ghost = where->getGhostObject())
 			ghost->freeSnapShot( m_player );
+		if (RA3Player::pausePersonalityOn() && rts::getObservedOrLocalPlayer() == player)
+		{
+			// (0x76AF80, E1 + E2) local radar scan reveals matching drawables through setFullyObscuredByShroud(FALSE) -> 0x538540
+			if (Drawable *draw = o->getDrawable())
+				draw->setFullyObscuredByShroud( FALSE );
+		}
 		if (o->isKindOf( KINDOF_IMMOBILE ))
 		{
 			const Coord2D at = { o->getPosition()->x, o->getPosition()->y };

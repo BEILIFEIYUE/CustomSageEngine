@@ -53,6 +53,7 @@
 #include "Common/Energy.h"
 #include "Common/FileSystem.h"
 #include "Common/GameState.h"
+#include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/Money.h"
 #include "Common/PerfStats.h"
@@ -642,6 +643,8 @@ void setString(lua_State *L, const char *key, const char *v)
 	lua_setfield(L, -2, key);
 }
 
+void setUtf8(lua_State *L, const char *key, const UnicodeString &text);
+
 /// false and why
 int fail(lua_State *L, const char *why)
 {
@@ -690,6 +693,31 @@ void pushPlayer(lua_State *L, Player *p)
 	setBool(L, "defeated", p->isPlayerDead() != FALSE);	// (R7.6)
 	setBool(L, "human", p->getPlayerType() == PLAYER_HUMAN);
 	setBool(L, "observer", p->isPlayerObserver() != FALSE);
+	if (RA3Player::pausePersonalityOn())
+	{
+		// (0xAA0CF0 + 0xAA6540 vs pure Uprising 0xAB2DF0, E1 + E2) pause menu display name & random-faction scouting gate
+		const Int slot = RA3Player::slotOf(p);
+		const GameSlot *gs = (TheGameInfo && slot >= 0 && slot < MAX_SLOTS) ? TheGameInfo->getConstSlot(slot) : nullptr;
+		const Player *viewer = rts::getObservedOrLocalPlayer();
+		const RA3Player *vp = viewer ? RA3Player::of(viewer) : nullptr;
+		const Bool origRandom = gs != nullptr &&
+			((gs->hasSavedOriginalSetup() ? gs->getOriginalPlayerTemplate() : gs->getPlayerTemplate()) == PLAYERTEMPLATE_RANDOM);
+		const Bool scouted = vp != nullptr && vp->hasRA3ScoutedPlayer(p->getPlayerIndex());
+		const Bool pureUprising = !Sage::isDualRauMode() &&
+			((TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame()) == Sage::Game::Uprising);
+		const Bool known = pureUprising || (viewer != nullptr && (!origRandom || scouted));
+		const Bool humanSlot = gs != nullptr ? (gs->isHuman() != FALSE) : (p->getPlayerType() == PLAYER_HUMAN);
+		if (humanSlot || known)
+			setUtf8(L, "pauseName", RA3Player::ra3SlotDisplayName(p));
+		else
+			setString(L, "pauseName", "???????");
+		setString(L, "pauseSide", known ? p->getSide().str() : "Random");
+		const UnicodeString hero = RA3Player::ra3PersonalityUIName(p);
+		if (!hero.isEmpty())
+			setUtf8(L, "personality", hero);
+		setBool(L, "scouted", scouted != FALSE);
+		setBool(L, "randomFaction", origRandom != FALSE);
+	}
 }
 
 /// OpenCNC (rules 4, E273 12-18, CLOCK_RUNNING: R52-78 = R52C-19, A86DB0 / 6EBAF0 / 6D4AF0, E2 + E3)
@@ -1953,9 +1981,12 @@ int gLaunch(lua_State *L)
 	// hidden when a load follows a game (main.lua)
 	{
 		const char *escOld = getenv("GGC_RA3_ESC_PAUSE_OLD");
+		const char *pausePersOld = getenv("GGC_RA3_PAUSE_PERSONALITY_OLD");
 		const char *pendingOld = getenv("GGC_RA3_START_PENDING_OLD");
 		lua_pushboolean(L, escOld && escOld[0] == '1');
 		lua_setfield(L, -2, "escPauseOld");
+		lua_pushboolean(L, pausePersOld && pausePersOld[0] == '1');
+		lua_setfield(L, -2, "pausePersonalityOld");
 		lua_pushboolean(L, !(pendingOld && pendingOld[0] == '1'));
 		lua_setfield(L, -2, "startPending");
 		lua_pushboolean(L, getenv("GGC_RA3_UI_MODE_LOG") != nullptr);

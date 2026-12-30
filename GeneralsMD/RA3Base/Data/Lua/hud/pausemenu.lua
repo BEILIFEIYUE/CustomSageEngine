@@ -36,6 +36,7 @@ local s = nil	-- while it is open
 -- (E263 12-14, the tester's report 9) Esc held: the key's auto-repeat does not shut the menu it opened
 -- (GGC_RA3_ESC_PAUSE_OLD=1: any Esc down shuts it, as before)
 local ESC_OLD = game.launch().escPauseOld == true
+local PAUSE_PERSONALITY_OLD = game.launch().pausePersonalityOld == true
 
 local function setText(field, text)
   if field and field.kind == "text" then
@@ -63,15 +64,20 @@ local function players(screen)
     if line then
       line.visible = p ~= nil
       if p then
-        setText(line:find("nameMC.nameTF"), p.name)
-        setText(line:find("statusMC.statusTF"), p.defeated and (ui.string("GUI:PlayerDead") or "Defeated") or "")
+        local usePauseFields = not PAUSE_PERSONALITY_OLD and p.pauseName ~= nil
+        setText(line:find("nameMC.nameTF"), usePauseFields and p.pauseName or p.name)
+        local defeatedLabel = usePauseFields
+          and (ui.string("APT:DEFEATED") or ui.string("GUI:PlayerDead") or "Defeated")
+          or (ui.string("GUI:PlayerDead") or "Defeated")
+        setText(line:find("statusMC.statusTF"), p.defeated and defeatedLabel or "")
         local color = line:find("colorMC.colorMC")
         if color then
           color.color = (p.color or 0xffffff) % 0x1000000
         end
         local faction = line:child("factionMC")
         if faction then
-          faction:gotoAndStop(FACTIONS[p.side] or "Random")
+          local side = usePauseFields and p.pauseSide or p.side
+          faction:gotoAndStop(FACTIONS[side] or (usePauseFields and side) or "Random")
         end
         local mute = line:child("muteButtonMC")
         if mute then

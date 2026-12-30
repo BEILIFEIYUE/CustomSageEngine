@@ -357,9 +357,20 @@ void RA3Eva::comesInSight(const Drawable *draw)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// Drawable::setFullyObscuredByShroud
+/// Drawable::setFullyObscuredByShroud (0x538540, E1 + E2)
 static void drawableSeen(Drawable *draw)
 {
+	if (RA3Player::pausePersonalityOn() && draw != nullptr && draw->getTemplate() != nullptr &&
+	    TheGameLogic != nullptr && TheGameLogic->getFrame() > 5)
+	{
+		// (0x538595..0x5385F0, E1 + E2) before dead / enemy / IGNORED_IN_GUI checks, mark the object's owner as scouted for the viewer
+		const Object *obj = draw->getObject();
+		const Player *owner = obj != nullptr ? obj->getControllingPlayer() : nullptr;
+		Player *viewer = rts::getObservedOrLocalPlayer();
+		if (owner != nullptr && viewer != nullptr)
+			if (RA3Player *vp = RA3Player::of(viewer))
+				vp->setRA3ScoutedPlayer(owner->getPlayerIndex());
+	}
 	if (RA3Eva *eva = evaLooksOn() ? RA3Eva::get() : nullptr)
 		eva->comesInSight(draw);
 }
