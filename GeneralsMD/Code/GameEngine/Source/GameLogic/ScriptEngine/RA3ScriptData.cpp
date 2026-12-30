@@ -289,6 +289,12 @@ std::unique_ptr<RA3Script> RA3Script::read(DataChunkInput &file, UnsignedShort v
 	{
 		s->m_delaySeconds = file.readInt();
 	}
+	if (version >= 5 && Sage::kwCampaignMissionsOn())
+	{
+		// KW 1.02 0x00548AA2 / 0x00539D26 (E1): Script v5 inserts +36 (byte) and +40 (int) before v3 sequential block.
+		s->m_kwShellScript = file.readByte() != 0;
+		s->m_kwShellPhase = file.readInt();
+	}
 	if (version >= 3)
 	{
 		s->m_sequential = file.readByte() != 0;
@@ -299,7 +305,7 @@ std::unique_ptr<RA3Script> RA3Script::read(DataChunkInput &file, UnsignedShort v
 	}
 	if (version >= 4)
 		/* read and dropped by the original too = */ file.readAsciiString();
-	if (version >= 5)
+	if (version >= 5 && !Sage::kwCampaignMissionsOn())
 	{
 		s->m_event = file.readInt();
 		file.readAsciiString();
@@ -447,6 +453,8 @@ std::unique_ptr<RA3Script> cloneOneScript(const RA3Script &from)
 	to->m_delaySeconds = from.m_delaySeconds;
 	to->m_delaySecondsReal = from.m_delaySecondsReal;
 	to->m_hasRealDelay = from.m_hasRealDelay;
+	to->m_kwShellScript = from.m_kwShellScript;
+	to->m_kwShellPhase = from.m_kwShellPhase;
 	to->m_nextEvalFrame = from.m_nextEvalFrame;
 	to->m_sequential = from.m_sequential;
 	to->m_sequentialLoops = from.m_sequentialLoops;

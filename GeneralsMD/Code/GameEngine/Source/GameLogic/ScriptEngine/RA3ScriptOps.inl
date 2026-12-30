@@ -2290,7 +2290,7 @@ std::string objectiveIdOf(const RA3ScriptAction *a, Int idx = 0)
 	const AsciiString &s = actStr(a, idx);
 	if (s.isNotEmpty())
 		return s.str();
-	if (Sage::cc3CampaignMissionsOn())
+	if (Sage::tiberiumCampaignMissionsOn())
 		return std::to_string(actInt(a, idx, 0));
 	return std::string();
 }
@@ -2445,7 +2445,10 @@ void opMovieFullscreen(const RA3ScriptAction *a)
 	const bool fastMedia = getenv("RA3_TUTORIAL_FAST_AUDIO") && getenv("RA3_TUTORIAL_FAST_AUDIO")[0] == '1';
 	if ((TheGlobalData && TheGlobalData->m_headless) || fastMedia || !TheInGameUI)
 	{
-		RA3Tutorial::notifyMovieFinished(name.str());
+		if (Sage::kwCampaignMissionsOn())
+			RA3Tutorial::playRadarMovie(name.str());
+		else
+			RA3Tutorial::notifyMovieFinished(name.str());
 		return;
 	}
 	TheInGameUI->playMovie(name);
@@ -5783,6 +5786,106 @@ const std::unordered_map<std::string, CheckedAction> &cc3CheckedActions()
 	return s_cc3Actions;
 }
 
+// ---- SAGE 2.0 actions verified in KW 1.02 IDA (kw_1.02.game.i64 E1/E2; gated strictly to Game::KanesWrath)
+
+/// KW 1.02 0x00562E38 case 24 -> 0x00561E38 (E1): CREATE_OBJECT (OBJECT_TYPE, TEAM, COORD3D, REAL angle)
+void opKwCreateObject(const RA3ScriptAction *a)
+{
+	if (a->getNumParameters() < 3 || !a->getParameter(2))
+		return;
+	Coord3D pos = {0.0f, 0.0f, 0.0f};
+	a->getParameter(2)->getCoord3D(&pos);
+	createOnTeamAt(AsciiString::TheEmptyString, resolveThingTemplate(actStr(a, 0).str()), resolveTeam(actStr(a, 1), TRUE), pos, actReal(a, 3, 0.0f));
+}
+
+/// KW 1.02 0x00562E38 case 198 -> 0x005576C3(..., 0) -> 0x00538054 (E1): UNIT_GUARD_FOR_FRAMECOUNT
+void opKwUnitGuardForFrameCount(const RA3ScriptAction *a)
+{
+	const NamedOrder order(a);
+	if (order.ai == nullptr)
+		return;
+	order.ai->aiGuardPosition(order.unit->getPosition(), GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+	SequentialScript target;
+	target.objectID = order.unit->getID();
+	setSequenceTimer(target, actInt(a, 1, 0));
+}
+
+/// KW 1.02 0x0054FE30 (E1): TEAM_GIVE_EXPERIENCE_LEVEL (TEAM, EXPERIENCE_LEVEL_TEMPLATE)
+void opKwTeamGiveExperienceLevel(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	const RA3ExperienceLevelTemplate *tmpl = (team && TheRA3ExperienceLevelStore)
+		? TheRA3ExperienceLevelStore->findByName(actStr(a, 1).str()) : nullptr;
+	if (!tmpl)
+		return;
+	const Int levelIdx = std::max(0, std::min(static_cast<Int>(LEVEL_LAST), tmpl->getRank() - 1));
+	for (Object *m : membersOf(team))
+	{
+		RA3ExperienceTracker *tracker = m ? RA3ObjectExtension::experienceTracker(m) : nullptr;
+		if (!tracker)
+			continue;
+		tracker->setVeterancyLevel(static_cast<VeterancyLevel>(levelIdx), TRUE);
+		tracker->setTrainable(FALSE);
+	}
+}
+
+/// KW 1.02 0x00547F22 -> 0x00670B72(8, !enabled) -> 0x0041B03A (E1): GLOBAL_SET_STEALTH_ENABLED
+void opKwGlobalSetStealthEnabled(const RA3ScriptAction *a)
+{
+	const Bool unstealthed = !actBool(a, 0);
+	for (Object *obj = TheGameLogic ? TheGameLogic->getFirstObject() : nullptr; obj; obj = obj->getNextObject())
+	{
+		if (objectMatchesKindOfName(obj, "INFANTRY") ||
+		    objectMatchesKindOfName(obj, "AIRCRAFT") ||
+		    objectMatchesKindOfName(obj, "VEHICLE"))
+		{
+			obj->setScriptStatus(OBJECT_STATUS_SCRIPT_UNSTEALTHED, unstealthed);
+		}
+	}
+}
+
+const std::unordered_map<std::string, CheckedAction> &kwCheckedActions()
+{
+	static const std::unordered_map<std::string, CheckedAction> s_kwActions = {
+		{ "CREATE_OBJECT", opKwCreateObject },
+		{ "DEBUG_STRING", [](const RA3ScriptAction *a) {		// KW 1.02 0x0053C46D (E1)
+			DEBUG_LOG(("[kwscript] %u %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, actStr(a, 0).str())); } },
+		{ "DISABLE_UI_PLAYER_POWER_BUTTON", [](const RA3ScriptAction *a) {		// KW 1.02 0x0053EF05 (E1)
+			RA3Tutorial::setDisablePowerButton(actStr(a, 0).str(), actBool(a, 1) != FALSE); } },
+		{ "GLOBAL_SET_STEALTH_ENABLED", opKwGlobalSetStealthEnabled },
+		{ "MUSIC_PLAY_TRACK_FINITE_TIMES_AND_NOTIFY", [](const RA3ScriptAction *a) {		// KW 1.02 0x0053EA15 (E1)
+			opMusicTrack(a, actBool(a, 2), actBool(a, 3)); } },
+		{ "MUSIC_PLAY_TRACK_FINITE_TIMES_AS_SPECIAL_END_OF_LEVEL_MUSIC", [](const RA3ScriptAction *a) {		// KW 1.02 0x0053EA15 (E1)
+			RA3AudioSettings4::setDynamicSystemEnabled(FALSE);
+			opMusicTrack(a, actBool(a, 2), actBool(a, 3)); } },
+		{ "MUSIC_TURN_OFF_MUSIC_SCRIPTING", [](const RA3ScriptAction *a) {		// KW 1.02 0x0051DA9A (E1)
+			RA3AudioSettings4::setDynamicSystemEnabled(!actBool(a, 0)); } },
+		{ "NAMED_FIRE_SPECIAL_POWER", [](const RA3ScriptAction *a) {		// KW 1.02 0x00556746 (E1)
+			const Object *u = resolveUnit(actStr(a, 0));
+			const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
+			if (u && sp)
+				if (RA3SpecialPowerModule *power = RA3ObjectExtension::specialPowerModule(u, sp))
+					power->doSpecialPower(COMMAND_FIRED_BY_SCRIPT); } },
+		{ "REMOVE_PLAYER_UPGRADE", [](const RA3ScriptAction *a) {		// KW 1.02 0x00562E38 case 668 -> 0x00542986 (E1: parm 0=UPGRADE, parm 1=SIDE)
+			const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(actStr(a, 0).str());
+			if (upgrade && upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
+				for (Player *p : playersOf(a, 1))
+					if (RA3Player *rp = RA3Player::of(p))
+						rp->removeRA3Upgrade(upgrade); } },
+		{ "SET_COUNTER_TO_CLIENT_RANDOM_VALUE", opNothing },		// KW 1.02 0x00562E38 default: 1:1 original no-op (E1)
+		{ "SET_IGNORE_SKIRMISH_VICTORY_CONDITIONS", [](const RA3ScriptAction *a) {		// KW 1.02 0x0051E030 + 0x0053AAAD (E1)
+			state().hasIgnoreSkirmishVictoryOverride = TRUE;
+			state().ignoreSkirmishVictory = (actBool(a, 0) != FALSE); } },
+		{ "SET_LOGIC_FOG_STATE", opNothing },		// KW 1.02 0x0051DF2C (E1: display fog toggle on metagameworld; 0 uses in tactical/SP maps)
+		{ "TEAM_GIVE_EXPERIENCE_LEVEL", opKwTeamGiveExperienceLevel },
+		{ "TEAM_SET_AI_RECRUITABLE_FLAG", [](const RA3ScriptAction *a) {		// KW 1.02 0x0054EC2F (E1)
+			if (Team *team = resolveTeam(actStr(a, 0)))
+				team->setRecruitable(actBool(a, 1)); } },
+		{ "UNIT_GUARD_FOR_FRAMECOUNT", opKwUnitGuardForFrameCount },
+	};
+	return s_kwActions;
+}
+
 Bool runCheckedAction(const RA3ScriptAction *a)
 {
 	if (!opsOn())
@@ -5791,7 +5894,7 @@ Bool runCheckedAction(const RA3ScriptAction *a)
 	static const std::set<std::string> s_waitedFor = {
 		"MOVE_NAMED_UNIT_TO", "ATTACK_MOVE_NAMED_UNIT_TO", "NAMED_STOP", "NAMED_FOLLOW_WAYPOINTS", "NAMED_FOLLOW_WAYPOINTS_EXACT",
 		"NAMED_EXIT_BUILDING", "UNIT_IDLE_FOR_FRAMECOUNT", "UNIT_IDLE_FOR_SECONDS", "TEAM_IDLE_FOR_FRAMECOUNT", "TEAM_IDLE_FOR_SECONDS",
-		"TEAM_GUARD_FOR_SECONDS", "TEAM_GUARD_FOR_FRAMECOUNT", "UNIT_GUARD_FOR_SECONDS" };
+		"TEAM_GUARD_FOR_SECONDS", "TEAM_GUARD_FOR_FRAMECOUNT", "UNIT_GUARD_FOR_SECONDS", "UNIT_GUARD_FOR_FRAMECOUNT" };
 	if (!sequenceOn() && s_waitedFor.count(a->getRA3Name().str()) != 0)
 		return FALSE;
 	if (RA3AI::coopPartnerOn() && a->getRA3Name().compareNoCase("PLAYER_ALLOWED_TOBE_COOPAI") == 0)
@@ -5814,12 +5917,21 @@ Bool runCheckedAction(const RA3ScriptAction *a)
 		it->second(a);
 		return TRUE;
 	}
-	if (Sage::cc3CampaignMissionsOn())
+	if (Sage::tiberiumCampaignMissionsOn())
 	{
 		const auto cc3It = cc3CheckedActions().find(a->getRA3Name().str());
 		if (cc3It != cc3CheckedActions().end())
 		{
 			cc3It->second(a);
+			return TRUE;
+		}
+	}
+	if (Sage::kwCampaignMissionsOn())
+	{
+		const auto kwIt = kwCheckedActions().find(a->getRA3Name().str());
+		if (kwIt != kwCheckedActions().end())
+		{
+			kwIt->second(a);
 			return TRUE;
 		}
 	}

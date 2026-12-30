@@ -749,7 +749,8 @@ function objectives.openIntel(selectEntryId)
     pausedHere = true
   end
   local cm = game.campaignMission and game.campaignMission() or nil
-  local fac = (cm and cm.active and cm.faction ~= "" and cm.faction) or (s and s.faction) or "GDI"
+  local defaultFac = widgets.isKW() and "NOD" or "GDI"
+  local fac = (cm and cm.active and cm.faction ~= "" and cm.faction) or (s and s.faction) or defaultFac
   intelModalState = { paused = pausedHere }
   local shown = ui.show(INTEL_DB_SCREEN, {
     inGame = true,
@@ -910,7 +911,7 @@ local function showNewIntelBanner(serial, entryId)
   if panel then
     local frameClip = panel:child("frame")
     if frameClip then
-      frameClip:gotoAndStop(s.faction or "GDI")
+      frameClip:gotoAndStop(s.faction or (widgets.isKW() and "NOD" or "GDI"))
     end
     local msg = tr({ "GUI:AcquiredNewIntelligenceNotification", "APT:NewIntelGathered" },
       "You have acquired new intelligence.  Click here to view.")
@@ -1691,7 +1692,7 @@ function objectives.attach(screen, radarStage, radarPanel, radarSurface, skinFn,
 
   s = {
     screen = screen,
-    faction = baseFaction or "GDI",
+    faction = baseFaction or (widgets.isKW() and "NOD" or "GDI"),
     skin = skinFn,
     callbacks = callbacks or {},
     indStage = indStage,

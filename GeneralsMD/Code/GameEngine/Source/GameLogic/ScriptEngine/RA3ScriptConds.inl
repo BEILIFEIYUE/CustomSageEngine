@@ -1687,6 +1687,126 @@ const std::unordered_map<std::string, CheckedCondition> &cc3CheckedConditions()
 	return s_cc3Conditions;
 }
 
+// ---- SAGE 2.0 conditions verified in KW 1.02 IDA (kw_1.02.game.i64 E1/E2; gated strictly to Game::KanesWrath)
+
+/// KW 1.02 0x005443D0 -> 0x004A5D36 -> 0x004A3A7A (E1): PLAYER_ALL_DESTROYED (id=5, parm 0 = SIDE)
+Bool condKwPlayerAllDestroyed(const RA3ScriptCondition *c)
+{
+	const UnsignedInt minFrame = TheGlobalData ? 0u : 25u;
+	if (TheGameLogic->getFrame() < minFrame)
+		return FALSE;
+	for (const Player *p : playersOf(c, 0))
+		if (p && p->hasAnyObjects())
+			return FALSE;
+	return TRUE;
+}
+
+/// KW 1.02 0x00551FCF -> 0x004A0328 (E1): TEAM_ENTERED_AREA_ENTIRELY (id=40, parms: TEAM, TRIGGER_AREA, INT surface)
+Bool condKwTeamEnteredEntirely(const RA3ScriptCondition *c)
+{
+	const PolygonTrigger *area = resolveTriggerArea(paramStr(c, 1));
+	if (!area)
+		return FALSE;
+	const TeamMembers members(paramStr(c, 0));
+	if (!members.found || (members.team && !members.team->didEnterOrExit()))
+		return FALSE;
+	Bool anyEntered = FALSE;
+	Bool anyOutside = FALSE;
+	const Int surface = paramInt(c, 2, 0);
+	for (const Object *m : members.all)
+	{
+		if (!m || !countsInArea(m, surface, FALSE))
+			continue;
+		if (m->didEnter(area))
+			anyEntered = TRUE;
+		else if (!m->isInside(area))
+			anyOutside = TRUE;
+	}
+	return anyEntered && !anyOutside;
+}
+
+/// KW 1.02 0x0055A77D -> 0x005F53D8 (E1): UNIT_HAS_GAINED_LEVEL (id=115, parm 0 = UNIT)
+Bool condKwUnitHasGainedLevel(const RA3ScriptCondition *c)
+{
+	const Object *u = resolveUnit(paramStr(c, 0));
+	const RA3ExperienceTracker *tracker = u ? RA3ObjectExtension::experienceTracker(u) : nullptr;
+	if (!u || !tracker)
+		return FALSE;
+	Int startRank = 1;
+	if (TheRA3ExperienceLevelStore)
+	{
+		const RA3ExperienceLevelTemplate *lowest = TheRA3ExperienceLevelStore->findNextLevel(
+			u->getTemplate(), 0, RA3ExperienceLevelStore::isCurrentGameSinglePlayer());
+		if (lowest)
+			startRank = lowest->getRank();
+	}
+	return tracker->getCurrentRank() > startRank;
+}
+
+/// KW 1.02 0x00544579 (E1): PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA_WITH_UPGRADE (id=108, 6 parms)
+Bool condKwTypeInAreaWithUpgrade(const RA3ScriptCondition *c)
+{
+	const PolygonTrigger *area = resolveTriggerArea(paramStr(c, 4));
+	if (!area)
+		return FALSE;
+	const AsciiString &upgStr = paramStr(c, 5);
+	const RA3UpgradeTemplate *upgrade = upgStr.isNotEmpty() ? resolveUpgradeTemplate(upgStr.str()) : nullptr;
+	Int n = 0;
+	forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
+	{
+		if (upgrade)
+		{
+			const RA3Player *owner = RA3Player::of(obj->getControllingPlayer());
+			const Bool hasUpg = RA3ObjectExtension::hasUpgrade(obj, upgrade)
+				|| (owner && owner->hasRA3UpgradeComplete(upgrade));
+			if (!hasUpg)
+				return;
+		}
+		const Bool counts = !obj->isEffectivelyDead() || objectMatchesKindOfName(obj, "CRATE");
+		if (counts && !obj->isKindOf(KINDOF_INERT) && isExactlyOfType(obj, paramStr(c, 3)) && obj->isInside(area))
+			++n;
+	});
+	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+}
+
+/// KW 1.02 0x0055938D (E1): PLAYER_HAS_NUMBER_UNITS_DISTANCE_FROM_OBJECT (id=159, 5 parms: SIDE, COMPARISON, INT, REAL dist, UNIT)
+Bool condKwNumUnitsDistanceFromObject(const RA3ScriptCondition *c)
+{
+	const Int targetCount = paramInt(c, 2, 0);
+	const Real rawDist = std::max(0.0f, paramReal(c, 3, 0.0f));
+	const Object *refObj = resolveUnit(paramStr(c, 4));
+	Int n = 0;
+	if (refObj)
+	{
+		const Coord3D refPos = *refObj->getPosition();
+		const Real maxDistSq = rawDist * rawDist;
+		forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
+		{
+			if (n > targetCount || obj->isEffectivelyDead() || obj->isDestroyed() || obj->isKindOf(KINDOF_INERT))
+				return;
+			const Coord3D *p = obj->getPosition();
+			const Real dx = p->x - refPos.x;
+			const Real dy = p->y - refPos.y;
+			const Real dz = p->z - refPos.z;
+			if (dx * dx + dy * dy + dz * dz <= maxDistSq)
+				++n;
+		});
+	}
+	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), targetCount);
+}
+
+const std::unordered_map<std::string, CheckedCondition> &kwCheckedConditions()
+{
+	static const std::unordered_map<std::string, CheckedCondition> s_kwConditions = {
+		{ "PLAYER_ALL_DESTROYED", condKwPlayerAllDestroyed },
+		{ "TEAM_ENTERED_AREA_ENTIRELY", condKwTeamEnteredEntirely },
+		{ "UNIT_HAS_GAINED_LEVEL", condKwUnitHasGainedLevel },
+		{ "PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA_WITH_UPGRADE", condKwTypeInAreaWithUpgrade },
+		{ "PLAYER_HAS_NUMBER_UNITS_DISTANCE_FROM_OBJECT", condKwNumUnitsDistanceFromObject },
+	};
+	return s_kwConditions;
+}
+
 /// Whether the condition is one of these; its answer then.
 Bool checkedCondition(const RA3ScriptCondition *c, Bool &answer)
 {
@@ -1698,12 +1818,21 @@ Bool checkedCondition(const RA3ScriptCondition *c, Bool &answer)
 		answer = it->second(c);
 		return TRUE;
 	}
-	if (Sage::cc3CampaignMissionsOn())
+	if (Sage::tiberiumCampaignMissionsOn())
 	{
 		const auto cc3It = cc3CheckedConditions().find(c->getRA3Name().str());
 		if (cc3It != cc3CheckedConditions().end())
 		{
 			answer = cc3It->second(c);
+			return TRUE;
+		}
+	}
+	if (Sage::kwCampaignMissionsOn())
+	{
+		const auto kwIt = kwCheckedConditions().find(c->getRA3Name().str());
+		if (kwIt != kwCheckedConditions().end())
+		{
+			answer = kwIt->second(c);
 			return TRUE;
 		}
 	}

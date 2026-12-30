@@ -67,7 +67,7 @@ local function check()
     end
   elseif now == "loading" then
     if launch.startPending then
-      for _, modalName in ipairs({ "tacticalobjectivesdialog", "tacticalpausedialog", "tacticalplayerstatusdialog", "options" }) do
+      for _, modalName in ipairs({ "tacticalobjectivesdialog", "inteldatabase", "tacticalpausedialog", "tacticalplayerstatusdialog", "options" }) do
         if ui.screen(modalName) then
           ui.hide(modalName)
         end
@@ -84,7 +84,7 @@ local function check()
       end
     end
   else
-    for _, modalName in ipairs({ "tacticalobjectivesdialog", "tacticalpausedialog", "tacticalplayerstatusdialog" }) do
+    for _, modalName in ipairs({ "tacticalobjectivesdialog", "inteldatabase", "tacticalpausedialog", "tacticalplayerstatusdialog" }) do
       if ui.screen(modalName) then
         ui.hide(modalName)
       end

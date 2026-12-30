@@ -7190,7 +7190,7 @@ int gTutorial(lua_State *L)
 				++ws;
 			if (*ws == 0)
 				return false;
-			if (Sage::cc3CampaignMissionsOn())
+			if (Sage::tiberiumCampaignMissionsOn())
 			{
 				const int len = WideCharToMultiByte(CP_UTF8, 0, ws, -1, nullptr, 0, nullptr, nullptr);
 				if (len > 1)
@@ -7248,7 +7248,7 @@ int gTutorial(lua_State *L)
 	const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 	const bool exportPresentationAlways = (TheGlobalData && TheGlobalData->m_ra3Only &&
 		((RA3Pathfinder::ra3Rules4Game() && !(uiInputCamOld != nullptr && uiInputCamOld[0] == '1')) ||
-		 Sage::cc3CampaignMissionsOn()));
+		 Sage::tiberiumCampaignMissionsOn()));
 	if (exportPresentationAlways)
 	{
 		setBool(L, "letterbox", st.letterbox);
@@ -7261,7 +7261,7 @@ int gTutorial(lua_State *L)
 		setString(L, "radarMovie", st.radarMovie.c_str());
 		setBool(L, "radarMoviePlaying", st.radarMoviePlaying);
 		pushStringSet(L, "finishedVideos", st.finishedVideos);
-		if (Sage::cc3CampaignMissionsOn())
+		if (Sage::tiberiumCampaignMissionsOn())
 		{
 			setString(L, "requestedQueueTab", st.requestedQueueTab.c_str());
 			setInteger(L, "requestedQueueTabSerial", static_cast<lua_Integer>(st.requestedQueueTabSerial));
@@ -8309,7 +8309,7 @@ int gCampaignMission(lua_State *L)
 	setString(L, "commanderPortrait", cm.commanderPortrait.c_str());
 	setString(L, "commanderPersonality", cm.commanderPersonality.c_str());
 	setString(L, "commanderOverridePersonality", cm.commanderOverridePersonality.c_str());
-	if (Sage::cc3CampaignMissionsOn())
+	if (Sage::tiberiumCampaignMissionsOn())
 	{
 		lua_createtable(L, static_cast<int>(cm.lastObjectives.size()), 0);
 		for (size_t i = 0; i < cm.lastObjectives.size(); ++i)

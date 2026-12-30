@@ -162,7 +162,7 @@ Bool campaignData5On()
 
 Bool campaignMissionR3On()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (!RA3Pathfinder::ra3Rules4Game() && !Sage::cc3CampaignMissionsOn()))
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (!RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumCampaignMissionsOn()))
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_MISSION_R3_OLD");
 	if (old && old[0] == '1')
@@ -342,9 +342,28 @@ const IntelDBEntrySpec *findIntelEntry(const char *entryId)
 		return nullptr;
 	ensureLoaded();
 	std::map<std::string, size_t>::const_iterator it = g_cache.intelByEntryLower.find(Sage::lowerCase(entryId));
-	if (it == g_cache.intelByEntryLower.end() || it->second >= g_cache.intelEntries.size())
-		return nullptr;
-	return &g_cache.intelEntries[it->second];
+	if (it != g_cache.intelByEntryLower.end() && it->second < g_cache.intelEntries.size())
+		return &g_cache.intelEntries[it->second];
+	if (Sage::kwCampaignMissionsOn())
+	{
+		// KW 1.02 0x005391E5 -> 0x0057B2A6 -> 0x00588F7B (E1): ADD_TO_INTELL_DATABASE passes "<CategoryId>-<EntryId>".
+		const char *dash = strchr(entryId, '-');
+		if (dash && dash > entryId && dash[1] != '\0')
+		{
+			const std::string catPart(entryId, static_cast<size_t>(dash - entryId));
+			const std::string entPart(dash + 1);
+			for (size_t i = 0; i < g_cache.intelEntries.size(); ++i)
+			{
+				if (_stricmp(g_cache.intelEntries[i].categoryId.c_str(), catPart.c_str()) == 0 &&
+				    _stricmp(g_cache.intelEntries[i].entryId.c_str(), entPart.c_str()) == 0)
+					return &g_cache.intelEntries[i];
+			}
+			std::map<std::string, size_t>::const_iterator eit = g_cache.intelByEntryLower.find(Sage::lowerCase(entPart));
+			if (eit != g_cache.intelByEntryLower.end() && eit->second < g_cache.intelEntries.size())
+				return &g_cache.intelEntries[eit->second];
+		}
+	}
+	return nullptr;
 }
 
 int countIntelEntriesInCategory(const char *categoryId)
@@ -374,7 +393,15 @@ bool isIntelEntryUnlocked(const char *entryId)
 {
 	if (!campaignData5On() || !entryId || !*entryId)
 		return false;
-	return g_cache.unlockedIntelLower.count(Sage::lowerCase(entryId)) != 0;
+	if (g_cache.unlockedIntelLower.count(Sage::lowerCase(entryId)) != 0)
+		return true;
+	if (Sage::kwCampaignMissionsOn() && strchr(entryId, '-') != nullptr)
+	{
+		const IntelDBEntrySpec *found = findIntelEntry(entryId);
+		if (found)
+			return g_cache.unlockedIntelLower.count(Sage::lowerCase(found->entryId)) != 0;
+	}
+	return false;
 }
 
 void clearUnlockedIntel()
@@ -624,7 +651,7 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 	const std::string diffName = normalizeCampaignDiff(difficulty, engineDiff);
 
 	RA3Tutorial::beginMission(0);
-	if (Sage::cc3CampaignMissionsOn())
+	if (Sage::tiberiumCampaignMissionsOn())
 	{
 		const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
 		RA3Profile::syncCc3IntelUnlocks(inUiTest);
@@ -826,7 +853,7 @@ void notifyMissionVictory()
 		return;
 	g_victoryRecorded = true;
 	g_activeMission.lastWon = true;
-	if (Sage::cc3CampaignMissionsOn())
+	if (Sage::tiberiumCampaignMissionsOn())
 		g_activeMission.useAlternateFinale = testCampaignFlag(0, "Use_Alternate_Campaign_Finale");
 	const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
 	const int nextMission = (g_activeMission.mission < g_activeMission.missionCount)
@@ -910,10 +937,10 @@ const ActiveCampaignMission &activeMission()
 	return g_activeMission;
 }
 
-// CC3 1.9 MissionObjectiveList (0x6CDDC801) -> MissionObjectiveTag (0x9E866109, 1-based indices "1".."N")
+// CC3 1.9 / KW 1.02 MissionObjectiveList (0x6CDDC801) -> MissionObjectiveTag (0x9E866109, 1-based indices "1".."N")
 int loadMapMissionObjectives(SageAssetManager *mapMgr)
 {
-	if (!Sage::cc3CampaignMissionsOn())
+	if (!Sage::tiberiumCampaignMissionsOn())
 		return 0;
 	SageAssetManager *mgr = mapMgr ? mapMgr : SageAssetManager::mapManager();
 	if (!mgr)
@@ -949,15 +976,23 @@ int loadMapMissionObjectives(SageAssetManager *mapMgr)
 			const std::string scriptKey = tv.string("Script");
 			const std::string descKey = tv.string("Description");
 			const bool isBonus = tv.boolean("IsBonusObjective", false);
-			const bool hasText = !scriptKey.empty() || !descKey.empty();
-			// Retail MapMissionObjectives reader (0x004EAC00) initializes objectives active; empty spacer slots stay hidden.
+			bool initialActive = !scriptKey.empty() || !descKey.empty();
+			if (initialActive && Sage::kwCampaignMissionsOn())
+			{
+				// KW 1.02 36-byte MissionObjectiveTag adds Faction at +16 (empty on cm_*/tutorial, 'GDI'/'NOD'/'Alien' on metagameworld*).
+				const std::string facFilter = tv.string("Faction");
+				if (!facFilter.empty() && !g_activeMission.faction.empty() &&
+				    _stricmp(facFilter.c_str(), g_activeMission.faction.c_str()) != 0)
+					initialActive = false;
+			}
+			// Retail MapMissionObjectives reader (CC3 0x004EAC00 / KW 0x00508DE1) initializes objectives active; empty spacer slots stay hidden.
 			RA3Tutorial::defineObjective(
 				idStr.c_str(),
 				scriptKey.c_str(),
 				descKey.c_str(),
 				"Attack",
 				isBonus,
-				/*initialActive=*/hasText);
+				initialActive);
 			++defined;
 		}
 	}
@@ -971,7 +1006,7 @@ int loadMapMissionObjectives(SageAssetManager *mapMgr)
 
 void captureMissionEndObjectives()
 {
-	if (!Sage::cc3CampaignMissionsOn() || !g_activeMission.active)
+	if (!Sage::tiberiumCampaignMissionsOn() || !g_activeMission.active)
 		return;
 	g_activeMission.lastObjectives.clear();
 	const RA3Tutorial::State &st = RA3Tutorial::state();

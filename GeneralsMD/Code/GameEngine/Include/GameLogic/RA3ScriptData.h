@@ -208,6 +208,8 @@ public:
 	Int m_delaySeconds = 0;
 	Real m_delaySecondsReal = 0.0f;
 	Bool m_hasRealDelay = FALSE;
+	Bool m_kwShellScript = FALSE;		///< (KW 1.02 0x00539D26 / 0x00548AA2: Script v5 +36 byte)
+	Int m_kwShellPhase = 6;				///< (KW 1.02 0x00539D26 / 0x00548AA2: Script v5 +40 int)
 	UnsignedInt m_nextEvalFrame = 0;	///< not before this frame (0x56D5C0)
 	// the sequential block (0x56F720): on, looping, how often (-1: for good), a unit's name or a team's, the name
 	Bool m_sequential = FALSE;

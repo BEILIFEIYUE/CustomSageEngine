@@ -452,9 +452,10 @@ local function kwSelectMission(m)
   s.selectedMission = m
   local mIdx = tonumber(m.index) or 1
   local region = KW_MISSION_REGIONS[m.id] or KW_MISSION_REGIONS[mIdx] or "SouthAmerica"
-  local isDone = (mIdx < s.unlockedCount)
+  local medalDiff = s.completedMedals and s.completedMedals[tostring(m.id or "")] or nil
+  local isDone = (medalDiff ~= nil and medalDiff ~= "") or (mIdx < s.unlockedCount)
 
-  kwAttachRegionHologram(s.kwMapClip, region, isDone, s.difficulty)
+  kwAttachRegionHologram(s.kwMapClip, region, isDone, medalDiff or s.difficulty)
 
   local actTitle = s.towTitleByIdx[tonumber(m.towIndex) or -1] or ("Act " .. tostring((tonumber(m.towIndex) or 0) + 1))
   local mTitle = missionTitleOf(m)
@@ -518,7 +519,10 @@ local function kwRebuildMissionList()
     addedByIndex[mIdx] = true
     local unlocked = (mIdx <= s.unlockedCount)
     local selectable = unlocked or s.browseAll
-    local statusTag = (mIdx < s.unlockedCount) and "[DONE]"
+    local medalDiff = s.completedMedals and s.completedMedals[tostring(m.id or "")] or nil
+    local doneTag = (medalDiff and medalDiff ~= "") and string.format("[DONE:%s]", string.upper(medalDiff)) or "[DONE]"
+    local isDone = (medalDiff ~= nil and medalDiff ~= "") or (mIdx < s.unlockedCount)
+    local statusTag = isDone and doneTag
       or ((mIdx == s.unlockedCount) and "[NEXT]"
       or (s.browseAll and "[PREVIEW]" or "[LOCKED]"))
     rows[#rows + 1] = {
@@ -627,6 +631,8 @@ local function setupKwSelectMission(screen)
 
   s.faction = "NOD"
   s.cf = cf
+  s.cstate = cstate
+  s.completedMedals = (cstate and cstate.completedMedals) or {}
   s.unlockedCount = unlocked
   s.browseAll = (s.args.unlockAll == true)
   s.difficulty = normalizeDifficulty(s.args.difficulty or cstate.difficulty or "medium")
@@ -767,9 +773,10 @@ local function setupKwSelectMission(screen)
       s.kwDiffRadios.setDifficulty(s.difficulty)
     end
     if s.selectedMission then
-      local isDone = ((tonumber(s.selectedMission.index) or 1) < s.unlockedCount)
+      local medalDiff = s.completedMedals and s.completedMedals[tostring(s.selectedMission.id or "")] or nil
+      local isDone = (medalDiff ~= nil and medalDiff ~= "") or ((tonumber(s.selectedMission.index) or 1) < s.unlockedCount)
       local reg = KW_MISSION_REGIONS[s.selectedMission.id] or KW_MISSION_REGIONS[tonumber(s.selectedMission.index) or 1] or "SouthAmerica"
-      kwAttachRegionHologram(s.kwMapClip, reg, isDone, s.difficulty)
+      kwAttachRegionHologram(s.kwMapClip, reg, isDone, medalDiff or s.difficulty)
     end
   end
 

@@ -8814,7 +8814,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		if (!later.empty())
 			fprintf(stderr, "[ra3squeeze] the magnetic singularity's arms: %u of %u imported\n", ok, (unsigned)later.size());
 	}
-	if (Sage::cc3CampaignMissionsOn() && RA3Tutorial::state().objectives.empty())
+	if (Sage::tiberiumCampaignMissionsOn() && RA3Tutorial::state().objectives.empty())
 	{
 		RA3CampaignData5::loadMapMissionObjectives(mapMgr);
 	}
@@ -8829,7 +8829,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		{
 			SageAssetManager *srcMgr = TheSageAssetManager;
 			const Sage::Asset *a = nullptr;
-			if (Sage::cc3CampaignMissionsOn() && mapMgr)
+			if (Sage::tiberiumCampaignMissionsOn() && mapMgr)
 			{
 				a = mapMgr->find("GameObject", rawName.str());
 				if (a)
@@ -8852,7 +8852,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 			for (const AsciiString &rawUpg : scriptUpgrades)
 			{
 				const Sage::Asset *u = nullptr;
-				if (Sage::cc3CampaignMissionsOn() && mapMgr)
+				if (Sage::tiberiumCampaignMissionsOn() && mapMgr)
 					u = mapMgr->find("UpgradeTemplate", rawUpg.str());
 				if (!u)
 					u = TheSageAssetManager->find("UpgradeTemplate", rawUpg.str());

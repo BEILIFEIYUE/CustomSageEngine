@@ -108,7 +108,7 @@ const Waypoint *waypoint(const AsciiString &name) { return TheTerrainLogic->getW
 
 Bool isNew(const char *oldSwitch)
 {
-	return (Sage::isRedAlert3Family() || Sage::cc3CampaignMissionsOn()) && !(oldSwitch != nullptr && oldSwitch[0] == '1');
+	return (Sage::isRedAlert3Family() || Sage::tiberiumCampaignMissionsOn()) && !(oldSwitch != nullptr && oldSwitch[0] == '1');
 }
 
 Bool always() { return TRUE; }
@@ -171,13 +171,13 @@ Bool condHasPower(const RA3ScriptCondition *c)
 
 Bool condParityMoreOn()
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && (RA3Pathfinder::ra3Rules4Game() || Sage::cc3CampaignMissionsOn())
+	return TheGlobalData && TheGlobalData->m_ra3Only && (RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumCampaignMissionsOn())
 		&& isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COND_PARITY_OLD"));
 }
 
 Bool opParityMoreOn()
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && (RA3Pathfinder::ra3Rules4Game() || Sage::cc3CampaignMissionsOn())
+	return TheGlobalData && TheGlobalData->m_ra3Only && (RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumCampaignMissionsOn())
 		&& isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD"));
 }
 
@@ -478,7 +478,7 @@ std::string objectiveIdMore(const RA3ScriptAction *a, Int i)
 	const AsciiString &s = text(a, i);
 	if (s.isNotEmpty())
 		return s.str();
-	if (Sage::cc3CampaignMissionsOn())
+	if (Sage::tiberiumCampaignMissionsOn())
 		return std::to_string(whole(a, i));
 	return std::string();
 }
@@ -658,7 +658,7 @@ const std::unordered_map<std::string, MoreCondition> &conditions()
 }
 
 /// these are SAGE 2.0's; GGC_RA3_SCRIPT_OPS_OLD=1, GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD=1: none of them
-Bool moreOn() { return (Sage::isRedAlert3Family() || Sage::cc3CampaignMissionsOn()) && Lent::checked() && campaignScriptsP5On(); }
+Bool moreOn() { return (Sage::isRedAlert3Family() || Sage::tiberiumCampaignMissionsOn()) && Lent::checked() && campaignScriptsP5On(); }
 
 }	// namespace
 

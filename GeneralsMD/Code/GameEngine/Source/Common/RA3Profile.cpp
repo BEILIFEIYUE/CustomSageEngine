@@ -1979,7 +1979,7 @@ std::string findMissionId(const std::string &side, int missionIdx)
 
 bool cc3CampaignUiActive()
 {
-	return isPureCc3Active() && !cc3CampaignUiOld();
+	return (isPureCc3Active() && !cc3CampaignUiOld()) || Sage::kwCampaignMissionsOn();
 }
 
 namespace
@@ -1990,6 +1990,9 @@ std::string inferCc3IntelFaction(const std::string &catId)
 	if (low.find("alien") != std::string::npos || low.find("scrin") != std::string::npos)
 		return "Alien";
 	if (low.find("nod") != std::string::npos)
+		return "NOD";
+	if ((TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath) ||
+	    Sage::currentGame() == Sage::Game::KanesWrath)
 		return "NOD";
 	return "GDI";
 }
@@ -2685,7 +2688,7 @@ bool resetSideCampaignProgress(const char *faction, bool testFile)
 		}
 		prefs.setInt(campIniKey(tag, "mission"), 1);
 	}
-	if (Sage::cc3CampaignMissionsOn() && !testFile)
+	if (Sage::tiberiumCampaignMissionsOn() && !testFile)
 		RA3CampaignData5::clearCampaignFlags();
 	return prefs.write() != FALSE;
 }

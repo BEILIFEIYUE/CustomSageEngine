@@ -203,7 +203,7 @@ Bool scriptSwitchOn(const char *oldSwitch)
 }
 Bool scopeOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SCOPE_OLD")); }
 Bool firstEvalOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_FIRSTEVAL_OLD")); }
-Bool sage2ScriptsOn() { return Sage::isRedAlert3Family() || Sage::cc3CampaignMissionsOn(); }
+Bool sage2ScriptsOn() { return Sage::isRedAlert3Family() || Sage::tiberiumCampaignMissionsOn(); }
 /// not set: the frame a script with a pause is asked first, and the team its conditions name, are settled as the map starts (0x57F610)
 Bool preparedOn() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_PREPARE_OLD")); }
 /// not set: flags, counters and timers down to the last detail (0x58B390, 0x58AF90, 0x58AEC0, 0x591820, 0x600A80)
@@ -231,7 +231,7 @@ Bool teamScriptsOn() { return scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TEAM_
 Bool ra3RulesOn()
 {
 	return TheGlobalData && TheGlobalData->m_ra3Only
-		&& ((RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family()) || Sage::cc3CampaignMissionsOn());
+		&& ((RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family()) || Sage::tiberiumCampaignMissionsOn());
 }
 Bool rauParityOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RAU_SCRIPT_PARITY_OLD")); }
 Bool coopNoStandInOn() { return ra3RulesOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COOP_NO_STANDIN_OLD")); }
@@ -500,6 +500,8 @@ struct MapScriptState
 	std::string scriptResult;		// "victory" or "defeat"
 	UnsignedInt pendingExitFrame = 0;
 	Bool exitTriggered = FALSE;
+	Bool hasIgnoreSkirmishVictoryOverride = FALSE;	///< (KW 1.02 0x0051E030 / 0x0053AAAD: SET_IGNORE_SKIRMISH_VICTORY_CONDITIONS)
+	Bool ignoreSkirmishVictory = FALSE;
 	std::set<ObjectID> autoAcquireUnits;	///< who may pick AUTO_ACQUIRABLE_BY_AI targets by himself (Object +0x4DD)
 	std::set<Int> autoAcquirePlayers;		///< all of these players' units too (+0x109)
 	Bool computerPowersPaused = FALSE;		///< while a scene has the input off
@@ -601,6 +603,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.cameraLocked = FALSE;
 	st.selectionLocked = FALSE;
 	st.upperSidebarHidden = FALSE;
+	st.hasIgnoreSkirmishVictoryOverride = FALSE;
+	st.ignoreSkirmishVictory = FALSE;
 	st.activeImpassableAreas.clear();
 	st.closeAreasAgain = FALSE;
 	st.saveAsked.clear();
@@ -924,7 +928,7 @@ Bool isPointInsideTrigger(const Coord3D &pos, PolygonTrigger *trig)
 	ICoord3D pt;
 	// (85AB20's callers, E1) without the fraction. GGC_RA3_AREA_POINT_OLD=1: the nearest whole number
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AREA_POINT_OLD");
-	if (((RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame()) || Sage::cc3CampaignMissionsOn()) && !(old != nullptr && old[0] == '1'))
+	if (((RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame()) || Sage::tiberiumCampaignMissionsOn()) && !(old != nullptr && old[0] == '1'))
 	{
 		pt.x = (Int)pos.x;
 		pt.y = (Int)pos.y;
@@ -3685,7 +3689,7 @@ Int activeMapBorderIndex()
 
 Bool mapBordersOn()
 {
-	return (RA3Pathfinder::ra3Rules4Game() || Sage::cc3CampaignMissionsOn()) && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_MAP_BORDER_OLD"));
+	return (RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumCampaignMissionsOn()) && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_MAP_BORDER_OLD"));
 }
 
 Bool placeMapArea(Region3D &extent, Bool all)
@@ -3870,7 +3874,7 @@ Int specialPowerAvailabilityForPlayer(const Player *player, const char *powerNam
 
 Bool campaignScriptsP5On()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (!RA3Pathfinder::ra3Rules4Game() && !Sage::cc3CampaignMissionsOn()))
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (!RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumCampaignMissionsOn()))
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD");
 	if (old && old[0] == '1')
@@ -3942,6 +3946,8 @@ Bool getFlag( const char *name, Bool &value )
 
 Bool decideVictoryAlone()
 {
+	if (Sage::kwCampaignMissionsOn() && state().hasIgnoreSkirmishVictoryOverride)
+		return state().ignoreSkirmishVictory;
 	if (uprisingRules() && TheGameLogic && TheGameLogic->isInSkirmishGame())
 		return FALSE;
 	return hasRA3Scripts() || RA3Tutorial::isActive();
@@ -4593,7 +4599,7 @@ Bool ownsTeamScripts()
 void forgetTeam(const Team &team)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_GONE_OLD");
-	if ((Sage::tiberiumGame() && !Sage::cc3CampaignMissionsOn()) || (old != nullptr && old[0] == '1'))
+	if ((Sage::tiberiumGame() && !Sage::tiberiumCampaignMissionsOn()) || (old != nullptr && old[0] == '1'))
 		return;
 	MapScriptState &st = state();
 	std::vector<SequentialChain> &sequences = st.sequences;

@@ -423,9 +423,12 @@ void beginMission(int index1Based)
 	g_victoryRecorded = false;
 }
 
+static UnsignedInt g_kwRadarMovieEndFrame = 0;
+
 void resetMissionState()
 {
 	RA3CampaignData5::clearHotSpotMarkers(false);
+	g_kwRadarMovieEndFrame = 0;
 	const bool keepWas = g_state.wasTutorial;
 	const int keepLast = g_state.lastLesson;
 	g_state = State();
@@ -474,11 +477,30 @@ static std::string subtitleNameOf(const char *movieName)
 	return n;
 }
 
-/// (0xB18C00, 0xAA9100) a film's lines go to the subtitles' panel, each at its time
-static void queueMovieSubtitles(const char *movieName)
+/// (0xB18C00, 0xAA9100; KW 1.02 0x0082B06B, 0x00490086, E1) a film's lines go to the subtitles' panel, each at its time
+static unsigned queueMovieSubtitles(const char *movieName)
 {
+	if (Sage::kwCampaignMissionsOn() && movieName && *movieName)
+	{
+		// KW 1.02 0x0082B06B & 0x00490086 (E1): RadarImpl::MovieLayer::Impl::onPlayRadarMovie fetches
+		// "DIALOGEVENT:" + movieName + "SubTitle", where each [seconds] prefix is a delta delay between lines.
+		const std::string kwKey = std::string("DIALOGEVENT:") + movieName + "SubTitle";
+		const std::vector<RA3Profile::MovieSubtitle> kwParts = RA3Profile::timedSubtitles(kwKey);
+		if (!kwParts.empty())
+		{
+			double cumSec = 0.0;
+			for (size_t i = 0; i < kwParts.size(); ++i)
+			{
+				cumSec += kwParts[i].startTime;
+				if (RA3Options::showSubtitles())
+					g_pendingSubtitles.push_back({static_cast<unsigned>(cumSec * 1000.0 + 0.5), kwKey + "#" + std::to_string(i + 1)});
+			}
+			const double lastLen = std::max(4.0, kwParts.back().endTime - kwParts.back().startTime);
+			return static_cast<unsigned>((cumSec + lastLen) * 1000.0 + 0.5);
+		}
+	}
 	if (!RA3Options::showSubtitles())
-		return;
+		return 0;
 	const std::string base = "SUBTITLE:" + subtitleNameOf(movieName);
 	for (int idx = 0; idx < 100; ++idx)
 	{
@@ -494,6 +516,7 @@ static void queueMovieSubtitles(const char *movieName)
 	}
 	std::stable_sort(g_pendingSubtitles.begin(), g_pendingSubtitles.end(),
 		[](const PendingSubtitle &a, const PendingSubtitle &b) { return a.dueMs < b.dueMs; });
+	return 0;
 }
 
 /// 0xA9AF50: their time does not run while the game is paused; each stays as long as the other lines (0xA86FD0 leaves its length out)
@@ -586,7 +609,9 @@ void update()
 	if (g_state.radarMoviePlaying && !g_state.radarMovie.empty())
 	{
 		const bool headless = TheGlobalData && TheGlobalData->m_headless;
-		if (headless || !RA3Movie::shown() || RA3Movie::ended())
+		const bool kwSubHold = !headless && !RA3Movie::shown() && Sage::kwCampaignMissionsOn()
+			&& g_kwRadarMovieEndFrame > 0 && frame < g_kwRadarMovieEndFrame;
+		if (!kwSubHold && (headless || !RA3Movie::shown() || RA3Movie::ended()))
 			notifyMovieFinished(g_state.radarMovie.c_str());
 	}
 
@@ -620,10 +645,11 @@ void update()
 
 void onGameReset()
 {
-	if (Sage::cc3CampaignMissionsOn() && RA3CampaignData5::isMissionActive())
+	if (Sage::tiberiumCampaignMissionsOn() && RA3CampaignData5::isMissionActive())
 		RA3CampaignData5::captureMissionEndObjectives();
 	RA3CampaignData5::clearHotSpotMarkers(false);
 	g_pendingSubtitles.clear();
+	g_kwRadarMovieEndFrame = 0;
 	if (g_state.active)
 	{
 		if (g_state.radarMoviePlaying)
@@ -768,7 +794,9 @@ void hideTutorialText()
 bool movieSubtitleText(const std::string &keyOrText, std::string &out)
 {
 	const size_t mark = keyOrText.rfind('#');
-	if (mark == std::string::npos || keyOrText.compare(0, 9, "SUBTITLE:") != 0)
+	const bool isSubtitleKey = keyOrText.compare(0, 9, "SUBTITLE:") == 0
+		|| (Sage::kwCampaignMissionsOn() && _strnicmp(keyOrText.c_str(), "DIALOGEVENT:", 12) == 0);
+	if (mark == std::string::npos || !isSubtitleKey)
 		return false;
 	const std::vector<RA3Profile::MovieSubtitle> parts = RA3Profile::timedSubtitles(keyOrText.substr(0, mark));
 	const size_t n = static_cast<size_t>(atoi(keyOrText.c_str() + mark + 1));
@@ -1794,11 +1822,19 @@ void playRadarMovie(const char *movieName)
 {
 	if (!movieName || !*movieName)
 		return;
+	g_kwRadarMovieEndFrame = 0;
 	g_state.radarMovie = movieName;
 	g_state.finishedVideos.erase(Sage::lowerCase(movieName));
 	const bool fastMedia = getenv("RA3_TUTORIAL_FAST_AUDIO") && getenv("RA3_TUTORIAL_FAST_AUDIO")[0] == '1';
 	if ((TheGlobalData && TheGlobalData->m_headless) || fastMedia)
 	{
+		if (Sage::kwCampaignMissionsOn())
+		{
+			// KW 1.02 0x0053C06B -> 0x0053983F (E1): defer completion to RA3Tutorial::update() between logic frames
+			// so downstream scripts in the same ScriptList pass do not steal HAS_FINISHED_VIDEO before top-of-list scripts.
+			g_state.radarMoviePlaying = true;
+			return;
+		}
 		g_state.radarMoviePlaying = false;
 		g_state.finishedVideos.insert(Sage::lowerCase(movieName));
 		return;
@@ -1810,6 +1846,16 @@ void playRadarMovie(const char *movieName)
 	}
 	else
 	{
+		if (Sage::kwCampaignMissionsOn())
+		{
+			const unsigned subMs = queueMovieSubtitles(movieName);
+			const UnsignedInt nowFrame = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+			g_kwRadarMovieEndFrame = subMs > 0
+				? (nowFrame + static_cast<UnsignedInt>((subMs * LOGICFRAMES_PER_SECOND + 999u) / 1000u))
+				: 0u;
+			g_state.radarMoviePlaying = true;
+			return;
+		}
 		g_state.radarMoviePlaying = false;
 		g_state.finishedVideos.insert(Sage::lowerCase(movieName));
 		// (ours: an installation without its films still has what is said in them)
@@ -1823,7 +1869,10 @@ void notifyMovieFinished(const char *movieName)
 	if (!key.empty())
 		g_state.finishedVideos.insert(key);
 	if (!movieName || !*movieName || _stricmp(g_state.radarMovie.c_str(), movieName) == 0)
+	{
 		g_state.radarMoviePlaying = false;
+		g_kwRadarMovieEndFrame = 0;
+	}
 }
 
 void setProposition(const char *name, bool on)
