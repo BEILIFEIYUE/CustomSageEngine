@@ -310,6 +310,16 @@ void RA3FXParticleSystemManager::pauseSystem(uint32_t id, bool paused)
 		s->paused = paused;
 }
 
+void RA3FXParticleSystemManager::scaleSystem(uint32_t id, const float velocity[3], float count)
+{
+	if (RA3FXParticleSystem *s = findSystem(id))
+	{
+		for (int k = 0; k < 3; ++k)
+			s->velocityScale[k] = velocity[k];
+		s->countScale = count;
+	}
+}
+
 bool RA3FXParticleSystemManager::isAlive(uint32_t id)
 {
 	return findSystem(id) != nullptr;
@@ -341,6 +351,8 @@ void RA3FXParticleSystemManager::emitParticle(RA3FXParticleSystem &s, float crea
 	}
 	if (t.velocityModule)
 		t.velocityModule->sampleVelocity(s, t.volumeModule.get(), pos, vel);
+	for (int k = 0; k < 3; ++k)
+		vel[k] *= s.velocityScale[k];		// (6BB0A0, E1)
 
 	RA3FXParticle p;
 	float wp[3], wv[3];
@@ -428,7 +440,8 @@ bool RA3FXParticleSystemManager::updateSystem(RA3FXParticleSystem &s, float dtFr
 		while (s.nextBurst <= s.age && !(t.oneShot && s.bursts > 0) &&
 		       (t.systemLifetime <= 0.0f || s.nextBurst < s.start + t.systemLifetime))
 		{
-			const int count = (int)floorf(s.sample(t.burstCount) + 0.5f);
+			const int whole = (int)floorf(s.sample(t.burstCount) + 0.5f);
+			const int count = s.countScale == 1.0f ? whole : (int)(whole * s.countScale);		// (6BF1F0, E1 + E2: cut, not rounded)
 			const float created = clockFrame - (s.age - s.nextBurst);
 			if (spread)
 			{

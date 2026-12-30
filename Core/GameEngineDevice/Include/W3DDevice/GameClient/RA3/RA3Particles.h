@@ -76,6 +76,8 @@ void stop(SystemId id);
 /// (2026-10-28) a system stops emitting for now (its particles go on), or goes on (as Zero Hour's ParticleSystem::stop,
 /// start: a hidden drawable's, one in the fog)
 void pause(SystemId id, bool paused);
+/// what the velocity (along the system's own axes) and the number of its particles made from now on are multiplied by
+void scale(SystemId id, const float velocity[3], float count);
 /// whether it still emits or has particles
 bool alive(SystemId id);
 

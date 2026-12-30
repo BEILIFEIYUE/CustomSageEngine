@@ -18,6 +18,7 @@
 
 // RA3ModelDraw.cpp -- see RA3ModelDraw.h.
 
+#include <array>
 #include <windows.h>
 #include "Common/SageTextCase.h"
 #include "Common/LogicSwitch.h"
@@ -439,8 +440,7 @@ struct DrawStates
 		int terrainClass = 0;
 		Conditions reqCond;
 		ModelConditionFlags forbidCond;
-		const RA3Particles::Template *leftSys = nullptr;
-		const RA3Particles::Template *rightSys = nullptr;
+		const RA3Particles::Template *system = nullptr;		// one at each track's bone
 	};
 	bool isTruck = false;
 	std::string tireBones[16]; // 0..5 steered front pairs (LF,RF,LF2,RF2,MLF,MRF), 6..15 rear/mid pairs (LR,RR,LR2,RR2,MLR,MRR,MLM,MRM,MLM2,MRM2)
@@ -1196,7 +1196,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			{
 				const Sage::TokenObject root = Sage::TokenObject::root(*tpm);
 				ds->terrainParticleAccelMult = root.getFloat("AccelerationMultiplier", 1.0f);
-				for (const Sage::TokenObject &en : root.list("Entry"))
+				for (const Sage::TokenObject &en : root.list("Mapping"))
 				{
 					DrawStates::TerrainParticleEntry pe;
 					pe.terrainClass = en.getInt("TerrainClass", 0);
@@ -1214,11 +1214,9 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 						if (bit >= 0)
 							pe.forbidCond.set(bit);
 					}
-					if (const Sage::Asset *la = reference(en, "LeftTrackParticleSystem", "FXParticleSystemTemplate"))
-						pe.leftSys = RA3Particles::findTemplate(la->instanceId);
-					if (const Sage::Asset *ra = reference(en, "RightTrackParticleSystem", "FXParticleSystemTemplate"))
-						pe.rightSys = RA3Particles::findTemplate(ra->instanceId);
-					if (pe.reqCond.reachable && (pe.leftSys || pe.rightSys))
+					if (const Sage::Asset *a = reference(en, "ParticleSystem", "FXParticleSystemTemplate"))
+						pe.system = RA3Particles::findTemplate(a->instanceId);
+					if (pe.reqCond.reachable && pe.system)
 						ds->terrainParticles.push_back(pe);
 				}
 			}
@@ -2324,6 +2322,8 @@ struct Runtime
 	std::vector<ArticulationState> articulations;
 	RA3Particles::SystemId terrainLeftSys = 0, terrainRightSys = 0;
 	const RA3Particles::Template *terrainLeftTmpl = nullptr, *terrainRightTmpl = nullptr;
+	/// (909770) the tracks' dust, left and right, for each entry of its TerrainParticleMapping
+	std::vector<std::array<RA3Particles::SystemId, 2>> trackDust;
 	// W3DSpotlightDraw runtime state (0x008F8500, 0x008F81D0)
 	bool spotlightActive = false;
 	ObjectID spotlightTarget = INVALID_ID;
@@ -4428,6 +4428,10 @@ void stopParticles(Runtime &r)
 		RA3Particles::stop(id);
 	r.boneArcs.clear();
 	r.autoParticleMask = 0;
+	for (const std::array<RA3Particles::SystemId, 2> &pair : r.trackDust)
+		for (const RA3Particles::SystemId id : pair)
+			RA3Particles::stop(id);
+	r.trackDust.clear();
 	if (r.terrainLeftSys)
 	{
 		RA3Particles::stop(r.terrainLeftSys);
@@ -5142,6 +5146,61 @@ Bool RA3ModelDraw::leavesCorneringTrackMarks(const Drawable *draw, const Object 
 	const PhysicsBehavior *phys = obj->getPhysics();
 	return (now.test(MODELCONDITION_TURN_LEFT_HIGH_SPEED) || now.test(MODELCONDITION_TURN_RIGHT_HIGH_SPEED)) &&
 	       phys != nullptr && phys->getVelocityMagnitude() / maxSpeed > 0.75f;
+}
+
+/** (909770, 8F3160, 8F2FD0, E1) The dust its tracks raise: for each entry of its TerrainParticleMapping one system at TrackMarksLeftBone and one at
+	TrackMarksRightBone (without the bone, where the object is), which go while it moves on the entry's kind of ground with all of the entry's
+	RequiredModelConditions and none of its ForbiddenModelConditions. The slower it goes the weaker they are; while it gathers speed they are
+	AccelerationMultiplier as strong. GGC_RA3_TREAD_DUST_OLD=1: none, as before */
+static void raiseTrackDust(Runtime &r, const Drawable *draw, const Object *obj, const RA3Render::Xform &world, bool hidden)
+{
+	static const bool s_old = getenv("GGC_RA3_TREAD_DUST_OLD") && getenv("GGC_RA3_TREAD_DUST_OLD")[0] == '1';
+	if (s_old || Sage::tiberiumGame() || draw == nullptr || r.model == nullptr)
+		return;
+	const std::vector<DrawStates::TerrainParticleEntry> &entries = r.states->terrainParticles;
+	Coord3D drawn;
+	const bool dragged = RA3WeaponStatuses::isOn(obj, "IS_BEING_DRAGGED") && RA3ObjectExtension::speedToNext(obj, drawn);
+	const PhysicsBehavior *physics = obj->getPhysics();
+	const float perSecond = (dragged ? (float)drawn.length() : physics != nullptr ? (float)physics->getVelocityMagnitude() : 0.0f) * (float)LOGICFRAMES_PER_SECOND;
+	const float speed = perSecond / 15.0f;		// (in one of the original's frames)
+	const bool goes = !hidden && speed > 0.0001f;
+	if (r.trackDust.size() != entries.size())
+	{
+		if (!goes)
+			return;
+		r.trackDust.assign(entries.size(), {});
+	}
+	const ModelConditionFlags &now = draw->getModelConditionFlags();
+	const int ground = goes ? RA3TerrainRender::terrainClassAt(world.t[0], world.t[1]) : 0;
+	const float root = sqrtf(speed), gathers = now.test(MODELCONDITION_ACCELERATE) ? r.states->terrainParticleAccelMult : 1.0f;
+	const float along = std::min(1.0f, root * 0.5f + 0.1f) * gathers, up = std::min(1.0f, root + 0.1f) * gathers;
+	const float velocity[3] = {along, along, up};
+	const std::string *const bones[2] = {&r.states->trackMarksLeftBone, &r.states->trackMarksRightBone};
+	for (size_t i = 0; i < entries.size(); ++i)
+	{
+		const DrawStates::TerrainParticleEntry &entry = entries[i];
+		const bool raised = goes && entry.terrainClass == ground && now.testSetAndClear(entry.reqCond.yes, entry.forbidCond);
+		for (int side = 0; side < 2; ++side)
+		{
+			RA3Particles::SystemId &id = r.trackDust[i][side];
+			if (id && !RA3Particles::alive(id))
+				id = 0;
+			if (!id && !raised)
+				continue;
+			const int pivot = bones[side]->empty() ? -1 : r.model->pivotIndex(*bones[side]);
+			const RA3Render::Xform &at = pivot >= 0 && (size_t)pivot < r.pivots.size() ? r.pivots[pivot] : world;
+			if (!id)
+				id = RA3Particles::create(entry.system, at);
+			else
+				RA3Particles::move(id, at);
+			RA3Particles::pause(id, !raised);
+			RA3Particles::scale(id, velocity, up);
+		}
+	}
+	static const bool s_log = getenv("GGC_RA3_TREAD_DUST_LOG") != nullptr;
+	if (s_log && goes)
+		fprintf(stderr, "[dust] f%u %s %u ground %d speed %.2f velocity %.2f %.2f count %.2f\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+			(unsigned)obj->getID(), ground, speed, along, up, up);
 }
 
 /// (8F4470, E1) whether what it drives on takes marks: the ground itself, not from a garrison or attached to another, no ship; with
@@ -6102,36 +6161,13 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 	leaveTrackMarks(this, r, draw, obj, world);
-	// W3DTruckDraw / W3DTankDraw TreadTerrainParticles (0x008F3160 & 0x008F2FD0)
-	const bool hasExtraDebris = extraCfg && (extraCfg->leftDebrisSys != nullptr || extraCfg->rightDebrisSys != nullptr);
-	if (r.states && (!r.states->terrainParticles.empty() || hasExtraDebris) && obj)
+	// W3DTruckDraw / W3DTankDraw TreadTerrainParticles
+	if (r.states && obj && !r.states->terrainParticles.empty())
+		raiseTrackDust(r, draw, obj, world, particlesHidden);
+	if (extraCfg && obj && (extraCfg->leftDebrisSys != nullptr || extraCfg->rightDebrisSys != nullptr))
 	{
-		Coord3D drawn;		// (8F3160)
-		const bool dragged = RA3WeaponStatuses::isOn(obj, "IS_BEING_DRAGGED") && RA3ObjectExtension::speedToNext(obj, drawn);
-		const float spd = dragged ? (float)drawn.length() * (float)LOGICFRAMES_PER_SECOND :
-			(float)queryObjectSpeedPerFrame(obj, draw) * (float)LOGICFRAMES_PER_SECOND;
-		const RA3Particles::Template *wantL = nullptr, *wantR = nullptr;
-		if (!particlesHidden && spd > 0.1f)
-		{
-			if (!r.states->terrainParticles.empty())
-			{
-				const int tc = RA3TerrainRender::terrainClassAt(world.t[0], world.t[1]);
-				const ModelConditionFlags mcf = drawStateConditions(RA3DrawableExtension::getDrawConditions(draw));
-				for (const auto &pe : r.states->terrainParticles)
-					if ((pe.terrainClass == tc || pe.terrainClass == 0) && mcf.testSetAndClear(pe.reqCond.yes, pe.forbidCond))
-					{
-						wantL = pe.leftSys;
-						wantR = pe.rightSys;
-						if (pe.terrainClass == tc)
-							break;
-					}
-			}
-			else if (hasExtraDebris)
-			{
-				wantL = extraCfg->leftDebrisSys;
-				wantR = extraCfg->rightDebrisSys;
-			}
-		}
+		const bool moves = !particlesHidden && (float)queryObjectSpeedPerFrame(obj, draw) * (float)LOGICFRAMES_PER_SECOND > 0.1f;
+		const RA3Particles::Template *wantL = moves ? extraCfg->leftDebrisSys : nullptr, *wantR = moves ? extraCfg->rightDebrisSys : nullptr;
 		auto syncTrackSys = [&](RA3Particles::SystemId &sid, const RA3Particles::Template *&curT, const RA3Particles::Template *wantT, const std::string &boneName)
 		{
 			if (wantT != curT || (sid && !RA3Particles::alive(sid)))

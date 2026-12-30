@@ -74,6 +74,9 @@ public:
 	float startSizeBonus = 0.0f;
 	float lastAt[3] = {0.0f, 0.0f, 0.0f};
 	bool fresh = true;
+	/// (its +68 .. +76 and +80) what its new particles' velocity, in its own axes, and how many a burst has are multiplied by
+	float velocityScale[3] = {1.0f, 1.0f, 1.0f};
+	float countScale = 1.0f;
 
 	float rand01()
 	{
@@ -106,6 +109,7 @@ public:
 	void moveSystem(uint32_t id, const RA3Render::Xform &where);
 	void stopSystem(uint32_t id);
 	void pauseSystem(uint32_t id, bool paused);
+	void scaleSystem(uint32_t id, const float velocity[3], float count);
 	bool isAlive(uint32_t id);
 	void setSystemTarget(uint32_t id, const float targetPos[3]);
 

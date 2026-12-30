@@ -29,6 +29,19 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-29：复查 draw 段的字段；补上履带和车轮的扬尘（分支 jing-2）
+
+- **来由**：上一条发现 `OkToChangeModelColor` 读了没用，用户要求把 draw 段整个复查一遍。
+- **做法**：SDK 的字段定义、我们的代码、编译后的原版数据三边对照。
+- **补上：履带和车轮的扬尘**。原版 32 个带 `TreadTerrainParticles` 的绘制模块，我们从来没有扬过尘：`TerrainParticleMapping` 的条目叫 `Mapping`，每条一个 `ParticleSystem`，我们读的却是 `Entry` 和左右两个粒子，四个游戏的数据里都没有这些名字。现在照 1.12：
+  - 每条建左右两个粒子，放在 `TrackMarksLeftBone`、`TrackMarksRightBone`，没有这根骨骼就放在物体原点（909770、8FB3A0，E1）。
+  - 车在动，地面类别和条目相同，模型条件符合时才放；同一类别有几条就一起放（8F2FD0，E1）。
+  - 初速和数量随车速变：平面初速 `min(1, √v / 2 + 0.1)`，向上的初速和数量 `min(1, √v + 0.1)`，`v` 是原版一帧走的距离；`ACCELERATE` 时再乘 `AccelerationMultiplier`，数据都是 200%（8F3160；粒子这边 6BB0A0、6BF1F0，E1 + E2）。
+  - `GGC_RA3_TREAD_DUST_OLD=1` 照旧；`GGC_RA3_TREAD_DUST_LOG` 打印每辆车的倍率。泰伯利亚系列不变。
+- **读了没用、也不用补的**：`StaticModelLODMode`（在 1.12 的绘制代码里没找到使用者）、粒子的 `FXAction=SPAWN`（同样没找到，配套的 `FXTrigger` 全是 `NONE`）、贴花的 `MaxHeight` 和 `OverrideLODVisibility`（我们一直画，推断看不出差别）。
+- **数据里没人用的**：`UseProducerTexture`、`MultiPlayerOnly`、`HighDetailOnly`、`ShareAnimation`、`SimilarRestart`、`EmbedPortal`、`LuaEvent` 等。两个游戏的主数据、红警 3 全部战役和教程地图（含各补丁版本，1.9 万多个物体）、起义时刻 76 张地图都没有写过特殊值，EA 的 SDK XML 里也没有。
+- **验证**：3 个将军回放和 6 个场景的校验值不变；教程第 1、3、4 课打通。同一场景开关前后截图对比：起步时扬尘浓，跑稳后回落。没有原版画面可比；CC3 没有跑。
+
 ## 2026-12-29：教程第 2、3 课对照原版的 8 处差别（分支 jing-2）
 
 - **来由**：用户的问题报告第 9–16 条，带原版和我们的截图。
