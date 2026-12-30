@@ -49786,14 +49786,18 @@ MA_API ma_result ma_fader_process_pcm_frames(ma_fader* pFader, void* pFramesOut,
         return MA_INVALID_ARGS;
     }
 
-    /* If the cursor is still negative we need to just copy the absolute number of those frames, but no more than frameCount. */
+    /* If the cursor is still negative we need to hold volumeBeg for those frames, but no more than frameCount. */
     if (pFader->cursorInFrames < 0) {
         ma_uint64 absCursorInFrames = (ma_uint64)0 - pFader->cursorInFrames;
         if (absCursorInFrames > frameCount) {
             absCursorInFrames = frameCount;
         }
 
-        ma_copy_pcm_frames(pFramesOut, pFramesIn, absCursorInFrames, pFader->config.format, pFader->config.channels);
+        if (pFader->volumeBeg == 1) {
+            ma_copy_pcm_frames(pFramesOut, pFramesIn, absCursorInFrames, pFader->config.format, pFader->config.channels);
+        } else {
+            ma_copy_and_apply_volume_and_clip_pcm_frames(pFramesOut, pFramesIn, absCursorInFrames, pFader->config.format, pFader->config.channels, pFader->volumeBeg);
+        }
 
         pFader->cursorInFrames += absCursorInFrames;
         frameCount -= absCursorInFrames;
@@ -49914,9 +49918,9 @@ MA_API float ma_fader_get_current_volume(const ma_fader* pFader)
         return 0.0f;
     }
 
-    /* Any frames prior to the start of the fade period will be at unfaded volume. */
+    /* Any frames prior to the start of the fade period hold volumeBeg. */
     if (pFader->cursorInFrames < 0) {
-        return 1.0f;
+        return pFader->volumeBeg;
     }
 
     /* The current volume depends on the position of the cursor. */
@@ -73265,12 +73269,21 @@ MA_API ma_node_state ma_node_get_state_by_time_range(const ma_node* pNode, ma_ui
     its start time not having been reached yet. Also, the stop time may have also been reached in
     which case it'll be considered stopped.
     */
-    if (ma_node_get_state_time(pNode, ma_node_state_started) > globalTimeBeg) {
-        return ma_node_state_stopped;   /* Start time has not yet been reached. */
-    }
-
-    if (ma_node_get_state_time(pNode, ma_node_state_stopped) <= globalTimeEnd) {
-        return ma_node_state_stopped;   /* Stop time has been reached. */
+    {
+        ma_uint64 startTime = ma_node_get_state_time(pNode, ma_node_state_started);
+        ma_uint64 stopTime  = ma_node_get_state_time(pNode, ma_node_state_stopped);
+        if (startTime >= stopTime) {
+            return ma_node_state_stopped;
+        }
+        if (globalTimeBeg == globalTimeEnd) {
+            if (startTime > globalTimeBeg || stopTime <= globalTimeBeg) {
+                return ma_node_state_stopped;
+            }
+        } else {
+            if (startTime >= globalTimeEnd || stopTime <= globalTimeBeg) {
+                return ma_node_state_stopped;
+            }
+        }
     }
 
     /* Getting here means the node is marked as started and is within its start/stop times. */
@@ -73370,13 +73383,24 @@ static ma_result ma_node_read_pcm_frames(ma_node* pNode, ma_uint32 outputBusInde
     therefore need to offset it by a number of frames to accommodate. The same thing applies for
     the stop time.
     */
-    timeOffsetBeg = (globalTimeBeg < startTime) ? (ma_uint32)(globalTimeEnd - startTime) : 0;
+    timeOffsetBeg = (globalTimeBeg < startTime) ? (ma_uint32)(startTime - globalTimeBeg) : 0;
     timeOffsetEnd = (globalTimeEnd > stopTime)  ? (ma_uint32)(globalTimeEnd - stopTime)  : 0;
+
+    if (timeOffsetBeg >= frameCount || timeOffsetBeg + timeOffsetEnd >= frameCount) {
+        ma_uint32 silentFrames = (timeOffsetBeg < frameCount) ? timeOffsetBeg : frameCount;
+        if (silentFrames > 0 && pFramesOut != NULL) {
+            ma_silence_pcm_frames(pFramesOut, silentFrames, ma_format_f32, ma_node_get_output_channels(pNode, outputBusIndex));
+        }
+        *pFramesRead = silentFrames;
+        return MA_SUCCESS;
+    }
 
     /* Trim based on the start offset. We need to silence the start of the buffer. */
     if (timeOffsetBeg > 0) {
-        ma_silence_pcm_frames(pFramesOut, timeOffsetBeg, ma_format_f32, ma_node_get_output_channels(pNode, outputBusIndex));
-        pFramesOut += timeOffsetBeg * ma_node_get_output_channels(pNode, outputBusIndex);
+        if (pFramesOut != NULL) {
+            ma_silence_pcm_frames(pFramesOut, timeOffsetBeg, ma_format_f32, ma_node_get_output_channels(pNode, outputBusIndex));
+            pFramesOut += timeOffsetBeg * ma_node_get_output_channels(pNode, outputBusIndex);
+        }
         frameCount -= timeOffsetBeg;
     }
 
