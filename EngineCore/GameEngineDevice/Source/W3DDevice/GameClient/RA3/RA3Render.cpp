@@ -2226,49 +2226,41 @@ struct SamplerStatics
 {
 	BindKind bind = BIND_NONE;
 	int fallback = 0;      // 0 none; 1 recolor (black); 2 normal (flat); 3 specular (black)
-	bool built = false;
 };
 
-SamplerStatics &samplerStatics(const RA3FX::Effect &e, unsigned s)
-{
-	static std::map<const RA3FX::Effect *, std::vector<SamplerStatics>> cache;
-	std::vector<SamplerStatics> &v = cache[&e];
-	if (v.empty())
-		v.resize(e.samplerCount);
-	SamplerStatics &c = v[s];
-	if (!c.built)
-	{
-		c.built = true;
-		c.bind = bindKind(e.samplers[s].bind);
-		const char *name = e.samplers[s].texture;
-		if (name)
-		{
-			auto has = [name](const char *what)
-			{
-				for (const char *p = name; *p; ++p)
-					if (_strnicmp(p, what, strlen(what)) == 0)
-						return true;
-				return false;
-			};
-			if (has("Recolor") || _strnicmp(name, "HC", 2) == 0)
-				c.fallback = 1;
-			else if (has("Normal") || has("Bump"))
-				c.fallback = 2;
-			else if (has("Spec"))
-				c.fallback = 3;
-		}
-	}
-	return c;
-}
-
 /// (perf) the per-effect table once per drawPart, not once per sampler: the map find is shared by the
-/// loop's entries
+/// loop's entries. Built whole the first time the effect draws: each sampler's bind address (the strcmp
+/// chain) and fallback texture kind (the substring scan over the sampler's texture name) are static.
 std::vector<SamplerStatics> &samplerTable(const RA3FX::Effect &e)
 {
 	static std::map<const RA3FX::Effect *, std::vector<SamplerStatics>> cache;
 	std::vector<SamplerStatics> &v = cache[&e];
 	if (v.empty())
+	{
 		v.resize(e.samplerCount);
+		for (unsigned s = 0; s < e.samplerCount; ++s)
+		{
+			SamplerStatics &c = v[s];
+			c.bind = bindKind(e.samplers[s].bind);
+			const char *name = e.samplers[s].texture;
+			if (name)
+			{
+				auto has = [name](const char *what)
+				{
+					for (const char *p = name; *p; ++p)
+						if (_strnicmp(p, what, strlen(what)) == 0)
+							return true;
+					return false;
+				};
+				if (has("Recolor") || _strnicmp(name, "HC", 2) == 0)
+					c.fallback = 1;
+				else if (has("Normal") || has("Bump"))
+					c.fallback = 2;
+				else if (has("Spec"))
+					c.fallback = 3;
+			}
+		}
+	}
 	return v;
 }
 
