@@ -257,3 +257,39 @@ team/world/tail 基本不变。
 
 1. **快照阴影裁剪**（6.4 第 2 项，ghost 1.7-2.8 ms）。
 2. 之后 `ui_scripts` 2.1 ms；再往后按 6.4 第 3 项。
+## 八、快照阴影裁剪（2026-12-31，未推送）
+
+目标：6.4/7.4 第 2 项——雾中快照（RA3GhostSnapshot）的阴影 1.7-2.8 ms/帧（约 463 piece/帧，
+而相机里真正可见的只有个位数）。
+
+### 8.1 原因与方案
+
+阴影正交盒由相机视锥的地面投影撑出（RA3Shadows.cpp 的 ground(CORNERS)），覆盖整个相机地面
+区域；快照的阴影视锥剔除又只测 4 个侧面（sidesOnly），于是地图上任何被雾记住的快照只要落进
+这个大矩形就画阴影——多数从未被看见。普通模型不受此影响：doDrawModule（置 m_visibleFrame）
+只对相机视区选出的 drawable 调用（RA3View.cpp 的 drawDrawableCallback/drawInRingCallback），
+即普通模型本来就是"相机可见才投影"。
+
+方案：与普通模型对齐——RA3ModelDraw::renderPass 记录场景 pass 的相机 view（静态
+s_cameraView/s_cameraViewValid，至多落后一帧），RA3GhostSnapshot::drawPieces 在阴影 pass 对每
+个 piece 先做相机视锥完整 6 面剔除（modelInView，radius*1.5+10 的裕量吸收一帧相机移动）。
+相机不可见的快照不再投影；首帧无相机 view 时跳过（与旧画面无可感知差异）。
+
+### 8.2 实测（crush 场景 1280x720 窗口，CSE_RA3_DRAWSTATS=1，两次运行）
+
+| 项 | 7.3 后 | 本轮 |
+|---|---|---|
+| `shadow.ghost` | 1.70(463) | **0.06(0-1)** |
+| `shadow.total` | 4.13 | **2.29-2.42**（terrain 0.14 + models 2.07-2.18） |
+| 阴影 piece 数 | 463 | 0-1（与不透明 pass 的可见快照一致；不透明计数含反射 pass 重复计数） |
+
+### 8.3 验证与备注
+
+- smoketest ALL CHECKS PASSED；ra3luatest 66/0；VK8_DUMP_FRAMES 抓帧目视正常。
+- 已确认 draw->draw()（内部 doDrawModule）只对相机视区的 drawable 调用（RA3View.cpp），故本
+  轮剔除与既有普通模型行为一致；边缘情形（视锥外高物的影子探进画面）与普通模型同等受限。
+- 剩余阴影步 ≈2.3 ms：models 2.1（其中 part 1.16 + pose 0.8 + submit 0.23）、terrain 0.14。
+
+### 8.4 下一步
+
+1. `ui_scripts` 2.1 ms（6.4 第 3 项）；阴影步剩余部分与 7.3 列出的 texture(asset) 查找等。

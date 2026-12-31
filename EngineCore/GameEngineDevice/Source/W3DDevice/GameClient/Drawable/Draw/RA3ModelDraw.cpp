@@ -6636,6 +6636,12 @@ void RA3ModelDraw::applyPostEffects()
 	W3DWorldExtension::get().applyPostEffectsGrade(s_lookup, &fx, curve, exposure);
 }
 
+// (perf) the camera's view of the scene passes: a ghost's shadow is drawn only where the camera sees, as a live model's
+// is (doDrawModule marks the visible frame): the shadow map covers the whole of the camera's ground, so otherwise every
+// fogged snapshot anywhere under it draws its shadow unseen (the last opaque pass's view, at most a frame behind)
+static RA3Render::View s_cameraView;
+static bool s_cameraViewValid = false;
+
 //-------------------------------------------------------------------------------------------------
 void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 {
@@ -6645,6 +6651,8 @@ void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 	updateEnvironment();
 	RA3Render::View view;
 	viewOf(camera, view);
+	s_cameraView = view;
+	s_cameraViewValid = true;
 	// (R10.11) CSE_RA3_VIEWREGION_LOG=1: a model in the view (its bounds at its last place) that the view's region of
 	// drawables left out this frame (W3DView::getAxisAlignedViewRegion); each template once, and how many there were
 	static const bool logMissed = getenv("CSE_RA3_VIEWREGION_LOG") != nullptr;
@@ -9554,6 +9562,11 @@ void RA3GhostSnapshot::drawPieces(const void *viewPtr, Int pass) const
 	for (const Piece &p : *m_pieces)
 	{
 		if (!p.model || (pass == RA3ModelDraw::RENDER_SHADOW && !p.castsShadow))
+			continue;
+		// (perf) a shadow only shows where the camera sees: as a live model's shadow is limited to its visible frame
+		// (doDrawModule), a ghost's is limited to the camera's frustum (the scene pass's view, at most a frame behind);
+		// the shadow map itself covers the whole of the camera's ground, which fogged snapshots far outside the view sit in
+		if (pass == RA3ModelDraw::RENDER_SHADOW && (!s_cameraViewValid || !modelInView(s_cameraView, *p.model, p.transform, false)))
 			continue;
 		if (!modelInView(view, *p.model, p.transform, pass == RA3ModelDraw::RENDER_SHADOW))
 			continue;
