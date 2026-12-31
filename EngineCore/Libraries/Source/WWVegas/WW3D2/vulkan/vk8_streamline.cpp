@@ -709,8 +709,7 @@ void vk8::SlFrameInputs(VkCommandBuffer cmd, const UpscaleInput& in)
             sl::ResourceTag(&velocity, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &scene),
         };
         s.dlssgInputs = GuardedTag(cmd, tags, 2) == sl::Result::eOk;
-        g.boundPipeline = VK_NULL_HANDLE;   // (a copy may have been recorded)
-        g.boundSet      = VK_NULL_HANDLE;
+        InvalidateDrawState();   // (a copy may have been recorded)
     }
 }
 
@@ -807,8 +806,7 @@ bool vk8::DlssDispatch(VkCommandBuffer cmd, const UpscaleInput& in, const Upscal
     const sl::Result rc = GuardedEvaluate(cmd, tags, (uint32_t)(sizeof(tags) / sizeof(tags[0])));
     s.resources = true;
     // DLSS bound its own compute pipelines and descriptor sets.
-    g.boundPipeline = VK_NULL_HANDLE;
-    g.boundSet      = VK_NULL_HANDLE;
+    InvalidateDrawState();
     if (rc != sl::Result::eOk) {
         Trace("  DLSS: evaluation failed (%d); DLSS off", (int)rc);
         s.dlssFailed = true;

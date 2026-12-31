@@ -625,6 +625,55 @@ void vk8::DestroyPipelines()
     DestroyPostPipelines();
 }
 
+void vk8::InvalidateDrawState()
+{
+    g.boundPipeline = VK_NULL_HANDLE;
+    g.boundSet      = VK_NULL_HANDLE;
+    g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
+    g.vpValid = g.scissorValid = g.vbValid = g.ibValid = false;
+}
+
+void vk8::SetViewportAndScissor(VkCommandBuffer cmd, const VkViewport& vp, const VkRect2D& sc)
+{
+    if (!g.vpValid || g.lastVp.x != vp.x || g.lastVp.y != vp.y || g.lastVp.width != vp.width ||
+        g.lastVp.height != vp.height || g.lastVp.minDepth != vp.minDepth || g.lastVp.maxDepth != vp.maxDepth) {
+        g_api.CmdSetViewport(cmd, 0, 1, &vp);
+        g.lastVp = vp;
+        g.vpValid = true;
+    }
+    if (!g.scissorValid || g.lastScissor.offset.x != sc.offset.x || g.lastScissor.offset.y != sc.offset.y ||
+        g.lastScissor.extent.width != sc.extent.width || g.lastScissor.extent.height != sc.extent.height) {
+        g_api.CmdSetScissor(cmd, 0, 1, &sc);
+        g.lastScissor = sc;
+        g.scissorValid = true;
+    }
+}
+
+void vk8::BindVertexBuffers(VkCommandBuffer cmd, uint32_t count, const VkBuffer* buffers, const VkDeviceSize* offsets)
+{
+    if (count <= 2 && g.vbValid && g.lastVbCount == count) {
+        bool same = true;
+        for (uint32_t i = 0; i < count; ++i)
+            if (g.lastVbBuffer[i] != buffers[i] || g.lastVbOffset[i] != offsets[i]) { same = false; break; }
+        if (same) return;
+    }
+    g_api.CmdBindVertexBuffers(cmd, 0, count, buffers, offsets);
+    if (count > 2) { g.vbValid = false; return; }
+    g.vbValid = true;
+    g.lastVbCount = count;
+    for (uint32_t i = 0; i < count; ++i) { g.lastVbBuffer[i] = buffers[i]; g.lastVbOffset[i] = offsets[i]; }
+}
+
+void vk8::BindIndexBuffer(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, VkIndexType type)
+{
+    if (g.ibValid && g.lastIbBuffer == buffer && g.lastIbOffset == offset && g.lastIbType == type) return;
+    g_api.CmdBindIndexBuffer(cmd, buffer, offset, type);
+    g.ibValid = true;
+    g.lastIbBuffer = buffer;
+    g.lastIbOffset = offset;
+    g.lastIbType = type;
+}
+
 void vk8::ResetFrameDescriptors()
 {
     for (VkDescriptorPool pool : g.descriptorPools) g_api.ResetDescriptorPool(g.device, pool, 0);
@@ -705,10 +754,30 @@ static void TraceDraw(const VK8_DrawCall* c)
     }
 }
 
+// (VK8_DRAW_STATS=1) accumulates the time a draw call spends in the backend.
+struct StatTimer {
+    bool on, drawStat;
+    LARGE_INTEGER t0 = {};
+    explicit StatTimer(bool isDraw) : on(g.drawStats), drawStat(isDraw) {
+        if (!on) return;
+        QueryPerformanceCounter(&t0);
+        if (drawStat) ++g.drawStatCalls; else ++g.progStatCalls;
+    }
+    ~StatTimer() {
+        if (!on) return;
+        LARGE_INTEGER t1;
+        QueryPerformanceCounter(&t1);
+        const unsigned long long d = (unsigned long long)(t1.QuadPart - t0.QuadPart);
+        if (drawStat) g.drawStatOpc += d; else g.progStatOpc += d;
+    }
+};
+
 int vk8::DrawImpl(const VK8_DrawCall* c)
 {
     if (!g.ready || !c) return 0;
+    StatTimer stat(true);
     TraceDraw(c);
+    if (g.uploadOpen && !FlushUploads()) { ++g.droppedDraws; return 0; }   // (uploads recorded while the frame is open)
 
     const VK8_VertexLayout& L = c->layout;
     const unsigned posBytes = L.positionType == VK8_POSITION_XYZRHW ? 16u : 12u;
@@ -834,10 +903,8 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     // Temporal AA: the scene moves by a sub-pixel offset every frame.  Vertices
     // already in window pixels (XYZRHW) are screen overlays and stay put.
     if (InScenePass() && L.positionType != VK8_POSITION_XYZRHW) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
-    g_api.CmdSetViewport(cmd, 0, 1, &vp);
-
     VkRect2D scissor = TargetRect((int)vx, (int)vy, (int)(vx + vw), (int)(vy + vh));
-    g_api.CmdSetScissor(cmd, 0, 1, &scissor);
+    SetViewportAndScissor(cmd, vp, scissor);
 
     // Dynamic state the pipelines declare must be set before drawing.  It is
     // cheap, so set it whenever it changes rather than tracking the pipeline.
@@ -854,10 +921,10 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
 
     const VkBuffer     vb       = gvb ? gvb->buffer : g.ring;
     const VkDeviceSize vbOffset = gvb ? (VkDeviceSize)c->vertexBufferOffset : voff;
-    g_api.CmdBindVertexBuffers(cmd, 0, 1, &vb, &vbOffset);
+    BindVertexBuffers(cmd, 1, &vb, &vbOffset);
     if (indexed) {
-        g_api.CmdBindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)c->indexBufferOffset : ioff,
-                                 c->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+        BindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)c->indexBufferOffset : ioff,
+                        c->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
         g_api.CmdDrawIndexed(cmd, c->indexCount, 1, 0, c->baseVertex, 0);
     } else {
         g_api.CmdDraw(cmd, c->vertexCount, 1, 0, 0);

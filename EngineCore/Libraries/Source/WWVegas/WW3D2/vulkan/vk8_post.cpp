@@ -776,8 +776,7 @@ void RecordPass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkPipeline
                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    g.boundPipeline = VK_NULL_HANDLE;
-    g.boundSet      = VK_NULL_HANDLE;
+    InvalidateDrawState();
 }
 
 // Whether this frame needs the full motion vectors: an upscaler that takes them,
@@ -1401,8 +1400,7 @@ void vk8::PostOutlines(VkCommandBuffer cmd)
     g_api.CmdPushConstants(cmd, p.layout2, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(over), over);
     g_api.CmdDraw(cmd, 3, 1, 0, 0);
     g_api.CmdEndRendering(cmd);
-    g.boundPipeline = VK_NULL_HANDLE;
-    g.boundSet      = VK_NULL_HANDLE;
+    InvalidateDrawState();
 
     // the depth buffer back as the passes after this take it (temporal AA, the interface's scope)
     ImageBarrier(cmd, g.depthImage, depthAspect, 0, 1, 1,
@@ -1583,8 +1581,7 @@ void vk8::PostGrade(VkCommandBuffer cmd)
     g_api.CmdPushConstants(cmd, p.gradeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
     g_api.CmdDraw(cmd, 3, 1, 0, 0);
     g_api.CmdEndRendering(cmd);
-    g.boundPipeline = VK_NULL_HANDLE;
-    g.boundSet      = VK_NULL_HANDLE;
+    InvalidateDrawState();
 }
 
 // Frame start (command buffer begun, scene rendering not yet): temporal AA
@@ -1816,8 +1813,7 @@ void vk8::RecordPostProcess(VkCommandBuffer cmd)
     g_api.CmdDraw(cmd, 3, 1, 0, 0);
 
     // The fixed-function draws that follow bind their own pipeline and set.
-    g.boundPipeline = VK_NULL_HANDLE;
-    g.boundSet      = VK_NULL_HANDLE;
+    InvalidateDrawState();
 }
 
 void vk8::DestroyPostPipelines()

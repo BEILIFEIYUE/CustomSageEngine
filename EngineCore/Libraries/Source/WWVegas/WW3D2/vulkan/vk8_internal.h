@@ -332,6 +332,19 @@ struct State {
     VkPipeline      boundPipeline = VK_NULL_HANDLE;
     VkDescriptorSet boundSet = VK_NULL_HANDLE;
     uint32_t        boundStencilRef = 0xFFFFFFFFu, boundStencilMask = 0xFFFFFFFFu, boundStencilWrite = 0xFFFFFFFFu;
+    // Dynamic state known to be recorded into the current command buffer (viewport, scissor,
+    // vertex and index buffer binds): the same values again are not recorded again.  Reset by
+    // InvalidateDrawState() whenever a rendering scope begins or a post-processing pass records
+    // its own pipeline, viewport and vertex buffer.
+    bool            vpValid = false, scissorValid = false, vbValid = false, ibValid = false;
+    VkViewport      lastVp = {};
+    VkRect2D        lastScissor = {};
+    uint32_t        lastVbCount = 0;
+    VkBuffer        lastVbBuffer[2] = {};
+    VkDeviceSize    lastVbOffset[2] = {};
+    VkBuffer        lastIbBuffer = VK_NULL_HANDLE;
+    VkDeviceSize    lastIbOffset = 0;
+    VkIndexType     lastIbType = VK_INDEX_TYPE_UINT16;
 
     // --- draw resources (vk8_draw.cpp) -----------------------------------------
     VkShaderModule        vertShader = VK_NULL_HANDLE;
@@ -387,6 +400,14 @@ struct State {
     VkDeviceMemory  stagingMemory = VK_NULL_HANDLE;
     unsigned char*  stagingPtr = nullptr;
     VkDeviceSize    stagingSize = 0;
+    // (CustomSageEngine) Batched uploads: texture uploads, target clears and buffer copies are
+    // recorded into the upload command buffer while it stays open, and submitted once by
+    // FlushUploads -- when the staging space is needed again, or before anything that reads what
+    // was uploaded (a frame, a draw, a render target).  uploadStagingUsed: bytes of the staging
+    // buffer the open batch has reserved.
+    bool            uploadOpen = false;
+    VkDeviceSize    uploadStagingUsed = 0;
+    unsigned        uploadFlushes = 0;
 
     std::unordered_map<uint64_t, VkSampler> samplers;
 
@@ -416,6 +437,12 @@ struct State {
     VK8_DeviceInfo deviceInfo = {};
     unsigned maxSampleCount = 1;
     char driverName[64] = {};
+    // (VK8_DRAW_STATS=1) time spent inside the draw entry points, to tell the backend's own cost
+    // from what the layers above spend before handing a draw over.
+    bool     drawStats = false;
+    unsigned long long drawStatOpc = 0, progStatOpc = 0;   // QPC ticks, summed over the printed frames
+    unsigned long long drawStatCalls = 0, progStatCalls = 0;
+    unsigned drawStatNext = 300;                           // present count of the next line
 };
 
 extern State g;
@@ -522,11 +549,18 @@ void DestroyDrawResources();
 void DestroyPipelines();
 void ResetFrameDescriptors();
 int  DrawImpl(const VK8_DrawCall* call);
+// Dynamic state recorded into the frame's command buffer for the draws: a new rendering scope
+// (or another pass using the same command buffer) resets what is known to be set (vk8_draw.cpp).
+void InvalidateDrawState();
+void SetViewportAndScissor(VkCommandBuffer cmd, const VkViewport& vp, const VkRect2D& scissor);
+void BindVertexBuffers(VkCommandBuffer cmd, uint32_t count, const VkBuffer* buffers, const VkDeviceSize* offsets);
+void BindIndexBuffer(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, VkIndexType type);
 
 void ProgramStats(unsigned* programs, unsigned* pipelines, unsigned* pools);   // vk8_program.cpp (R7.8 (5))
 void DestroyPrograms();                     // vk8_program.cpp
 void DestroyProgramPipelines();
 void ResetProgramDescriptors();
+void CollectRetiredPrograms(bool all);      // vk8_program.cpp: programs released while no frame can use them
 int  DrawProgramImpl(const VK8_ProgramDraw* draw);
 
 void PostBeginFrame(VkCommandBuffer cmd);   // vk8_post.cpp: frame start (temporal AA targets, jitter)
@@ -664,6 +698,7 @@ void DestroyTarget(VkImage& image, VkImageView& view, VkDeviceMemory& memory);
 bool InitTextureResources();                // vk8_texture.cpp
 void DestroyTextureResources();
 void CollectRetiredTextures(bool all);
+bool FlushUploads();                        // vk8_texture.cpp: submit the uploads recorded so far and wait
 VkSampler GetSampler(const VK8_TextureStage& stage);
 Texture*  TextureFromHandle(VK8_Texture handle);
 // The depth buffer a colour target uses when none is given: made on first use, of its size.

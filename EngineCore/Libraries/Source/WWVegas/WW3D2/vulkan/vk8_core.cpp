@@ -1716,6 +1716,7 @@ static void BeginScenePass(VkCommandBuffer cmd, bool clear)
     ri.pDepthAttachment     = &depth;
     ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
     g_api.CmdBeginRendering(cmd, &ri);
+    InvalidateDrawState();
     g.passSamples = g.msaaSamples;
 }
 
@@ -1730,6 +1731,7 @@ bool vk8::BeginFrame(void)
     }
 
     // (R7.8 (4) -perfReport: how long the CPU waits here for the GPU and for a swapchain image)
+    if (g.uploadOpen && !FlushUploads()) { ++g.acquireFails; return false; }   // batched uploads go before the frame
     LARGE_INTEGER waitStart;
     QueryPerformanceCounter(&waitStart);
     if (!WaitFrame(g.frameSerial, 1000000000ull /* 1s in ns */)) {
@@ -1766,6 +1768,7 @@ bool vk8::BeginFrame(void)
     // textures released while it was in flight can be recycled.
     ResetFrameDescriptors();
     CollectRetiredTextures(false);
+    CollectRetiredPrograms(false);
     EnsureMsaaTargets();
     const bool msaa = g.msaaSamples > 1;
 
@@ -1833,9 +1836,7 @@ bool vk8::BeginFrame(void)
     g.rtDepth       = nullptr;
     g.frameImage    = imageIndex;
     g.frameCmd      = cmd;
-    g.boundPipeline = VK_NULL_HANDLE;
-    g.boundSet      = VK_NULL_HANDLE;
-    g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
+    InvalidateDrawState();
     g.ringUsed      = 0;
     return true;
 }
@@ -1941,6 +1942,7 @@ static void CompositeScene(void)
     ri.pDepthAttachment     = &depth;
     ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
     g_api.CmdBeginRendering(cmd, &ri);
+    InvalidateDrawState();
     if (post) RecordPostProcess(cmd);
     if (post && PostHudlessWanted()) {
         // Frame generation: a copy of the picture before the interface is drawn
@@ -1950,10 +1952,11 @@ static void CompositeScene(void)
         color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         g_api.CmdBeginRendering(cmd, &ri);
+        InvalidateDrawState();
     }
 
     // A new rendering scope: bound pipeline and sets stay valid, dynamic state is set again.
-    g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
+    InvalidateDrawState();
     g.frameInScene = false;
 }
 
@@ -2031,6 +2034,7 @@ static void ResumeWindowPass(VkCommandBuffer cmd)
     ri.pDepthAttachment     = &depth;
     ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
     g_api.CmdBeginRendering(cmd, &ri);
+    InvalidateDrawState();
     g.passSamples = 1;
 }
 
@@ -2040,6 +2044,7 @@ static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
     if (colorHandle && (!color || !color->renderTarget)) return 0;
     if (!color && !g.rtColor) return 1;     // already drawing into the scene / the window
     if (!g.frameOpen && !BeginFrame()) return 0;
+    if (g.uploadOpen && !FlushUploads()) return 0;   // (the target may have been made and cleared by the upload batch)
 
     // the depth buffer: a depth target; the window's (a target of the window's size,
     // as D3D8 shares it); else one of the target's size
@@ -2063,7 +2068,7 @@ static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
     g_api.CmdEndRendering(cmd);
     if (g.rtColor) FinishTarget(cmd);
     PassBarrier(cmd);
-    g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
+    InvalidateDrawState();
     if (!color) {
         if (g.frameInScene) BeginScenePass(cmd, false);
         else ResumeWindowPass(cmd);
@@ -2103,6 +2108,7 @@ static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
     ri.pDepthAttachment     = &da;
     ri.pStencilAttachment   = DepthHasStencil() ? &da : nullptr;
     g_api.CmdBeginRendering(cmd, &ri);
+    InvalidateDrawState();
     g.rtColor     = color;
     g.rtScale     = 1.0f;
     g.rtDepth     = depth;
@@ -2165,6 +2171,7 @@ static int CopySceneColorImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)
     if (!dst || !dst->renderTarget || (dst->format != g.sceneFormat && dst->format != SrgbOfFormat(g.sceneFormat) &&
                                        dst->format != g.targetFormat && dst->format != SrgbOfFormat(g.targetFormat))) return 0;
     if (!g.frameOpen || !g.frameInScene || g.rtColor) return 0;    // only while the scene itself is drawn
+    if (g.uploadOpen && !FlushUploads()) return 0;
     VkCommandBuffer cmd = g.frameCmd;
     g_api.CmdEndRendering(cmd);     // (resolves a multisampled scene into the scene image)
     ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
@@ -2238,6 +2245,7 @@ static int CopySceneDepthImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)
     if (!dst || !dst->renderTarget || dst->depthTarget || dst->view == VK_NULL_HANDLE) return 0;
     if (!g.frameOpen || !g.frameInScene || g.rtColor) return 0;    // only while the scene itself is drawn
     if (!PostDepthCopyReady(*dst)) return 0;
+    if (g.uploadOpen && !FlushUploads()) return 0;
     int x0 = 0, y0 = 0;
     unsigned cw = 0, ch = 0;
     SceneRect(windowRect, x0, y0, cw, ch);
@@ -2760,6 +2768,8 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
         // VK8_AA=<VK8_AntiAliasing>: force an anti-aliasing mode (tests).
         char aa[8] = {};
         if (GetEnvironmentVariableA("VK8_AA", aa, sizeof(aa)) > 0) VK8_SetAntiAliasing(std::atoi(aa));
+        char ds[8] = {};
+        g.drawStats = GetEnvironmentVariableA("VK8_DRAW_STATS", ds, sizeof(ds)) > 0 && ds[0] == '1';
     }
     return 1;
 }
@@ -2995,6 +3005,22 @@ static int PresentImpl(void)
     }
 
     ++g.presentCount;
+    if (g.drawStats && g.presentCount >= g.drawStatNext) {
+        LARGE_INTEGER freq;
+        QueryPerformanceFrequency(&freq);
+        const double msPerTick = 1000.0 / (double)freq.QuadPart;
+        fprintf(stderr, "[vk8] draw stats over %u presents: fixed-function %.3f ms (%llu calls, %.2f us each), "
+                "programs %.3f ms (%llu calls, %.2f us each), upload batches %u\n",
+                300u, (double)g.drawStatOpc * msPerTick, g.drawStatCalls,
+                g.drawStatCalls ? (double)g.drawStatOpc * msPerTick / (double)g.drawStatCalls * 1000.0 : 0.0,
+                (double)g.progStatOpc * msPerTick, g.progStatCalls,
+                g.progStatCalls ? (double)g.progStatOpc * msPerTick / (double)g.progStatCalls * 1000.0 : 0.0,
+                g.uploadFlushes);
+        fflush(stderr);
+        g.drawStatOpc = g.progStatOpc = 0;
+        g.drawStatCalls = g.progStatCalls = 0;
+        g.drawStatNext += 300;
+    }
     if (g.presentCount <= 3)
         Trace("  present #%u (draws %u, dropped %u, MSAA %ux)", g.presentCount, g.drawCount, g.droppedDraws, g.msaaSamples);
     return 1;
@@ -3039,6 +3065,7 @@ extern "C" void VK8_Shutdown(void)
 {
     // Submit whatever was recorded so the acquire semaphore and the command
     // buffer are not left pending when they are destroyed.
+    if (g.ready && g.uploadOpen) FlushUploads();
     if (g.ready && g.frameOpen) VK8_Present();
     g.frameOpen = false;
 
@@ -3129,7 +3156,7 @@ extern "C" const char* VK8_Diagnostics(void)
         "  limits layout     : %s\n"
         "  frames presented  : %u  (acquire failures %u, recreates %u)\n"
         "  draws             : %u  (dropped %u, pipelines %u, ring peak %u KB)\n"
-        "  textures          : %u  (uploads %u, samplers %u, BC %s, depth fmt %d)\n"
+        "  textures          : %u  (uploads %u in %u batches, samplers %u, BC %s, depth fmt %d)\n"
         "  last error        : %s",
         g.ready ? "READY" : "NOT READY",
         g_api.module ? "vulkan-1.dll" : "(not loaded)",
@@ -3142,7 +3169,7 @@ extern "C" const char* VK8_Diagnostics(void)
         d.valid ? (d.limitsValid ? "verified" : "MISMATCH (using safe defaults)") : "n/a",
         g.presentCount, g.acquireFails, g.recreateCount,
         g.drawCount, g.droppedDraws, (unsigned)g.pipelines.size(), (unsigned)(g.ringPeak >> 10),
-        (unsigned)g.textures.size(), g.uploadCount, (unsigned)g.samplers.size(),
+        (unsigned)g.textures.size(), g.uploadCount, g.uploadFlushes, (unsigned)g.samplers.size(),
         g.bcSupported ? "yes" : "no", (int)g.depthFormat,
         g_error[0] ? g_error : "(none)");
 

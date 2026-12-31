@@ -145,19 +145,29 @@ void DestroyTextureNow(Texture* t)
     delete t;
 }
 
-// --- one-shot commands ------------------------------------------------------------
+// --- batched uploads ----------------------------------------------------------------
+// The upload command buffer stays open across uploads: each one records its copy (from its
+// own part of the staging buffer) into it, and vk8::FlushUploads submits the batch and waits
+// when the staging space is needed again or before anything reads what was uploaded.
 VkCommandBuffer BeginUpload()
 {
+    if (g.uploadOpen) return g.uploadCmd;
     g_api.ResetCommandBuffer(g.uploadCmd, 0);
     VkCommandBufferBeginInfo bi = {};
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    return g_api.BeginCommandBuffer(g.uploadCmd, &bi) == VK_SUCCESS ? g.uploadCmd : VK_NULL_HANDLE;
+    if (g_api.BeginCommandBuffer(g.uploadCmd, &bi) != VK_SUCCESS) return VK_NULL_HANDLE;
+    g.uploadOpen = true;
+    return g.uploadCmd;
 }
 
-bool SubmitUploadAndWait()
+bool FlushUploadsImpl()
 {
-    if (g_api.EndCommandBuffer(g.uploadCmd) != VK_SUCCESS) return false;
+    if (!g.uploadOpen) return true;
+    g.uploadOpen = false;
+    const bool ended = g_api.EndCommandBuffer(g.uploadCmd) == VK_SUCCESS;
+    g.uploadStagingUsed = 0;
+    if (!ended) return false;
     VkCommandBufferSubmitInfo cbi = {};
     cbi.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     cbi.commandBuffer = g.uploadCmd;
@@ -170,6 +180,7 @@ bool SubmitUploadAndWait()
         SetError("vkQueueSubmit2 (texture upload) failed");
         return false;
     }
+    ++g.uploadFlushes;
     return g_api.WaitForFences(g.device, 1, &g.uploadFence, VK_TRUE, 5000000000ull) == VK_SUCCESS;
 }
 
@@ -196,6 +207,23 @@ bool EnsureStaging(VkDeviceSize bytes)
     g.stagingPtr  = static_cast<unsigned char*>(mapped);
     g.stagingSize = size;
     return true;
+}
+
+// Reserves 'bytes' in the staging buffer for one upload and returns where to write them.  A
+// full staging buffer submits what was recorded so far first (the batch copies what is in the
+// staging buffer, so the buffer is only reused after that batch finished); a single upload
+// larger than the whole buffer grows it.
+unsigned char* StagingFor(VkDeviceSize bytes, VkDeviceSize* offset)
+{
+    VkDeviceSize off = AlignUp(g.uploadStagingUsed, 16);
+    if (off + bytes > g.stagingSize) {
+        if (!FlushUploadsImpl()) return nullptr;
+        off = 0;
+        if (!EnsureStaging(bytes)) return nullptr;
+    }
+    *offset = off;
+    g.uploadStagingUsed = off + bytes;
+    return g.stagingPtr + off;
 }
 
 Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, unsigned format, bool cube = false)
@@ -285,8 +313,7 @@ Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, uns
                      VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                      VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     }
-    if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
-    return t;
+    return t;     // (the clear is part of the upload batch; flushed before the texture is drawn)
 }
 
 int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes, unsigned layer = 0)
@@ -299,8 +326,10 @@ int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes, unsig
                  level, (unsigned long long)need, (unsigned long long)bytes);
         return 0;
     }
-    if (!EnsureStaging(need)) return 0;
-    std::memcpy(g.stagingPtr, data, (size_t)need);
+    VkDeviceSize soff = 0;
+    unsigned char* staged = StagingFor(need, &soff);
+    if (!staged) return 0;
+    std::memcpy(staged, data, (size_t)need);
 
     VkCommandBuffer cmd = BeginUpload();
     if (!cmd) return 0;
@@ -312,6 +341,7 @@ int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes, unsig
                  VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                  VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     VkBufferImageCopy region = {};
+    region.bufferOffset                    = soff;
     region.imageSubresource.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource.mipLevel       = level;
     region.imageSubresource.baseArrayLayer = layer;
@@ -322,7 +352,6 @@ int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes, unsig
                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                  VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    if (!SubmitUploadAndWait()) return 0;
     ++g.uploadCount;
     return 1;
 }
@@ -393,7 +422,6 @@ Texture* CreateSolidCube(float r, float gr, float b, float a)
                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                  VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
     return t;
 }
 
@@ -487,8 +515,7 @@ Texture* CreateTargetImpl(unsigned width, unsigned height, bool depth, VkFormat 
     ImageBarrier(cmd, t->image, aspects, 0, 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, TargetRestLayout(*t),
                  VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
-    return t;
+    return t;     // (the clear is part of the upload batch; flushed before the target is drawn into)
 }
 
 // Kept out of the __try functions below: MSVC does not allow objects that
@@ -570,6 +597,7 @@ void vk8::CollectRetiredTextures(bool all)
 void vk8::DestroyTextureResources()
 {
     if (g.device == VK_NULL_HANDLE) return;
+    FlushUploadsImpl();      // (recorded uploads may still use images that are destroyed here)
     CollectRetiredTextures(true);
     for (auto& kv : g.textures) DestroyTextureNow(kv.second);
     g.textures.clear();
@@ -589,6 +617,11 @@ void vk8::DestroyTextureResources()
     if (g.uploadFence != VK_NULL_HANDLE) { g_api.DestroyFence(g.device, g.uploadFence, nullptr); g.uploadFence = VK_NULL_HANDLE; }
     if (g.uploadPool != VK_NULL_HANDLE) { g_api.DestroyCommandPool(g.device, g.uploadPool, nullptr); g.uploadPool = VK_NULL_HANDLE; }
     g.uploadCmd = VK_NULL_HANDLE;
+}
+
+bool vk8::FlushUploads()
+{
+    return FlushUploadsImpl();
 }
 
 Texture* vk8::TextureFromHandle(VK8_Texture handle)
@@ -846,11 +879,14 @@ extern "C" int VK8_UploadBuffer(VK8_Buffer buffer, size_t offset, const void* da
     // caller never uploads into a buffer the open frame has already used.
     const uint64_t busy = std::min<uint64_t>(b->lastUse, g.frameSerial);
     if (busy && !WaitFrame(busy, 2000000000ull)) return 0;
-    if (!EnsureStaging(bytes)) return 0;
-    std::memcpy(g.stagingPtr, data, bytes);
+    VkDeviceSize soff = 0;
+    unsigned char* staged = StagingFor(bytes, &soff);
+    if (!staged) return 0;
+    std::memcpy(staged, data, bytes);
     VkCommandBuffer cmd = BeginUpload();
     if (!cmd) return 0;
     VkBufferCopy region = {};
+    region.srcOffset = soff;
     region.dstOffset = offset;
     region.size      = bytes;
     g_api.CmdCopyBuffer(cmd, g.staging, b->buffer, 1, &region);
@@ -865,10 +901,9 @@ extern "C" int VK8_UploadBuffer(VK8_Buffer buffer, size_t offset, const void* da
     di.memoryBarrierCount = 1;
     di.pMemoryBarriers    = &mb;
     g_api.CmdPipelineBarrier2(cmd, &di);
-    if (!SubmitUploadAndWait()) return 0;
     ++g.bufferUploads;
     g.bufferUploadBytes += bytes;
-    return 1;
+    return 1;   // (the copy is part of the upload batch; flushed before the next frame or draw)
 }
 
 extern "C" void VK8_DestroyBuffer(VK8_Buffer buffer)

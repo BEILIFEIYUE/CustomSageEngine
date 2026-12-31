@@ -41,6 +41,10 @@ struct Program {
 
 std::unordered_map<uint64_t, Program*> g_programs;
 uint64_t g_nextProgram = 1;
+// (CustomSageEngine) Programs destroyed while a frame could still be using them: freed by
+// CollectRetiredPrograms once that frame finished (like the retired textures), instead of
+// waiting for the whole device to go idle in VK8_DestroyProgram.
+std::vector<std::pair<Program*, uint64_t>> g_retiredPrograms;
 
 const uint32_t kSetsPerPool = 1024;
 std::vector<VkDescriptorPool> g_pools;     // reset every frame
@@ -358,6 +362,16 @@ void DestroyProgramNow(Program* p)
     delete p;
 }
 
+void CollectRetiredProgramsNow(bool all)
+{
+    size_t keep = 0;
+    for (auto& r : g_retiredPrograms) {
+        if (all || r.second <= g.frameSerial) DestroyProgramNow(r.first);
+        else g_retiredPrograms[keep++] = r;
+    }
+    g_retiredPrograms.resize(keep);
+}
+
 VK8_Program CreateProgramImpl(const void* vsCode, size_t vsBytes, const void* fsCode, size_t fsBytes,
                               unsigned samplerCount, const unsigned* kinds)
 {
@@ -416,12 +430,22 @@ VK8_Program CreateProgramImpl(const void* vsCode, size_t vsBytes, const void* fs
 // ---------------------------------------------------------------------------
 // backend-internal
 // ---------------------------------------------------------------------------
+void vk8::CollectRetiredPrograms(bool all)
+{
+    CollectRetiredProgramsNow(all);
+}
+
 void vk8::DestroyProgramPipelines()
 {
     if (g.device == VK_NULL_HANDLE) return;
     for (auto& kv : g_programs) {
         for (auto& pk : kv.second->pipelines) g_api.DestroyPipeline(g.device, pk.second, nullptr);
         kv.second->pipelines.clear();
+    }
+    // (the retired ones were built for the same swapchain formats)
+    for (auto& r : g_retiredPrograms) {
+        for (auto& pk : r.first->pipelines) g_api.DestroyPipeline(g.device, pk.second, nullptr);
+        r.first->pipelines.clear();
     }
 }
 
@@ -440,6 +464,7 @@ void vk8::ResetProgramDescriptors()
 void vk8::DestroyPrograms()
 {
     if (g.device == VK_NULL_HANDLE) return;
+    CollectRetiredPrograms(true);
     for (auto& kv : g_programs) DestroyProgramNow(kv.second);
     g_programs.clear();
     for (VkDescriptorPool pool : g_pools) g_api.DestroyDescriptorPool(g.device, pool, nullptr);
@@ -450,6 +475,22 @@ void vk8::DestroyPrograms()
 int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
 {
     if (!g.ready || !d) return 0;
+    struct ProgStatTimer {
+        bool on;
+        LARGE_INTEGER t0 = {};
+        ProgStatTimer() : on(g.drawStats) {
+            if (!on) return;
+            QueryPerformanceCounter(&t0);
+            ++g.progStatCalls;
+        }
+        ~ProgStatTimer() {
+            if (!on) return;
+            LARGE_INTEGER t1;
+            QueryPerformanceCounter(&t1);
+            g.progStatOpc += (unsigned long long)(t1.QuadPart - t0.QuadPart);
+        }
+    } stat;
+    if (g.uploadOpen && !FlushUploads()) { ++g.droppedDraws; return 0; }   // (uploads recorded while the frame is open)
     auto it = g_programs.find(d->program);
     if (it == g_programs.end()) { ++g.droppedDraws; return 0; }
     Program& p = *it->second;
@@ -591,15 +632,15 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     vp.x = (float)vx * sx; vp.y = (float)vy * sy; vp.width = (float)vw * sx; vp.height = (float)vh * sy;
     vp.minDepth = minZ; vp.maxDepth = maxZ;
     if (InScenePass()) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
-    g_api.CmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D scissor = TargetRect((int)vx, (int)vy, (int)(vx + vw), (int)(vy + vh));
-    g_api.CmdSetScissor(cmd, 0, 1, &scissor);
+    SetViewportAndScissor(cmd, vp, scissor);
 
     VkBuffer buffers[2] = { gvb ? gvb->buffer : g.ring, g.ring };
     VkDeviceSize offsets[2] = { gvb ? (VkDeviceSize)d->vertexBufferOffset : voff, coff };
-    g_api.CmdBindVertexBuffers(cmd, 0, d->constantCount ? 2 : 1, buffers, offsets);
+    BindVertexBuffers(cmd, d->constantCount ? 2u : 1u, buffers, offsets);
     if (indexed) {
-        g_api.CmdBindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)d->indexBufferOffset : ioff, d->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+        BindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)d->indexBufferOffset : ioff,
+                        d->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
         g_api.CmdDrawIndexed(cmd, d->indexCount, 1, 0, d->baseVertex, 0);
     } else {
         g_api.CmdDraw(cmd, d->vertexCount, 1, 0, 0);
@@ -633,9 +674,12 @@ extern "C" void VK8_DestroyProgram(VK8_Program program)
 {
     auto it = g_programs.find(program);
     if (it == g_programs.end()) return;
-    // The program may be used by the frame being recorded or in flight.
-    if (g.device != VK_NULL_HANDLE) g_api.DeviceWaitIdle(g.device);
-    DestroyProgramNow(it->second);
+    if (g.device == VK_NULL_HANDLE) return;
+    // The program may still be used by the frame being recorded or in flight: it is freed once
+    // that frame finished (CollectRetiredPrograms at the start of a frame), not by waiting for
+    // the whole device to go idle here.  Frames up to frameSerial were submitted; an open frame
+    // becomes serial + 1.
+    g_retiredPrograms.emplace_back(it->second, g.frameSerial + (g.frameOpen ? 1u : 0u));
     g_programs.erase(it);
 }
 
