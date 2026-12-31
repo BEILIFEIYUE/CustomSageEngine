@@ -293,3 +293,39 @@ s_cameraView/s_cameraViewValid，至多落后一帧），RA3GhostSnapshot::drawP
 ### 8.4 下一步
 
 1. `ui_scripts` 2.1 ms（6.4 第 3 项）；阴影步剩余部分与 7.3 列出的 texture(asset) 查找等。
+## 九、勘误与收尾（2026-12-31，未推送）
+
+### 9.1 七章的回归：sampler 表没建就用了（462c1de8b 修复）
+
+7.1 第 5 条的最后一次微调（`samplerTable` 把 map 查找挪出 sampler 循环）引入回归：新函数只把
+vector resize 出来就返回，原来 `samplerStatics` 的惰性构建被挪丢，全表条目停留在默认值
+（bind=BIND_NONE、fallback=0）。后果：引擎绑定纹理（阴影图/迷雾/环境/云）全部不绑，mesh 未
+提供纹理时的 fallback 全部失效——"Recolor/HC" 队伍色 sampler 拿到白色默认纹理，模型队伍色
+异常。当时只跑了统计基准与测试，没有做最终目视检查，漏掉了。
+
+修复：构建循环并回 `samplerTable`（每个 effect 首次绘制时一次建全表），无用的 built 字段删除。
+抓帧确认队伍色、地形、水面、迷雾恢复。教训：**纹理/绑定类改动收尾必须抓帧目视**，性能基准
+和 66 项 Lua 测试都不覆盖画面。性能无回退（part 1.21/1.06 -> 1.24/1.07，噪声内）。
+
+### 9.2 `ui_scripts` 勘误：不是热点，该项撤销
+
+6.4 第 3 项"ui_scripts 2.1 ms"为陈旧数据。-perfReport 现在窗口遭遇战可正常跑（此前的卡住未再
+复现），实测：对局 `cpu_ui_scripts=0.03` ms/帧，主菜单 shell（CSE_PERF_SHELL=1）0.15-0.16 ms。
+打点本身正确（RA3AptRender.cpp 1289 的 PartScope 包住 ui->update）。当时的 2.3-2.6 ms 应是把
+垂直同步等待计入了（shell 测量里 cpu_ui=16.4 ms 但 gpu_ui=3.66，帧被 60 Hz pacing 限住）。
+
+### 9.3 纹理查找改哈希表（a2fb1117c，无可测收益，保留）
+
+`g_textures`/`g_textureSizes` 由 std::map 改 std::unordered_map（指针键无序，失效路径
+forgetMapAssets 的边走边删与关机清空对哈希表同样成立）。实测 part 段无变化：这些 map 查找
+实际开销比预计小。保留（等价代码 + O(1) 查找）。
+
+### 9.4 当前画像与剩余项（perfReport 600，crush 1280x720 窗口）
+
+对局 client_avg=7.27-7.59 ms（fps 117-123，未锁 60）；gpu_frame=1.29，gpu_wait=0.06。
+CPU: views 5.94-6.13（shadows 2.32 + water 1.09-1.16 + models 0.71-0.85 + terrain 0.24-0.26 +
+particles 0.2-0.3）、rest 1.0-1.1、ui_scripts 0.03。
+
+阴影步（[ra3ds]）2.3 ms：part 1.2 + pose 0.8-0.9 + submit 0.23 + terrain 0.14 + ghost 0.07。
+后续若再挖：water 1.1 ms（未查过）、阴影 pose 的 post/anim 细项、rest 1 ms。收益都在
+0.5 ms 量级以下，属边际优化。
