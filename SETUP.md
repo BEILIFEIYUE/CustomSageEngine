@@ -27,7 +27,7 @@ python scripts/win64/fetch-upscalers.py    # 可选：DLSS、FSR 的运行库，
 ```
 
 - 这三样都不进 git，每台机器下载一次。ATL/MFC 是微软的库，不能放进仓库；脚本从微软官方的 VS 安装包里取，包括 VS 2022 已经不带的 MBCS 版 `mfc140.lib`。
-- 子模块 `GeneralsReplays` 是上游的原版录像，编译和下面的测试都用不到，克隆时不用加 `--recursive`。
+- 上游的 `GeneralsReplays` 子模块（零点行动原版录像）已随本次整理移除，克隆不需要 `--recursive`。
 - 红警 3 的着色器已经转换好、放在仓库里（`RA3EffectData.cpp` 等），编译不需要 DXC。
 
 ## 三、编译
