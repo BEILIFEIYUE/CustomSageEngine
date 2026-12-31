@@ -67,13 +67,15 @@ Details: [`xmake/README.md`](xmake/README.md) and
 ## Repository docs
 
 - [`SETUP.md`](SETUP.md) — build and test setup (in Chinese)
+- [`docs/HANDOFF-2026-12-31.md`](docs/HANDOFF-2026-12-31.md) — handover: current state,
+  how to run, recent work, open items (in Chinese)
 - [`docs/ra3/`](docs/ra3/) — RA3-direction engineering docs: the master
   [next-steps tracker](docs/ra3/RA3-NEXT-STEPS.md), the stage 9–14 split plans,
   the [skirmish AI split](docs/ra3/RA3-SKIRMISH-AI-SPLIT.md), map-script notes
 - [`DEVLOG.md`](docs/DEVLOG.md) — development log (historical record, kept verbatim)
 - [`docs/plan/64-bit-port-plan.md`](docs/plan/64-bit-port-plan.md) — the x64 port plan
 - `docs/changes/` — change logs ([2026-10-16](docs/changes/CHANGES-2026-10-16.md), [2026-10-17](docs/changes/CHANGES-2026-10-17.md), [xmake](docs/changes/CHANGES-2026-10-17-xmake.md), [cleanup](docs/changes/CHANGES-2026-10-17-cleanup.md), [pointer](docs/changes/CHANGES-2026-10-17-ptr.md))
-- `docs/audits/` — [memory-management audit](docs/audits/MEMORY-AUDIT-2026-10-17.md)
+- `docs/audits/` — [memory-management audit](docs/audits/MEMORY-AUDIT-2026-10-17.md), [RA3 data-driven / Vulkan / options audit](docs/audits/RA3-DRIVEN-VULKAN-OPTIONS-2026-12-31.md)
 - `docs/navigation/` — [pathfinding redesign](docs/navigation/NAVIGATION-REDESIGN.md), [handoff](docs/navigation/NAVIGATION-HANDOFF.md), [collision audit](docs/navigation/PATHFINDING-COLLISION-AUDIT.md)
 - `docs/gltf/` — [glTF model support](docs/gltf/GLTF.md), [validation](docs/gltf/GLTF_VALIDATION.md)
 - `docs/archive/` — retired material ([upstream testing notes](docs/archive/TESTING-upstream.md), [CC3 handoff](docs/archive/CC3-HANDOFF.md))
