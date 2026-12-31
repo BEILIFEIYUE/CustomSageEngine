@@ -203,3 +203,57 @@
    `modelInView(..., sidesOnly=true)`（不裁近/远平面）且光锥覆盖比屏幕大，绝大多数快照的阴影落在画面外。
    先确认原版是否让雾中快照投影，再按相机视锥预筛（或直接跳过快照的阴影），预计可省 2 ms 以上。
 3. 之后阴影步 ≈ 5.6 → 约 1–1.5 ms 量级，CPU 帧 ~13 ms → ~9–10 ms；`ui_scripts` 2.1 ms 再排后面。
+## 七、drawPart 预解析缓存（2026-12-31，未推送）
+
+目标：6.4 第 1 项——`drawPart` 准备 ≈5.1 ms/帧（1051 次/帧，4.8 us/次）。全部在
+`RA3Render.cpp`，行为不变（同样的参数、同样的绑定，只是不再每帧重新解析）。
+
+### 7.1 改动
+
+1. **findParam 按 effect 索引**（`EffectParams`/`paramsOf`）：效果是进程级静态表，首次访问时把
+   name/bind/semantic 建成三个哈希表（insert 保留首个，与线性扫描的"返回第一个匹配"一致；
+   bind 是 strcmp 精确匹配，name/semantic 是 _stricmp）。多条件查询（无调用点使用）保留原扫描。
+   `Registers::value`、`setConstant`、状态表达式、`EffectDraw` 的查找全部受益。
+2. **applyEnvironment 的参数集按 effect 一次解析**（`EnvironmentParams`/`environmentParams`）：
+   ~25 个 Sas.*/Terrain.*/WW3D.* 参数指针（含 3 组 DirectionalLight_<n>_Color/_Direction）一次性
+   解析，之后每部分只写寄存器。未命中的参数同样缓存（与原来"找不到就不写"一致）。
+3. **顶点布局 + 程序按 (effect, vs, ps) 一次构建**（`Part::DrawCache`）：shader 输入到网格元素的
+   映射（含 2 骨骼 p1/n1 绑定）与 `program(e,vs,ps)`（原来每次 snprintf + map<string> 查找）只建
+   一次，之后拷贝。覆盖 effect 与 part.effect 不同（override）的情况（effect 在键里）。
+4. **网格纹理常量到 sampler 的匹配按 effect 索引**（`samplerForTexture`）：原来每个纹理常量对
+   sampler 名线性 _stricmp，现在一次哈希查表。
+5. **sampler 的引擎绑定与 fallback 按 (effect, sampler) 一次解析**（`bindKind`/`SamplerStatics`/
+   `samplerTable`）：bind 地址的 strcmp 链变成枚举 switch（新增 `BIND_DEPTH_TEXTURE`，与原来
+   drawPart 里的 `WW3D.DepthTexture` strcmp 等价）；fallback 纹理名（Recolor/HC/Normal/Bump/Spec）
+   的子串扫描一次完成。`environmentTexture` 重构为 `bindKind` + `environmentTextureByKind`
+   （terrain/EffectDraw 等其余调用点行为不变）。
+6. **drawPart 的寄存器缓冲复用**（`reusedRegisters`）：原来每次构造 `std::vector<float>`（每部分
+   一次堆分配），渲染单线程、不递归、DrawProgram 返回前已把寄存器拷进上传环，可复用。
+
+### 7.2 实测（crush 场景 1280x720 窗口，CSE_RA3_DRAWSTATS=1，rdtsc 相对占比定位）
+
+准备阶段细分（改动前 -> 后，相对单位，1 单位约 2.6 ns）：env 554 -> 92；kloop 255 -> 180；
+samp 387 -> 约 350；states 36 -> 37（passStates 的字面量状态解析不是瓶颈，未动）；pick 202、
+team/world/tail 基本不变。
+
+| 项 | 6.3 后 | 本轮 |
+|---|---|---|
+| `part` 准备（阴影 809 + 不透明 243 次） | ≈5.09（3.83 + 1.26） | **≈2.95（2.13 + 0.82，-42%）** |
+| `shadow.total` | 5.40 | **4.13**（terrain 0.14 + ghost 1.70(463) + modelrender 2.12(337)） |
+| `modelrender`（pose/view/draw） | 2.54 | 2.12（pose 0.83 / view 0.01 / draw 1.21） |
+
+注：ghost 一项帧间波动较大（1.7-2.8），以 6.4 第 2 项（快照阴影裁剪）单独处理。
+
+### 7.3 验证与备注
+
+- `smoketest.sh` ALL CHECKS PASSED；`-ra3luatest` 66 passed / 0 failed；`VK8_DUMP_FRAMES=200`
+  抓帧目视正常（地形/水面/建筑/队伍色/雷达/HUD）。
+- `-perfReport` 在窗口模式下卡在进局前（K=1 同样，回退本轮改动后同样）：既有环境问题，与本轮
+  无关；fps 对比暂以 `[ra3ds]` 数据为准。
+- 剩余的准备开销：texture(asset) 的 map 查找（每部分每 sampler 一次，可缓存但需处理纹理回收
+  失效，本轮未做）、`pick`/`regs.value`、`passStates` 表达式、提交本身（0.52 ms）。
+
+### 7.4 下一步
+
+1. **快照阴影裁剪**（6.4 第 2 项，ghost 1.7-2.8 ms）。
+2. 之后 `ui_scripts` 2.1 ms；再往后按 6.4 第 3 项。

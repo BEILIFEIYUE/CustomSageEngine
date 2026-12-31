@@ -53,6 +53,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 
@@ -506,16 +507,187 @@ const RA3FX::Effect *findEffect(const std::string &shaderName, bool mesh = false
 	return nullptr;
 }
 
+// (perf) findParam runs dozens of times per drawn part (drawPart, applyEnvironment, the point lights,
+// the state expressions, the material constants): a linear _stricmp scan over the effect's parameters
+// each time. The effects are static tables that live for the whole process, so each effect's lookups
+// are built once and hashed after that. Insert keeps the first of duplicate keys: the scan returned
+// the first parameter that matched, and so does the map.
+struct EffectParams
+{
+	struct CIHash
+	{
+		size_t operator()(const char *s) const
+		{
+			size_t h = 14695981039346656037ull;
+			for (; *s; ++s)
+			{
+				h ^= (unsigned char)tolower((unsigned char)*s);
+				h *= 1099511628211ull;
+			}
+			return h;
+		}
+	};
+	struct CIEq
+	{
+		bool operator()(const char *a, const char *b) const { return _stricmp(a, b) == 0; }
+	};
+	struct ExactHash
+	{
+		size_t operator()(const char *s) const
+		{
+			size_t h = 14695981039346656037ull;
+			for (; *s; ++s)
+			{
+				h ^= (unsigned char)*s;
+				h *= 1099511628211ull;
+			}
+			return h;
+		}
+	};
+	struct ExactEq
+	{
+		bool operator()(const char *a, const char *b) const { return strcmp(a, b) == 0; }
+	};
+	std::unordered_map<const char *, const RA3FX::Param *, CIHash, CIEq> byName;
+	std::unordered_map<const char *, const RA3FX::Param *, ExactHash, ExactEq> byBind;
+	std::unordered_map<const char *, const RA3FX::Param *, CIHash, CIEq> bySemantic;
+	// (perf) the mesh's texture constants match a sampler by its texture name: a _stricmp scan over the
+	// samplers for every texture constant of every part otherwise. The names are static per effect.
+	std::unordered_map<std::string, int> samplerByTexture;    // texture name -> sampler index
+	bool samplersIndexed = false;
+	bool built = false;
+};
+
+EffectParams &paramsOf(const RA3FX::Effect &e)
+{
+	static std::map<const RA3FX::Effect *, EffectParams> cache;
+	EffectParams &c = cache[&e];
+	if (!c.built)
+	{
+		c.built = true;
+		for (unsigned i = 0; i < e.paramCount; ++i)
+		{
+			const RA3FX::Param &p = e.params[i];
+			if (p.name)
+				c.byName.insert({p.name, &p});
+			if (p.bind)
+				c.byBind.insert({p.bind, &p});
+			if (p.semantic)
+				c.bySemantic.insert({p.semantic, &p});
+		}
+	}
+	return c;
+}
+
 const RA3FX::Param *findParam(const RA3FX::Effect &e, const char *name, const char *bind, const char *semantic)
 {
-	for (unsigned i = 0; i < e.paramCount; ++i)
+	if ((name != nullptr) + (bind != nullptr) + (semantic != nullptr) > 1)
 	{
-		const RA3FX::Param &p = e.params[i];
-		if ((name && _stricmp(p.name, name) == 0) || (bind && p.bind && strcmp(p.bind, bind) == 0) ||
-		    (semantic && p.semantic && _stricmp(p.semantic, semantic) == 0))
-			return &p;
+		// the general case (no caller uses it): the scan as it was
+		for (unsigned i = 0; i < e.paramCount; ++i)
+		{
+			const RA3FX::Param &p = e.params[i];
+			if ((name && _stricmp(p.name, name) == 0) || (bind && p.bind && strcmp(p.bind, bind) == 0) ||
+			    (semantic && p.semantic && _stricmp(p.semantic, semantic) == 0))
+				return &p;
+		}
+		return nullptr;
 	}
+	EffectParams &c = paramsOf(e);
+	auto found = [](auto &m, const char *k) -> const RA3FX::Param *
+	{
+		auto it = m.find(k);
+		return it != m.end() ? it->second : nullptr;
+	};
+	if (name)
+		return found(c.byName, name);
+	if (bind)
+		return found(c.byBind, bind);
+	if (semantic)
+		return found(c.bySemantic, semantic);
 	return nullptr;
+}
+
+/// (perf) which sampler a mesh's texture constant binds into: the first sampler whose texture name is
+/// the constant's (by _stricmp), indexed once per effect
+int samplerForTexture(const RA3FX::Effect &e, const char *textureName)
+{
+	EffectParams &c = paramsOf(e);
+	if (!c.samplersIndexed)
+	{
+		c.samplersIndexed = true;
+		for (unsigned s = 0; s < e.samplerCount; ++s)
+			if (e.samplers[s].texture)
+				c.samplerByTexture.emplace(e.samplers[s].texture, (int)s);
+	}
+	auto it = c.samplerByTexture.find(textureName);
+	return it != c.samplerByTexture.end() ? it->second : -1;
+}
+
+// (perf) applyEnvironment runs for every drawn part and asks the effect for the same ~25 parameters
+// each time. The effects are static: the parameter pointers are resolved once per effect, and the
+// call then only writes the registers. The pointers of the parameters it does not write in a frame
+// (no shadows, no lights) are found too, and unused, exactly as before.
+struct EnvironmentParams
+{
+	const RA3FX::Param *worldToProj = nullptr;
+	const RA3FX::Param *cameraPos = nullptr;
+	const RA3FX::Param *time = nullptr;
+	const RA3FX::Param *hasShadow = nullptr;
+	const RA3FX::Param *shadowW2S = nullptr;
+	const RA3FX::Param *shadowTexel = nullptr;
+	const RA3FX::Param *shadowSetup = nullptr;
+	const RA3FX::Param *numShadows = nullptr;
+	const RA3FX::Param *numPointLights = nullptr;
+	const RA3FX::Param *ambientColor = nullptr;
+	const RA3FX::Param *ambient = nullptr;
+	const RA3FX::Param *ambientSas = nullptr;
+	const RA3FX::Param *dirColor[3] = {};
+	const RA3FX::Param *dirDir[3] = {};
+	const RA3FX::Param *dirArray = nullptr;
+	const RA3FX::Param *shroud = nullptr;
+	const RA3FX::Param *shroudStatus = nullptr;
+	const RA3FX::Param *noCloud = nullptr;
+	const RA3FX::Param *alienPulse = nullptr;
+	const RA3FX::Param *cloud = nullptr;
+	bool built = false;
+};
+
+EnvironmentParams &environmentParams(const RA3FX::Effect &e)
+{
+	static std::map<const RA3FX::Effect *, EnvironmentParams> cache;
+	EnvironmentParams &c = cache[&e];
+	if (!c.built)
+	{
+		c.built = true;
+		c.worldToProj = findParam(e, nullptr, "Sas.Camera.WorldToProjection", nullptr);
+		c.cameraPos = findParam(e, nullptr, "Sas.Camera.Position", nullptr);
+		c.time = findParam(e, nullptr, nullptr, "Time");
+		c.hasShadow = findParam(e, nullptr, "Sas.HasShadow", nullptr);
+		c.shadowW2S = findParam(e, nullptr, "Sas.Shadow[0].WorldToShadow", nullptr);
+		c.shadowTexel = findParam(e, nullptr, "Sas.Shadow[0].Zero_Zero_OneOverMapSize_OneOverMapSize", nullptr);
+		c.shadowSetup = findParam(e, nullptr, "Sas.Shadow[0]", nullptr);
+		c.numShadows = findParam(e, nullptr, "Sas.NumShadows", nullptr);
+		c.numPointLights = findParam(e, nullptr, "Sas.NumPointLights", nullptr);
+		c.ambientColor = findParam(e, nullptr, "Sas.AmbientLight[0].Color", nullptr);
+		c.ambient = findParam(e, nullptr, nullptr, "Ambient");
+		c.ambientSas = findParam(e, nullptr, "Sas.AmbientLight", nullptr);
+		for (unsigned i = 0; i < 3; ++i)
+		{
+			char name[48];
+			snprintf(name, sizeof(name), "Sas.DirectionalLight_%u_Color", i);
+			c.dirColor[i] = findParam(e, nullptr, name, nullptr);
+			snprintf(name, sizeof(name), "Sas.DirectionalLight_%u_Direction", i);
+			c.dirDir[i] = findParam(e, nullptr, name, nullptr);
+		}
+		c.dirArray = findParam(e, nullptr, "Sas.DirectionalLight[*]", nullptr);
+		c.shroud = findParam(e, nullptr, "Terrain.Shroud", nullptr);
+		c.shroudStatus = findParam(e, nullptr, "Terrain.Shroud.ObjectShroudStatus", nullptr);
+		c.noCloud = findParam(e, nullptr, "Terrain.Cloud.NoCloudMultiplier", nullptr);
+		c.alienPulse = findParam(e, nullptr, "WW3D.AlienPulseFactor", nullptr);
+		c.cloud = findParam(e, nullptr, "Terrain.Cloud", nullptr);
+	}
+	return c;
 }
 
 const char *stateValue(const RA3FX::Pass &p, const char *key)
@@ -1320,6 +1492,18 @@ struct Part
 	mutable VK8_Buffer vertexBuffer = 0;
 	mutable VK8_Buffer indexBuffer = 0;
 	mutable bool uploadFailed = false;
+	// (perf) the vertex layout the shader's inputs map to, and the program: the same every draw of this
+	// part with the same effect and shader pair (an override draws with another effect: part of the key).
+	// drawPart runs over a thousand times a frame; found once, then copied.
+	struct DrawCache
+	{
+		VK8_ProgramAttribute attributes[VK8_MAX_PROGRAM_ATTRIBUTES];
+		VK8_ProgramConstant constants[VK8_MAX_PROGRAM_CONSTANTS];
+		unsigned attributeCount = 0, constantCount = 0;
+		VK8_Program program = 0;
+		bool built = false;
+	};
+	mutable std::map<std::pair<const void *, unsigned>, DrawCache> drawCache;   // by (effect, vs << 16 | ps)
 };
 
 } // namespace
@@ -1838,20 +2022,21 @@ void applyPointLights(Registers &regs, const RA3FX::Effect &e, const float cente
 // effect gets from the engine. Returns whether the cloud layer is on (its texture is then bound).
 bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view, bool terrainLights)
 {
-	regs.setMatrix(findParam(e, nullptr, "Sas.Camera.WorldToProjection", nullptr), view.viewProj, 4);
-	regs.set(findParam(e, nullptr, "Sas.Camera.Position", nullptr), view.eye, 3);
-	regs.setScalar(findParam(e, nullptr, nullptr, "Time"), view.time);
-	regs.setScalar(findParam(e, nullptr, "Sas.HasShadow", nullptr), g_shadowOn ? 1.0f : 0.0f);
+	const EnvironmentParams &p = environmentParams(e);
+	regs.setMatrix(p.worldToProj, view.viewProj, 4);
+	regs.set(p.cameraPos, view.eye, 3);
+	regs.setScalar(p.time, view.time);
+	regs.setScalar(p.hasShadow, g_shadowOn ? 1.0f : 0.0f);
 	if (g_shadowOn)
 	{
 		// ShadowMap.fxh: CalculateShadowMapTexCoord, shadow() (four texels from Zero_Zero_OneOverMapSize...)
-		regs.setMatrix(findParam(e, nullptr, "Sas.Shadow[0].WorldToShadow", nullptr), g_shadow.worldToShadow, 4);
+		regs.setMatrix(p.shadowW2S, g_shadow.worldToShadow, 4);
 		const float texel = 1.0f / (float)g_shadow.size;
 		const float step[4] = {0, 0, texel, texel};
-		regs.set(findParam(e, nullptr, "Sas.Shadow[0].Zero_Zero_OneOverMapSize_OneOverMapSize", nullptr), step, 4);
+		regs.set(p.shadowTexel, step, 4);
 		// (0.6) Command & Conquer 3 / Kane's Wrath: the ShadowSetup struct as a whole (WorldToShadow, then the texel
 		// step), NumShadows
-		if (const RA3FX::Param *setup = findParam(e, nullptr, "Sas.Shadow[0]", nullptr))
+		if (const RA3FX::Param *setup = p.shadowSetup)
 		{
 			regs.setMatrix(setup, g_shadow.worldToShadow, 4);
 			if (setup->regs > 4)
@@ -1859,32 +2044,29 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 					memcpy(r, step, 16);
 		}
 	}
-	regs.setScalar(findParam(e, nullptr, "Sas.NumShadows", nullptr), g_shadowOn ? 1.0f : 0.0f);
-	regs.setScalar(findParam(e, nullptr, "Sas.NumPointLights", nullptr), 0);
+	regs.setScalar(p.numShadows, g_shadowOn ? 1.0f : 0.0f);
+	regs.setScalar(p.numPointLights, 0);
 	const Environment &env = g_environment;
 	const W3DWorldExtension &world = W3DWorldExtension::get();
 	const bool useTerrainGamma = terrainLights && env.terrainGamma.count > 0 && world.usesTerrainGammaLightsForEffect(&e);
 	const Lights &lights = !terrainLights ? env.objects : (useTerrainGamma ? env.terrainGamma : env.terrain);
 	if (lights.count)
 	{
-		regs.set(findParam(e, nullptr, "Sas.AmbientLight[0].Color", nullptr), lights.ambient, 3);
+		regs.set(p.ambientColor, lights.ambient, 3);
 		// (0.6) Command & Conquer 3 / Kane's Wrath: AmbientLightColor : Ambient (by its semantic); Tiberian Twilight: the
 		// lights one by one (Sas.AmbientLight, Sas.DirectionalLight_<n>_Color / _Direction)
-		regs.set(findParam(e, nullptr, nullptr, "Ambient"), lights.ambient, 3);
-		regs.set(findParam(e, nullptr, "Sas.AmbientLight", nullptr), lights.ambient, 3);
+		regs.set(p.ambient, lights.ambient, 3);
+		regs.set(p.ambientSas, lights.ambient, 3);
 		for (unsigned i = 0; i < 3; ++i)
 		{
 			const bool on = i < lights.count;
-			char name[48];
-			snprintf(name, sizeof(name), "Sas.DirectionalLight_%u_Color", i);
 			const float color[4] = {on ? lights.color[i][0] : 0.0f, on ? lights.color[i][1] : 0.0f, on ? lights.color[i][2] : 0.0f, 1.0f};
-			regs.set(findParam(e, nullptr, name, nullptr), color, 4);
-			snprintf(name, sizeof(name), "Sas.DirectionalLight_%u_Direction", i);
+			regs.set(p.dirColor[i], color, 4);
 			const float direction[4] = {on ? lights.direction[i][0] : 0.0f, on ? lights.direction[i][1] : 0.0f,
 			                            on ? lights.direction[i][2] : 1.0f, 0.0f};
-			regs.set(findParam(e, nullptr, name, nullptr), direction, 4);
+			regs.set(p.dirDir[i], direction, 4);
 		}
-		if (const RA3FX::Param *dl = findParam(e, nullptr, "Sas.DirectionalLight[*]", nullptr))
+		if (const RA3FX::Param *dl = p.dirArray)
 		{
 			// SasDirectionalLight { float3 Color; float3 Direction; }: a register each
 			const unsigned count = dl->array ? dl->array : 1;
@@ -1901,17 +2083,17 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 		}
 	}
 	if (g_shroudTexture)
-		regs.set(findParam(e, nullptr, "Terrain.Shroud", nullptr), g_shroud, 4);
+		regs.set(p.shroud, g_shroud, 4);
 	// (0.6) Command & Conquer 3 / Kane's Wrath: whether an object is under the shroud is the shader's to look up per
 	// pixel (OBJECTSHROUD_PARTIAL_CLEAR 2: the shroud texture; OBJECTSHROUD_CLEAR 1 without one); the Scrin's pulse
 	// (their effects' own preview formula: 4 (sin(2 Time) + 1.5))
-	regs.setScalar(findParam(e, nullptr, "Terrain.Shroud.ObjectShroudStatus", nullptr), g_shroudTexture ? 2.0f : 1.0f);
+	regs.setScalar(p.shroudStatus, g_shroudTexture ? 2.0f : 1.0f);
 	if (const float *noCloud = world.getTerrainNoCloudMultiplier())
-		regs.set(findParam(e, nullptr, "Terrain.Cloud.NoCloudMultiplier", nullptr), noCloud, 3);
-	regs.setScalar(findParam(e, nullptr, "WW3D.AlienPulseFactor", nullptr), 4.0f * (sinf(view.time * 2.0f) + 1.5f));
+		regs.set(p.noCloud, noCloud, 3);
+	regs.setScalar(p.alienPulse, 4.0f * (sinf(view.time * 2.0f) + 1.5f));
 	const bool cloudOn = env.cloudTexture && lights.count && lights.direction[0][2] > 0.05f;
 	if (cloudOn)
-		if (const RA3FX::Param *cloud = findParam(e, nullptr, "Terrain.Cloud", nullptr))
+		if (const RA3FX::Param *cloud = p.cloud)
 		{
 			// CloudSetup: the cloud shadow at a point is the cloud texture where the ray towards
 			// light 0 meets the cloud layer (Common.fxh, CalculateCloudTexCoord)
@@ -1932,58 +2114,162 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 
 /// a texture the engine binds (by the sampler's SasBindAddress), or 0; the environment cube map
 /// turned into light space (see lightSpaceCube) by light 0 of the lights in use
-VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLights)
+/// the sampler's bind address (by strcmp, once per sampler: the samplers are static) as a kind, so the
+/// draw loop does not run the strcmp chain for every part
+enum BindKind
 {
-	const Environment &env = g_environment;
-	if (!bind)
-		return 0;
-	if (strcmp(bind, "Objects.LightSpaceEnvironmentMap") == 0)
-	{
-		const Lights &l = terrainLights ? env.terrain : env.objects;
-		return l.count ? lightSpaceCube(env.environmentMap, l.direction[0]) : texture(env.environmentMap);
-	}
+	BIND_NONE = 0,               // no bind: the mesh's own texture, or a fallback
+	BIND_LIGHTSPACE_CUBE,        // Objects.LightSpaceEnvironmentMap
+	BIND_ENVIRONMENT_CUBE,       // Terrain.EnvironmentTexture
+	BIND_SHROUD,                 // Terrain.Shroud.Texture
+	BIND_SHADOW_MAP,             // Sas.Shadow[0].ShadowMap
+	BIND_WW3D_FX,                // WW3D.FX...: the effects' own textures (g_fxTextures by name)
+	BIND_DEPTH_LUT,              // Terrain/Water.DepthLutTexture, Water.CausticsTexture
+	BIND_DEPTH_TEXTURE,          // WW3D.DepthTexture
+	BIND_CLOUD,                  // Terrain.Cloud.Texture
+	BIND_MACRO                   // Terrain.MacroTexture
+};
+
+BindKind bindKind(const char *bind)
+{
 	static const bool cc3WaterOld = getenv("CSE_CC3_WATER_RENDER_OLD") && getenv("CSE_CC3_WATER_RENDER_OLD")[0] == '1';
+	if (!bind)
+		return BIND_NONE;
+	if (strcmp(bind, "Objects.LightSpaceEnvironmentMap") == 0)
+		return BIND_LIGHTSPACE_CUBE;
 	if (!cc3WaterOld && strcmp(bind, "Terrain.EnvironmentTexture") == 0)
-	{
-		const VK8_Texture cube = texture(env.environmentMap);
-		return cube ? cube : blackCubeTexture();
-	}
+		return BIND_ENVIRONMENT_CUBE;
 	if (strcmp(bind, "Terrain.Shroud.Texture") == 0)
-		return g_shroudTexture;
+		return BIND_SHROUD;
 	if (strcmp(bind, "Sas.Shadow[0].ShadowMap") == 0)
-		return g_shadowOn ? g_shadow.map : 0;
+		return BIND_SHADOW_MAP;
 	// (R10.15) the effects' own textures the engine binds (WW3D.FX...: the frozen look's ice normals FXDistortionFractal,
 	// the Iron Curtain's FXIronCurtain, the Chronal Rift's FXChronoRift, the Tesla look's FXLightningTeslaHit, the
 	// Japanese build-up's FXJapanBuildMask): the game's Texture of that name, or of that name and 01
 	if (strncmp(bind, "WW3D.FX", 7) == 0)
-	{
-		auto it = g_fxTextures.find(bind);
-		if (it == g_fxTextures.end())
-		{
-			const std::string name = bind + 5;
-			const Sage::Asset *a = SageAssetManager::findAny("Texture", name.c_str());
-			if (!a)
-				a = SageAssetManager::findAny("Texture", (name + "01").c_str());
-			say("%s: %s", bind, a ? a->name : "no such texture");
-			it = g_fxTextures.emplace(bind, a).first;
-		}
-		return it->second ? texture(it->second) : 0;
-	}
+		return BIND_WW3D_FX;
 	if (strcmp(bind, "Terrain.DepthLutTexture") == 0 || strcmp(bind, "Water.DepthLutTexture") == 0 ||
 	    strcmp(bind, "Water.CausticsTexture") == 0)
+		return BIND_DEPTH_LUT;
+	if (strcmp(bind, "WW3D.DepthTexture") == 0)
+		return BIND_DEPTH_TEXTURE;
+	if (strcmp(bind, "Terrain.Cloud.Texture") == 0)
+		return BIND_CLOUD;
+	if (strcmp(bind, "Terrain.MacroTexture") == 0)
+		return BIND_MACRO;
+	return BIND_NONE;
+}
+
+VK8_Texture environmentTextureByKind(BindKind kind, const char *bind, bool cloudOn, bool terrainLights)
+{
+	const Environment &env = g_environment;
+	switch (kind)
 	{
-		auto it = g_fxTextures.find(bind);
-		if (it == g_fxTextures.end())
+		case BIND_LIGHTSPACE_CUBE:
 		{
-			const char *name = strcmp(bind, "Water.CausticsTexture") == 0 ? "FXCaustics" : "FXDepthLut";
-			const Sage::Asset *a = SageAssetManager::findAny("Texture", name);
-			say("%s: %s", bind, a ? a->name : "no such texture");
-			it = g_fxTextures.emplace(bind, a).first;
+			const Lights &l = terrainLights ? env.terrain : env.objects;
+			return l.count ? lightSpaceCube(env.environmentMap, l.direction[0]) : texture(env.environmentMap);
 		}
-		return it->second ? texture(it->second) : 0;
+		case BIND_ENVIRONMENT_CUBE:
+		{
+			const VK8_Texture cube = texture(env.environmentMap);
+			return cube ? cube : blackCubeTexture();
+		}
+		case BIND_SHROUD:
+			return g_shroudTexture;
+		case BIND_SHADOW_MAP:
+			return g_shadowOn ? g_shadow.map : 0;
+		case BIND_WW3D_FX:
+		{
+			auto it = g_fxTextures.find(bind);
+			if (it == g_fxTextures.end())
+			{
+				const std::string name = bind + 5;
+				const Sage::Asset *a = SageAssetManager::findAny("Texture", name.c_str());
+				if (!a)
+					a = SageAssetManager::findAny("Texture", (name + "01").c_str());
+				say("%s: %s", bind, a ? a->name : "no such texture");
+				it = g_fxTextures.emplace(bind, a).first;
+			}
+			return it->second ? texture(it->second) : 0;
+		}
+		case BIND_DEPTH_LUT:
+		{
+			auto it = g_fxTextures.find(bind);
+			if (it == g_fxTextures.end())
+			{
+				const char *name = strcmp(bind, "Water.CausticsTexture") == 0 ? "FXCaustics" : "FXDepthLut";
+				const Sage::Asset *a = SageAssetManager::findAny("Texture", name);
+				say("%s: %s", bind, a ? a->name : "no such texture");
+				it = g_fxTextures.emplace(bind, a).first;
+			}
+			return it->second ? texture(it->second) : 0;
+		}
+		case BIND_CLOUD:
+			return cloudOn ? texture(env.cloudTexture) : 0;
+		case BIND_MACRO:
+			return texture(env.macroTexture);
+		default:
+			return 0;
 	}
-	return strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? texture(env.cloudTexture) : 0)
-	     : strcmp(bind, "Terrain.MacroTexture") == 0 ? texture(env.macroTexture) : 0;
+}
+
+VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLights)
+{
+	return environmentTextureByKind(bindKind(bind), bind, cloudOn, terrainLights);
+}
+
+// (perf) the drawPart sampler loop: the bind address is a strcmp chain per sampler per draw otherwise,
+// and the fallback texture kind a substring scan over the sampler's texture name. Both are static per
+// (effect, sampler): resolved once.
+struct SamplerStatics
+{
+	BindKind bind = BIND_NONE;
+	int fallback = 0;      // 0 none; 1 recolor (black); 2 normal (flat); 3 specular (black)
+	bool built = false;
+};
+
+SamplerStatics &samplerStatics(const RA3FX::Effect &e, unsigned s)
+{
+	static std::map<const RA3FX::Effect *, std::vector<SamplerStatics>> cache;
+	std::vector<SamplerStatics> &v = cache[&e];
+	if (v.empty())
+		v.resize(e.samplerCount);
+	SamplerStatics &c = v[s];
+	if (!c.built)
+	{
+		c.built = true;
+		c.bind = bindKind(e.samplers[s].bind);
+		const char *name = e.samplers[s].texture;
+		if (name)
+		{
+			auto has = [name](const char *what)
+			{
+				for (const char *p = name; *p; ++p)
+					if (_strnicmp(p, what, strlen(what)) == 0)
+						return true;
+				return false;
+			};
+			if (has("Recolor") || _strnicmp(name, "HC", 2) == 0)
+				c.fallback = 1;
+			else if (has("Normal") || has("Bump"))
+				c.fallback = 2;
+			else if (has("Spec"))
+				c.fallback = 3;
+		}
+	}
+	return c;
+}
+
+/// (perf) the per-effect table once per drawPart, not once per sampler: the map find is shared by the
+/// loop's entries
+std::vector<SamplerStatics> &samplerTable(const RA3FX::Effect &e)
+{
+	static std::map<const RA3FX::Effect *, std::vector<SamplerStatics>> cache;
+	std::vector<SamplerStatics> &v = cache[&e];
+	if (v.empty())
+		v.resize(e.samplerCount);
+	return v;
 }
 
 // the render states of a pass, evaluated with the current parameter values
@@ -2027,6 +2313,15 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 enum StatsDrawKind { STATS_DRAW_OTHER = 0, STATS_DRAW_SHADOW, STATS_DRAW_OPAQUE };
 int g_statsDrawKind = STATS_DRAW_OTHER;
 
+// (perf) the drawPart registers' floats are a heap allocation for every part otherwise (over a thousand
+// a frame): the render is single-threaded, drawPart does not recurse, and DrawProgram copies the
+// registers into the upload ring before it returns, so one buffer is reused across the calls
+Registers &reusedRegisters()
+{
+	static Registers r;
+	return r;
+}
+
 void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
               unsigned teamRGB, const DrawOptions *options, const RA3FX::Effect *effect = nullptr, unsigned passIndex = 0,
               float scale = 1.0f, const std::vector<Sage::ShaderConstant> *constants = nullptr)
@@ -2043,7 +2338,9 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	const RA3FX::Pass &pass = technique.passes[passIndex];
 	const bool skinned = part.mesh.element('i') != nullptr;
 
-	Registers regs;
+	// (perf) one buffer reused across the calls (see reusedRegisters)
+	Registers &regs = reusedRegisters();
+	regs.named.clear();
 	regs.reset(e);
 	// RAU 1.0 E2: W3DMesh::render (0x009B9820) -> uploadSkinningPalette (0x009B2030) sets Skeleton.NumJointsPerVertex
 	// (dword_D1B0B8, 0x009B6F60) to 2 whenever the W3DMesh carries 2-bone vertex weights (w0 + p1/n1 in RA3/Uprising).
@@ -2214,39 +2511,31 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 				for (const TextureSwap &sw : *swaps)
 					if (sw.original == tex->instanceId && sw.replacement)
 						tex = sw.replacement;
-			for (unsigned s = 0; s < e.samplerCount; ++s)
-				if (e.samplers[s].texture && _stricmp(e.samplers[s].texture, k.name.c_str()) == 0)
-					d.samplers[e.samplers[s].binding - 1].texture = texture(tex);
+			const int s = samplerForTexture(e, k.name.c_str());
+			if (s >= 0)
+				d.samplers[e.samplers[s].binding - 1].texture = texture(tex);
 			continue;
 		}
 		setConstant(regs, e, k);
 	}
+	const std::vector<SamplerStatics> &samplerStaticsOfEffect = samplerTable(e);
 	for (unsigned s = 0; s < e.samplerCount; ++s)
 	{
 		VK8_ProgramSampler &ps = d.samplers[e.samplers[s].binding - 1];
+		const SamplerStatics &ss = samplerStaticsOfEffect[s];
 		// textures the engine binds
-		if (const VK8_Texture t = environmentTexture(e.samplers[s].bind, cloudOn, false))
+		if (const VK8_Texture t = environmentTextureByKind(ss.bind, e.samplers[s].bind, cloudOn, false))
 			ps.texture = t;
-		else if (!ps.texture && view.depthTexture && e.samplers[s].bind && strcmp(e.samplers[s].bind, "WW3D.DepthTexture") == 0)
+		else if (!ps.texture && view.depthTexture && ss.bind == BIND_DEPTH_TEXTURE)
 			ps.texture = view.depthTexture;
 		// (1.1) one the mesh does not give, or one not in the data (Kane's Wrath has some): no house colour, a flat
 		// normal, no specular; any other white (the default)
 		if (!ps.texture && !e.samplers[s].bind && e.samplers[s].texture)
 		{
-			const char *name = e.samplers[s].texture;
-			auto has = [name](const char *what)
-			{
-				for (const char *p = name; *p; ++p)
-					if (_strnicmp(p, what, strlen(what)) == 0)
-						return true;
-				return false;
-			};
-			if (has("Recolor") || _strnicmp(name, "HC", 2) == 0)
+			if (ss.fallback == 1 || ss.fallback == 3)
 				ps.texture = solidTexture(0xFF000000u);
-			else if (has("Normal") || has("Bump"))
+			else if (ss.fallback == 2)
 				ps.texture = solidTexture(0xFF8080FFu);
-			else if (has("Spec"))
-				ps.texture = solidTexture(0xFF000000u);
 		}
 		ps.addressU = e.samplers[s].addressU;
 		ps.addressV = e.samplers[s].addressV;
@@ -2302,67 +2591,82 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	}
 	if (vs >= e.shaderCount || ps >= e.shaderCount)
 		return;
-	d.program = program(e, vs, ps);
-	if (!d.program)
-		return;
-
-	// vertex layout
-	const RA3FX::Shader &v = e.shaders[vs];
-	bool hasPos0At0 = false, hasNorm0At2 = false, hasLoc1 = false, hasLoc3 = false;
-	for (unsigned i = 0; i < v.inputCount; ++i)
+	// (perf) the program and the vertex layout: the mapping of the shader's inputs to the mesh's elements
+	// is the same every draw of this part with this effect and shader pair (an override draws with another
+	// effect: it is part of the key). Built once, then copied: drawPart runs over a thousand times a frame.
+	Part::DrawCache &cached = part.drawCache[std::make_pair(static_cast<const void *>(&e), vs << 16 | (unsigned)ps)];
+	if (!cached.built)
 	{
-		if (v.inputs[i].location == 1) hasLoc1 = true;
-		if (v.inputs[i].location == 3) hasLoc3 = true;
-		if (v.inputs[i].location == 0 && strcmp(v.inputs[i].semantic, "POSITION0") == 0) hasPos0At0 = true;
-		if (v.inputs[i].location == 2 && strcmp(v.inputs[i].semantic, "NORMAL0") == 0) hasNorm0At2 = true;
-		unsigned index = 0;
-		const char *usage = semanticUsage(v.inputs[i].semantic, index);
-		const Sage::VertexElement *el = usage ? part.mesh.element(usage[0], index) : nullptr;
-		if (el && d.attributeCount < VK8_MAX_PROGRAM_ATTRIBUTES)
+		const RA3FX::Shader &v = e.shaders[vs];
+		bool hasPos0At0 = false, hasNorm0At2 = false, hasLoc1 = false, hasLoc3 = false;
+		unsigned attributeCount = 0, constantCount = 0;
+		for (unsigned i = 0; i < v.inputCount; ++i)
 		{
-			VK8_ProgramAttribute &a = d.attributes[d.attributeCount++];
-			a.location = v.inputs[i].location;
-			a.offset = el->offset;
-			a.format = el->kind == Sage::VertexElement::F32 ? el->count
-			         : el->kind == Sage::VertexElement::U8N ? VK8_ATTR_UBYTE4N
-			         : el->kind == Sage::VertexElement::D3DCOLOR ? VK8_ATTR_D3DCOLOR : VK8_ATTR_UBYTE4;
-		}
-		else if (d.constantCount < VK8_MAX_PROGRAM_CONSTANTS)
-		{
-			VK8_ProgramConstant &c = d.constants[d.constantCount++];
-			c.location = v.inputs[i].location;
-			const float one = usage && usage[0] == 'c' ? 1.0f : 0.0f;
-			c.value[0] = c.value[1] = c.value[2] = c.value[3] = one;
-			if (usage && usage[0] == 'w')
-				c.value[0] = 1;     // single bone weight
-		}
-	}
-	// SPIR-V 2-bone skinning shaders (e.g. Infantry_spv2, Objects*_spv*) declare in.var.POSITION0 as float3[2] (locations 0, 1)
-	// and in.var.NORMAL0 as float3[2] (locations 2, 3), while VertexInput metadata only lists element [0]. Bind p1/n1 (falling
-	// back to p0/n0) to locations 1 and 3 so 2-bone weighted sub-parts (e.g. Soviet Flak Trooper's Flak Cannon) do not collapse.
-	static const bool skin2Old = getenv("CSE_RA3_SKIN2_PARITY_OLD") && getenv("CSE_RA3_SKIN2_PARITY_OLD")[0] == '1';
-	if (!skin2Old && skinned && hasPos0At0 && hasNorm0At2)
-	{
-		auto bindSecondSlot = [&](char usageChar, unsigned loc)
-		{
-			const Sage::VertexElement *el = part.mesh.element(usageChar, 1);
-			if (!el)
-				el = part.mesh.element(usageChar, 0);
-			if (el && d.attributeCount < VK8_MAX_PROGRAM_ATTRIBUTES)
+			if (v.inputs[i].location == 1) hasLoc1 = true;
+			if (v.inputs[i].location == 3) hasLoc3 = true;
+			if (v.inputs[i].location == 0 && strcmp(v.inputs[i].semantic, "POSITION0") == 0) hasPos0At0 = true;
+			if (v.inputs[i].location == 2 && strcmp(v.inputs[i].semantic, "NORMAL0") == 0) hasNorm0At2 = true;
+			unsigned index = 0;
+			const char *usage = semanticUsage(v.inputs[i].semantic, index);
+			const Sage::VertexElement *el = usage ? part.mesh.element(usage[0], index) : nullptr;
+			if (el && attributeCount < VK8_MAX_PROGRAM_ATTRIBUTES)
 			{
-				VK8_ProgramAttribute &a = d.attributes[d.attributeCount++];
-				a.location = loc;
+				VK8_ProgramAttribute &a = cached.attributes[attributeCount++];
+				a.location = v.inputs[i].location;
 				a.offset = el->offset;
 				a.format = el->kind == Sage::VertexElement::F32 ? el->count
 				         : el->kind == Sage::VertexElement::U8N ? VK8_ATTR_UBYTE4N
 				         : el->kind == Sage::VertexElement::D3DCOLOR ? VK8_ATTR_D3DCOLOR : VK8_ATTR_UBYTE4;
 			}
-		};
-		if (!hasLoc1)
-			bindSecondSlot('p', 1);
-		if (!hasLoc3)
-			bindSecondSlot('n', 3);
+			else if (constantCount < VK8_MAX_PROGRAM_CONSTANTS)
+			{
+				VK8_ProgramConstant &c = cached.constants[constantCount++];
+				c.location = v.inputs[i].location;
+				const float one = usage && usage[0] == 'c' ? 1.0f : 0.0f;
+				c.value[0] = c.value[1] = c.value[2] = c.value[3] = one;
+				if (usage && usage[0] == 'w')
+					c.value[0] = 1;     // single bone weight
+			}
+		}
+		// SPIR-V 2-bone skinning shaders (e.g. Infantry_spv2, Objects*_spv*) declare in.var.POSITION0 as float3[2] (locations 0, 1)
+		// and in.var.NORMAL0 as float3[2] (locations 2, 3), while VertexInput metadata only lists element [0]. Bind p1/n1 (falling
+		// back to p0/n0) to locations 1 and 3 so 2-bone weighted sub-parts (e.g. Soviet Flak Trooper's Flak Cannon) do not collapse.
+		static const bool skin2Old = getenv("CSE_RA3_SKIN2_PARITY_OLD") && getenv("CSE_RA3_SKIN2_PARITY_OLD")[0] == '1';
+		if (!skin2Old && skinned && hasPos0At0 && hasNorm0At2)
+		{
+			auto bindSecondSlot = [&](char usageChar, unsigned loc)
+			{
+				const Sage::VertexElement *el = part.mesh.element(usageChar, 1);
+				if (!el)
+					el = part.mesh.element(usageChar, 0);
+				if (el && attributeCount < VK8_MAX_PROGRAM_ATTRIBUTES)
+				{
+					VK8_ProgramAttribute &a = cached.attributes[attributeCount++];
+					a.location = loc;
+					a.offset = el->offset;
+					a.format = el->kind == Sage::VertexElement::F32 ? el->count
+					         : el->kind == Sage::VertexElement::U8N ? VK8_ATTR_UBYTE4N
+					         : el->kind == Sage::VertexElement::D3DCOLOR ? VK8_ATTR_D3DCOLOR : VK8_ATTR_UBYTE4;
+				}
+			};
+			if (!hasLoc1)
+				bindSecondSlot('p', 1);
+			if (!hasLoc3)
+				bindSecondSlot('n', 3);
+		}
+		cached.attributeCount = attributeCount;
+		cached.constantCount = constantCount;
+		cached.program = program(e, vs, ps);
 	}
+	d.program = cached.program;
+	if (!d.program)
+		return;
+	d.attributeCount = cached.attributeCount;
+	if (d.attributeCount)
+		memcpy(d.attributes, cached.attributes, sizeof(VK8_ProgramAttribute) * d.attributeCount);
+	d.constantCount = cached.constantCount;
+	if (d.constantCount)
+		memcpy(d.constants, cached.constants, sizeof(VK8_ProgramConstant) * d.constantCount);
 	d.topology = VK8_TOPOLOGY_TRIANGLE_LIST;
 	d.stride = part.mesh.stride;
 	d.vertices = part.mesh.vertices;
