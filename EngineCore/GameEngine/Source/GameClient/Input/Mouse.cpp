@@ -478,6 +478,15 @@ Mouse::Mouse()
 	m_displayTooltip = FALSE;
 	m_tooltipDisplayString = nullptr;
   m_tooltipDelay = -1;  // default value
+	// CustomSageEngine: the options screen saves its tooltip delay (RA3Options, Options.ini
+	// "ToolTipDelay"); this is the one place that reads it back, so the setting works.
+	if (TheGlobalData)
+	{
+		OptionPreferences pref;
+		const AsciiString v = pref["ToolTipDelay"];
+		if (!v.isEmpty())
+			m_tooltipDelay = atoi(v.str());
+	}
 	// initialize all the mouse io data
 	memset( m_mouseEvents, 0, sizeof( m_mouseEvents ) );
 	memset( &m_currMouse, 0, sizeof( m_currMouse ) );

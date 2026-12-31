@@ -197,6 +197,19 @@ UnsignedInt INI::loadFileDirectory( AsciiString fileDirName, INILoadType loadTyp
 {
 	UnsignedInt filesRead = 0;
 
+#if RTS_ZEROHOUR
+	// CustomSageEngine: in Red Alert 3 mode the Generals stores are driven from Red Alert 3's
+	// assets (RA3Game::import* and the RA3*Store classes), so their engine INI directories are
+	// not read at all (EngineExtension::keepsEngineINIDirectory): the CustomSageEngine base data
+	// keeps GameData/Water/Weather/GameLOD/AIData/AudioSettings, everything else is skipped here
+	// instead of being reported missing by onMissingEngineINIDirectory.
+	if (TheGlobalData && TheGlobalData->m_ra3Only && !EngineExtension::get().keepsEngineINIDirectory( fileDirName ))
+	{
+		DEBUG_LOG(("INI::loadFileDirectory - skipped, Red Alert 3 mode drives it from assets: %s\n", fileDirName.str()));
+		return 0;
+	}
+#endif
+
 	AsciiString iniDir = fileDirName;
 	AsciiString iniFile = fileDirName;
 

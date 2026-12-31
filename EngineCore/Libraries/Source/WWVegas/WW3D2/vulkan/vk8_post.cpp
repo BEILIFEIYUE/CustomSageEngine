@@ -626,7 +626,7 @@ VkPipeline CreatePostPipeline(VkShaderModule fragment, VkPipelineLayout layout, 
     gpci.pDynamicState       = &ds;
     gpci.layout              = layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (g_api.CreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {
+    if (g_api.CreateGraphicsPipelines(g.device, g.pipelineCache, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {
         SetError("post: vkCreateGraphicsPipelines failed");
         return VK_NULL_HANDLE;
     }

@@ -30,6 +30,7 @@
 #include <cstring>
 #include <cstdlib>
 
+#include <string>
 #include <vector>
 
 #include "vk8_internal.h"
@@ -670,6 +671,10 @@ FgQueueChoice ChooseFgQueues()
     return c;
 }
 
+// The device's persistent pipeline cache (defined below CreateLogicalDevice).
+bool InitPipelineCache(void);
+void SavePipelineCache(void);
+
 bool CreateLogicalDevice(void)
 {
     const float priority = 1.0f;
@@ -778,6 +783,10 @@ bool CreateLogicalDevice(void)
     }
     Trace("      6.3 device entry points resolved");
 
+    // (CustomSageEngine) every pipeline of the device is created through this
+    // cache; it is loaded from the last run's file and saved on shutdown.
+    InitPipelineCache();
+
     g.fgQueues = false;
     g.fgPresentQueue = g.fgAcquireQueue = g.fgComputeQueue = VK_NULL_HANDLE;
     if (fq.ok) {
@@ -831,6 +840,131 @@ bool ResolveDeviceFunctions(VkDevice device)
     VK8_DEVICE_FUNCS(VK8_RESOLVE_DEVICE)
 #undef VK8_RESOLVE_DEVICE
     return ok;
+}
+
+// ---------------------------------------------------------------------------
+// the device's pipeline cache, persisted per device (CustomSageEngine)
+//
+// Every pipeline of the backend (fixed-function, RA3 effect programs, post
+// chain) is created through this one VkPipelineCache.  The driver keeps the
+// compiled shaders of the device in it, so
+//   * the pipeline storm after a swapchain recreation (alt-tab, resize, MSAA
+//     switch -- DestroyPipelines destroys them all) rebuilds from the cache
+//     instead of recompiling, and
+//   * the cache is saved on shutdown and loaded at the next start, so the
+//     game's shaders (the fixed-function emulation and the RA3 .fx effects,
+//     both shipped as SPIR-V) are compiled into the device's ISA once, not
+//     every run.
+// The file lives in %LOCALAPPDATA%\CustomSageEngine\PipelineCache (override:
+// VK8_PIPELINE_CACHE=<dir>; VK8_PIPELINE_CACHE=off keeps the cache in memory).
+// The driver validates its own header inside the data (device, driver version,
+// UUID), so a stale or foreign file is refused with VK_INCOMPATIBLE_DRIVER and
+// a fresh cache is started; the file name carries the device identity anyway.
+// ---------------------------------------------------------------------------
+static std::wstring g_pipelineCacheFile;   // empty: memory only
+
+bool InitPipelineCache(void)
+{
+    if (g.device == VK_NULL_HANDLE || !g_api.CreatePipelineCache) return false;
+    std::vector<unsigned char> loaded;   // the previous run's cache data
+
+    // where the cache file lives (wide: the user name may not be representable
+    // in this file's code page): VK8_PIPELINE_CACHE=<dir>, "off" = memory only,
+    // else %LOCALAPPDATA%\CustomSageEngine\PipelineCache
+    wchar_t dir[MAX_PATH] = {};
+    char env[MAX_PATH] = {};
+    const DWORD n = GetEnvironmentVariableA("VK8_PIPELINE_CACHE", env, sizeof(env));
+    bool disk = true;
+    if (n > 0 && (!_stricmp(env, "off") || (env[0] == '0' && env[1] == '\0'))) {
+        disk = false;
+    } else if (n > 0) {
+        MultiByteToWideChar(CP_UTF8, 0, env, -1, dir, MAX_PATH);   // a dev setting: ASCII expected
+        if (!dir[0]) disk = false;
+    } else {
+        wchar_t local[MAX_PATH];
+        const DWORD m = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+        if (m > 0 && m < MAX_PATH)
+            std::swprintf(dir, MAX_PATH, L"%s\\CustomSageEngine\\PipelineCache", local);
+        else
+            disk = false;
+    }
+
+    if (disk) {
+        VkPhysicalDeviceProperties props = {};
+        g_api.GetPhysicalDeviceProperties(g.physicalDevice, &props);
+        char name[MAX_PATH];
+        std::snprintf(name, sizeof(name), "cache_%04x_%04x_%08x_%08x.bin",
+                      (unsigned)props.vendorID, (unsigned)props.deviceID,
+                      (unsigned)props.driverVersion, (unsigned)props.apiVersion);
+        wchar_t wname[MAX_PATH];
+        if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, MAX_PATH) > 0) {
+            CreateDirectoryW(dir, nullptr);   // exists is fine
+            g_pipelineCacheFile = std::wstring(dir) + L"\\" + wname;
+            HANDLE h = CreateFileW(g_pipelineCacheFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h != INVALID_HANDLE_VALUE) {
+                LARGE_INTEGER size;
+                if (GetFileSizeEx(h, &size) && size.QuadPart > 0 && size.QuadPart <= 256ull * 1024 * 1024) {
+                    std::vector<unsigned char> data((size_t)size.QuadPart);
+                    DWORD got = 0;
+                    if (ReadFile(h, data.data(), (DWORD)data.size(), &got, nullptr) && got == data.size())
+                        loaded.swap(data);
+                }
+                CloseHandle(h);
+            }
+        } else {
+            disk = false;
+        }
+    }
+
+    VkPipelineCacheCreateInfo pcci = {};
+    pcci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+    pcci.initialDataSize = loaded.size();
+    pcci.pInitialData = loaded.empty() ? nullptr : loaded.data();
+    const VkResult vr = g_api.CreatePipelineCache(g.device, &pcci, nullptr, &g.pipelineCache);
+    if (vr != VK_SUCCESS) {
+        // stale or foreign data (VK_INCOMPATIBLE_DRIVER, a driver update...): start over empty
+        Trace("  pipeline cache: %u bytes from disk refused (%d), starting empty", (unsigned)loaded.size(), (int)vr);
+        loaded.clear();
+        pcci.initialDataSize = 0;
+        pcci.pInitialData = nullptr;
+        if (g_api.CreatePipelineCache(g.device, &pcci, nullptr, &g.pipelineCache) != VK_SUCCESS) {
+            g.pipelineCache = VK_NULL_HANDLE;   // cacheless pipelines still work
+            return false;
+        }
+        return true;
+    }
+    if (!loaded.empty())
+        Trace("  pipeline cache: %u bytes loaded", (unsigned)loaded.size());
+    else if (!disk)
+        Trace("  pipeline cache: in memory (VK8_PIPELINE_CACHE=off)");
+    return true;
+}
+
+void SavePipelineCache(void)
+{
+    if (g.pipelineCache == VK_NULL_HANDLE || g_api.GetPipelineCacheData == nullptr || g_pipelineCacheFile.empty()) return;
+    size_t bytes = 0;
+    if (g_api.GetPipelineCacheData(g.device, g.pipelineCache, &bytes, nullptr) != VK_SUCCESS || bytes == 0 || bytes > 256ull * 1024 * 1024) return;
+    std::vector<unsigned char> data(bytes);
+    if (g_api.GetPipelineCacheData(g.device, g.pipelineCache, &bytes, data.data()) != VK_SUCCESS) return;
+
+    // write beside the target and move over it, so a crash mid-write keeps the old cache
+    const std::wstring tmp = g_pipelineCacheFile + L".tmp";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    const bool ok = WriteFile(h, data.data(), (DWORD)data.size(), &written, nullptr) && written == data.size();
+    CloseHandle(h);
+    if (!ok) {
+        DeleteFileW(tmp.c_str());
+        return;
+    }
+    if (!MoveFileExW(tmp.c_str(), g_pipelineCacheFile.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        DeleteFileW(tmp.c_str());
+        return;
+    }
+    Trace("  pipeline cache: %u bytes saved", (unsigned)data.size());
 }
 
 // ---------------------------------------------------------------------------
@@ -2928,6 +3062,12 @@ extern "C" void VK8_Shutdown(void)
         FgShutdown();   // FSR's frame generation and swapchain contexts
         SlShutdown();   // Streamline before the device it works with
         LatencyDeviceLost();
+        // (CustomSageEngine) the device's compiled pipelines for the next run
+        SavePipelineCache();
+        if (g.pipelineCache != VK_NULL_HANDLE && g_api.DestroyPipelineCache) {
+            g_api.DestroyPipelineCache(g.device, g.pipelineCache, nullptr);
+            g.pipelineCache = VK_NULL_HANDLE;
+        }
         if (g_api.DestroyDevice) g_api.DestroyDevice(g.device, nullptr);
         g.device = VK_NULL_HANDLE;
     }

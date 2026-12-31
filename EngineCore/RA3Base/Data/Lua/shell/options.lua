@@ -159,6 +159,12 @@ local function makeControl(def, st)
       for i, l in ipairs(st.labels or {}) do
         shown[i] = labelOf(l)
       end
+      if st.afterRestart then
+        -- (the engine applies this one at the next start: say so on every entry)
+        for i, l in ipairs(shown) do
+          shown[i] = l .. "（重启后生效）"
+        end
+      end
       menu:setData(shown)
     end
     return menu

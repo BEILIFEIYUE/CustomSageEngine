@@ -29,6 +29,14 @@ struct Program {
     unsigned              samplerCount = 0;
     unsigned              samplerKinds[VK8_MAX_PROGRAM_SAMPLERS] = {};
     std::unordered_map<uint64_t, VkPipeline> pipelines;
+    // (CustomSageEngine) the set of the last draw, reused while its textures and samplers are
+    // the same (only the uniform offset differs per draw, given at bind time): RA3's effect
+    // meshes draw in batches over an unchanged set.  Cleared when the pools are reset (every
+    // frame, ResetProgramDescriptors) -- the sets live in those pools.
+    VkDescriptorSet       lastSet = VK_NULL_HANDLE;
+    VkImageView           lastViews[VK8_MAX_PROGRAM_SAMPLERS] = {};
+    VkSampler             lastSamplers[VK8_MAX_PROGRAM_SAMPLERS] = {};
+    unsigned              lastSamplerCount = 0;
 };
 
 std::unordered_map<uint64_t, Program*> g_programs;
@@ -293,7 +301,7 @@ VkPipeline CreateProgramPipeline(const Program& p, const VK8_ProgramDraw& d)
     gpci.pNext               = &formats;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (g_api.CreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {
+    if (g_api.CreateGraphicsPipelines(g.device, g.pipelineCache, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {
         SetError("vkCreateGraphicsPipelines failed for a shader program");
         return VK_NULL_HANDLE;
     }
@@ -422,6 +430,11 @@ void vk8::ResetProgramDescriptors()
     if (g.device == VK_NULL_HANDLE) return;
     for (VkDescriptorPool pool : g_pools) g_api.ResetDescriptorPool(g.device, pool, 0);
     g_poolInUse = 0;
+    // the sets lived in those pools
+    for (auto& kv : g_programs) {
+        kv.second->lastSet = VK_NULL_HANDLE;
+        kv.second->lastSamplerCount = 0;
+    }
 }
 
 void vk8::DestroyPrograms()
@@ -498,21 +511,8 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     g.ringUsed = end;
     if (g.ringUsed > g.ringPeak) g.ringPeak = g.ringUsed;
 
-    // descriptors
-    VkDescriptorSet set = AllocateSet(p.setLayout);
-    if (set == VK_NULL_HANDLE) { ++g.droppedDraws; return 0; }
-    VkDescriptorBufferInfo ubo = {};
-    ubo.buffer = g.ring;
-    ubo.range  = rbytes;
+    // the set's image bindings, computed first so an unchanged set can be reused
     VkDescriptorImageInfo images[VK8_MAX_PROGRAM_SAMPLERS] = {};
-    VkWriteDescriptorSet writes[1 + VK8_MAX_PROGRAM_SAMPLERS] = {};
-    writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[0].dstSet          = set;
-    writes[0].dstBinding      = 0;
-    writes[0].descriptorCount = 1;
-    writes[0].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-    writes[0].pBufferInfo     = &ubo;
-    uint32_t nw = 1;
     for (unsigned i = 0; i < p.samplerCount; ++i) {
         const VK8_ProgramSampler& s = d->samplers[i];
         Texture* t = SampledTexture(TextureFromHandle(s.texture));
@@ -532,23 +532,56 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
         images[i].imageView   = t->view;
         images[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         if (images[i].sampler == VK_NULL_HANDLE) { ++g.droppedDraws; return 0; }
-        writes[nw].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[nw].dstSet          = set;
-        writes[nw].dstBinding      = 1 + i;
-        writes[nw].descriptorCount = 1;
-        writes[nw].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[nw].pImageInfo      = &images[i];
-        ++nw;
     }
-    g_api.UpdateDescriptorSets(g.device, nw, writes, 0, nullptr);
+
+    // descriptors: the last draw's set while every binding is the same (a batch over one
+    // material writes nothing), a new one otherwise
+    bool reuse = p.lastSet != VK_NULL_HANDLE && p.lastSamplerCount == p.samplerCount;
+    for (unsigned i = 0; reuse && i < p.samplerCount; ++i)
+        reuse = p.lastViews[i] == images[i].imageView && p.lastSamplers[i] == images[i].sampler;
+    VkDescriptorSet set;
+    if (reuse) {
+        set = p.lastSet;
+    } else {
+        set = AllocateSet(p.setLayout);
+        if (set == VK_NULL_HANDLE) { ++g.droppedDraws; return 0; }
+        VkDescriptorBufferInfo ubo = {};
+        ubo.buffer = g.ring;
+        ubo.range  = rbytes;
+        VkWriteDescriptorSet writes[1 + VK8_MAX_PROGRAM_SAMPLERS] = {};
+        writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].dstSet          = set;
+        writes[0].dstBinding      = 0;
+        writes[0].descriptorCount = 1;
+        writes[0].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+        writes[0].pBufferInfo     = &ubo;
+        uint32_t nw = 1;
+        for (unsigned i = 0; i < p.samplerCount; ++i) {
+            writes[nw].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[nw].dstSet          = set;
+            writes[nw].dstBinding      = 1 + i;
+            writes[nw].descriptorCount = 1;
+            writes[nw].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[nw].pImageInfo      = &images[i];
+            ++nw;
+        }
+        g_api.UpdateDescriptorSets(g.device, nw, writes, 0, nullptr);
+        p.lastSet = set;
+        p.lastSamplerCount = p.samplerCount;
+        for (unsigned i = 0; i < p.samplerCount; ++i) {
+            p.lastViews[i] = images[i].imageView;
+            p.lastSamplers[i] = images[i].sampler;
+        }
+    }
 
     // record
     VkCommandBuffer cmd = g.frameCmd;
-    g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    if (pipeline != g.boundPipeline) {
+        g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        g.boundPipeline = pipeline;
+    }
     const uint32_t dynamicOffset = (uint32_t)uoff;
     g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout, 0, 1, &set, 1, &dynamicOffset);
-    // The fixed-function path caches what it has bound; make it bind again.
-    g.boundPipeline = VK_NULL_HANDLE;
     g.boundSet = VK_NULL_HANDLE;
     g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
 

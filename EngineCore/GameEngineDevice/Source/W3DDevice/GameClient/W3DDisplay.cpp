@@ -75,6 +75,7 @@ static void drawFramerateBar();
 #include "W3DDevice/GameClient/W3DFileSystem.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "W3DDevice/GameClient/W3DProfilerFrameCapture.h"
+#include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "W3DDevice/GameClient/W3DScene.h"
@@ -558,6 +559,14 @@ void W3DDisplay::getDisplayModeDescription(Int modeIndex, Int *xres, Int *yres, 
 
 void W3DDisplay::setGamma(Real gamma, Real bright, Real contrast, Bool calibrate)
 {
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		// CustomSageEngine: the Vulkan backend has no gamma ramp. The brightness goes into the scene's
+		// grade (RA3Render::setUserGamma), which works in a window too -- it never touches the desktop.
+		RA3Render::setUserGamma((float)gamma);
+		return;
+	}
+
 	if (m_windowed)
 		return;	//we don't allow gamma to change in window because it would affect desktop.
 

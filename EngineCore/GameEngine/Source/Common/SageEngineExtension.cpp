@@ -86,6 +86,33 @@ public:
 	{
 		fprintf( stderr, "[ra3only] no INI files for %s\n", fileDirName.str() );
 	}
+	// CustomSageEngine: Red Alert 3 mode drives the Generals stores from Red Alert 3's assets
+	// (RA3Game::import* and the RA3*Store classes, called from GameEngine::init), so their engine
+	// INI directories are not read at all. What stays is the project's own base data in
+	// EngineCore\RA3Base\Data\INI (written in the engine's INI syntax; several of its values are
+	// overridden by the assets again at runtime) -- and not the Generals "Default" override layer,
+	// which RA3Base does not carry. Everything else under Data\ (Data\INI\... and
+	// Data\<language>\...) is skipped; a map's map.ini and other user paths are not engine INIs
+	// and pass through.
+	virtual Bool keepsEngineINIDirectory( const AsciiString &fileDirName ) const override
+	{
+		static const char *const KEPT[] = {
+			"data\\ini\\gamedata",
+			"data\\ini\\water",
+			"data\\ini\\weather",
+			"data\\ini\\gamelod",
+			"data\\ini\\aidata",
+			"data\\ini\\audiosettings",
+		};
+		AsciiString p = fileDirName;
+		p.toLower();
+		if (!p.startsWith( "data\\" ) && !p.startsWith( "data/" ))
+			return TRUE;
+		for ( const char *k : KEPT )
+			if ( p == k )
+				return TRUE;
+		return FALSE;
+	}
 	virtual Bool assertsUniqueAudioEvents() const override { return FALSE; }
 
 	virtual void appendMapAssetCRC( const AsciiString &mapFilename, CRC &theCRC ) const override

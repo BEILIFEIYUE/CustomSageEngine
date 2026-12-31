@@ -81,6 +81,10 @@ public:
 	// Mode-dependent policies (Zero Hour default vs standalone SAGE 2.0 mode)
 	virtual Bool requiresAllEngineINIDirectories() const { return TRUE; }
 	virtual void onMissingEngineINIDirectory( const AsciiString &fileDirName ) const { }
+	// CustomSageEngine: whether INI::loadFileDirectory still reads this engine INI directory.
+	// Red Alert 3 mode replaces the Generals stores with the game's assets; only the project's own
+	// base data directories remain.
+	virtual Bool keepsEngineINIDirectory( const AsciiString &fileDirName ) const { return TRUE; }
 	virtual Bool assertsUniqueAudioEvents() const { return TRUE; }
 	virtual void appendMapAssetCRC( const AsciiString &mapFilename, CRC &theCRC ) const { }
 	virtual const char *getOfficialMapDir() const { return "Maps"; }

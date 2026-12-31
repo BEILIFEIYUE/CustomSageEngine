@@ -395,6 +395,12 @@ enum GradeCurve { CURVE_RESOLVE = 0, CURVE_LINEAR = 1, CURVE_GAMMA = 2 };
 void setSceneGrade(const Sage::Asset *lookupTable, float lutBlend, float bloomIntensity, unsigned curve = CURVE_RESOLVE,
                    float exposure = 1.0f);
 
+/// (CustomSageEngine) the options screen's brightness (Options.ini "Gamma"; W3DDisplay::setGamma): the user's gamma,
+/// applied on top of every frame's grade (1: as the map's post effects leave it). Red Alert 3's D3D9 gamma ramp,
+/// emulated as an exposure matched at the midtone, so it also works in a window (the desktop is not touched).
+void setUserGamma(float gamma);
+float userGamma();
+
 /// (R11) the scene is of 16-bit floats (GfxSetHdrScene): its draws can give linear colours (Red Alert 3's HDR frame target)
 bool sceneCanBeLinear();
 /// (R11) from now on the draws into the scene give linear colours (blended in linear space; the grade, which must be

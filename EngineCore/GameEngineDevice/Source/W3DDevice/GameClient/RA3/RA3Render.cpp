@@ -350,6 +350,7 @@ bool g_intoLinearTarget = false;        // beginTarget with one of them: the eff
 bool g_intoTarget = false;              // beginTarget: drawing into a render target, not the scene
 bool g_sceneFloat = false;              // (R11) the scene's image is of 16-bit floats (GfxSetHdrScene)
 bool g_sceneLinear = false;             // (R11) setSceneLinear: the scene's draws give linear colours (this frame's world)
+float g_userGamma = 1.0f;               // (CustomSageEngine) setUserGamma: the options screen's brightness
 
 void say(const char *fmt, ...)
 {
@@ -3799,7 +3800,11 @@ void setSceneGrade(const Sage::Asset *lookup, float lutBlend, float bloomIntensi
 		return;
 	VK8_SceneGrade grade = {};
 	grade.sceneLinear = g_sceneLinear ? 1u : 0u;
-	grade.exposure = exposure > 0 ? exposure : 1.0f;
+	// (CustomSageEngine) the user's gamma (the options screen's brightness) on top of the map's post
+	// effects: an exposure matched at the midtone (0.5) of the D3D9 gamma ramp's out = in^(1/gamma).
+	const float g = g_userGamma;
+	const float gammaExposure = g > 0.0f && g != 1.0f ? powf(0.5f, 2.2f * (1.0f / g - 1.0f)) : 1.0f;
+	grade.exposure = (exposure > 0 ? exposure : 1.0f) * gammaExposure;
 	grade.curve = curve;
 	grade.bloomIntensity = bloomIntensity > 0 ? bloomIntensity : 0.0f;
 	if (lookup && lutBlend > 0)
@@ -3810,6 +3815,17 @@ void setSceneGrade(const Sage::Asset *lookup, float lutBlend, float bloomIntensi
 		grade.lutBlend = lutBlend;
 	}
 	g_api->SetSceneGrade(&grade);
+}
+
+void setUserGamma(float gamma)
+{
+	// (GfxWrapper::Set_Gamma's range) anything else is the default
+	g_userGamma = gamma > 0.6f && gamma < 6.0f ? gamma : 1.0f;
+}
+
+float userGamma()
+{
+	return g_userGamma;
 }
 
 bool sceneCanBeLinear()

@@ -90,6 +90,9 @@ const VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT;
     X(DestroyPipelineLayout) \
     X(CreateGraphicsPipelines) \
     X(DestroyPipeline) \
+    X(CreatePipelineCache) \
+    X(DestroyPipelineCache) \
+    X(GetPipelineCacheData) \
     X(CreateDescriptorSetLayout) \
     X(DestroyDescriptorSetLayout) \
     X(CreateDescriptorPool) \
@@ -229,6 +232,12 @@ struct State {
     VkPhysicalDeviceFeatures         enabledFeatures = {};
     VkPhysicalDeviceMemoryProperties memProps = {};
     VkDeviceSize                     uniformAlign = 256;
+    // (CustomSageEngine) One driver pipeline cache for every pipeline of the
+    // device: pipelines survive swapchain recreation through it (they are all
+    // destroyed then, and rebuilt through this cache on the next frames), and
+    // it is loaded from / saved to disk (InitPipelineCache / SavePipelineCache,
+    // vk8_core.cpp) so a device compiles the game's shaders once.
+    VkPipelineCache  pipelineCache = VK_NULL_HANDLE;
 
     // --- swapchain ----------------------------------------------------------
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;

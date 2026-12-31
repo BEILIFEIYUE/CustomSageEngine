@@ -632,6 +632,8 @@ void RA3Options::save()
 	{
 		text.format("%d", valueOf("GAME_TOOLTIP_DELAY"));
 		pref["ToolTipDelay"] = text;
+		if (TheMouse)	// (applied at once, not just saved: Mouse reads it back at startup)
+			TheMouse->setCursorTooltipDelay(valueOf("GAME_TOOLTIP_DELAY"));
 	}
 	if (changed("GAME_SHOW_SUBTITLES"))
 		pref["ShowSubtitles"] = valueOf("GAME_SHOW_SUBTITLES") ? "yes" : "no";

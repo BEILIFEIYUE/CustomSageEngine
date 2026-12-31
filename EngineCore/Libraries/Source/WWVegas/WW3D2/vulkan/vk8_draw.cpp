@@ -323,7 +323,7 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     gpci.pNext               = &formats;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (g_api.CreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {
+    if (g_api.CreateGraphicsPipelines(g.device, g.pipelineCache, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {
         SetError("vkCreateGraphicsPipelines failed (stride %u topology %u)", (unsigned)k.stride, (unsigned)k.topology);
         return VK_NULL_HANDLE;
     }
