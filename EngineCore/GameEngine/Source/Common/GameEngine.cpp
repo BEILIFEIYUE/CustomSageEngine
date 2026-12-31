@@ -556,7 +556,8 @@ void GameEngine::init()
 					fprintf(stderr, "[sage] language %s (the game's own setting)\n", TheGlobalData->m_ra3Language.str());
 			}
 			TheSageAssetManager = new SageAssetManager;
-			TheSageAssetManager->load(primaryDir, TheGlobalData->m_ra3ModSkuDef, TheGlobalData->m_ra3Language, FALSE);
+			TheSageAssetManager->load(primaryDir, TheGlobalData->m_ra3ModSkuDef, TheGlobalData->m_ra3Language, FALSE,
+				TheGlobalData->m_ra3SkuDef);
 			if (!dualRau && TheSageAssetManager->game() == Sage::Game::Uprising && TheGlobalData->m_ra3AptDir.isNotEmpty())
 			{
 				AsciiString aptPath = TheGlobalData->m_ra3AptDir;

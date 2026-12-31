@@ -1238,6 +1238,7 @@ Int parseMod(char *args[], Int num)
 //   -cncgame <folder>   the same for any SAGE game: Red Alert 3, Uprising, Command & Conquer 3, Kane's Wrath, Tiberian
 //                       Twilight (its .skudef says which: Sage::findGameSkuDef)
 //   -ra3mod <.skudef>   a mod on top of it
+//   -ra3skudef <.skudef>  load this .skudef file instead of picking the newest one in -ra3game
 //   -ra3lang <name>     language of the RA3 .skudef files (english, chinese_t, ...)
 Int parseRA3Game(char *args[], Int num)
 {
@@ -1274,6 +1275,18 @@ Int parseRA3Mod(char *args[], Int num)
 	if (num > 1)
 	{
 		TheWritableGlobalData->m_ra3ModSkuDef = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3skudef <file.skudef>: load this .skudef file instead of picking the newest complete one in -ra3game
+// (the portable exe uses it for the .skudef the player picked)
+Int parseRA3SkuDef(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3SkuDef = args[1];
 		return 2;
 	}
 	return 1;
@@ -1718,6 +1731,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3aptdir", parseRA3AptDir },
 	{ "-cncgame", parseRA3Game },
 	{ "-ra3mod", parseRA3Mod },
+	{ "-ra3skudef", parseRA3SkuDef },
 	{ "-ra3lang", parseRA3Lang },
 	{ "-ra3view", parseRA3View },
 	{ "-ra3color", parseRA3Color },

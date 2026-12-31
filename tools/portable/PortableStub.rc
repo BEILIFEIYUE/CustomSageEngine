@@ -1,0 +1,38 @@
+// Icon, manifest and version information of the CustomSageEngine portable exe.
+// version_gen.h and RedAlert3.ico are copied into the build folder by scripts/win64/pack-portable.bat.
+#pragma code_page(65001)
+#include <winver.h>
+#include <winuser.h>
+#include "version_gen.h"
+
+101 ICON "RedAlert3.ico"
+1 RT_MANIFEST "PortableStub.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION CSE_VER_MAJOR, CSE_VER_MINOR, CSE_VER_PATCH, OCN_BUILD
+PRODUCTVERSION CSE_VER_MAJOR, CSE_VER_MINOR, CSE_VER_PATCH, OCN_BUILD
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "CompanyName", "CustomSageEngine project"
+			VALUE "FileDescription", "CustomSageEngine portable launcher"
+			VALUE "FileVersion", CSE_VER_STR "." OCN_BUILD_STR
+			VALUE "InternalName", "CustomSageEngine"
+			VALUE "LegalCopyright", "CustomSageEngine contributors. GPL-3.0."
+			VALUE "OriginalFilename", "CustomSageEngine.exe"
+			VALUE "ProductName", "CustomSageEngine"
+			VALUE "ProductVersion", CSE_VER_STR "." OCN_BUILD_STR " (" OCN_COMMIT ", " OCN_DATE ")"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x0409, 1200
+	END
+END

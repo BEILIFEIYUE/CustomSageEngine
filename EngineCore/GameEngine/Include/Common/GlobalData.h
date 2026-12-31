@@ -582,6 +582,7 @@ public:
 	AsciiString m_cc4GameDir;	///< -cc4game: Tiberian Twilight installation folder, dual-loaded with -ra3game (its objects on Red Alert 3's maps)
 	AsciiString m_ra3AptDir;	///< -ra3apt: read-only RA3 installation folder for multiplayer Apt.big fallback in pure -raugame
 	AsciiString m_ra3ModSkuDef;	///< -ra3mod: .skudef of a Red Alert 3 mod
+	AsciiString m_ra3SkuDef;	///< -ra3skudef: a .skudef file to load instead of picking the newest one in -ra3game
 	AsciiString m_ra3Language;	///< -ra3lang: language of the RA3 .skudef files (english, chinese_t, ...)
 	AsciiString m_ra3View;		///< -ra3view: W3DContainer drawn by RA3ModelPreview
 	AsciiString m_ra3Color;		///< -ra3color: its team colour, RRGGBB

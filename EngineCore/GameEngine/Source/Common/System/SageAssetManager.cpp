@@ -336,7 +336,8 @@ AsciiString SageAssetManager::installedLanguage(const AsciiString &gameDir)
 	return AsciiString::TheEmptyString;
 }
 
-Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language, Bool dualSecondary)
+Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language, Bool dualSecondary,
+	const AsciiString &baseSkuDef)
 {
 	m_files.m_gameDir = gameDir.str();
 	for (char &c : m_files.m_gameDir)
@@ -348,7 +349,9 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 	std::string skuDef = modSkuDef.str();
 	if (skuDef.empty())
 	{
-		skuDef = Sage::findGameSkuDef(gameDir.str(), "", language.str());
+		skuDef = baseSkuDef.str();
+		if (skuDef.empty())
+			skuDef = Sage::findGameSkuDef(gameDir.str(), "", language.str());
 		if (skuDef.empty())
 		{
 			say("no complete installation of a SAGE game (an RA3_, RA3EP1_, CNC3_ or CNC3EP1_<language>_<version>.SkuDef or "

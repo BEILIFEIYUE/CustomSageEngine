@@ -76,6 +76,7 @@ rem 跑一个测试场景（不开窗口、全速）
 | 参数 | 作用 |
 |---|---|
 | `-ra3game <目录>`、`-ra3lang <语言>` | 红警 3 的安装目录、语言 |
+| `-ra3skudef <文件>` | 直接指定要加载的 `.SkuDef`（不再自动挑最新的）；单文件便携版把弹窗里选的传给它 |
 | `-raugame <目录>` | 起义时刻目录，和红警 3 一起加载 |
 | `-ra3skirmish <地图>` | 直接开遭遇战。地图写名字（`map_mp_2_feasel1`），或写地图文件 |
 | `-ra3scenario <文件>` | 按场景文件布置单位、下命令、检查结果（见下） |
@@ -84,6 +85,15 @@ rem 跑一个测试场景（不开窗口、全速）
 | `-ra3luatest` | 界面 Lua 的自测，做完退出 |
 | `-debugMode` | 调试模式：碰撞格和路径图层、调试窗口、暂停和单步；游戏里 Ctrl+Shift+D 开关 |
 | `-perfReport <n>` | 每 n 帧写一行性能统计 |
+
+### 单文件便携版（放到红警 3 目录双击运行）
+
+`scripts\win64\pack-portable.bat` 编译出 `build\portable\CustomSageEngine.exe`（一个约 70 MB 的 exe，带 RedAlert3 图标）。把它复制到红警 3 的安装目录（和 `RA3.exe`、`*.SkuDef` 在一起）双击即可运行，不需要仓库、不需要旁边的 DLL 或 `RA3Base`：
+
+- 启动时扫描同目录的 `*.SkuDef`：只有一个就直接用；有多个就弹窗选择要启动的 `.SkuDef`（默认选游戏语言的最新版；也可以加 `-skudef RA3_english_1.12.SkuDef` 跳过弹窗，其余参数原样传给引擎）。
+- exe 内置引擎、FFmpeg 与 VC++ 运行库 DLL、`RA3Base\Data`（压成 zlib 流）；首次运行解压到 `%LOCALAPPDATA%\CustomSageEngine\portable\<构建号>\`，之后直接复用。
+- 启动引擎时用 `-setCwd <解压目录>\RA3Base -ra3game <红警 3 目录> -ra3skudef <选中的 .SkuDef>`。
+- `pack-portable.bat -build` 先编译引擎；`-install "<红警 3 目录>"` 顺手复制过去。
 
 ### 用户数据和 12 人地图
 

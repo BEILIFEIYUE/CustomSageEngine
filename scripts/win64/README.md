@@ -34,6 +34,7 @@ ATL/MFC 由脚本从微软官方的 VS 安装包取到 `Dependencies/x64-toolcha
 | `fetch-atlmfc-x64.py` | 从微软的 VS 安装包取 ATL/MFC 到 `Dependencies/x64-toolchain/atlmfc`（不进 git） |
 | `gen_shaders.py` | 生成 Vulkan 后端内嵌的 SPIR-V 着色器 |
 | `pack-launcher.bat` | 编译测试启动器（`tools/launcher`），把它和 `customsageengine.exe`、DLL、VC++ 运行库、`RA3Base`（HEAD 的内容）放进 `build/launcher/CustomSageEngine-<版本>-b<构建>-<提交>-<打包时间>/` 并打成 zip，发给测试者。版本号在 `tools/launcher/VERSION`；`-build` 先编译游戏，`-nozip` 不打 zip，`-pdb` 带上 pdb。包里不含原版游戏文件 |
+| `pack-portable.bat` | 编译单文件便携版 `build/portable/CustomSageEngine.exe`（`tools/portable/PortableStub.cpp` + `pack_payload.py`）：引擎、DLL、VC++ 运行库和 `RA3Base` 压进一个 exe，复制到红警 3 安装目录双击运行，多个 `.SkuDef` 时弹窗选择。`-build` 先编译游戏，`-install "<红警 3 目录>"` 顺手复制过去 |
 | `install-vscode-config.bat` | 把 `vscode/` 里的配置复制到 `.vscode/`（已有的文件不覆盖） |
 
 ## 在 IDE 里使用

@@ -24,6 +24,8 @@
 //   -cncgame <folder>          the same for any SAGE game (Red Alert 3, Uprising, Command & Conquer 3,
 //                              Kane's Wrath, Tiberian Twilight: its .skudef says which)
 //   -ra3mod  <file.skudef>     a mod; its "mod-game" line pulls in the game from -ra3game
+//   -ra3skudef <file.skudef>   the game's own .skudef to load (the one picked in the portable exe's
+//                              dialog); without it the newest complete one in -ra3game is used
 //   -ra3lang <language>        e.g. english, chinese_t (default: first complete one)
 // The archives of the .skudef chain are mounted into the normal archive file
 // system (earlier ones win), then the streams are loaded: data\mod.manifest
@@ -73,7 +75,9 @@ public:
 
 	/// mounts the archives and loads the streams; false when nothing could be loaded.
 	/// dualSecondary: keeps this manager's file reads isolated to its own archives (dual RA3+RAU mode).
-	Bool load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language, Bool dualSecondary = FALSE);
+	/// baseSkuDef: the game's .skudef to load when modSkuDef is empty (default: newest complete one in gameDir).
+	Bool load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language, Bool dualSecondary = FALSE,
+		const AsciiString &baseSkuDef = AsciiString::TheEmptyString);
 
 	Sage::Game game() const { return m_game; }
 	Bool ownsStream(const Sage::AssetStream *stream) const;
