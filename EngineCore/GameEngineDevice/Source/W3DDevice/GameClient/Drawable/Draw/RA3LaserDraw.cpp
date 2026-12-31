@@ -1260,10 +1260,12 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		}
 		// (2026-10-28) a beam lit while the object attacks with a weapon that lights it (WeaponSlotID: the Javelin's
 		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
-		const bool rauStreamSlave = !(getenv("CSE_RAU_COMPAT_OLD") && getenv("CSE_RAU_COMPAT_OLD")[0] == '1') &&
-			!(getenv("CSE_RAU_STREAM_SLAVE_OLD") && getenv("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1');
-		const bool laserRangeGate = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!(getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
+		static const bool rauCompatOldForBeam = getenv("CSE_RAU_COMPAT_OLD") != nullptr && getenv("CSE_RAU_COMPAT_OLD")[0] == '1';
+		static const bool rauStreamSlaveOldForBeam = getenv("CSE_RAU_STREAM_SLAVE_OLD") != nullptr && getenv("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1';
+		const bool rauStreamSlave = !rauCompatOldForBeam && !rauStreamSlaveOldForBeam;
+		static const bool laserFxOld = getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") != nullptr &&
+		                               getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1';
+		const bool laserRangeGate = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !laserFxOld;
 		// Retail LaserStateModule (0x7C3A40 / 0x7C3B30) only lights when activated by ActivateLaserNugget (or Sweeping/Converging);
 		// never pre-light during PreAttackDelay (e.g. Javelin RadarLock 3.5s lock-on or Spectrum Tower 1.0s charge).
 		if (!laserTargetBoneOrderingOn() && allowed && !r->look.converging && r->look.weaponSlotId >= 0 && !(r->look.isStream && rauStreamSlave))

@@ -467,3 +467,59 @@ void shutdown();
 void whenMapAssetsGo(void (*f)(const std::unordered_set<const Sage::Asset *> &going));
 
 } // namespace RA3Render
+
+/// (CustomSageEngine) timing of the model draw path (CSE_RA3_DRAWSTATS=1): the shadow step's
+/// parts -- shadow map, model posing (poseNow's phases), the per-part draw preparation and the
+/// vk8 submission -- averaged per frame and printed to stderr every 150 frames.  Off (one
+/// flag test) otherwise.
+namespace RA3DrawStats
+{
+	enum Part
+	{
+		SHADOW_TOTAL,        ///< RA3Shadows::render (from the sun checks on)
+		SHADOW_TERRAIN,      ///< the terrain's shadow casters
+		SHADOW_MODELS,       ///< RA3ModelDraw::renderShadowCasters (the whole loop)
+		SHADOW_MODELRENDER,  ///< the d->render(RENDER_SHADOW) calls of that loop
+		SHADOW_POSE,         ///< poseNow() called from render(RENDER_SHADOW)
+		SHADOW_VIEW,         ///< modelInView in the shadow pass
+		SHADOW_DRAW,         ///< RA3Render::draw (and extra / attached models) in the shadow pass
+		SHADOW_PART,         ///< drawPart in the shadow pass (inclusive; SHADOW_PART_SUBMIT is inside)
+		SHADOW_PART_SUBMIT,  ///< the vk8 DrawProgram call of drawPart (shadow pass)
+		SHADOW_GHOST,        ///< RA3GhostSnapshot::renderShown in the shadow pass (fog snapshots)
+		OPAQUE_MODELRENDER,  ///< d->render(RENDER_OPAQUE) calls
+		OPAQUE_POSE,         ///< poseNow() called from render(RENDER_OPAQUE) (0 when the shadow pass posed it)
+		OPAQUE_VIEW,         ///< modelInView in the opaque pass
+		OPAQUE_DRAW,         ///< RA3Render::draw in the opaque pass
+		OPAQUE_PART,         ///< drawPart in the opaque pass
+		OPAQUE_PART_SUBMIT,  ///< the vk8 DrawProgram call of drawPart (opaque pass)
+		PASS_GHOST,          ///< RA3GhostSnapshot::renderShown in the opaque pass
+		POSE_TOTAL,          ///< poseNow() whole
+		POSE_INIT,           ///< runtime set-up, pending module toggles, entering FX
+		POSE_STATES,         ///< updateStates (model conditions -> model / animation state)
+		POSE_ANIM,           ///< animation clock and state changes, frame, recoil, sounds, FX events (sum of the three below)
+		POSE_ANIMSTEP,       ///< animation clock / speed, state transitions, startAnimation, animationFrame
+		POSE_RECOIL,         ///< per-weapon recoil state and its update (sum of the two below)
+		POSE_RECOIL_FLAG,    ///< the modelRecoilFix test at its start (getenv / rules tests)
+		POSE_RECOIL_LOOP,    ///< the weapon-shot and recoil state loops
+		POSE_SOUNDFX,        ///< updateHidden, animation sounds, FX events, script sounds
+		POSE_SCRIPT,         ///< (inside POSE_ANIM) the Lua draw scripts (RA3DrawScripts::run)
+		POSE_PREP,           ///< world transform, turrets / wheels / controls, spotlight
+		POSE_COMPUTE,        ///< the pose() bone transform call
+		POSE_POST,           ///< treads, particles, blending, scales, arcs
+		COUNT
+	};
+	struct Mark { long long t0; bool on; };
+	bool enabled();
+	Mark start();                       ///< captures the clock when enabled
+	void lap(Part part, Mark &m);       ///< adds the time since m to part and re-arms m
+	struct Scope
+	{
+		Part part;
+		long long t0;
+		bool on;
+		explicit Scope(Part p);
+		~Scope();
+	};
+	void count(Part part);              ///< one call of this part (calls a frame)
+	void frameDone();                   ///< once a frame: reports every 150 frames and resets
+}

@@ -139,3 +139,67 @@
 - 窗口 1280x720：`-aa none/fxaa/smaa/taa` 各抓第 150 帧目视正常；TAA 跑 480 逻辑帧（63 fps）
   抓第 450 帧正常；`VK8_AA_CYCLE=30` 跑 300 帧（运行中反复重建/销毁各 AA 目标）无崩溃。
 - 抓帧（`VK8_DUMP_FRAMES` 的同步读回）在 2 帧在飞下工作正常。
+
+## 六、阴影步 / poseNow 插桩与 getenv 修复（同一天，清单 2 的后续）
+
+### 6.1 插桩（`CSE_RA3_DRAWSTATS=1`）
+
+`RA3Render.h/.cpp` 新增 `RA3DrawStats`（QPC 记时，默认一次 `enabled()` 判断即返回；每 150 帧向 stderr
+打三行 `[ra3ds]`，单位 ms/帧，括号内为每帧调用次数）。打点位置：
+
+- `RA3Shadows::render`：`total` / `terrain`（`drawShadowCasters`）/ `models`（`renderShadowCasters`）；
+- `RA3ModelDraw::renderShadowCasters` / `renderPass`：每模型 `render()`、`modelInView`、`RA3Render::draw`、
+  以及 `RA3GhostSnapshot::renderShown`（雾中快照）；
+- `RA3Render::drawPart`：`part`（整段）、`part_submit`（`DrawProgram`）；分阴影/不透明两套计数；
+- `RA3ModelDraw::poseNow`：`init`（运行时初始化、挂件切换、进入状态特效）/ `states`（`updateStates`）/
+  `anim`（`animstep` 动画时钟与状态切换、`recoil` 后坐力；`flag`、`loop` 两段细分；`soundfx` 音效与 FX 事件；
+  `script`＝`RA3DrawScripts::run` 的 Lua）/ `prep`（世界变换、炮塔/轮子/聚光等控制）/ `compute`（`pose()` 骨骼
+  变换）/ `post`（履带、粒子、混合、缩放）。
+
+### 6.2 细分结果（1280x720，`map_mp_2_feasel1`，插桩时）
+
+| 项 | ms/帧 | 说明 |
+|---|---|---|
+| `shadow.total` | 7.90 | 与 `-perfReport` 的 `cpu_shadows` 一致（7.88–7.92） |
+| `shadow.terrain` | 0.14 | 地形阴影投射者 |
+| `shadow.models` | 7.66 | 其中 **`ghost` 2.78（470 个快照 piece/帧）**，`modelrender` 4.79（330 个模型/帧） |
+| `modelrender` | 4.79 | `pose` 2.86 / `view` 0.01 / `draw` 1.84 / 其它 0.08 |
+| `pose.total` | 2.85 | init 0.03 / states 0.13 / **anim 2.37** / prep 0.12 / compute 0.03 / post 0.15 |
+| `pose.anim` | 2.37 | animstep 0.06 / **recoil 2.19（flag 2.18 + loop 0.02）** / soundfx 0.04 / script 0.00 |
+| `part`（阴影 + 不透明） | 4.33(813) + 1.45(238) | 提交 `part_submit` 只占 0.53 + 0.17；**准备 ≈ 5.1 ms/帧**，每次约 4.8 µs |
+| `opaque` | draw 1.44 / ghost 0.06（7 piece） | 不透明 pass 基本不画快照 |
+
+**最大发现**：`poseNow` 里 `modelRecoilFix = ... && !(getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") && ...)`
+是**每模型每帧一次未缓存的 `getenv`**；Windows UCRT 的 `getenv` 本机实测约 **6.9 µs/次**，330 个模型 × 6.6 µs
+≈ **2.2 ms/帧**，占当时阴影步的 28%、总帧时间的 14%。其余 `getenv` 在本文件里大多已是 `static const`，
+只有这几处漏了。
+
+### 6.3 修复与复测
+
+把热路径上的环境变量判断缓存为 `static const`（环境变量均为启动期配置，与文件内其他开关写法一致）：
+`modelRecoilFix`、`cc3TiberiumRenderOn`、`drawSmoothDecalR3On`、连接线开关、`RA3LaserDraw` 的
+`rauStreamSlave`/`laserRangeGate`、`RA3Shadows` 与 `RA3WaterRender` 的 `tibRenderOld`。
+默认行为不变（不设这些变量时全为 false）。
+
+| 项 | 修复前 | 修复后 |
+|---|---|---|
+| `shadow.total` / `cpu_shadows` | 7.90 | **5.40–5.60**（结构：terrain 0.14 + ghost 2.79(470) + modelrender 2.54(330)） |
+| `pose.total` | 2.85 | **0.62**（init 0.03 / states 0.12 / anim 0.16 / prep 0.12 / compute 0.03 / post 0.14） |
+| `modelrender` | 4.79 | 2.54（pose 0.62 / view 0.01 / draw 1.83） |
+| `part` 准备 | ≈5.1 | **≈5.1（未变）**：阴影 4.34(813) 中 prep≈3.83 + submit 0.51；不透明 1.43(238) 中 prep≈1.26 + submit 0.17 |
+| `client_avg` / fps | 15.1–15.6 ms / 61–64 | **12.8–13.3 ms / 70–72 fps**（`-perfReport`，`VK8_DRAW_STATS` 关） |
+
+验证：`smoketest.sh` ALL CHECKS PASSED；`-headless -ra3luatest` 66/0；窗口 330 逻辑帧正常；插桩开关的
+开销可忽略（开/关时 `cpu_shadows` 5.4–5.6 一致）。
+
+### 6.4 下一步（按 6.2 的数）
+
+1. **`drawPart` 准备 ≈ 5.1 ms/帧、1051 次/帧、4.8 µs/次**（提交只有 0.6 µs）：`findParam` 对
+   `e.params[i].name` 的线性 `_stricmp` 扫描（每次 `drawPart` 十几次：team、Tint、环境、点光、骨骼、
+   sampler 名…）、`applyEnvironment`/`applyPointLights`、`passStates` 状态表达式、`program(e,vs,ps)` 与
+   顶点布局每帧重建。可在解析时段把 name→param 索引、technique/pass、静态寄存器复位值、顶点布局缓存到
+   part/effect 上，每帧只写变化量。
+2. **雾中快照在阴影步 2.79 ms（470 piece/帧）**：同一帧不透明 pass 只画 7 个 piece——阴影裁剪用
+   `modelInView(..., sidesOnly=true)`（不裁近/远平面）且光锥覆盖比屏幕大，绝大多数快照的阴影落在画面外。
+   先确认原版是否让雾中快照投影，再按相机视锥预筛（或直接跳过快照的阴影），预计可省 2 ms 以上。
+3. 之后阴影步 ≈ 5.6 → 约 1–1.5 ms 量级，CPU 帧 ~13 ms → ~9–10 ms；`ui_scripts` 2.1 ms 再排后面。

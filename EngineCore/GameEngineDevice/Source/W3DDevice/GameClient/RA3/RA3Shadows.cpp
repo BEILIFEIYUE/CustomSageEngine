@@ -98,6 +98,7 @@ bool ground(const Mat &inverseViewProj, float x, float y, float h, float out[3])
 
 void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 {
+	RA3DrawStats::frameDone();   // (CSE_RA3_DRAWSTATS=1) report the previous frames every 150 frames
 	static const bool enabled = !getenv("CSE_RA3_SHADOWS") || getenv("CSE_RA3_SHADOWS")[0] != '0';
 	RA3Render::setShadow(nullptr);      // (the casters do not look the map up; it is being drawn)
 	if (!enabled || g_failed || !camera || !RA3Render::ready())
@@ -116,6 +117,7 @@ void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 		sun[i] /= sunLength;
 	if (sun[2] < 0.05f)
 		return;         // at or below the horizon
+	RA3DrawStats::Scope statsTotal(RA3DrawStats::SHADOW_TOTAL);
 
 	// the ground the camera sees: the centre of the view on the ground (its height looked up
 	// twice: where the ray meets the plane of the first guess), then the corners at that height
@@ -193,8 +195,8 @@ void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 		return;
 	RA3Render::View light = view;
 	light.viewProj = lightViewProj;
-	const char *tibRenderOld = getenv("CSE_CC3_TIBERIUM_RENDER_OLD");
-	if (Sage::tiberiumGame() && !(tibRenderOld != nullptr && tibRenderOld[0] == '1'))
+	static const bool tibRenderOld = getenv("CSE_CC3_TIBERIUM_RENDER_OLD") != nullptr && getenv("CSE_CC3_TIBERIUM_RENDER_OLD")[0] == '1';
+	if (Sage::tiberiumGame() && !tibRenderOld)
 	{
 		light.viewMat = lightView;
 		light.proj = lightProj;
@@ -206,8 +208,14 @@ void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 	light.width = light.height = SIZE;
 	light.minZ = 0;
 	light.maxZ = 1;
-	RA3TerrainRender::drawShadowCasters(light);
-	RA3ModelDraw::renderShadowCasters(&light);
+	{
+		RA3DrawStats::Scope statsTerrain(RA3DrawStats::SHADOW_TERRAIN);
+		RA3TerrainRender::drawShadowCasters(light);
+	}
+	{
+		RA3DrawStats::Scope statsModels(RA3DrawStats::SHADOW_MODELS);
+		RA3ModelDraw::renderShadowCasters(&light);
+	}
 	RA3Render::endTarget();
 
 	// clip space -> the map's texture coordinates (v down) and depth; half a texel back, so that the

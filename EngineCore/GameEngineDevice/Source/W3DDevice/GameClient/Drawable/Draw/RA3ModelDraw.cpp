@@ -1008,8 +1008,9 @@ bool isPublicBone(const ModelState &m, const char *name)
 
 static bool cc3TiberiumRenderOn()
 {
-	const char *v = getenv("CSE_CC3_TIBERIUM_RENDER_OLD");
-	return Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
+	// (getenv is slow on Windows: read once; env vars are start-up settings)
+	static const bool old = getenv("CSE_CC3_TIBERIUM_RENDER_OLD") != nullptr && getenv("CSE_CC3_TIBERIUM_RENDER_OLD")[0] == '1';
+	return Sage::tiberiumGame() && !old;
 }
 
 static void applyShadowInfo(const Sage::TokenObject &si, ModelState &m)
@@ -4052,7 +4053,10 @@ int runStateScript(Runtime &r, const Drawable *draw, const AnimState &st, const 
 	ctx.drawable = draw;
 	ctx.object = draw ? draw->getObject() : nullptr;
 	RA3DrawScripts::Result res;
-	RA3DrawScripts::run(st.scriptId, ctx, res);
+	{
+		RA3DrawStats::Scope statsScript(RA3DrawStats::POSE_SCRIPT);
+		RA3DrawScripts::run(st.scriptId, ctx, res);
+	}
 	for (const RA3DrawScripts::SubObject &c : res.subObjects)
 	{
 		if (c.permanent)
@@ -5006,7 +5010,20 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 		return;
 	// (the first render of a frame poses it; the later ones reuse the pose)
 	if (!posed || posed->poseFrame != s_frame)
-		poseNow();
+	{
+		if (pass == RENDER_SHADOW)
+		{
+			RA3DrawStats::Scope statsPose(RA3DrawStats::SHADOW_POSE);
+			poseNow();
+		}
+		else if (pass == RENDER_OPAQUE)
+		{
+			RA3DrawStats::Scope statsPose(RA3DrawStats::OPAQUE_POSE);
+			poseNow();
+		}
+		else
+			poseNow();
+	}
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
 	const Drawable *draw = getDrawable();
 	const Object *obj = draw ? draw->getObject() : nullptr;
@@ -5085,8 +5102,18 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	Matrix3D sized = m_transform;
 	if (r.scale > 1.0f)
 		sized.Scale(r.scale);
-	if (modelInView(view, *r.model, sized, pass == RENDER_SHADOW))
+	bool statsInView;
 	{
+		const RA3DrawStats::Part statsViewPart = pass == RENDER_SHADOW ? RA3DrawStats::SHADOW_VIEW
+		                                       : pass == RENDER_OPAQUE ? RA3DrawStats::OPAQUE_VIEW : RA3DrawStats::COUNT;
+		RA3DrawStats::Scope statsViewScope(statsViewPart);
+		statsInView = modelInView(view, *r.model, sized, pass == RENDER_SHADOW) != 0;
+	}
+	if (statsInView)
+	{
+		const RA3DrawStats::Part statsDrawPart = pass == RENDER_SHADOW ? RA3DrawStats::SHADOW_DRAW
+		                                       : pass == RENDER_OPAQUE ? RA3DrawStats::OPAQUE_DRAW : RA3DrawStats::COUNT;
+		RA3DrawStats::Scope statsDrawScope(statsDrawPart);
 		RA3Render::draw(*r.model, r.pivots, useView, r.rgb, r.flashes, parts, &options);
 		// ExtraMesh="true" companion models in the active ModelConditionState (0x009035F0)
 		if (ms && !ms->extraMeshes.empty())
@@ -5251,6 +5278,9 @@ static void leaveTrackMarks(const RA3ModelDraw *self, Runtime &r, const Drawable
 //-------------------------------------------------------------------------------------------------
 void RA3ModelDraw::poseNow()
 {
+	RA3DrawStats::Scope statsPoseTotal(RA3DrawStats::POSE_TOTAL);
+	RA3DrawStats::count(RA3DrawStats::POSE_TOTAL);
+	RA3DrawStats::Mark statsMark = RA3DrawStats::start();
 	using namespace RA3Render;
 	if (!m_runtime)
 		m_runtime = new Runtime;
@@ -5337,7 +5367,9 @@ void RA3ModelDraw::poseNow()
 	// the drawable's conditions; a building waiting for or under construction is "unpacking"
 	// (1.1: with the conditions only the drawing uses; the launch bones below are chosen without them)
 	// (E161 12-06, PT6-4) and the unpack (MODELCONDITION_STRUCTURE_UNPACKING) as the data's STRUCTURE_UNPACKING: drawStateConditions
+	RA3DrawStats::lap(RA3DrawStats::POSE_INIT, statsMark);
 	updateStates(r, draw, d, drawStateConditions(RA3DrawableExtension::getDrawConditions(draw)));
+	RA3DrawStats::lap(RA3DrawStats::POSE_STATES, statsMark);
 	// Apply any CurDrawableHideModule / CurDrawableShowModule toggles requested by Lua scripts
 	if (!r.pendingModuleToggles.empty())
 	{
@@ -5436,6 +5468,7 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 
+	RA3DrawStats::Mark statsAnimStep = RA3DrawStats::start();
 	// animation clock. (V3 of the comparison with the original) CSE_RA3_LOGIC_CLOCK=1: the logic's frames, as the
 	// particles' and the wrecks' -- pictures taken a logic frame apart (V2), however long each takes: with the real
 	// time a building's unpacking ran up to 1.8 times as fast as the replay's frames when the pictures took 0.12 s each
@@ -5579,9 +5612,15 @@ void RA3ModelDraw::poseNow()
 		startAnimation(r, false);
 		frame = animationFrame(r, obj, done, cc3TiberiumRenderOn() ? subFrameAlpha : 0.0f);
 	}
+	RA3DrawStats::lap(RA3DrawStats::POSE_ANIMSTEP, statsAnimStep);
+	RA3DrawStats::Mark statsRecoil = RA3DrawStats::start();
+	RA3DrawStats::Mark statsRecoilFlag = RA3DrawStats::start();
 	// Check weapon shots for per-barrel recoil & WeaponMuzzleFlash (0x0090B7C0)
-	const bool modelRecoilFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		!(getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
+	// (the env test is cached: getenv costs microseconds, and this runs for every posed model every frame)
+	static const bool recoilTreadFxOld = getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") != nullptr && getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1';
+	const bool modelRecoilFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !recoilTreadFxOld;
+	RA3DrawStats::lap(RA3DrawStats::POSE_RECOIL_FLAG, statsRecoilFlag);
+	RA3DrawStats::Mark statsRecoilLoop = RA3DrawStats::start();
 	if (obj && !r.recoils.empty() && TheGameLogic)
 	{
 		const UnsignedInt nowF = TheGameLogic->getFrame();
@@ -5643,6 +5682,9 @@ void RA3ModelDraw::poseNow()
 			}
 		}
 	}
+	RA3DrawStats::lap(RA3DrawStats::POSE_RECOIL_LOOP, statsRecoilLoop);
+	RA3DrawStats::lap(RA3DrawStats::POSE_RECOIL, statsRecoil);
+	RA3DrawStats::Mark statsSoundFx = RA3DrawStats::start();
 	if (r.hiddenDirty)
 		updateHidden(r);
 	// (R5.12) its animation sounds
@@ -5661,6 +5703,8 @@ void RA3ModelDraw::poseNow()
 			}
 		r.scriptSounds.clear();
 	}
+	RA3DrawStats::lap(RA3DrawStats::POSE_SOUNDFX, statsSoundFx);
+	RA3DrawStats::lap(RA3DrawStats::POSE_ANIM, statsMark);
 	// object transform -> rotation + translation (scale is ignored)
 	const Matrix3D &t = m_transform;
 	float rows[3][3];
@@ -5831,6 +5875,7 @@ void RA3ModelDraw::poseNow()
 	if (!r.model)
 	{
 		// nothing drawn in this state; its particles come from the object's origin
+		RA3DrawStats::lap(RA3DrawStats::POSE_PREP, statsMark);
 		r.pivots.assign(1, world);
 		updateParticles(r, draw, world, particlesHidden);
 		return;
@@ -6096,7 +6141,9 @@ void RA3ModelDraw::poseNow()
 	}
 
 	const ModelConditionFlags &cond = draw->getModelConditionFlags();
+	RA3DrawStats::lap(RA3DrawStats::POSE_PREP, statsMark);
 	pose(*r.model, world, anim, frame, controls, controlCount, r.pivots);
+	RA3DrawStats::lap(RA3DrawStats::POSE_COMPUTE, statsMark);
 	const size_t treadCount = r.states && !r.states->treadScrollMaps.empty()
 		? r.states->treadScrollMaps.size()
 		: (extraCfg ? extraCfg->treads.size() : 0u);
@@ -6368,6 +6415,8 @@ void RA3ModelDraw::poseNow()
 				}
 		}
 	}
+
+	RA3DrawStats::lap(RA3DrawStats::POSE_POST, statsMark);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -6641,10 +6690,17 @@ void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 				        view.x, view.y, view.width, view.height);
 				fflush(stderr);
 			}
-			d->render(&view, pass);
+			{
+				RA3DrawStats::Scope statsModel(pass == RENDER_OPAQUE ? RA3DrawStats::OPAQUE_MODELRENDER : RA3DrawStats::COUNT);
+				RA3DrawStats::count(pass == RENDER_OPAQUE ? RA3DrawStats::OPAQUE_MODELRENDER : RA3DrawStats::COUNT);
+				d->render(&view, pass);
+			}
 		}
 	// (R11.4) what the player last saw in the fog
-	RA3GhostSnapshot::renderShown(&view, pass);
+	{
+		RA3DrawStats::Scope statsGhost(pass == RENDER_OPAQUE ? RA3DrawStats::PASS_GHOST : RA3DrawStats::COUNT);
+		RA3GhostSnapshot::renderShown(&view, pass);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -6908,8 +6964,8 @@ static bool stateDecalOn()
 
 static bool drawSmoothDecalR3On()
 {
-	const char *v = getenv("CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+	static const bool old = getenv("CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD") != nullptr && getenv("CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD")[0] == '1';
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !old;
 }
 /// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 35) CSE_RA3_AIM_CURSOR_WATER_OLD=1: the radius cursor on the ground under
 /// the sea, as before
@@ -7461,8 +7517,10 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	}
 	// CustomSageEngine (rules 4, Allied Playtest-17 #14: ConnectionLineManager 0x5F7260 -> 0x5F3D40 + FX_TechStream, E1 + E2)
 	// Draw TechUpgrade -> TechUpgradeReceiver connection stream between FXLineBoneName (fx_bone_upgrade_dish) bones.
+	static const bool connectionLineOld = getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") != nullptr &&
+	                                      getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1';
 	if (camera && TheGameLogic && ThePlayerList && RA3Render::ready() && TheGlobalData && TheGlobalData->m_ra3Only &&
-	    RA3Pathfinder::ra3Rules4Game() && !(getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1'))
+	    RA3Pathfinder::ra3Rules4Game() && !connectionLineOld)
 	{
 		std::vector<RA3TechUpgradeReceiver::TechConnectionLine> techLines;
 		RA3TechUpgradeReceiver::collectActiveConnectionLines(techLines);
@@ -7843,9 +7901,16 @@ void RA3ModelDraw::renderShadowCasters(const void *view)
 	// (the first render of a frame poses the model: the opaque pass after this reuses the pose)
 	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
 		if (d->m_visibleFrame == frame && !d->m_obscured && d->m_castsShadow)
+		{
+			RA3DrawStats::Scope statsModel(RA3DrawStats::SHADOW_MODELRENDER);
+			RA3DrawStats::count(RA3DrawStats::SHADOW_MODELRENDER);
 			d->render(view, RENDER_SHADOW);
+		}
 	// (R11.4) and what the player last saw in the fog
-	RA3GhostSnapshot::renderShown(view, RENDER_SHADOW);
+	{
+		RA3DrawStats::Scope statsGhost(RA3DrawStats::SHADOW_GHOST);
+		RA3GhostSnapshot::renderShown(view, RENDER_SHADOW);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -9501,6 +9566,8 @@ void RA3GhostSnapshot::drawPieces(const void *viewPtr, Int pass) const
 		options.opacity = p.opacity;
 		for (int k = 0; k < 3; ++k)
 			options.tint[k] = p.tint[k];
+		RA3DrawStats::count(pass == RA3ModelDraw::RENDER_SHADOW ? RA3DrawStats::SHADOW_GHOST
+		                   : pass == RA3ModelDraw::RENDER_OPAQUE ? RA3DrawStats::PASS_GHOST : RA3DrawStats::COUNT);
 		if (p.scale != 1.0f)
 			RA3Render::draw(*p.model, p.pivots, scaledView(view, p.scale, p.scaleOrigin), p.rgb, false, parts, &options);
 		else

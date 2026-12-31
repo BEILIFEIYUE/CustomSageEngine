@@ -55,6 +55,110 @@
 #include <string>
 #include <vector>
 
+
+// --- (CustomSageEngine) timing of the model draw path (CSE_RA3_DRAWSTATS=1) ----------------
+namespace RA3DrawStats
+{
+namespace
+{
+unsigned long long g_ticks[COUNT] = {};
+unsigned long long g_calls[COUNT] = {};
+long long g_freq = 1;
+bool g_checked = false, g_on = false;
+unsigned g_frames = 0;
+
+long long nowTicks()
+{
+	LARGE_INTEGER t;
+	QueryPerformanceCounter(&t);
+	return t.QuadPart;
+}
+}
+
+bool enabled()
+{
+	if (!g_checked)
+	{
+		g_checked = true;
+		char b[8] = {};
+		g_on = GetEnvironmentVariableA("CSE_RA3_DRAWSTATS", b, sizeof(b)) > 0 && b[0] == '1';
+		if (g_on)
+		{
+			LARGE_INTEGER f;
+			QueryPerformanceFrequency(&f);
+			g_freq = f.QuadPart > 0 ? f.QuadPart : 1;
+		}
+	}
+	return g_on;
+}
+
+Mark start()
+{
+	Mark m;
+	m.on = enabled();
+	m.t0 = m.on ? nowTicks() : 0;
+	return m;
+}
+
+void lap(Part part, Mark &m)
+{
+	if (!m.on || part >= COUNT)
+		return;
+	const long long t = nowTicks();
+	g_ticks[part] += (unsigned long long)(t - m.t0);
+	m.t0 = t;
+}
+
+void count(Part part)
+{
+	if (part < COUNT && enabled())
+		++g_calls[part];
+}
+
+Scope::Scope(Part p) : part(p), t0(0), on(p < COUNT && enabled())
+{
+	if (on)
+		t0 = nowTicks();
+}
+
+Scope::~Scope()
+{
+	if (on)
+		g_ticks[part] += (unsigned long long)(nowTicks() - t0);
+}
+
+void frameDone()
+{
+	if (!enabled())
+		return;
+	if (++g_frames < 150)
+		return;
+	const double k = 1000.0 / ((double)g_freq * (double)g_frames);
+	auto ms = [k](Part p) { return (double)g_ticks[p] * k; };
+	auto calls = [](Part p) { return (unsigned)(g_calls[p] / 150u); };
+	fprintf(stderr,
+	        "[ra3ds] %u frames, ms/frame. shadow: total=%.2f terrain=%.2f models=%.2f ghost=%.2f(%u) modelrender=%.2f(%u) pose=%.2f view=%.2f draw=%.2f part=%.2f(%u) part_submit=%.2f\n",
+	        g_frames, ms(SHADOW_TOTAL), ms(SHADOW_TERRAIN), ms(SHADOW_MODELS), ms(SHADOW_GHOST), calls(SHADOW_GHOST),
+	        ms(SHADOW_MODELRENDER), calls(SHADOW_MODELRENDER), ms(SHADOW_POSE), ms(SHADOW_VIEW), ms(SHADOW_DRAW), ms(SHADOW_PART),
+	        calls(SHADOW_PART), ms(SHADOW_PART_SUBMIT));
+	fprintf(stderr,
+	        "[ra3ds] pose: total=%.2f(%u) init=%.2f states=%.2f anim=%.2f (animstep=%.2f recoil=%.2f: flag=%.2f loop=%.2f soundfx=%.2f script=%.2f) prep=%.2f compute=%.2f post=%.2f\n",
+	        ms(POSE_TOTAL), calls(POSE_TOTAL), ms(POSE_INIT), ms(POSE_STATES), ms(POSE_ANIM), ms(POSE_ANIMSTEP), ms(POSE_RECOIL),
+	        ms(POSE_RECOIL_FLAG), ms(POSE_RECOIL_LOOP), ms(POSE_SOUNDFX), ms(POSE_SCRIPT), ms(POSE_PREP), ms(POSE_COMPUTE), ms(POSE_POST));
+	fprintf(stderr,
+	        "[ra3ds] opaque: modelrender=%.2f(%u) ghost=%.2f(%u) pose=%.2f view=%.2f draw=%.2f part=%.2f(%u) part_submit=%.2f\n",
+	        ms(OPAQUE_MODELRENDER), calls(OPAQUE_MODELRENDER), ms(PASS_GHOST), calls(PASS_GHOST), ms(OPAQUE_POSE), ms(OPAQUE_VIEW),
+	        ms(OPAQUE_DRAW), ms(OPAQUE_PART), calls(OPAQUE_PART), ms(OPAQUE_PART_SUBMIT));
+	fflush(stderr);
+	for (unsigned i = 0; i < COUNT; ++i)
+	{
+		g_ticks[i] = 0;
+		g_calls[i] = 0;
+	}
+	g_frames = 0;
+}
+} // namespace RA3DrawStats
+
 namespace RA3Render
 {
 
@@ -1920,10 +2024,18 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 	}
 }
 
+enum StatsDrawKind { STATS_DRAW_OTHER = 0, STATS_DRAW_SHADOW, STATS_DRAW_OPAQUE };
+int g_statsDrawKind = STATS_DRAW_OTHER;
+
 void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
               unsigned teamRGB, const DrawOptions *options, const RA3FX::Effect *effect = nullptr, unsigned passIndex = 0,
               float scale = 1.0f, const std::vector<Sage::ShaderConstant> *constants = nullptr)
 {
+	const int statsKind = g_statsDrawKind;
+	const RA3DrawStats::Part statsPart = statsKind == STATS_DRAW_SHADOW ? RA3DrawStats::SHADOW_PART
+	                                   : statsKind == STATS_DRAW_OPAQUE ? RA3DrawStats::OPAQUE_PART : RA3DrawStats::COUNT;
+	RA3DrawStats::Scope statsScope(statsPart);
+	RA3DrawStats::count(statsPart);
 	const std::vector<TextureSwap> *swaps = options ? options->textures : nullptr;
 	const RA3FX::Effect &e = effect ? *effect : *part.effect;
 	if (passIndex >= technique.passCount)
@@ -2284,7 +2396,14 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	d.viewport.height = view.height;
 	d.viewport.minZ = view.minZ;
 	d.viewport.maxZ = view.maxZ;
-	if (!g_api->DrawProgram(&d))
+	bool statsDrew = false;
+	{
+		const RA3DrawStats::Part submitPart = statsKind == STATS_DRAW_SHADOW ? RA3DrawStats::SHADOW_PART_SUBMIT
+		                                     : statsKind == STATS_DRAW_OPAQUE ? RA3DrawStats::OPAQUE_PART_SUBMIT : RA3DrawStats::COUNT;
+		RA3DrawStats::Scope statsSubmit(submitPart);
+		statsDrew = g_api->DrawProgram(&d) != 0;
+	}
+	if (!statsDrew)
 	{
 		static int reported = 0;
 		if (reported++ < 5)
@@ -3688,6 +3807,14 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 	};
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
+	struct StatsKindGuard
+	{
+		int prev;
+		explicit StatsKindGuard(int k) : prev(g_statsDrawKind) { g_statsDrawKind = k; }
+		~StatsKindGuard() { g_statsDrawKind = prev; }
+	};
+	const StatsKindGuard statsKindGuard(pass == SHADOW_CASTERS ? STATS_DRAW_SHADOW
+	                                  : pass == OPAQUE_PARTS ? STATS_DRAW_OPAQUE : STATS_DRAW_OTHER);
 	// (R10.19) what lights reach it: about its root, its size
 	if (!pivots.empty())
 	{
